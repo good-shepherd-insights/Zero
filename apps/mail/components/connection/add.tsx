@@ -131,7 +131,8 @@ export const AddConnectionDialog = ({
         {mode === 'cloudflare' ? (
           <CloudflareMailboxForm
             onBack={() => setMode('providers')}
-            onDone={() => handleOpenChange(false)}
+            // The new mailbox is now the default; open its inbox with fresh state.
+            onDone={() => window.location.assign('/mail/inbox')}
           />
         ) : mode === 'imap' ? (
           <ImapConnectionForm
