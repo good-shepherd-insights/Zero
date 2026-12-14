@@ -3,12 +3,13 @@
  * DomainSetupProvider) and mailbox creation on a live domain.
  */
 import { createCloudflareMailbox, MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
+import { welcomeConfig, welcomeMessage } from '../../lib/cloudflare-mail/welcome';
 import { domainSetup, normalizeDomain } from '../../lib/cloudflare-mail/domains';
-import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
 import { authProviders, isProviderEnabled } from '../../lib/auth-providers';
+import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
 import { privateProcedure, router } from '../trpc';
-import { TRPCError } from '@trpc/server';
 import { connection } from '../../db/schema';
+import { TRPCError } from '@trpc/server';
 import { createDb } from '../../db';
 import { eq } from 'drizzle-orm';
 import { env } from '../../env';
@@ -36,7 +37,12 @@ const visible = (
   if (!status) return null;
   if (!status.shared && status.ownerId !== userId)
     throw new TRPCError({ code: 'FORBIDDEN', message: 'This domain belongs to another account' });
-  return { domain: status.domain, state: status.state, records: status.records, shared: status.shared };
+  return {
+    domain: status.domain,
+    state: status.state,
+    records: status.records,
+    shared: status.shared,
+  };
 };
 
 export const cloudflareMailRouter = router({
@@ -55,7 +61,10 @@ export const cloudflareMailRouter = router({
     .input(z.object({ domain: domainSchema }))
     .mutation(({ input, ctx }) =>
       withDb(async (db) =>
-        visible(await domainSetup(db, env).start(input.domain, ctx.sessionUser.id), ctx.sessionUser.id),
+        visible(
+          await domainSetup(db, env).start(input.domain, ctx.sessionUser.id),
+          ctx.sessionUser.id,
+        ),
       ),
     ),
 
@@ -84,7 +93,10 @@ export const cloudflareMailRouter = router({
       const { id } = await withDb(async (db) => {
         const status = visible(await domainSetup(db, env).status(input.domain), userId);
         if (status?.state !== 'live')
-          throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'This domain is not set up yet' });
+          throw new TRPCError({
+            code: 'PRECONDITION_FAILED',
+            message: 'This domain is not set up yet',
+          });
         try {
           const address = `${input.localPart}@${status.domain}`;
           const created = await createCloudflareMailbox(db, {
@@ -117,6 +129,17 @@ export const cloudflareMailRouter = router({
       } catch (error) {
         console.warn('[cloudflareMail.createMailbox] mailbox warm-up failed', String(error));
       }
-      return { id, address: `${input.localPart}@${normalizeDomain(input.domain)}` };
+      const address = `${input.localPart}@${normalizeDomain(input.domain)}`;
+      const welcome = welcomeConfig(env);
+      if (welcome) {
+        try {
+          const raw = welcomeMessage(welcome, { connectionId: id, address, name: input.name });
+          await (await getZeroAgent(id)).deliverMail(raw);
+        } catch (error) {
+          // The mailbox works without it; don't fail creation over a greeting.
+          console.warn('[cloudflareMail.createMailbox] welcome message failed', String(error));
+        }
+      }
+      return { id, address };
     }),
 });

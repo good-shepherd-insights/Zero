@@ -108,6 +108,10 @@ export type ZeroEnv = {
   CLOUDFLARE_MAIL_ROUTING_TOKEN?: string;
   /** Name of the worker that receives inbound mail (this worker). */
   CLOUDFLARE_MAIL_WORKER?: string;
+  /** Sender of the welcome message filed in each new hosted mailbox; unset sends none. */
+  CLOUDFLARE_MAIL_WELCOME_FROM?: string;
+  /** Product name used in hosted-mailbox messages such as the welcome. */
+  CLOUDFLARE_MAIL_BRAND_NAME?: string;
   /** Recipients a hosted mailbox may send to per UTC day (default 100). */
   CLOUDFLARE_MAIL_DAILY_SEND_LIMIT?: string;
   /** `'true'` enables email + password sign-in (needed for hosted-only accounts). */

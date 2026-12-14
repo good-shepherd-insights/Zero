@@ -71,6 +71,7 @@
         "CLOUDFLARE_MAIL_SHARED_DOMAINS": "dev-mail.marylandinsights.com",
         "CLOUDFLARE_MAIL_DAILY_SEND_LIMIT": "100",
         "CLOUDFLARE_MAIL_WORKER": "zero-server-dev",
+        "CLOUDFLARE_MAIL_WELCOME_FROM": "welcome@dev-mail.marylandinsights.com",
       },
       "kv_namespaces": [
         { "binding": "prompts_storage", "id": "7d56b41c8b5a41aea78e2db385d0d30b" },

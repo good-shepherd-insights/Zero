@@ -146,7 +146,13 @@ export function MailLayout() {
                 )}
               >
                 <div className="w-full">
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 md:grid md:grid-cols-[1fr_auto_1fr]">
+                  <div
+                    className={cn(
+                      'flex flex-wrap items-center justify-between gap-2 pb-2',
+                      // The three-column bar centers the minimal layout's controls; without them, search takes the row.
+                      topBarNavigation && 'md:grid md:grid-cols-[1fr_auto_1fr]',
+                    )}
+                  >
                     {topBarNavigation && <ZenNavigation />}
                     <ZenCategories
                       showCategories={
@@ -158,7 +164,12 @@ export function MailLayout() {
                       }
                     />
                     {mail.bulkSelected.length === 0 ? (
-                      <div className="flex w-full min-w-0 basis-full gap-2 md:max-w-md md:basis-auto md:justify-self-end">
+                      <div
+                        className={cn(
+                          'flex w-full min-w-0 basis-full gap-2',
+                          topBarNavigation && 'md:max-w-md md:basis-auto md:justify-self-end',
+                        )}
+                      >
                         <Button
                           variant="outline"
                           className={cn(

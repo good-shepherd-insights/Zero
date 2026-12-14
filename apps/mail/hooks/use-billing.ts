@@ -145,7 +145,8 @@ export const useBilling = () => {
   }, [customer]);
 
   return {
-    isLoading,
+    // Without billing there is nothing to wait for (the customer request just fails).
+    isLoading: BILLING_ENABLED && isLoading,
     customer,
     refetch,
     attach,

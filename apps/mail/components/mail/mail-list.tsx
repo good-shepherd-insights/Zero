@@ -28,10 +28,10 @@ import { cn, FOLDERS, formatDate, formatListDate } from '@/lib/utils';
 import { type ThreadDestination } from '@/lib/thread-actions';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useSearchValue } from '@/hooks/use-search-value';
-import { EmptyStateIcon } from '../icons/empty-state-svg';
 import { highlightText } from '@/lib/email-utils.client';
 import { getMailLoadState } from '@/lib/mail-load-state';
 import { useMail } from '@/components/mail/use-mail';
+import { EmptyMailState } from './empty-mail-state';
 import { MailLoadError } from './mail-load-error';
 import { markThreadOpenStart } from '@/lib/perf';
 import { Avatar } from '../ui/avatar';
@@ -117,7 +117,7 @@ const ThreadRowSkeleton = ({ isDesktop }: { isDesktop: boolean }) =>
       </div>
     </div>
   ) : (
-    <div className="border-b select-none" aria-hidden>
+    <div className="select-none border-b" aria-hidden>
       <div className="mx-1 flex items-center gap-4 px-4 py-2">
         <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
         <div className="flex-1">
@@ -150,7 +150,7 @@ const ThreadHoverActions = memo(function ThreadHoverActions({
   return (
     <div
       className={cn(
-        'dark:bg-panelDark absolute right-2 z-25 flex -translate-y-1/2 items-center gap-1 rounded-xl border bg-white p-1 opacity-0 shadow-sm group-hover:opacity-100',
+        'dark:bg-panelDark z-25 absolute right-2 flex -translate-y-1/2 items-center gap-1 rounded-xl border bg-white p-1 opacity-0 shadow-sm group-hover:opacity-100',
         index === 0 ? 'top-4' : 'top-[-1]',
       )}
     >
@@ -520,7 +520,7 @@ const Thread = memo(
                     )}
                   >
                     {isFolderSent ? (
-                      <span className="truncate overflow-hidden text-sm">
+                      <span className="overflow-hidden truncate text-sm">
                         {highlightText(latestMessage.subject, highlight)}
                       </span>
                     ) : (
@@ -558,7 +558,7 @@ const Thread = memo(
                 {date !== null ? (
                   <p
                     className={cn(
-                      'text-muted-foreground text-xs font-normal text-nowrap opacity-70 transition-opacity group-hover:opacity-100 dark:text-[#8C8C8C]',
+                      'text-muted-foreground text-nowrap text-xs font-normal opacity-70 transition-opacity group-hover:opacity-100 dark:text-[#8C8C8C]',
                       isMailSelected && 'opacity-100',
                     )}
                   >
@@ -676,7 +676,7 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
 
   if (!draft) {
     return (
-      <div className="py-1 select-none">
+      <div className="select-none py-1">
         <div
           key={message.id}
           className={cn(
@@ -708,7 +708,7 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
   }
 
   return (
-    <div className="py-1 select-none" onClick={handleMailClick}>
+    <div className="select-none py-1" onClick={handleMailClick}>
       <div
         key={message.id}
         className={cn(
@@ -739,7 +739,7 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
                 {draft.rawMessage?.internalDate && (
                   <p
                     className={cn(
-                      'text-muted-foreground text-xs font-normal text-nowrap opacity-70 transition-opacity group-hover:opacity-100 dark:text-[#8C8C8C]',
+                      'text-muted-foreground text-nowrap text-xs font-normal opacity-70 transition-opacity group-hover:opacity-100 dark:text-[#8C8C8C]',
                     )}
                   >
                     {formatDate(Number(draft.rawMessage?.internalDate))}
@@ -1147,20 +1147,10 @@ export const MailList = memo(
             ) : threadsQuery.isError && items.length === 0 ? (
               <MailLoadError onRetry={() => void threadsQuery.refetch()} />
             ) : !items || items.length === 0 ? (
-              <div className="flex w-full items-center justify-center">
-                <div className="flex flex-col items-center justify-center gap-2 text-center">
-                  <EmptyStateIcon width={200} height={200} />
-                  <div className="mt-5">
-                    <p className="text-lg">It&apos;s empty here</p>
-                    <p className="text-md text-muted-foreground dark:text-white/50">
-                      Search for another email or{' '}
-                      <button className="underline" onClick={clearFilters}>
-                        clear filters
-                      </button>
-                    </p>
-                  </div>
-                </div>
-              </div>
+              <EmptyMailState
+                filtered={isFiltering || !!category}
+                onClearFilters={clearFilters}
+              />
             ) : (
               <div className="flex flex-1 flex-col" id="mail-list-scroll">
                 <ThreadListContextMenu
@@ -1213,7 +1203,7 @@ export const MailLabels = memo(
     if (!visibleLabels.length) return null;
 
     return (
-      <div className={cn('flex items-center select-none')}>
+      <div className={cn('flex select-none items-center')}>
         {visibleLabels.map((label) => {
           const style = getDefaultBadgeStyle(label.name);
           if (label.name.toLowerCase() === 'notes') {
