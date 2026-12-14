@@ -1,0 +1,151 @@
+/**
+ * Domain setup behind a small interface, so a standalone domain-connect service can replace
+ * the built-in one without touching mail code. Signup only ever calls `start` and `status`;
+ * a provider reports "domain is live" by returning `state: 'live'` (and persisting it).
+ */
+import { cloudflareMailDomain } from '../../db/schema';
+import type { DB } from '../../db';
+import { eq } from 'drizzle-orm';
+
+export interface DnsRecord {
+  type: 'MX' | 'TXT' | 'CNAME';
+  name: string;
+  value: string;
+  priority?: number;
+}
+
+export interface DomainStatus {
+  domain: string;
+  state: 'pending' | 'live' | 'failed';
+  /** Records the customer must publish (empty when we manage their DNS). */
+  records: DnsRecord[];
+  /** Shared domains take addresses from any user; others belong to `ownerId`. */
+  shared: boolean;
+  ownerId: string | null;
+}
+
+export interface DomainSetupProvider {
+  start(domain: string, userId: string): Promise<DomainStatus>;
+  status(domain: string): Promise<DomainStatus | null>;
+  /** Makes inbound mail for a new address on a live domain reach the mail worker. */
+  registerAddress(address: string): Promise<void>;
+}
+
+export interface DomainSetupEnv {
+  CLOUDFLARE_MAIL_SHARED_DOMAINS?: string;
+  /** API token with Zone Read + Email Routing Rules Write on the shared domains' zones. */
+  CLOUDFLARE_MAIL_ROUTING_TOKEN?: string;
+  /** Worker that handles inbound mail (this one). */
+  CLOUDFLARE_MAIL_WORKER?: string;
+}
+
+const cloudflareApi = async <T>(token: string, path: string, init?: RequestInit) => {
+  const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+  });
+  const body = (await response.json()) as { success: boolean; result: T; errors: unknown };
+  if (!body.success) throw new Error(`Cloudflare API ${path} failed: ${JSON.stringify(body.errors)}`);
+  return body.result;
+};
+
+/**
+ * Email Routing has no subdomain catch-all, so each address on a shared (sub)domain gets a
+ * literal rule to the mail worker. Customer domains are whole zones and use a catch-all,
+ * set by whichever provider onboards them.
+ */
+const addRoutingRule = async (env: DomainSetupEnv, domain: string, address: string) => {
+  const token = env.CLOUDFLARE_MAIL_ROUTING_TOKEN;
+  if (!token || !env.CLOUDFLARE_MAIL_WORKER)
+    throw new Error('Mail routing is not configured (CLOUDFLARE_MAIL_ROUTING_TOKEN / _WORKER)');
+  const labels = domain.split('.');
+  let zoneId: string | undefined;
+  for (let i = 0; i < labels.length - 1 && !zoneId; i++) {
+    const zones = await cloudflareApi<{ id: string }[]>(
+      token,
+      `/zones?name=${encodeURIComponent(labels.slice(i).join('.'))}`,
+    );
+    zoneId = zones[0]?.id;
+  }
+  if (!zoneId) throw new Error(`No Cloudflare zone found for ${domain}`);
+  await cloudflareApi(token, `/zones/${zoneId}/email/routing/rules`, {
+    method: 'POST',
+    body: JSON.stringify({
+      name: `mailbox ${address}`,
+      enabled: true,
+      matchers: [{ type: 'literal', field: 'to', value: address }],
+      actions: [{ type: 'worker', value: [env.CLOUDFLARE_MAIL_WORKER] }],
+    }),
+  });
+};
+
+export const normalizeDomain = (domain: string) => domain.trim().toLowerCase().replace(/\.$/, '');
+
+/**
+ * Manual setup: shared domains (operator-provisioned, from config) are live; a customer domain
+ * is recorded as pending with the records it needs, and an operator (or a later provider)
+ * marks it live after onboarding it to Email Routing and Email Sending.
+ */
+export class ManualDomainSetup implements DomainSetupProvider {
+  constructor(
+    private db: DB,
+    private env: DomainSetupEnv,
+    private sharedDomains: string[],
+  ) {}
+
+  async registerAddress(address: string) {
+    const domain = normalizeDomain(address.split('@')[1] ?? '');
+    // Customer zones route everything with a catch-all; only shared domains need a rule.
+    if (this.sharedDomains.includes(domain)) await addRoutingRule(this.env, domain, address);
+  }
+
+  private requiredRecords(domain: string): DnsRecord[] {
+    return [
+      ...[1, 2, 3].map((n) => ({
+        type: 'MX' as const,
+        name: domain,
+        value: `route${n}.mx.cloudflare.net`,
+        priority: 10 * n,
+      })),
+      { type: 'TXT', name: domain, value: 'v=spf1 include:_spf.mx.cloudflare.net ~all' },
+      { type: 'TXT', name: `_dmarc.${domain}`, value: 'v=DMARC1; p=none;' },
+    ];
+  }
+
+  async status(domain: string): Promise<DomainStatus | null> {
+    domain = normalizeDomain(domain);
+    if (this.sharedDomains.includes(domain))
+      return { domain, state: 'live', records: [], shared: true, ownerId: null };
+    const row = await this.db.query.cloudflareMailDomain.findFirst({
+      where: eq(cloudflareMailDomain.domain, domain),
+    });
+    if (!row) return null;
+    return {
+      domain,
+      state: row.state,
+      records: row.state === 'live' ? [] : this.requiredRecords(domain),
+      shared: false,
+      ownerId: row.userId,
+    };
+  }
+
+  async start(domain: string, userId: string): Promise<DomainStatus> {
+    domain = normalizeDomain(domain);
+    const existing = await this.status(domain);
+    if (existing) return existing;
+    const now = new Date();
+    await this.db
+      .insert(cloudflareMailDomain)
+      .values({ domain, userId, state: 'pending', createdAt: now, updatedAt: now })
+      .onConflictDoNothing();
+    return (await this.status(domain))!;
+  }
+}
+
+/** Picks the domain setup provider from config. New providers register here. */
+export const domainSetup = (db: DB, env: DomainSetupEnv) =>
+  new ManualDomainSetup(
+    db,
+    env,
+    (env.CLOUDFLARE_MAIL_SHARED_DOMAINS ?? '').split(',').map(normalizeDomain).filter(Boolean),
+  );

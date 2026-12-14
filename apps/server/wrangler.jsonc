@@ -5,6 +5,79 @@
   "compatibility_flags": ["nodejs_compat"],
   "main": "src/main.ts",
   "env": {
+    // Shared dev deployment for hosted (Cloudflare) mailboxes, Maryland Insights account.
+    "dev": {
+      "name": "zero-server-dev",
+      "routes": [{ "pattern": "api.dev-mail.marylandinsights.com", "custom_domain": true }],
+      "triggers": { "crons": ["*/1 * * * *"] },
+      "ai": { "binding": "AI" },
+      "vectorize": [
+        { "binding": "VECTORIZE", "index_name": "zero-mail-threads-dev" },
+        { "binding": "VECTORIZE_MESSAGE", "index_name": "zero-mail-messages-dev" },
+      ],
+      "r2_buckets": [{ "binding": "THREADS_BUCKET", "bucket_name": "zero-mail-dev" }],
+      "send_email": [{ "name": "SEND_EMAIL" }],
+      "durable_objects": {
+        "bindings": [
+          { "name": "ZERO_AGENT", "class_name": "ZeroAgent" },
+          { "name": "ZERO_MCP", "class_name": "ZeroMCP" },
+          { "name": "ZERO_DB", "class_name": "ZeroDB" },
+          { "name": "ZERO_DRIVER", "class_name": "ZeroDriver" },
+          { "name": "THINKING_MCP", "class_name": "ThinkingMCP" },
+          { "name": "WORKFLOW_RUNNER", "class_name": "WorkflowRunner" },
+          { "name": "GMAIL_QUOTA", "class_name": "GmailQuota" },
+        ],
+      },
+      "queues": {
+        "producers": [
+          { "queue": "zero-mail-thread-queue-dev", "binding": "thread_queue" },
+          { "queue": "zero-mail-subscribe-queue-dev", "binding": "subscribe_queue" },
+        ],
+        "consumers": [
+          { "queue": "zero-mail-subscribe-queue-dev" },
+          { "queue": "zero-mail-thread-queue-dev" },
+        ],
+      },
+      // A fresh namespace: one migration declaring every current class.
+      "migrations": [
+        {
+          "tag": "v1",
+          // New accounts can only create SQLite-backed namespaces.
+          "new_sqlite_classes": [
+            "ZeroDB",
+            "ZeroAgent",
+            "ZeroMCP",
+            "ZeroDriver",
+            "ThinkingMCP",
+            "WorkflowRunner",
+            "GmailQuota",
+          ],
+        },
+      ],
+      "observability": { "enabled": true },
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "99dd42af0261498f8ac1af2366adcc34" }],
+      "vars": {
+        "NODE_ENV": "development",
+        "COOKIE_DOMAIN": "dev-mail.marylandinsights.com",
+        "VITE_PUBLIC_BACKEND_URL": "https://api.dev-mail.marylandinsights.com",
+        "VITE_PUBLIC_APP_URL": "https://dev-mail.marylandinsights.com",
+        "DISABLE_CALLS": "true",
+        "DROP_AGENT_TABLES": "false",
+        "THREAD_SYNC_MAX_COUNT": "10",
+        "THREAD_SYNC_LOOP": "false",
+        "DISABLE_WORKFLOWS": "true",
+        "GOOGLE_S_ACCOUNT": "{}",
+        "EMAIL_PASSWORD_AUTH": "true",
+        "CLOUDFLARE_MAIL_SHARED_DOMAINS": "dev-mail.marylandinsights.com",
+        "CLOUDFLARE_MAIL_DAILY_SEND_LIMIT": "100",
+        "CLOUDFLARE_MAIL_WORKER": "zero-server-dev",
+      },
+      "kv_namespaces": [
+        { "binding": "prompts_storage", "id": "7d56b41c8b5a41aea78e2db385d0d30b" },
+        { "binding": "gmail_sub_age", "id": "4894abed55d74dd0934fe26ae1818505" },
+        { "binding": "snoozed_emails", "id": "d75f320a165047409125d185e46973dc" },
+      ],
+    },
     "local": {
       "ai": {
         "binding": "AI",

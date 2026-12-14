@@ -1,3 +1,4 @@
+import { requireLandingPage } from '@/lib/landing';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { Github, Mail, ArrowLeft } from 'lucide-react';
 import { Navigation } from '@/components/navigation';
@@ -157,3 +158,8 @@ const sections = [
     ),
   },
 ];
+
+export function clientLoader() {
+  requireLandingPage();
+  return null;
+}

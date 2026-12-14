@@ -4,6 +4,7 @@ import type { EncryptedSecret } from '../crypto/credentials';
 import type { LabelStorage } from '../mail-label-store';
 import { ParsedMessageSchema } from '../../types';
 import type { CreateDraftData } from '../schemas';
+import type { CloudflareMailboxSettings } from './cloudflare';
 import { z } from 'zod';
 
 export interface IGetThreadResponse {
@@ -89,6 +90,8 @@ export type ManagerConfig = {
   };
   /** IMAP/SMTP connections only. */
   imap?: ImapManagerSettings;
+  /** Mailboxes hosted on Cloudflare only (see ./cloudflare.ts). */
+  cloudflare?: CloudflareMailboxSettings;
   /** Durable per-mailbox storage (the ZeroDriver DO's SQLite) for providers that need an index. */
   storage?: LabelStorage;
 };
@@ -171,6 +174,10 @@ export interface MailManager {
     category: 'personal' | 'promotions' | 'updates',
     source: 'ai' | 'user',
   ): Promise<boolean>;
+  /** Mail arrives only by push (`deliver`), so the mailbox needs no polling alarm. */
+  readonly pushOnly?: boolean;
+  /** Push-delivered providers: files one inbound raw RFC 5322 message. Idempotent. */
+  deliver?(raw: Uint8Array): Promise<{ threadId: string; created: boolean }>;
   /** Releases open protocol connections. */
   dispose?(): Promise<void>;
   /**

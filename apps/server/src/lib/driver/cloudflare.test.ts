@@ -1,0 +1,167 @@
+import { CloudflareMailManager, MailSendError, type MailTransport } from './cloudflare';
+import type { LabelStorage } from '../mail-label-store';
+import type { IOutgoingMessage } from '../../types';
+import { describe, expect, it, vi } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+
+const storage = (): LabelStorage => {
+  const db = new DatabaseSync(':memory:');
+  return {
+    exec: (query, ...args) => {
+      const statement = db.prepare(query);
+      return /^\s*(SELECT|PRAGMA)/i.test(query)
+        ? (statement.all(...args) as Record<string, string | number | null>[])
+        : (statement.run(...args), []);
+    },
+    transaction: (fn) => {
+      db.exec('BEGIN');
+      try {
+        fn();
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+};
+
+const raw = (headers: Record<string, string>, body = 'Hello there') =>
+  new TextEncoder().encode(
+    Object.entries(headers)
+      .map(([name, value]) => `${name}: ${value}`)
+      .join('\r\n') + `\r\nContent-Type: text/plain\r\n\r\n${body}\r\n`,
+  );
+
+const setup = (options: { limit?: number; transport?: MailTransport } = {}) => {
+  const blobs = new Map<string, Uint8Array>();
+  const sent: { from: string; recipients: string[]; raw: string }[] = [];
+  const problems: string[] = [];
+  const driver = new CloudflareMailManager(
+    {
+      auth: { userId: 'u', accessToken: '', refreshToken: '', email: 'me@biz.test' },
+      storage: storage(),
+      cloudflare: {
+        connectionId: 'c1',
+        address: 'me@biz.test',
+        displayName: 'Me',
+        status: 'active',
+        dailySendLimit: options.limit ?? 10,
+        onDeliveryProblem: async (code) => void problems.push(code),
+      },
+    },
+    {
+      blobs: {
+        get: async (key) => blobs.get(key) ?? null,
+        put: async (key, value) => void blobs.set(key, value),
+        delete: async (key) => void blobs.delete(key),
+      },
+      transport: options.transport ?? {
+        send: async (input) => {
+          sent.push(input);
+          return { messageIds: input.recipients.map((_, i) => `cf${sent.length}-${i}@biz.test`) };
+        },
+      },
+    },
+  );
+  return { driver, blobs, sent, problems };
+};
+
+const outgoing = (overrides: Partial<IOutgoingMessage> = {}): IOutgoingMessage => ({
+  to: [{ email: 'friend@else.test', name: 'Friend' }],
+  subject: 'Re: Quote',
+  message: '<p>Sure</p>',
+  attachments: [],
+  headers: {},
+  ...overrides,
+});
+
+describe('CloudflareMailManager', () => {
+  it('delivers inbound mail idempotently and reads it back as an unread inbox thread', async () => {
+    const { driver, blobs } = setup();
+    const message = raw({
+      From: 'Friend <friend@else.test>',
+      To: 'me@biz.test',
+      Subject: 'Quote',
+      'Message-ID': '<q1@else.test>',
+      Date: 'Mon, 14 Dec 2026 10:00:00 +0000',
+    });
+    const first = await driver.deliver(message);
+    const again = await driver.deliver(message);
+    expect(first.created).toBe(true);
+    expect(again).toEqual({ threadId: first.threadId, created: false });
+    expect(blobs.size).toBe(1);
+    expect(driver.takeNewMailThreads()).toEqual([first.threadId]);
+
+    const thread = await driver.get(first.threadId);
+    expect(thread.messages).toHaveLength(1);
+    expect(thread.hasUnread).toBe(true);
+    expect(thread.labels.map((label) => label.id)).toContain('INBOX');
+    const listed = await driver.list({ folder: 'inbox' });
+    expect(listed.threads.map((t) => t.id)).toEqual([first.threadId]);
+    expect((await driver.count()).find((c) => c.labelId === 'INBOX')?.count).toBe(1);
+
+    await driver.markAsRead([first.threadId]);
+    await driver.modifyLabels([first.threadId], { addLabels: [], removeLabels: ['INBOX'] });
+    expect((await driver.list({ folder: 'inbox' })).threads).toEqual([]);
+    expect((await driver.list({ folder: 'archive' })).threads.map((t) => t.id)).toEqual([
+      first.threadId,
+    ]);
+    expect((await driver.get(first.threadId)).hasUnread).toBe(false);
+
+    await driver.delete(first.threadId);
+    expect(blobs.size).toBe(0);
+  });
+
+  it('sends a threaded reply, files it in Sent, and enforces the daily cap', async () => {
+    const { driver, sent } = setup({ limit: 1 });
+    const { threadId } = await driver.deliver(
+      raw({ From: 'friend@else.test', Subject: 'Quote', 'Message-ID': '<q1@else.test>' }),
+    );
+    const result = await driver.create(outgoing({ threadId }));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.recipients).toEqual(['friend@else.test']);
+    expect(sent[0]!.raw).toMatch(/In-Reply-To: <q1@else\.test>/);
+    expect(result.threadId).toBe(threadId);
+    const messages = (await driver.get(threadId)).messages;
+    expect(messages).toHaveLength(2);
+    // The sent copy carries the provider's Message-ID, so the friend's reply threads.
+    expect(messages.map((message) => message.messageId)).toContain('<cf1-0@biz.test>');
+    const reply = await driver.deliver(
+      raw({ From: 'friend@else.test', Subject: 'Re: Quote', 'Message-ID': '<q2@else.test>', 'In-Reply-To': '<cf1-0@biz.test>' }),
+    );
+    expect(reply.threadId).toBe(threadId);
+    await expect(driver.create(outgoing())).rejects.toThrow(/Daily sending limit/);
+  });
+
+  it('reports sender-attributable failures', async () => {
+    const transport = {
+      send: vi.fn(async () => {
+        throw new MailSendError('suppressed', 'E_RECIPIENT_SUPPRESSED');
+      }),
+    };
+    const { driver, problems } = setup({ transport });
+    await expect(driver.create(outgoing())).rejects.toThrow();
+    expect(problems).toEqual(['E_RECIPIENT_SUPPRESSED']);
+  });
+
+  it('keeps one draft per Message-ID and removes it on send', async () => {
+    const { driver } = setup();
+    const { id } = await driver.createDraft({
+      to: 'friend@else.test',
+      subject: 'Draft',
+      message: '<p>v1</p>',
+    } as never);
+    await driver.createDraft({
+      id: id!,
+      to: 'friend@else.test',
+      subject: 'Draft',
+      message: '<p>v2</p>',
+    } as never);
+    const drafts = await driver.listDrafts({});
+    expect(drafts.threads).toHaveLength(1);
+    expect((await driver.getDraft(id!)).content).toContain('v2');
+    await driver.sendDraft(id!, outgoing());
+    expect((await driver.listDrafts({})).threads).toHaveLength(0);
+  });
+});

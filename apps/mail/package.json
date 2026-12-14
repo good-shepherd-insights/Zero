@@ -10,6 +10,7 @@
     "types": "wrangler types",
     "deploy": "wrangler deploy --env production",
     "deploy:staging": "wrangler deploy --env staging",
+    "deploy:dev": "wrangler deploy --env dev",
     "lint": "eslint .",
     "test": "vitest run",
     "machine-translate": "inlang machine translate --project project.inlang"

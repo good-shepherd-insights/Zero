@@ -45,7 +45,8 @@ import { MailConnectionError, type SocketFactory } from '../mail-transport/socke
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { HEADER_FIELDS, ImapSyncEngine, defaultSyncOptions } from '../imap/sync';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
-import { CATEGORY_LABELS, type MailCategory } from '../imap/categorize';
+import { type MailCategory } from '../imap/categorize';
+import { messageTags } from '../imap/message-tags';
 import { compileLocalLabelQuery } from '../mail-search-overlay';
 import { sanitizeContext, StandardizedError } from './errors';
 import { CredentialCipher } from '../crypto/credentials';
@@ -72,7 +73,7 @@ export const REAUTH_REQUIRED = 'invalid_grant';
 const IDLE_CLOSE_MS = 20_000;
 
 /** Query terms answered exactly from the local index (labels = folders + flags). */
-const LOCAL_LABEL_TERMS = {
+export const LOCAL_LABEL_TERMS = {
   'is:unread': { label: 'UNREAD', present: true },
   'is:read': { label: 'UNREAD', present: false },
   'is:starred': { label: 'STARRED', present: true },
@@ -506,41 +507,7 @@ export class ImapMailManager implements MailManager {
   }
 
   private messageTags(message: StoredMessage) {
-    const tags = new Set<string>();
-    const keywords = new Map<string, string>();
-    let seen = false;
-    let draft = false;
-    for (const location of message.locations) {
-      const label = this.labelForFolder(location.folder);
-      tags.add(label);
-      if (hasFlag(location.flags, '\\Seen')) seen = true;
-      if (hasFlag(location.flags, '\\Flagged')) tags.add('STARRED');
-      if (hasFlag(location.flags, '$Important')) tags.add('IMPORTANT');
-      if (hasFlag(location.flags, '\\Draft') || label === 'DRAFT') draft = true;
-      for (const flag of location.flags) {
-        if (flag.startsWith('\\')) continue;
-        const registered = this.store.keywordLabel(flag);
-        if (registered) keywords.set(keywordLabelId(registered.keyword), registered.name);
-      }
-    }
-    if (draft) tags.add('DRAFT');
-    // Drafts and sent copies are never "unread", and have no inbox category.
-    const unread = !seen && !draft && !tags.has('SENT');
-    if (unread) tags.add('UNREAD');
-    const category = message.threadCategory ?? message.category;
-    if (category && !draft && !tags.has('SENT')) tags.add(CATEGORY_LABELS[category]);
-    return {
-      unread,
-      draft,
-      tags: [
-        ...[...tags].map((id) => ({
-          id,
-          name: id,
-          type: id.startsWith('F_') ? 'user' : 'system',
-        })),
-        ...[...keywords].map(([id, name]) => ({ id, name, type: 'user' })),
-      ],
-    };
+    return messageTags(this.store, message);
   }
 
   // ---------------------------------------------------------------- sync

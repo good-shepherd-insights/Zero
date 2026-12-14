@@ -1,3 +1,4 @@
+import { env } from '../env';
 import { getActiveConnection, getZeroDB } from '../lib/server-utils';
 import { Ratelimit, type RatelimitConfig } from '@upstash/ratelimit';
 import type { HonoContext, HonoVariables } from '../ctx';
@@ -109,6 +110,8 @@ export const createRateLimiterMiddleware = (config: {
   generatePrefix: (ctx: TrpcContext, input: any) => string;
 }) =>
   t.middleware(async ({ next, ctx, input }) => {
+    // No Redis configured (dev): no rate limiting. Set REDIS_URL before launch.
+    if (!env.REDIS_URL) return next();
     const ratelimiter = new Ratelimit({
       redis: redis(),
       limiter: config.limiter,

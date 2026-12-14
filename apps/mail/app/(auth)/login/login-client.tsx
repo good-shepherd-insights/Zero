@@ -6,6 +6,7 @@ import type { EnvVarInfo } from '@zero/server/auth-providers';
 import { assistantReturnTo } from '@/lib/assistant-return-to';
 import { Google, Microsoft } from '@/components/icons/icons';
 import ErrorMessage from '@/app/(auth)/login/error-message';
+import { EmailPasswordForm } from './email-password-form';
 import { Link, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { signIn } from '@/lib/auth-client';
@@ -34,6 +35,7 @@ export interface Provider {
 interface LoginClientProps {
   providers: Provider[];
   isProd: boolean;
+  emailPassword?: boolean;
 }
 
 const getProviderIcon = (providerId: string, className?: string): ReactNode => {
@@ -70,7 +72,7 @@ const getProviderIcon = (providerId: string, className?: string): ReactNode => {
   }
 };
 
-function LoginClientContent({ providers, isProd }: LoginClientProps) {
+function LoginClientContent({ providers, isProd, emailPassword }: LoginClientProps) {
   const navigate = useNavigate();
   const [expandedProviders, setExpandedProviders] = useState<Record<string, boolean>>({});
   const [error, _] = useQueryState('error');
@@ -286,6 +288,8 @@ function LoginClientContent({ providers, isProd }: LoginClientProps) {
             )}
 
             <ErrorMessage />
+
+            {emailPassword && <EmailPasswordForm />}
 
             {!hasMissingRequiredProviders && (
               <div className="flex w-full flex-col gap-2">

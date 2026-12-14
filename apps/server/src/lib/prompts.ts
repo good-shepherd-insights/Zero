@@ -377,7 +377,7 @@ export const ImapSearchAssistantSystemPrompt = () =>
 export const searchAssistantSystemPrompt = (providerId: string) =>
   providerId === 'microsoft'
     ? OutlookSearchAssistantSystemPrompt()
-    : providerId === 'imap'
+    : providerId === 'imap' || providerId === 'cloudflare'
       ? ImapSearchAssistantSystemPrompt()
       : GmailSearchAssistantSystemPrompt();
 

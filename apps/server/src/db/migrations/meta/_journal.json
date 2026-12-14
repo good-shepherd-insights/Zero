@@ -288,6 +288,13 @@
       "when": 1792099207060,
       "tag": "0039_account_assistants",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797276447348,
+      "tag": "0040_cloudflare_mailboxes",
+      "breakpoints": true
     }
   ]
 }

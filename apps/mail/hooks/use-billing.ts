@@ -62,6 +62,8 @@ const PRO_PLANS = ['pro-example', 'pro_annual', 'team', 'enterprise'] as const;
 
 /** Local dev users are treated as paid: Pro with unlimited features. */
 const IS_LOCAL_DEV = import.meta.env.DEV;
+/** Deployments without a billing backend (Autumn) set VITE_PUBLIC_BILLING_ENABLED=false. */
+const BILLING_ENABLED = import.meta.env.VITE_PUBLIC_BILLING_ENABLED !== 'false';
 
 const UNLIMITED_FEATURE: FeatureState = {
   ...DEFAULT_FEATURES.chatMessages,
@@ -80,11 +82,11 @@ export const useBilling = () => {
   const { attach, track, openBillingPortal } = useAutumn();
 
   useEffect(() => {
-    if (error) signOut();
+    if (error && BILLING_ENABLED) signOut();
   }, [error]);
 
   const { isPro, ...customerFeatures } = useMemo(() => {
-    if (IS_LOCAL_DEV) return { isPro: true, ...LOCAL_DEV_FEATURES };
+    if (IS_LOCAL_DEV || !BILLING_ENABLED) return { isPro: true, ...LOCAL_DEV_FEATURES };
 
     const isPro =
       customer?.products && Array.isArray(customer.products)

@@ -96,6 +96,8 @@ const scheduleCampaign = (userInfo: { address: string; name: string }) =>
   });
 
 const connectionHandlerHook = async (account: Account) => {
+  // A password login is not a mail connection; mailboxes are added after sign-in.
+  if (account.providerId === 'credential') return;
   if (!account.accessToken || !account.refreshToken) {
     console.error('Missing Access/Refresh Tokens', {
       accountId: account.id,
@@ -160,31 +162,39 @@ const connectionHandlerHook = async (account: Account) => {
 };
 
 export const createAuth = () => {
-  const twilioClient = twilio();
-  const dub = new Dub();
+  // Optional integrations: each plugin is on only when its service is configured.
+  const twilioConfigured =
+    !!env.TWILIO_ACCOUNT_SID && !!env.TWILIO_AUTH_TOKEN && !!env.TWILIO_PHONE_NUMBER;
 
   return betterAuth({
     plugins: [
       dubAnalytics({
-        dubClient: dub,
+        dubClient: new Dub(),
       }),
       mcp({
         loginPage: env.VITE_PUBLIC_APP_URL + '/login',
       }),
       jwt(),
       bearer(),
-      phoneNumber({
-        sendOTP: async ({ code, phoneNumber }) => {
-          await twilioClient.messages
-            .send(phoneNumber, `Your verification code is: ${code}, do not share it with anyone.`)
-            .catch((error) => {
-              console.error('Failed to send OTP', error);
-              throw new APIError('INTERNAL_SERVER_ERROR', {
-                message: `Failed to send OTP, ${error.message}`,
-              });
-            });
-        },
-      }),
+      ...(twilioConfigured
+        ? [
+            phoneNumber({
+              sendOTP: async ({ code, phoneNumber }) => {
+                await twilio()
+                  .messages.send(
+                    phoneNumber,
+                    `Your verification code is: ${code}, do not share it with anyone.`,
+                  )
+                  .catch((error) => {
+                    console.error('Failed to send OTP', error);
+                    throw new APIError('INTERNAL_SERVER_ERROR', {
+                      message: `Failed to send OTP, ${error.message}`,
+                    });
+                  });
+              },
+            }),
+          ]
+        : []),
     ],
     user: {
       deleteUser: {
@@ -208,12 +218,13 @@ export const createAuth = () => {
           const db = await getZeroDB(user.id);
           const connections = await db.findManyConnections();
           const context = getContext<HonoContext>();
-          const customer = await context.var.autumn.customers.get(user.id);
-          if (customer.data) {
+          const autumn = context.var.autumn;
+          const customer = autumn ? await autumn.customers.get(user.id) : null;
+          if (customer?.data) {
             try {
               await Promise.all(
                 customer.data.products.map(async (product) =>
-                  context.var.autumn.cancel({
+                  autumn!.cancel({
                     customer_id: user.id,
                     product_id: product.id,
                   }),
@@ -229,7 +240,8 @@ export const createAuth = () => {
               connections.map(async (connection) => {
                 if (!connection.accessToken || !connection.refreshToken) return false;
                 // IMAP credentials are deleted with the connection row; nothing to revoke.
-                if (connection.providerId === 'imap') return true;
+                if (connection.providerId === 'imap' || connection.providerId === 'cloudflare')
+                  return true;
                 const driver = createDriver(connection.providerId, {
                   auth: {
                     accessToken: connection.accessToken,
@@ -269,8 +281,10 @@ export const createAuth = () => {
       },
     },
     emailAndPassword: {
-      enabled: false,
-      requireEmailVerification: true,
+      // Accounts for hosted mailboxes have no Google/Microsoft login to fall back on.
+      enabled: env.EMAIL_PASSWORD_AUTH === 'true',
+      // shortcut: verification mail goes through Resend; without it (dev) addresses are unverified.
+      requireEmailVerification: !!env.RESEND_API_KEY,
       sendResetPassword: async ({ user, url }) => {
         await resend().emails.send({
           from: '0.email <onboarding@0.email>',
@@ -337,11 +351,12 @@ export const createAuth = () => {
 };
 
 const createAuthConfig = () => {
-  const cache = redis();
+  const cache = env.REDIS_URL ? redis() : null;
   const { db } = createDb(env.HYPERDRIVE.connectionString);
   return {
     database: drizzleAdapter(db, { provider: 'pg' }),
-    secondaryStorage: {
+    // Without Redis, sessions live in Postgres only.
+    secondaryStorage: !cache ? undefined : {
       get: async (key: string) => {
         const value = await cache.get(key);
         return typeof value === 'string' ? value : value ? JSON.stringify(value) : null;

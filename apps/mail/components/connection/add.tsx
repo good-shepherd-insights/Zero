@@ -8,10 +8,11 @@ import {
 } from '../ui/dialog';
 import { IMAP_PRESETS, type ImapPreset } from './imap-presets';
 import { useTRPC } from '@/providers/query-provider';
-import { Mail, Plus, UserPlus } from 'lucide-react';
+import { Building2, Mail, Plus, UserPlus } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useBilling } from '@/hooks/use-billing';
 import { emailProviders } from '@/lib/constants';
+import { CloudflareMailboxForm } from './cloudflare-mailbox-form';
 import { ImapConnectionForm } from './imap-form';
 import { authClient } from '@/lib/auth-client';
 import { useLocation } from 'react-router';
@@ -43,8 +44,13 @@ export const AddConnectionDialog = ({
   const { data: imapAvailability } = useQuery(trpc.connections.imap.enabled.queryOptions());
   // Shown unless the server explicitly reports IMAP as disabled (it enforces the flag too).
   const imapEnabled = imapAvailability?.enabled !== false;
+  const { data: mailboxOptions } = useQuery(trpc.connections.cloudflare.options.queryOptions());
+  // OAuth mailboxes (Gmail, Outlook) show only when their login provider is configured.
+  const oauthProviders = emailProviders.filter((provider) =>
+    mailboxOptions?.oauthProviders.includes(provider.providerId),
+  );
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<'providers' | 'imap'>('providers');
+  const [mode, setMode] = useState<'providers' | 'imap' | 'cloudflare'>('providers');
   const [preset, setPreset] = useState<ImapPreset | undefined>();
   const presetIcons: Record<string, typeof ICloud> = { icloud: ICloud };
   const openImap = (selected?: ImapPreset) => {
@@ -122,7 +128,12 @@ export const AddConnectionDialog = ({
             </Button>
           </div>
         )}
-        {mode === 'imap' ? (
+        {mode === 'cloudflare' ? (
+          <CloudflareMailboxForm
+            onBack={() => setMode('providers')}
+            onDone={() => handleOpenChange(false)}
+          />
+        ) : mode === 'imap' ? (
           <ImapConnectionForm
             key={preset?.id ?? 'custom'}
             preset={preset}
@@ -139,7 +150,24 @@ export const AddConnectionDialog = ({
             animate={{ opacity: 1 }}
             transition={{ duration: 0.3 }}
           >
-            {emailProviders.map((provider, index) => {
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3 }}
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
+            >
+              <Button
+                disabled={!canCreateConnection}
+                variant="outline"
+                className="h-24 w-full flex-col items-center justify-center gap-2"
+                onClick={() => setMode('cloudflare')}
+              >
+                <Building2 className="size-6!" />
+                <span className="text-xs">Business email</span>
+              </Button>
+            </motion.div>
+            {oauthProviders.map((provider, index) => {
               const Icon = provider.icon;
               return (
                 <motion.div
@@ -175,7 +203,7 @@ export const AddConnectionDialog = ({
                     key={item.id}
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: (emailProviders.length + index) * 0.1, duration: 0.3 }}
+                    transition={{ delay: (oauthProviders.length + index) * 0.1, duration: 0.3 }}
                     whileHover={{ scale: 1.03 }}
                     whileTap={{ scale: 0.97 }}
                   >
@@ -195,7 +223,7 @@ export const AddConnectionDialog = ({
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{
-                delay: (emailProviders.length + (imapEnabled ? IMAP_PRESETS.length : 0)) * 0.1,
+                delay: (oauthProviders.length + (imapEnabled ? IMAP_PRESETS.length : 0)) * 0.1,
                 duration: 0.3,
               }}
               whileHover={{ scale: 1.03 }}

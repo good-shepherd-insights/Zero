@@ -3,6 +3,7 @@ import { getActiveConnection, getZeroDB } from '../../lib/server-utils';
 import { clearMailboxChatData } from '../../lib/chat-attachments';
 import { isConnectionActive } from '../../lib/connection-status';
 import { Ratelimit } from '@upstash/ratelimit';
+import { cloudflareMailRouter } from './cloudflare-mail';
 import { imapConnectionsRouter } from './imap';
 
 import { TRPCError } from '@trpc/server';
@@ -10,6 +11,7 @@ import { z } from 'zod';
 
 export const connectionsRouter = router({
   imap: imapConnectionsRouter,
+  cloudflare: cloudflareMailRouter,
   list: privateProcedure
     .use(
       createRateLimiterMiddleware({

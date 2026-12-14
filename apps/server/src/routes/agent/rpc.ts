@@ -235,6 +235,10 @@ export class DriverRpcDO extends RpcTarget {
     return this.mainDo.syncProgress();
   }
 
+  async deliverMail(raw: Uint8Array) {
+    return this.mainDo.deliverMail(this.connectionId, raw);
+  }
+
   async retryMailboxSync() {
     return this.mainDo.retryMailboxSync();
   }

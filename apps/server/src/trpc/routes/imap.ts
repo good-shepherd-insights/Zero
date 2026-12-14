@@ -144,11 +144,11 @@ export const imapConnectionsRouter = router({
 
       if (!existing) {
         try {
-          const check = await ctx.autumn.check({
+          const check = await ctx.autumn?.check({
             customer_id: sessionUser.id,
             feature_id: 'connections',
           });
-          if (check.data && check.data.allowed === false)
+          if (check?.data && check.data.allowed === false)
             throw new TRPCError({ code: 'FORBIDDEN', message: 'Connection limit reached' });
         } catch (error) {
           if (error instanceof TRPCError) throw error;

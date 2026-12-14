@@ -100,6 +100,18 @@ export type ZeroEnv = {
    * only while the user is active, on servers that advertise the IDLE capability.
    */
   IMAP_IDLE_ENABLED?: string;
+  /** Cloudflare Email Sending binding (shared account) for hosted mailboxes. */
+  SEND_EMAIL?: SendEmail;
+  /** Comma-separated operator-provisioned domains anyone can take a hosted address on. */
+  CLOUDFLARE_MAIL_SHARED_DOMAINS?: string;
+  /** Zone Read + Email Routing Rules Write token, to route new shared-domain addresses. */
+  CLOUDFLARE_MAIL_ROUTING_TOKEN?: string;
+  /** Name of the worker that receives inbound mail (this worker). */
+  CLOUDFLARE_MAIL_WORKER?: string;
+  /** Recipients a hosted mailbox may send to per UTC day (default 100). */
+  CLOUDFLARE_MAIL_DAILY_SEND_LIMIT?: string;
+  /** `'true'` enables email + password sign-in (needed for hosted-only accounts). */
+  EMAIL_PASSWORD_AUTH?: string;
   THREADS_BUCKET: R2Bucket;
   thread_queue: Queue;
   VECTORIZE: VectorizeIndex;

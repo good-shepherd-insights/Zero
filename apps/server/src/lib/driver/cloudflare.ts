@@ -1,0 +1,874 @@
+/**
+ * MailManager for mailboxes hosted by us on Cloudflare (`providerId = 'cloudflare'`).
+ *
+ * There is no remote mail server. The mailbox behaves like a minimal IMAP server toward the
+ * same ImapIndexStore the IMAP driver uses (DO SQLite): fixed system folders, UIDs from each
+ * folder's `uidNext`, flags for read/star/important and keywords for labels. Raw messages
+ * live in R2 for good (not a cache).
+ *
+ * - Inbound: the Email Routing handler stores nothing itself; it hands the raw message to the
+ *   mailbox's ZeroDriver DO, which calls `deliver()`. Push only: no polling, no history.
+ * - Outbound: `MailTransport` (Cloudflare Email Sending by default), behind a per-mailbox
+ *   daily cap; delivery problems are reported through `onDeliveryProblem`.
+ */
+import type { IGetThreadResponse, MailManager, ManagerConfig, ParsedDraft } from './types';
+import { ImapIndexStore, headersFromBlock, stableId, type StoredMessage } from '../imap/imap-store';
+import { isKeywordLabel, keywordForName, keywordFromLabelId, keywordLabelId } from '../imap/keywords';
+import {
+  attachmentPayload,
+  listedAttachments,
+  parseRawMessage,
+  toParsedMessage,
+} from '../imap/message';
+import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
+import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
+import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
+import { compileLocalLabelQuery } from '../mail-search-overlay';
+import { sanitizeContext, StandardizedError } from './errors';
+import { messageTags } from '../imap/message-tags';
+import type { MailCategory } from '../imap/categorize';
+import type { CreateDraftData } from '../schemas';
+import { LOCAL_LABEL_TERMS } from './imap';
+
+export interface BlobStore {
+  get(key: string): Promise<Uint8Array | null>;
+  put(key: string, value: Uint8Array): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
+/** Sends one built RFC 5322 message. Pluggable so paid tenants can use their own account. */
+export interface MailTransport {
+  /** Returns the Message-IDs the provider gave the delivered message (it may replace ours). */
+  send(input: { from: string; recipients: string[]; raw: string }): Promise<{ messageIds: string[] }>;
+}
+
+/** Error from a transport carrying a provider code, e.g. `E_RECIPIENT_SUPPRESSED`. */
+export class MailSendError extends Error {
+  constructor(
+    message: string,
+    public code: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The tenant record of a hosted mailbox (see mail0_cloudflare_mailbox). */
+export interface CloudflareMailboxSettings {
+  connectionId: string;
+  address: string;
+  displayName?: string | null;
+  status: 'active' | 'suspended';
+  /** Recipients this mailbox may send to per UTC day. */
+  dailySendLimit: number;
+  /** A send failed for a reason that counts against the sender (bounce, complaint, ...). */
+  onDeliveryProblem?: (code: string) => Promise<void>;
+}
+
+export interface CloudflareDriverDeps {
+  blobs: BlobStore;
+  transport: MailTransport;
+}
+
+/** Codes that say something about the sender's behaviour rather than our infrastructure. */
+export const SENDER_PROBLEM_CODES = new Set([
+  'E_RECIPIENT_SUPPRESSED',
+  'E_DELIVERY_FAILED',
+  'E_RECIPIENT_NOT_ALLOWED',
+]);
+
+const FOLDERS: Record<SystemFolderLabel, string> = {
+  INBOX: 'INBOX',
+  SENT: 'Sent',
+  DRAFT: 'Drafts',
+  SPAM: 'Spam',
+  TRASH: 'Trash',
+  ARCHIVE: 'Archive',
+};
+const UID_VALIDITY = 1;
+const encoder = new TextEncoder();
+const crlf = (raw: string) => raw.replace(/\r?\n/g, '\r\n');
+const hasFlag = (flags: string[], flag: string) =>
+  flags.some((value) => value.toLowerCase() === flag.toLowerCase());
+
+/** The header block of a raw message (everything before the first blank line). */
+const headerBlock = (raw: Uint8Array) => {
+  const text = new TextDecoder('latin1').decode(raw.subarray(0, Math.min(raw.length, 256 * 1024)));
+  const end = text.search(/\r?\n\r?\n/);
+  return end === -1 ? text : text.slice(0, end);
+};
+
+const defaultDeps = async (): Promise<CloudflareDriverDeps> => {
+  const [{ env }, { cloudflareEmailTransport }] = await Promise.all([
+    import('../../env'),
+    import('../cloudflare-mail/transport'),
+  ]);
+  return {
+    blobs: {
+      get: async (key) => {
+        const object = await env.THREADS_BUCKET.get(key);
+        return object ? new Uint8Array(await object.arrayBuffer()) : null;
+      },
+      put: async (key, value) => {
+        await env.THREADS_BUCKET.put(key, value);
+      },
+      delete: async (key) => {
+        await env.THREADS_BUCKET.delete(key);
+      },
+    },
+    transport: cloudflareEmailTransport(env),
+  };
+};
+
+export class CloudflareMailManager implements MailManager {
+  /** Mail arrives by push (`deliver`); the mailbox never needs a polling alarm. */
+  readonly pushOnly = true;
+  private store: ImapIndexStore;
+  private depsPromise: Promise<CloudflareDriverDeps>;
+
+  constructor(
+    public config: ManagerConfig,
+    deps?: CloudflareDriverDeps,
+  ) {
+    if (!config.cloudflare) throw new Error('Hosted mailbox settings are required');
+    if (!config.storage) throw new Error('Hosted mailbox driver requires mailbox storage');
+    this.store = new ImapIndexStore(config.storage);
+    this.store.initialize();
+    config.storage.exec(
+      'CREATE TABLE IF NOT EXISTS cloudflare_send_count (day TEXT PRIMARY KEY, sent INTEGER NOT NULL)',
+    );
+    for (const label of SYSTEM_FOLDER_LABELS)
+      if (!this.store.folder(FOLDERS[label])) {
+        this.store.upsertFolder({
+          path: FOLDERS[label],
+          labelId: label,
+          system: label,
+          delimiter: '/',
+          skip: false,
+        });
+        this.store.updateFolderState(FOLDERS[label], { uidValidity: UID_VALIDITY, uidNext: 1 });
+      }
+    this.depsPromise = deps ? Promise.resolve(deps) : defaultDeps();
+  }
+
+  private get settings() {
+    return this.config.cloudflare!;
+  }
+
+  private get email() {
+    return this.settings.address;
+  }
+
+  private async withErrorHandler<T>(
+    operation: string,
+    fn: () => Promise<T>,
+    context?: Record<string, unknown>,
+  ): Promise<T> {
+    try {
+      return await fn();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[ERROR] [Cloudflare Driver] Operation: ${operation}`, {
+        error: message,
+        context: sanitizeContext(context),
+      });
+      throw new StandardizedError(
+        Object.assign(error instanceof Error ? error : new Error(message), {
+          code: error instanceof MailSendError ? error.code : 'CLOUDFLARE_MAIL_ERROR',
+        }) as Error & { code: string },
+        operation,
+        context,
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------- storage
+
+  private rawKey(key: string) {
+    return `cloudflare-mail/${this.settings.connectionId}/${key}.eml`;
+  }
+
+  private folderFor(label: string) {
+    const upper = label.toUpperCase();
+    return (SYSTEM_FOLDER_LABELS as string[]).includes(upper)
+      ? FOLDERS[upper as SystemFolderLabel]
+      : undefined;
+  }
+
+  private nextUid(folder: string) {
+    const uid = Math.max(1, this.store.folder(folder)?.uidNext ?? 1);
+    this.store.updateFolderState(folder, { uidNext: uid + 1 });
+    return uid;
+  }
+
+  /** Indexes a raw message into a folder and stores its bytes. Returns its key and thread. */
+  private async file(raw: Uint8Array, folder: string, flags: string[], internalDate?: number) {
+    const headers = headersFromBlock(headerBlock(raw));
+    // Without a Message-ID, key on the content so a redelivery is still recognized.
+    if (!headers.messageId) {
+      const digest = await crypto.subtle.digest('SHA-256', raw);
+      headers.messageId = `${[...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')}@cloudflare-mail.invalid`;
+    }
+    const key = stableId('m', headers.messageId);
+    const existing = this.store.message(key);
+    if (existing?.locations.some((location) => location.folder === folder))
+      return { key, threadId: existing.threadId, created: false, category: existing.category };
+    const deps = await this.depsPromise;
+    // Bytes first: an index row must never point at a missing message.
+    await deps.blobs.put(this.rawKey(key), raw);
+    const result = this.store.upsertMessage({
+      folder,
+      uidValidity: UID_VALIDITY,
+      uid: this.nextUid(folder),
+      flags,
+      size: raw.length,
+      internalDate: internalDate ?? Date.now(),
+      headers,
+    });
+    return result;
+  }
+
+  /**
+   * Inbound delivery (from Email Routing). Idempotent: Cloudflare may redeliver.
+   * Queues the thread for the AI workflow like IMAP live sync does.
+   */
+  deliver(raw: Uint8Array) {
+    return this.withErrorHandler('deliver', async () => {
+      const result = await this.file(raw, FOLDERS.INBOX, []);
+      if (result.created && result.category !== 'promotions')
+        this.store.recordNewMail(result.threadId);
+      return { threadId: result.threadId, created: result.created };
+    });
+  }
+
+  private async rawMessages(messages: StoredMessage[]) {
+    const deps = await this.depsPromise;
+    const out = new Map<string, Uint8Array>();
+    await Promise.all(
+      messages.map(async (message) => {
+        const raw = await deps.blobs.get(this.rawKey(message.key));
+        if (raw) out.set(message.key, raw);
+      }),
+    );
+    return out;
+  }
+
+  private async removeLocations(folder: string, uids: number[]) {
+    const keys = uids.map((uid) => this.store.keyAt(folder, uid)).filter((key) => !!key);
+    this.store.removeLocations(folder, uids);
+    const deps = await this.depsPromise;
+    // A message stays stored while any folder still holds it.
+    await Promise.all(
+      keys
+        .filter((key) => !this.store.message(key!))
+        .map((key) => deps.blobs.delete(this.rawKey(key!)).catch(() => {})),
+    );
+  }
+
+  private move(locations: { folder: string; uid: number }[], destination: string) {
+    for (const location of locations) {
+      if (location.folder === destination) continue;
+      this.store.relocate(location, { folder: destination, uid: this.nextUid(destination) });
+    }
+  }
+
+  private setFlag(locations: { folder: string; uid: number; flags: string[] }[], flag: string, add: boolean) {
+    for (const location of locations) {
+      if (hasFlag(location.flags, flag) === add) continue;
+      const flags = add
+        ? [...location.flags, flag]
+        : location.flags.filter((value) => value.toLowerCase() !== flag.toLowerCase());
+      this.store.updateFlags(location.folder, location.uid, flags);
+    }
+  }
+
+  private threadLocations(threadIds: string[]) {
+    return threadIds.flatMap((id) =>
+      this.store.threadMessages(id).flatMap((message) => message.locations),
+    );
+  }
+
+  // ---------------------------------------------------------------- index plumbing (DO)
+
+  async syncMailbox() {
+    return { complete: true, fetched: 0 };
+  }
+
+  pendingThreadChanges(limit: number) {
+    return this.store.dirtyThreads(limit);
+  }
+
+  acknowledgeThreadChanges(threadIds: string[]) {
+    this.store.clearDirty(threadIds);
+  }
+
+  takeNewMailThreads() {
+    return this.store.takeNewMail();
+  }
+
+  async setThreadCategory(threadId: string, category: MailCategory, source: 'ai' | 'user') {
+    return this.store.setThreadCategory(threadId, category, source);
+  }
+
+  // ---------------------------------------------------------------- reading
+
+  get(threadId: string) {
+    return this.withErrorHandler(
+      'get',
+      async (): Promise<IGetThreadResponse> => {
+        const stored = this.store.threadMessages(threadId);
+        const raws = await this.rawMessages(stored);
+        const labels = new Map<string, string>();
+        const messages = [];
+        for (const message of stored) {
+          const raw = raws.get(message.key);
+          if (!raw) continue;
+          const { tags, unread, draft } = messageTags(this.store, message);
+          for (const tag of tags) labels.set(tag.id, tag.name);
+          messages.push(
+            toParsedMessage(await parseRawMessage(raw), {
+              id: message.key,
+              threadId,
+              tags,
+              unread,
+              isDraft: draft,
+              internalDate: message.date,
+            }),
+          );
+        }
+        return {
+          messages,
+          latest: messages.findLast((message) => !message.isDraft),
+          hasUnread: messages.some((message) => message.unread),
+          totalReplies: messages.filter((message) => !message.isDraft).length,
+          labels: [...labels].map(([id, name]) => ({ id, name })),
+        };
+      },
+      { threadId },
+    );
+  }
+
+  list(params: {
+    folder: string;
+    query?: string;
+    maxResults?: number;
+    labelIds?: string[];
+    pageToken?: string | number;
+  }) {
+    const { folder, query = '', maxResults = 50, labelIds = [], pageToken } = params;
+    return this.withErrorHandler(
+      'list',
+      async () => {
+        const offset = Number(pageToken) || 0;
+        const page = (ids: string[]) => ({
+          threads: ids.slice(0, maxResults).map((id) => ({ id, historyId: null })),
+          nextPageToken: ids.length > maxResults ? String(offset + maxResults) : null,
+        });
+        const local = query.trim() ? compileLocalLabelQuery(query, LOCAL_LABEL_TERMS) : undefined;
+        if (local || labelIds.some(isKeywordLabel))
+          return this.listLocal(local ?? (() => true), labelIds, maxResults, offset);
+        // Free text: subject/sender match over the whole mailbox. Operators are ignored.
+        const text = query
+          .split(/\s+/)
+          .filter((word) => word && !word.includes(':'))
+          .join(' ');
+        if (text) return page(this.store.searchThreads(text, maxResults + 1, offset));
+        const path =
+          this.folderFor(labelIds[0] ?? '') ??
+          this.folderFor({ bin: 'TRASH', draft: 'DRAFT', drafts: 'DRAFT' }[folder] ?? folder);
+        if (!path) return { threads: [], nextPageToken: null };
+        const rows = this.store.threadsInFolder(path, offset + maxResults + 1);
+        return page(rows.slice(offset).map((row) => row.threadId));
+      },
+      { folder, maxResults, pageToken },
+    );
+  }
+
+  private listLocal(
+    matches: (labels: Set<string>) => boolean,
+    labelIds: string[],
+    maxResults: number,
+    offset: number,
+  ) {
+    const threads: { id: string; historyId: null }[] = [];
+    let scanned = offset;
+    for (;;) {
+      const ids = this.store.threadsByDate(200, scanned);
+      for (const id of ids) {
+        scanned++;
+        const hit = this.store.threadMessages(id).some((message) => {
+          const labels = new Set(messageTags(this.store, message).tags.map((tag) => tag.id));
+          return labelIds.every((label) => labels.has(label)) && matches(labels);
+        });
+        if (hit) threads.push({ id, historyId: null });
+        if (threads.length === maxResults) break;
+      }
+      if (threads.length === maxResults || ids.length < 200) {
+        const more =
+          threads.length === maxResults && this.store.threadsByDate(1, scanned).length > 0;
+        return { threads, nextPageToken: more ? String(scanned) : null };
+      }
+    }
+  }
+
+  async count() {
+    const names: Record<string, string> = {
+      INBOX: 'inbox',
+      SENT: 'sent',
+      DRAFT: 'drafts',
+      SPAM: 'spam',
+      TRASH: 'trash',
+      ARCHIVE: 'archive',
+    };
+    const counts = new Map(this.store.folderCounts().map((row) => [row.folder, row]));
+    return SYSTEM_FOLDER_LABELS.map((label) => {
+      const row = counts.get(FOLDERS[label]);
+      const totals = label === 'SENT' || label === 'DRAFT' || label === 'ARCHIVE';
+      return {
+        labelId: label,
+        label: names[label],
+        count: (totals ? row?.total : row?.unseen) ?? 0,
+      };
+    });
+  }
+
+  getMessageAttachments(messageId: string, options?: { fresh?: boolean; includeInline?: boolean }) {
+    return this.withErrorHandler(
+      'getMessageAttachments',
+      async () => {
+        const message = this.store.message(messageId);
+        const raw = message && (await this.rawMessages([message])).get(message.key);
+        if (!raw) return [];
+        const email = await parseRawMessage(raw);
+        return (
+          options?.includeInline
+            ? email.attachments.map((attachment, index) => ({ attachment, index }))
+            : listedAttachments(email)
+        )
+          .map(({ index }) => attachmentPayload(email, String(index)))
+          .filter((attachment): attachment is NonNullable<typeof attachment> => !!attachment);
+      },
+      { messageId },
+    );
+  }
+
+  getAttachment(messageId: string, attachmentId: string) {
+    return this.withErrorHandler(
+      'getAttachment',
+      async () => {
+        const message = this.store.message(messageId);
+        const raw = message && (await this.rawMessages([message])).get(message.key);
+        if (!raw) return undefined;
+        return attachmentPayload(await parseRawMessage(raw), attachmentId)?.body;
+      },
+      { messageId, attachmentId },
+    );
+  }
+
+  // ---------------------------------------------------------------- sending
+
+  /** Reserves `recipients` sends from today's cap; false when the cap would be exceeded. */
+  private reserveSends(recipients: number) {
+    const day = new Date().toISOString().slice(0, 10);
+    const storage = this.config.storage!;
+    const sent = Number(
+      [...storage.exec('SELECT sent FROM cloudflare_send_count WHERE day = ?', day)][0]?.sent ?? 0,
+    );
+    if (sent + recipients > this.settings.dailySendLimit) return false;
+    storage.exec(
+      `INSERT INTO cloudflare_send_count (day, sent) VALUES (?, ?)
+       ON CONFLICT(day) DO UPDATE SET sent = sent + excluded.sent`,
+      day,
+      recipients,
+    );
+    storage.exec('DELETE FROM cloudflare_send_count WHERE day < ?', day);
+    return true;
+  }
+
+  private threadingHeaders(data: IOutgoingMessage) {
+    const headers = { ...data.headers };
+    const has = (name: string) => Object.keys(headers).some((key) => key.toLowerCase() === name);
+    if (data.threadId && !data.isForward && !has('in-reply-to')) {
+      const ids = this.store
+        .threadMessages(data.threadId)
+        .map((message) => message.messageId)
+        .filter((id): id is string => !!id);
+      const last = ids.at(-1);
+      if (last) {
+        headers['In-Reply-To'] = `<${last}>`;
+        if (!has('references')) headers['References'] = ids.map((id) => `<${id}>`).join(' ');
+      }
+    }
+    return headers;
+  }
+
+  private messageIdFor() {
+    return `<${crypto.randomUUID()}@${this.email.split('@')[1]}>`;
+  }
+
+  private async sendRaw(data: IOutgoingMessage) {
+    if (this.settings.status !== 'active')
+      throw new MailSendError('Sending is suspended for this mailbox', 'E_MAILBOX_SUSPENDED');
+    // Hosted mailboxes send only as themselves.
+    const from = this.settings.displayName
+      ? `"${this.settings.displayName.replace(/"/g, '')}" <${this.email}>`
+      : this.email;
+    const { raw, recipients } = await buildOutgoingMime(
+      { ...data, fromEmail: from, headers: this.threadingHeaders(data) },
+      { defaultFrom: from, messageId: this.messageIdFor() },
+    );
+    if (!recipients.length) throw new MailSendError('No recipients', 'E_VALIDATION_ERROR');
+    if (!this.reserveSends(recipients.length))
+      throw new MailSendError('Daily sending limit reached', 'E_DAILY_LIMIT_EXCEEDED');
+    const deps = await this.depsPromise;
+    let delivered: string[];
+    try {
+      ({ messageIds: delivered } = await deps.transport.send({
+        from: addressOf(this.email),
+        recipients,
+        raw: crlf(raw),
+      }));
+    } catch (error) {
+      if (error instanceof MailSendError && SENDER_PROBLEM_CODES.has(error.code))
+        await this.settings.onDeliveryProblem?.(error.code).catch((reason) =>
+          console.warn('[Cloudflare Driver] failed to record delivery problem', String(reason)),
+        );
+      throw error;
+    }
+    // Recipients see the provider's Message-ID; file our copy under it so replies thread.
+    const ids = delivered.map((id) => `<${id.replace(/^<|>$/g, '')}>`);
+    const split = raw.search(/\r?\n\r?\n/);
+    const filed = ids[0]
+      ? raw.slice(0, split).replace(/^Message-ID:.*$/im, `Message-ID: ${ids[0]}`) + raw.slice(split)
+      : raw;
+    // Delivered; failing to file the Sent copy must not report a send failure.
+    return this.file(encoder.encode(crlf(filed)), FOLDERS.SENT, ['\\Seen']).then(
+      ({ key, threadId }) => {
+        // Other recipients got other ids: record them as aliases of this message.
+        this.store.addReferences(key, ids.slice(1).map((id) => id.slice(1, -1)));
+        return { id: key, threadId };
+      },
+      (error) => {
+        console.warn('[Cloudflare Driver] Failed to save sent copy', String(error));
+        return { id: null, threadId: data.threadId ?? null };
+      },
+    );
+  }
+
+  create(data: IOutgoingMessage) {
+    return this.withErrorHandler('create', () => this.sendRaw(data), { data });
+  }
+
+  sendDraft(id: string, data: IOutgoingMessage) {
+    return this.withErrorHandler(
+      'sendDraft',
+      async () => {
+        await this.sendRaw(data);
+        await this.deleteDraftLocations(id);
+      },
+      { id, data },
+    );
+  }
+
+  // ---------------------------------------------------------------- drafts
+
+  private draftLocations(id: string) {
+    return (this.store.message(id)?.locations ?? []).filter(
+      (location) => location.folder === FOLDERS.DRAFT,
+    );
+  }
+
+  private deleteDraftLocations(id: string) {
+    return this.removeLocations(
+      FOLDERS.DRAFT,
+      this.draftLocations(id).map((location) => location.uid),
+    );
+  }
+
+  createDraft(data: CreateDraftData) {
+    return this.withErrorHandler(
+      'createDraft',
+      async () => {
+        const existing = data.id ? this.store.message(data.id) : null;
+        const messageId = existing?.messageId ? `<${existing.messageId}>` : this.messageIdFor();
+        const raw = encoder.encode(
+          crlf(await buildDraftMime(data, { from: this.email, messageId })),
+        );
+        const key = stableId('m', messageId.slice(1, -1));
+        // Same Message-ID, same key: replace the old location, then overwrite the bytes.
+        const old = this.draftLocations(key).map((location) => location.uid);
+        if (old.length) this.store.removeLocations(FOLDERS.DRAFT, old);
+        await this.file(raw, FOLDERS.DRAFT, ['\\Draft', '\\Seen']);
+        return { id: key, success: true };
+      },
+      { draftId: data.id },
+    );
+  }
+
+  getDraft(id: string, options?: { includeInline?: boolean }) {
+    return this.withErrorHandler(
+      'getDraft',
+      async (): Promise<ParsedDraft> => {
+        const message = this.store.message(id);
+        const raw =
+          message && this.draftLocations(id).length
+            ? (await this.rawMessages([message])).get(message.key)
+            : undefined;
+        if (!message || !raw) throw new Error('Draft not found');
+        const email = await parseRawMessage(raw);
+        const parsed = toParsedMessage(email, {
+          id,
+          threadId: message.threadId,
+          tags: [],
+          unread: false,
+          isDraft: true,
+        });
+        const emails = (list: { email: string }[] | null) =>
+          (list ?? []).map((address) => address.email).filter(Boolean);
+        return {
+          id,
+          fromEmail: parsed.sender.email,
+          threadId: message.threadId,
+          inReplyTo: parsed.inReplyTo,
+          references: parsed.references,
+          to: emails(parsed.to),
+          cc: emails(parsed.cc),
+          bcc: emails(parsed.bcc),
+          subject: email.subject ?? '',
+          content: parsed.decodedBody ?? '',
+          rawMessage: { internalDate: String(message.date) },
+          attachments: (options?.includeInline
+            ? email.attachments.map((attachment, index) => ({ attachment, index }))
+            : listedAttachments(email)
+          )
+            .map(({ index }) => attachmentPayload(email, String(index)))
+            .filter((attachment): attachment is NonNullable<typeof attachment> => !!attachment),
+        };
+      },
+      { id },
+    );
+  }
+
+  listDrafts(params: { q?: string; maxResults?: number; pageToken?: string }) {
+    const { maxResults = 20, pageToken } = params;
+    return this.withErrorHandler(
+      'listDrafts',
+      async () => {
+        const offset = Number(pageToken) || 0;
+        const rows = this.store.threadsInFolder(FOLDERS.DRAFT, offset + maxResults + 1);
+        const messages = rows
+          .slice(offset, offset + maxResults)
+          .flatMap((row) =>
+            this.store
+              .threadMessages(row.threadId)
+              .filter((message) => message.locations.some((l) => l.folder === FOLDERS.DRAFT)),
+          );
+        const raws = await this.rawMessages(messages);
+        const threads = [];
+        for (const message of messages) {
+          const raw = raws.get(message.key);
+          if (!raw) continue;
+          const parsed = toParsedMessage(await parseRawMessage(raw), {
+            id: message.key,
+            threadId: message.threadId,
+            ...messageTags(this.store, message),
+            isDraft: true,
+          });
+          threads.push({
+            id: message.key,
+            historyId: message.threadId,
+            $raw: { ...parsed, decodedBody: undefined, attachments: undefined },
+          });
+        }
+        return {
+          threads,
+          nextPageToken: rows.length > offset + maxResults ? String(offset + maxResults) : null,
+        };
+      },
+      { maxResults, pageToken },
+    );
+  }
+
+  async listThreadDrafts(threadId: string) {
+    return this.store
+      .threadMessages(threadId)
+      .filter((message) => message.locations.some((l) => l.folder === FOLDERS.DRAFT))
+      .map((message) => ({ draftId: message.key, messageId: message.key }));
+  }
+
+  deleteDraft(id: string) {
+    return this.withErrorHandler('deleteDraft', () => this.deleteDraftLocations(id), { id });
+  }
+
+  // ---------------------------------------------------------------- mutations
+
+  private applyKeywords(threadIds: string[], addLabels: string[], removeLabels: string[]) {
+    for (const [labels, add] of [
+      [addLabels, true],
+      [removeLabels, false],
+    ] as const)
+      for (const label of labels) {
+        const keyword = keywordFromLabelId(label);
+        if (!keyword) continue;
+        const targets = this.threadLocations(threadIds).filter(
+          (location) => location.folder !== FOLDERS.DRAFT,
+        );
+        this.setFlag(targets, keyword, add);
+      }
+  }
+
+  async applyTagLabels(threadIds: string[], addLabels: string[], removeLabels: string[]) {
+    this.applyKeywords(threadIds, addLabels, removeLabels);
+    return { unsupported: addLabels.filter((label) => !isKeywordLabel(label)) };
+  }
+
+  modifyLabels(threadIds: string[], options: { addLabels: string[]; removeLabels: string[] }) {
+    return this.withErrorHandler(
+      'modifyLabels',
+      async () => {
+        const { addLabels, removeLabels } = options;
+        const flagOps: [string, string][] = [
+          ['UNREAD', '\\Seen'],
+          ['STARRED', '\\Flagged'],
+          ['IMPORTANT', '$Important'],
+        ];
+        for (const [label, flag] of flagOps) {
+          const add = addLabels.includes(label);
+          if (!add && !removeLabels.includes(label)) continue;
+          // UNREAD is the inverse of \Seen.
+          this.setFlag(this.threadLocations(threadIds), flag, label === 'UNREAD' ? !add : add);
+        }
+        this.applyKeywords(threadIds, addLabels, removeLabels);
+
+        const folderLabels = ['INBOX', 'SPAM', 'TRASH', 'ARCHIVE'];
+        const addFolder = addLabels.map((l) => l.toUpperCase()).find((l) => folderLabels.includes(l));
+        const removed = new Set(
+          removeLabels.map((l) => l.toUpperCase()).filter((l) => folderLabels.includes(l)),
+        );
+        if (!addFolder && !removed.size) return;
+        const current = this.threadLocations(threadIds);
+        const labelOf = (folder: string) => this.store.folder(folder)?.labelId ?? folder;
+        let destination: string;
+        let sources: typeof current;
+        if (addFolder) {
+          destination = this.folderFor(addFolder)!;
+          if (removed.size) sources = current.filter((l) => removed.has(labelOf(l.folder)));
+          else if (addFolder === 'TRASH' || addFolder === 'SPAM')
+            // Trashing/reporting a conversation takes all of it, except drafts.
+            sources = current.filter((l) => !['DRAFT', addFolder].includes(labelOf(l.folder)));
+          else sources = current.filter((l) => labelOf(l.folder) === 'INBOX');
+        } else {
+          // Archive = leave INBOX; un-spam / restore = back to INBOX.
+          destination = this.folderFor(removed.has('SPAM') || removed.has('TRASH') ? 'INBOX' : 'ARCHIVE')!;
+          sources = current.filter((l) => removed.has(labelOf(l.folder)));
+        }
+        this.move(sources, destination);
+      },
+      { threadIds, options },
+    );
+  }
+
+  markAsRead(threadIds: string[]) {
+    return this.modifyLabels(threadIds, { addLabels: [], removeLabels: ['UNREAD'] });
+  }
+
+  markAsUnread(threadIds: string[]) {
+    return this.modifyLabels(threadIds, { addLabels: ['UNREAD'], removeLabels: [] });
+  }
+
+  normalizeIds(ids: string[]) {
+    return { threadIds: ids.map((id) => (id.startsWith('thread:') ? id.substring(7) : id)) };
+  }
+
+  /** Permanently deletes a thread (or a single message, by key). */
+  delete(id: string) {
+    return this.withErrorHandler(
+      'delete',
+      async () => {
+        const messages = this.store.threadMessages(id);
+        const targets = messages.length ? messages : [this.store.message(id)].filter((m) => !!m);
+        const byFolder = new Map<string, number[]>();
+        for (const location of targets.flatMap((message) => message!.locations))
+          byFolder.set(location.folder, [...(byFolder.get(location.folder) ?? []), location.uid]);
+        for (const [folder, uids] of byFolder) await this.removeLocations(folder, uids);
+      },
+      { id },
+    );
+  }
+
+  deleteAllSpam() {
+    return this.withErrorHandler('deleteAllSpam', async (): Promise<DeleteAllSpamResponse> => {
+      const uids = this.store.knownUids(FOLDERS.SPAM);
+      await this.removeLocations(FOLDERS.SPAM, uids);
+      return { success: true, message: `Deleted ${uids.length} spam messages`, count: uids.length };
+    });
+  }
+
+  // ---------------------------------------------------------------- labels (tags)
+
+  async getUserLabels(): Promise<Label[]> {
+    return this.store.keywordLabels().map((label) => ({
+      id: keywordLabelId(label.keyword),
+      name: label.name,
+      type: 'user',
+    }));
+  }
+
+  async getLabel(id: string): Promise<Label> {
+    const keyword = keywordFromLabelId(id);
+    const tag = keyword ? this.store.keywordLabel(keyword) : undefined;
+    if (tag) return { id, name: tag.name, type: 'user' };
+    if (this.folderFor(id)) return { id: id.toUpperCase(), name: id.toUpperCase(), type: 'system' };
+    throw new Error(`Label ${id} not found`);
+  }
+
+  /** Every user label is a tag: hosted mailboxes have no user folders. */
+  async createLabel(label: { name: string }) {
+    if (this.store.keywordByName(label.name)) return;
+    const keyword = keywordForName(label.name, (candidate) => !!this.store.keywordLabel(candidate));
+    this.store.registerKeyword(keyword, label.name, 'app');
+  }
+
+  async updateLabel(id: string, label: { name: string }) {
+    const keyword = keywordFromLabelId(id);
+    if (!keyword || !this.store.keywordLabel(keyword)) throw new Error(`Label ${id} not found`);
+    this.store.renameKeyword(keyword, label.name);
+  }
+
+  async deleteLabel(id: string) {
+    const keyword = keywordFromLabelId(id);
+    if (!keyword) throw new Error('Only user labels can be deleted');
+    for (const location of this.store.keywordLocations(keyword))
+      this.store.updateFlags(
+        location.folder,
+        location.uid,
+        location.flags.filter((flag) => flag.toLowerCase() !== keyword.toLowerCase()),
+      );
+    this.store.forgetKeyword(keyword);
+  }
+
+  // ---------------------------------------------------------------- account
+
+  async getUserInfo() {
+    return { address: this.email, name: this.settings.displayName ?? '', photo: '' };
+  }
+
+  async getEmailAliases() {
+    return [{ email: this.email, name: this.settings.displayName ?? undefined, primary: true }];
+  }
+
+  getScope() {
+    return "cloudflare";
+  }
+
+  async getTokens() {
+    return { tokens: {} };
+  }
+
+  async listHistory<T>(): Promise<{ history: T[]; historyId: string }> {
+    return { history: [], historyId: '' };
+  }
+
+  async revokeToken() {
+    return true;
+  }
+}

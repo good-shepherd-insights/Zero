@@ -47,7 +47,8 @@ export const authProviders = (env: Record<string, string>): ProviderConfig[] => 
       clientId: env.GOOGLE_CLIENT_ID,
       clientSecret: env.GOOGLE_CLIENT_SECRET,
     },
-    required: true,
+    // Optional once accounts can sign in with email + password instead.
+    required: env.EMAIL_PASSWORD_AUTH !== 'true',
   },
   //   {
   //     id: 'microsoft',

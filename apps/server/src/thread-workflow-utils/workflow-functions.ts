@@ -539,7 +539,8 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
    * store it as the thread's override (never over a category the user chose).
    */
   classifyCategory: async (context) => {
-    if (context.foundConnection.providerId !== 'imap') return { skipped: 'provider' };
+    if (!['imap', 'cloudflare'].includes(context.foundConnection.providerId))
+      return { skipped: 'provider' };
     const summary = getWorkflowResult(context, 'generate-thread-summary')?.summary;
     if (!summary) return { skipped: 'no_summary' };
     const latest = context.thread.messages[context.thread.messages.length - 1];

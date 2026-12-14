@@ -1,0 +1,29 @@
+import { MailSendError, type MailTransport } from '../driver/cloudflare';
+import { EmailMessage } from 'cloudflare:email';
+
+/**
+ * Sends through a Cloudflare Email Sending `send_email` binding (the shared account).
+ * Raw MIME keeps our Message-ID and threading headers intact; the raw API takes one
+ * envelope recipient, so each recipient gets its own submission of the same message.
+ * Cloudflare assigns its own Message-ID to each submission; they are returned so the
+ * sender's copy can match replies.
+ */
+export const cloudflareEmailTransport = (env: { SEND_EMAIL?: SendEmail }): MailTransport => ({
+  async send({ from, recipients, raw }) {
+    if (!env.SEND_EMAIL) throw new MailSendError('Email sending is not configured', 'E_NOT_CONFIGURED');
+    const messageIds: string[] = [];
+    for (const recipient of recipients) {
+      try {
+        const result = await env.SEND_EMAIL.send(new EmailMessage(from, recipient, raw));
+        if (result?.messageId) messageIds.push(result.messageId);
+      } catch (error) {
+        const code = (error as { code?: string })?.code ?? 'E_DELIVERY_FAILED';
+        throw new MailSendError(
+          `Sending to ${recipient} failed: ${error instanceof Error ? error.message : String(error)}`,
+          code,
+        );
+      }
+    }
+    return { messageIds };
+  },
+});

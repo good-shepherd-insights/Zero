@@ -5,6 +5,7 @@ export enum EProviders {
   'google' = 'google',
   'microsoft' = 'microsoft',
   'imap' = 'imap',
+  'cloudflare' = 'cloudflare',
 }
 
 export interface ISubscribeBatch {

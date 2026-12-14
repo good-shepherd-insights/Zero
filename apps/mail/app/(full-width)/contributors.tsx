@@ -1,3 +1,4 @@
+import { requireLandingPage } from '@/lib/landing';
 import {
   Github,
   Star,
@@ -1046,4 +1047,9 @@ export default function OpenPage() {
       </div>
     </div>
   );
+}
+
+export function clientLoader() {
+  requireLandingPage();
+  return null;
 }

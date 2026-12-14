@@ -1,4 +1,5 @@
 import { IMAP_TOKEN_MARKER, isConnectionActive } from './connection-status';
+import type { CloudflareMailboxSettings } from './driver/cloudflare';
 import type { ImapManagerSettings } from './driver/types';
 import { connection, connectionImap } from '../db/schema';
 import type { DriverRpcDO } from '../routes/agent/rpc';
@@ -106,13 +107,20 @@ export const imapSettingsFromRow = (
 
 export const connectionToDriver = (
   activeConnection: typeof connection.$inferSelect,
-  extras: { imap?: ImapManagerSettings; storage?: LabelStorage } = {},
+  extras: {
+    imap?: ImapManagerSettings;
+    cloudflare?: CloudflareMailboxSettings;
+    storage?: LabelStorage;
+  } = {},
 ) => {
   if (!isConnectionActive(activeConnection)) {
     throw new Error(`Invalid connection ${JSON.stringify(activeConnection?.id)}`);
   }
-  if (activeConnection.providerId === 'imap' && (!extras.imap || !extras.storage)) {
-    throw new Error('IMAP connections can only be opened inside their mailbox');
+  if (
+    (activeConnection.providerId === 'imap' && (!extras.imap || !extras.storage)) ||
+    (activeConnection.providerId === 'cloudflare' && (!extras.cloudflare || !extras.storage))
+  ) {
+    throw new Error(`${activeConnection.providerId} connections can only be opened inside their mailbox`);
   }
 
   return createDriver(activeConnection.providerId, {
@@ -123,6 +131,7 @@ export const connectionToDriver = (
       email: activeConnection.email,
     },
     imap: extras.imap,
+    cloudflare: extras.cloudflare,
     storage: extras.storage,
   });
 };

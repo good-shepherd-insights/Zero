@@ -1,12 +1,14 @@
 import type { MailManager, ManagerConfig } from './types';
 import { OutlookMailManager } from './microsoft';
 import { GoogleMailManager } from './google';
+import { CloudflareMailManager } from './cloudflare';
 import { ImapMailManager } from './imap';
 
 const supportedProviders = {
   google: GoogleMailManager,
   microsoft: OutlookMailManager,
   imap: ImapMailManager,
+  cloudflare: CloudflareMailManager,
 };
 
 export const createDriver = (

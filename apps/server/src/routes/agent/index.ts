@@ -14,6 +14,7 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 
+import { cloudflareSettingsFor, recordDeliveryProblem } from '../../lib/cloudflare-mail/mailboxes';
 import {
   parseStoredThreadSummary,
   repairStoredThreadSummary,
@@ -1537,6 +1538,16 @@ export class ZeroDriver extends Agent<ZeroEnv> {
               ),
               storage: this.mailboxStorage,
             });
+          } else if (_connection.providerId === 'cloudflare') {
+            const connectionId = _connection.id;
+            const settings = await cloudflareSettingsFor(db, _connection, (code) =>
+              this.recordCloudflareDeliveryProblem(connectionId, code),
+            );
+            if (!settings) throw new Error('Cloudflare mailbox record is missing');
+            this.driver = connectionToDriver(_connection, {
+              cloudflare: settings,
+              storage: this.mailboxStorage,
+            });
           } else {
             this.driver = connectionToDriver(_connection);
           }
@@ -1564,6 +1575,28 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     };
   }
 
+  // ---- Cloudflare-hosted mailboxes (push) --------------------------------------------------
+
+  /** Inbound delivery from Email Routing: file the message, then import what changed. */
+  async deliverMail(connectionId: string, raw: Uint8Array) {
+    await this.setName(connectionId);
+    if (!this.driver) await this.setupAuth();
+    const driver = this.driver as MailManager | null;
+    if (!driver?.deliver) throw new Error('This mailbox does not accept pushed mail');
+    const result = await driver.deliver(raw);
+    await this.runImapSync();
+    return result;
+  }
+
+  private async recordCloudflareDeliveryProblem(connectionId: string, code: string) {
+    const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
+    try {
+      await recordDeliveryProblem(db, connectionId, code);
+    } finally {
+      this.ctx.waitUntil(conn.end());
+    }
+  }
+
   // ---- IMAP (pull-based) sync ------------------------------------------------------------
 
   private async persistImapSecret(secret: { ciphertext: string; iv: string; keyVersion: number }) {
@@ -1585,6 +1618,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
   private async ensureImapSync() {
     if (
+      !this.driver?.pushOnly &&
       !this.getSchedules().some(
         (schedule) => schedule.callback === 'runImapSync' && schedule.type === 'cron',
       )

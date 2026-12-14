@@ -48,6 +48,7 @@ export { GmailQuota } from './routes/gmail-quota';
 import { chatAttachmentsRouter } from './routes/chat-attachments';
 import { assistantApi, assistantHooks } from './routes/assistant';
 import { imapOAuthApi } from './routes/imap-oauth';
+import { handleInboundEmail } from './lib/cloudflare-mail/inbound';
 import { autumnApi } from './routes/autumn';
 import { env, type ZeroEnv } from './env';
 import type { HonoContext } from './ctx';
@@ -700,8 +701,8 @@ const api = new Hono<HonoContext>()
       }
     }
 
-    const autumn = new Autumn({ secretKey: env.AUTUMN_SECRET_KEY });
-    c.set('autumn', autumn);
+    // Billing is optional: without Autumn every billing call is skipped or reports 503.
+    if (env.AUTUMN_SECRET_KEY) c.set('autumn', new Autumn({ secretKey: env.AUTUMN_SECRET_KEY }));
 
     await next();
 
@@ -907,6 +908,9 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
     //   });
     // }
     return app.fetch(request, this.env, this.ctx);
+  }
+  async email(message: ForwardableEmailMessage) {
+    await handleInboundEmail(message, this.env);
   }
   async queue(batch: MessageBatch<ISubscribeBatch | IThreadBatch>) {
     switch (true) {

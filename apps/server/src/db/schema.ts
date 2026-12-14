@@ -199,7 +199,7 @@ export const connection = createTable(
     accessToken: text('access_token'),
     refreshToken: text('refresh_token'),
     scope: text('scope').notNull().default(''),
-    providerId: text('provider_id').$type<'google' | 'microsoft' | 'imap'>().notNull(),
+    providerId: text('provider_id').$type<'google' | 'microsoft' | 'imap' | 'cloudflare'>().notNull(),
     expiresAt: timestamp('expires_at').notNull().defaultNow(),
     createdAt: timestamp('created_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),
@@ -238,6 +238,46 @@ export const connectionImap = createTable('connection_imap', {
   status: text('status').$type<'active' | 'auth_failed' | 'disabled'>().notNull().default('active'),
   lastError: text('last_error'),
   lastSyncAt: timestamp('last_sync_at'),
+  createdAt: timestamp('created_at').notNull(),
+  updatedAt: timestamp('updated_at').notNull(),
+});
+
+/**
+ * Tenant record of a mailbox hosted on Cloudflare (`providerId = 'cloudflare'`). Inbound mail
+ * is routed by `address`; sending limits and abuse state live here.
+ */
+export const cloudflareMailbox = createTable(
+  'cloudflare_mailbox',
+  {
+    /** Full lowercase address; unique across all tenants. */
+    address: text('address').primaryKey(),
+    connectionId: text('connection_id')
+      .notNull()
+      .unique()
+      .references(() => connection.id, { onDelete: 'cascade' }),
+    domain: text('domain').notNull(),
+    status: text('status').$type<'active' | 'suspended'>().notNull().default('active'),
+    dailySendLimit: integer('daily_send_limit').notNull(),
+    /** Bounces/complaints/suppressions reported by the sending provider. */
+    deliveryProblems: integer('delivery_problems').notNull().default(0),
+    createdAt: timestamp('created_at').notNull(),
+    updatedAt: timestamp('updated_at').notNull(),
+  },
+  (t) => [index('cloudflare_mailbox_domain_idx').on(t.domain)],
+);
+
+/**
+ * A customer domain being set up for hosted mail. `state` is written by the domain setup
+ * provider (see lib/cloudflare-mail/domains.ts); mailboxes can only be created once `live`.
+ */
+export const cloudflareMailDomain = createTable('cloudflare_mail_domain', {
+  domain: text('domain').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  state: text('state').$type<'pending' | 'live' | 'failed'>().notNull().default('pending'),
+  /** Provider-specific progress (zone id, required DNS records, last error). */
+  details: jsonb('details'),
   createdAt: timestamp('created_at').notNull(),
   updatedAt: timestamp('updated_at').notNull(),
 });

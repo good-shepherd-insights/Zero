@@ -848,6 +848,43 @@ export class ImapIndexStore {
     ).map((row) => String(row.thread_id));
   }
 
+  /**
+   * Extra ids a message is known by (e.g. per-recipient Message-IDs a sending provider
+   * assigned), so replies to any of them join its thread.
+   */
+  addReferences(key: string, refs: string[]) {
+    for (const ref of refs)
+      this.storage.exec('INSERT OR IGNORE INTO imap_refs (key, ref) VALUES (?, ?)', key, ref);
+  }
+
+  /** Per folder: total locations and those without \Seen, for providers with no server to ask. */
+  folderCounts(): { folder: string; total: number; unseen: number }[] {
+    return this.rows(
+      `SELECT folder, COUNT(*) AS total,
+         SUM(CASE WHEN EXISTS (SELECT 1 FROM json_each(flags) f WHERE lower(f.value) = '\\seen')
+           THEN 0 ELSE 1 END) AS unseen
+       FROM imap_locations GROUP BY folder`,
+    ).map((row) => ({
+      folder: String(row.folder),
+      total: Number(row.total),
+      unseen: Number(row.unseen),
+    }));
+  }
+
+  /** Threads whose subject or sender contains `text`, newest first (local full-index search). */
+  searchThreads(text: string, limit: number, offset: number): string[] {
+    const pattern = `%${text.toLowerCase().replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+    return this.rows(
+      `SELECT thread_id, MAX(date) AS latest FROM imap_messages
+       WHERE lower(subject) LIKE ? ESCAPE '\\' OR lower(coalesce(sender, '')) LIKE ? ESCAPE '\\'
+       GROUP BY thread_id ORDER BY latest DESC LIMIT ? OFFSET ?`,
+      pattern,
+      pattern,
+      limit,
+      offset,
+    ).map((row) => String(row.thread_id));
+  }
+
   dirtyThreads(limit: number): string[] {
     return this.rows(
       'SELECT thread_id FROM imap_dirty_threads ORDER BY queued_at LIMIT ?',
