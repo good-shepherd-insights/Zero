@@ -48,6 +48,7 @@ export { GmailQuota } from './routes/gmail-quota';
 import { chatAttachmentsRouter } from './routes/chat-attachments';
 import { assistantApi, assistantHooks } from './routes/assistant';
 import { imapOAuthApi } from './routes/imap-oauth';
+import { handleSendingEvent, type SendingEvent } from './lib/cloudflare-mail/events';
 import { handleInboundEmail } from './lib/cloudflare-mail/inbound';
 import { autumnApi } from './routes/autumn';
 import { env, type ZeroEnv } from './env';
@@ -912,9 +913,26 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
   async email(message: ForwardableEmailMessage) {
     await handleInboundEmail(message, this.env);
   }
-  async queue(batch: MessageBatch<ISubscribeBatch | IThreadBatch>) {
+  async queue(batch: MessageBatch<ISubscribeBatch | IThreadBatch | SendingEvent>) {
     switch (true) {
-      case batch.queue.startsWith('subscribe-queue'): {
+      // shortcut: events are not deduplicated by payload.eventId; store seen ids if repeats show up.
+      case batch.queue.includes('sending-events'): {
+        const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
+        try {
+          for (const msg of batch.messages as Message<SendingEvent>[]) {
+            try {
+              await handleSendingEvent(db, msg.body);
+            } catch (error) {
+              console.error('[sending-events] failed', String(error));
+              msg.retry();
+            }
+          }
+        } finally {
+          await conn.end();
+        }
+        return;
+      }
+      case batch.queue.includes('subscribe-queue'): {
         console.log('batch', batch);
         await Promise.all(
           (batch.messages as Message<ISubscribeBatch>[]).map(async (msg) => {
@@ -934,7 +952,7 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
         console.log('[SUBSCRIBE_QUEUE] batch done');
         return;
       }
-      case batch.queue.startsWith('thread-queue'): {
+      case batch.queue.includes('thread-queue'): {
         await Promise.all(
           (batch.messages as Message<IThreadBatch>[]).map(async (msg) => {
             const providerId = msg.body.providerId;

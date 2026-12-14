@@ -85,6 +85,9 @@ export const mailRouter = router({
       });
       return withServerTiming(ctx.c, 'thread_read', () => agent.getThread(input.id, true));
     }),
+  sendingStatus: activeDriverProcedure.query(async ({ ctx }) =>
+    (await getZeroAgent(ctx.activeConnection.id)).sendingStatus(),
+  ),
   count: activeDriverProcedure
     .output(
       z.array(

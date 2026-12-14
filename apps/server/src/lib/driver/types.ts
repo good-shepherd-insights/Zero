@@ -137,6 +137,8 @@ export interface MailManager {
     nextPageToken: string | null;
   }>;
   count(): Promise<{ count?: number; label?: string; labelId?: string }[]>;
+  /** Providers that meter sending report it here; others leave it out. */
+  sendingStatus?(): Promise<SendingStatus>;
   getTokens(
     code: string,
   ): Promise<{ tokens: { access_token?: string; refresh_token?: string; expiry_date?: number } }>;
@@ -260,3 +262,9 @@ export const IGetThreadsResponseSchema = z.object({
   ),
   nextPageToken: z.string().nullable(),
 });
+
+export interface SendingStatus {
+  active: boolean;
+  sentToday: number;
+  dailyLimit: number;
+}

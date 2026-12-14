@@ -37,6 +37,7 @@ const setup = (options: { limit?: number; transport?: MailTransport } = {}) => {
   const blobs = new Map<string, Uint8Array>();
   const sent: { from: string; recipients: string[]; raw: string }[] = [];
   const problems: string[] = [];
+  const local: string[] = [];
   const driver = new CloudflareMailManager(
     {
       auth: { userId: 'u', accessToken: '', refreshToken: '', email: 'me@biz.test' },
@@ -48,6 +49,11 @@ const setup = (options: { limit?: number; transport?: MailTransport } = {}) => {
         status: 'active',
         dailySendLimit: options.limit ?? 10,
         onDeliveryProblem: async (code) => void problems.push(code),
+        deliverLocally: async (recipients) => {
+          const hosted = recipients.filter((recipient) => recipient.endsWith('@biz.test'));
+          local.push(...hosted);
+          return hosted;
+        },
       },
     },
     {
@@ -64,7 +70,7 @@ const setup = (options: { limit?: number; transport?: MailTransport } = {}) => {
       },
     },
   );
-  return { driver, blobs, sent, problems };
+  return { driver, blobs, sent, problems, local };
 };
 
 const outgoing = (overrides: Partial<IOutgoingMessage> = {}): IOutgoingMessage => ({
@@ -132,6 +138,28 @@ describe('CloudflareMailManager', () => {
     );
     expect(reply.threadId).toBe(threadId);
     await expect(driver.create(outgoing())).rejects.toThrow(/Daily sending limit/);
+    await expect(driver.sendingStatus()).resolves.toEqual({
+      active: true,
+      sentToday: 1,
+      dailyLimit: 1,
+    });
+  });
+
+  it('files mail sent to itself in Inbox without sending it out', async () => {
+    const { driver, sent } = setup();
+    const { threadId } = await driver.create(outgoing({ to: [{ email: 'me@biz.test' }] }));
+    expect(sent).toHaveLength(0);
+    const inbox = await driver.list({ folder: 'inbox' });
+    expect(inbox.threads.map((thread) => thread.id)).toContain(threadId);
+  });
+
+  it('hands hosted recipients over directly and sends only the rest out', async () => {
+    const { driver, sent, local } = setup();
+    await driver.create(
+      outgoing({ to: [{ email: 'colleague@biz.test' }, { email: 'friend@else.test' }] }),
+    );
+    expect(local).toEqual(['colleague@biz.test']);
+    expect(sent.map((input) => input.recipients)).toEqual([['friend@else.test']]);
   });
 
   it('reports sender-attributable failures', async () => {

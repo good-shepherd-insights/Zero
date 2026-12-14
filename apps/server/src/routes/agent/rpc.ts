@@ -182,6 +182,10 @@ export class DriverRpcDO extends RpcTarget {
     return await this.mainDo.count();
   }
 
+  async sendingStatus() {
+    return await this.mainDo.sendingStatus();
+  }
+
   //   async list(params: {
   //     folder: string;
   //     query?: string;

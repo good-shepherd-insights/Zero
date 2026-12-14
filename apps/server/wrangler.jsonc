@@ -36,6 +36,8 @@
         "consumers": [
           { "queue": "zero-mail-subscribe-queue-dev" },
           { "queue": "zero-mail-thread-queue-dev" },
+          // Email Sending events (bounces, complaints) via an event subscription.
+          { "queue": "zero-mail-sending-events-dev" },
         ],
       },
       // A fresh namespace: one migration declaring every current class.

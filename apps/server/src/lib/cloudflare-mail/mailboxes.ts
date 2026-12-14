@@ -2,7 +2,7 @@
 import { CLOUDFLARE_TOKEN_MARKER } from '../connection-status';
 import { cloudflareMailbox, connection } from '../../db/schema';
 import type { CloudflareMailboxSettings } from '../driver/cloudflare';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { DB } from '../../db';
 
 /** Delivery problems (bounces, complaints, suppressions) before sending is suspended. */
@@ -59,6 +59,13 @@ export const createCloudflareMailbox = async (
   });
 };
 
+/** Hosted mailboxes among `addresses` (lowercase), for delivery that skips the network. */
+export const findMailboxesByAddress = (db: DB, addresses: string[]) =>
+  db.query.cloudflareMailbox.findMany({
+    where: inArray(cloudflareMailbox.address, addresses),
+    columns: { address: true, connectionId: true },
+  });
+
 export const findMailboxByAddress = (db: DB, address: string) =>
   db.query.cloudflareMailbox.findFirst({
     where: eq(cloudflareMailbox.address, address.toLowerCase()),
@@ -68,7 +75,7 @@ export const findMailboxByAddress = (db: DB, address: string) =>
 export const cloudflareSettingsFor = async (
   db: DB,
   conn: typeof connection.$inferSelect,
-  onDeliveryProblem: CloudflareMailboxSettings['onDeliveryProblem'],
+  hooks: Pick<CloudflareMailboxSettings, 'onDeliveryProblem' | 'deliverLocally'>,
 ): Promise<CloudflareMailboxSettings | null> => {
   const row = await db.query.cloudflareMailbox.findFirst({
     where: eq(cloudflareMailbox.connectionId, conn.id),
@@ -80,7 +87,7 @@ export const cloudflareSettingsFor = async (
     displayName: conn.name,
     status: row.status,
     dailySendLimit: row.dailySendLimit,
-    onDeliveryProblem,
+    ...hooks,
   };
 };
 

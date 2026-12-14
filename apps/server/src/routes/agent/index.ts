@@ -14,7 +14,11 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 
-import { cloudflareSettingsFor, recordDeliveryProblem } from '../../lib/cloudflare-mail/mailboxes';
+import {
+  cloudflareSettingsFor,
+  findMailboxesByAddress,
+  recordDeliveryProblem,
+} from '../../lib/cloudflare-mail/mailboxes';
 import {
   parseStoredThreadSummary,
   repairStoredThreadSummary,
@@ -63,6 +67,7 @@ import {
 } from '../../lib/assistant';
 import {
   connectionToDriver,
+  getZeroAgent,
   getZeroSocketAgent,
   imapSettingsFromRow,
 } from '../../lib/server-utils';
@@ -1540,9 +1545,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
             });
           } else if (_connection.providerId === 'cloudflare') {
             const connectionId = _connection.id;
-            const settings = await cloudflareSettingsFor(db, _connection, (code) =>
-              this.recordCloudflareDeliveryProblem(connectionId, code),
-            );
+            const settings = await cloudflareSettingsFor(db, _connection, {
+              onDeliveryProblem: (code) => this.recordCloudflareDeliveryProblem(connectionId, code),
+              deliverLocally: (recipients, raw) => this.deliverToHostedMailboxes(recipients, raw),
+            });
             if (!settings) throw new Error('Cloudflare mailbox record is missing');
             this.driver = connectionToDriver(_connection, {
               cloudflare: settings,
@@ -1586,6 +1592,21 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     const result = await driver.deliver(raw);
     await this.runImapSync();
     return result;
+  }
+
+  /** Delivers to the recipients that are hosted mailboxes; returns the ones it reached. */
+  private async deliverToHostedMailboxes(recipients: string[], raw: Uint8Array) {
+    const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
+    try {
+      const byAddress = new Map(recipients.map((recipient) => [recipient.toLowerCase(), recipient]));
+      const mailboxes = await findMailboxesByAddress(db, [...byAddress.keys()]);
+      await Promise.all(
+        mailboxes.map(async ({ connectionId }) => (await getZeroAgent(connectionId)).deliverMail(raw)),
+      );
+      return mailboxes.map(({ address }) => byAddress.get(address)!);
+    } finally {
+      this.ctx.waitUntil(conn.end());
+    }
   }
 
   private async recordCloudflareDeliveryProblem(connectionId: string, code: string) {
@@ -2470,6 +2491,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     return this.draftStore.list(params, Date.now(), this.draftHistoryStamp(), (drafts) =>
       this.driver!.listDrafts(drafts),
     );
+  }
+
+  async sendingStatus() {
+    return (await this.driver?.sendingStatus?.()) ?? null;
   }
 
   // Additional mail operations

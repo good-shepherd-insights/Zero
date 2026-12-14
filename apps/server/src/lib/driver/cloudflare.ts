@@ -62,6 +62,11 @@ export interface CloudflareMailboxSettings {
   dailySendLimit: number;
   /** A send failed for a reason that counts against the sender (bounce, complaint, ...). */
   onDeliveryProblem?: (code: string) => Promise<void>;
+  /**
+   * Hands a message to the recipients that are hosted mailboxes here and returns them.
+   * Email Routing drops Email Sending mail addressed to its own routed addresses.
+   */
+  deliverLocally?: (recipients: string[], raw: Uint8Array) => Promise<string[]>;
 }
 
 export interface CloudflareDriverDeps {
@@ -466,13 +471,26 @@ export class CloudflareMailManager implements MailManager {
 
   // ---------------------------------------------------------------- sending
 
+  private sentOn(day: string) {
+    return Number(
+      [...this.config.storage!.exec('SELECT sent FROM cloudflare_send_count WHERE day = ?', day)][0]
+        ?.sent ?? 0,
+    );
+  }
+
+  async sendingStatus() {
+    return {
+      active: this.settings.status === 'active',
+      sentToday: this.sentOn(new Date().toISOString().slice(0, 10)),
+      dailyLimit: this.settings.dailySendLimit,
+    };
+  }
+
   /** Reserves `recipients` sends from today's cap; false when the cap would be exceeded. */
   private reserveSends(recipients: number) {
     const day = new Date().toISOString().slice(0, 10);
     const storage = this.config.storage!;
-    const sent = Number(
-      [...storage.exec('SELECT sent FROM cloudflare_send_count WHERE day = ?', day)][0]?.sent ?? 0,
-    );
+    const sent = this.sentOn(day);
     if (sent + recipients > this.settings.dailySendLimit) return false;
     storage.exec(
       `INSERT INTO cloudflare_send_count (day, sent) VALUES (?, ?)
@@ -520,13 +538,24 @@ export class CloudflareMailManager implements MailManager {
     if (!this.reserveSends(recipients.length))
       throw new MailSendError('Daily sending limit reached', 'E_DAILY_LIMIT_EXCEEDED');
     const deps = await this.depsPromise;
-    let delivered: string[];
+    // Email Routing drops mail sent to its own addresses: self and hosted mailboxes get it here.
+    const self = addressOf(this.email).toLowerCase();
+    const toSelf = recipients.some((recipient) => recipient.toLowerCase() === self);
+    const notSelf = recipients.filter((recipient) => recipient.toLowerCase() !== self);
+    // Before the outside send, so a failure here sends nothing anywhere.
+    const local = new Set(
+      (notSelf.length && (await this.settings.deliverLocally?.(notSelf, encoder.encode(crlf(raw))))) ||
+        [],
+    );
+    const others = notSelf.filter((recipient) => !local.has(recipient));
+    let delivered: string[] = [];
     try {
-      ({ messageIds: delivered } = await deps.transport.send({
-        from: addressOf(this.email),
-        recipients,
-        raw: crlf(raw),
-      }));
+      if (others.length)
+        ({ messageIds: delivered } = await deps.transport.send({
+          from: addressOf(this.email),
+          recipients: others,
+          raw: crlf(raw),
+        }));
     } catch (error) {
       if (error instanceof MailSendError && SENDER_PROBLEM_CODES.has(error.code))
         await this.settings.onDeliveryProblem?.(error.code).catch((reason) =>
@@ -540,9 +569,15 @@ export class CloudflareMailManager implements MailManager {
     const filed = ids[0]
       ? raw.slice(0, split).replace(/^Message-ID:.*$/im, `Message-ID: ${ids[0]}`) + raw.slice(split)
       : raw;
+    const bytes = encoder.encode(crlf(filed));
     // Delivered; failing to file the Sent copy must not report a send failure.
-    return this.file(encoder.encode(crlf(filed)), FOLDERS.SENT, ['\\Seen']).then(
-      ({ key, threadId }) => {
+    return this.file(bytes, FOLDERS.SENT, ['\\Seen']).then(
+      async ({ key, threadId }) => {
+        // Read already, as the sender wrote it.
+        if (toSelf)
+          await this.file(bytes, FOLDERS.INBOX, ['\\Seen']).catch((error) =>
+            console.warn('[Cloudflare Driver] Failed to file the copy sent to self', String(error)),
+          );
         // Other recipients got other ids: record them as aliases of this message.
         this.store.addReferences(key, ids.slice(1).map((id) => id.slice(1, -1)));
         return { id: key, threadId };

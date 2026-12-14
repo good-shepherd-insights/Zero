@@ -179,6 +179,8 @@ export const userSettingsSchema = z.object({
   animations: z.boolean().default(false),
   // Mail screen layout: 'sidebar' (folders on the left, like Gmail) or 'minimal' (top bar only).
   mailLayout: z.enum(['sidebar', 'minimal']).default('sidebar'),
+  // Threads pinned to the top of the inbox. shortcut: per user, not per mailbox; ids rarely collide.
+  pinnedThreadIds: z.string().array().max(500).default([]),
   ai: aiSettingsSchema.default(defaultAiSettings),
 });
 
@@ -200,5 +202,6 @@ export const defaultUserSettings: UserSettings = {
   imageCompression: 'medium',
   animations: false,
   mailLayout: 'sidebar',
+  pinnedThreadIds: [],
   ai: defaultAiSettings,
 };
