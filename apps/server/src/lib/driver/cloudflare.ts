@@ -132,7 +132,7 @@ export class CloudflareMailManager implements MailManager {
 
   constructor(
     public config: ManagerConfig,
-    deps?: CloudflareDriverDeps,
+    deps?: Partial<CloudflareDriverDeps>,
   ) {
     if (!config.cloudflare) throw new Error('Hosted mailbox settings are required');
     if (!config.storage) throw new Error('Hosted mailbox driver requires mailbox storage');
@@ -152,7 +152,11 @@ export class CloudflareMailManager implements MailManager {
         });
         this.store.updateFolderState(FOLDERS[label], { uidValidity: UID_VALIDITY, uidNext: 1 });
       }
-    this.depsPromise = deps ? Promise.resolve(deps) : defaultDeps();
+    // A dependency left out falls back to the Cloudflare default (R2 blobs, Email Sending).
+    this.depsPromise =
+      deps?.blobs && deps.transport
+        ? Promise.resolve(deps as CloudflareDriverDeps)
+        : defaultDeps().then((defaults) => ({ ...defaults, ...deps }));
   }
 
   private get settings() {

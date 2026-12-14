@@ -23,7 +23,7 @@ const header = (email: Email, name: string) =>
 const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-const toBase64 = (content: ArrayBuffer | Uint8Array | string) => {
+export const toBase64 = (content: ArrayBuffer | Uint8Array | string) => {
   if (typeof content === 'string') return content;
   const bytes = content instanceof Uint8Array ? content : new Uint8Array(content);
   let binary = '';

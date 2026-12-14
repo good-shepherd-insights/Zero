@@ -5,6 +5,7 @@ import type { LabelStorage } from '../mail-label-store';
 import { ParsedMessageSchema } from '../../types';
 import type { CreateDraftData } from '../schemas';
 import type { CloudflareMailboxSettings } from './cloudflare';
+import type { AiInbxMailboxSettings } from './aiinbx';
 import { z } from 'zod';
 
 export interface IGetThreadResponse {
@@ -92,6 +93,8 @@ export type ManagerConfig = {
   imap?: ImapManagerSettings;
   /** Mailboxes hosted on Cloudflare only (see ./cloudflare.ts). */
   cloudflare?: CloudflareMailboxSettings;
+  /** Mailboxes sending through AI Inbx only (see ./aiinbx.ts). */
+  aiinbx?: AiInbxMailboxSettings;
   /** Durable per-mailbox storage (the ZeroDriver DO's SQLite) for providers that need an index. */
   storage?: LabelStorage;
 };

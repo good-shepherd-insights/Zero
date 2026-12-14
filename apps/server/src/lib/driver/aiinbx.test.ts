@@ -1,0 +1,244 @@
+import {
+  AiInbxMailManager,
+  aiInbxEmailToRaw,
+  aiInbxTransport,
+  verifyAiInbxSignature,
+  type AiInbxEmail,
+} from './aiinbx';
+import type { LabelStorage } from '../mail-label-store';
+import { parseRawMessage } from '../imap/message';
+import { MailSendError } from './cloudflare';
+import { describe, expect, it } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+
+const storage = (): LabelStorage => {
+  const db = new DatabaseSync(':memory:');
+  return {
+    exec: (query, ...args) => {
+      const statement = db.prepare(query);
+      return /^\s*(SELECT|PRAGMA)/i.test(query)
+        ? (statement.all(...args) as Record<string, string | number | null>[])
+        : (statement.run(...args), []);
+    },
+    transaction: (fn) => {
+      db.exec('BEGIN');
+      try {
+        fn();
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+};
+
+/** A fetch that records requests and answers from `reply`. */
+const fakeFetch = (reply: (url: string, init?: RequestInit) => Response) => {
+  const calls: { url: string; init?: RequestInit; body?: any }[] = [];
+  const fetcher = (async (url: string, init?: RequestInit) => {
+    calls.push({ url, init, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return reply(url, init);
+  }) as typeof fetch;
+  return { fetcher, calls };
+};
+
+const json = (body: unknown, status = 201) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+const RAW = [
+  'From: "Me" <me@cold.test>',
+  'To: Lead <lead@prospect.test>',
+  'Cc: boss@prospect.test',
+  'Subject: Quick question',
+  'Message-ID: <ours@cold.test>',
+  'In-Reply-To: <earlier@prospect.test>',
+  'References: <first@prospect.test> <earlier@prospect.test>',
+  'MIME-Version: 1.0',
+  'Content-Type: multipart/mixed; boundary="b"',
+  '',
+  '--b',
+  'Content-Type: text/html; charset=utf-8',
+  '',
+  '<p>Hi</p>',
+  '--b',
+  'Content-Type: text/plain; name="a.txt"',
+  'Content-Disposition: attachment; filename="a.txt"',
+  'Content-Transfer-Encoding: base64',
+  '',
+  'aGVsbG8=',
+  '--b--',
+  '',
+].join('\r\n');
+
+describe('aiInbxTransport', () => {
+  it('sends the built message as an AI Inbx send request and returns its Message-ID', async () => {
+    const { fetcher, calls } = fakeFetch(() =>
+      json({ id: 'eml_1', message_id: 'aiinbx-1@cold.test', suppressed: [] }),
+    );
+    const result = await aiInbxTransport('key', fetcher).send({
+      from: 'me@cold.test',
+      recipients: ['lead@prospect.test', 'boss@prospect.test', 'hidden@prospect.test'],
+      raw: RAW,
+    });
+    expect(result).toEqual({ messageIds: ['aiinbx-1@cold.test'] });
+    expect(calls[0]!.url).toBe('https://api.aiinbx.com/api/v2/emails');
+    expect(calls[0]!.init!.method).toBe('POST');
+    expect(calls[0]!.init!.headers).toMatchObject({ Authorization: 'Bearer key' });
+    expect(calls[0]!.body).toEqual({
+      from: { name: 'Me', address: 'me@cold.test' },
+      to: ['lead@prospect.test'],
+      cc: ['boss@prospect.test'],
+      bcc: ['hidden@prospect.test'],
+      subject: 'Quick question',
+      html: '<p>Hi</p>',
+      in_reply_to: '<earlier@prospect.test>',
+      references: ['first@prospect.test', 'earlier@prospect.test'],
+      attachments: [{ filename: 'a.txt', content_type: 'text/plain', content: 'aGVsbG8=' }],
+    });
+  });
+
+  it('reports AI Inbx problem codes and fully suppressed sends as MailSendError', async () => {
+    const failing = fakeFetch(() => json({ code: 'allowance_reached', detail: 'Out of emails' }, 402));
+    const error = await aiInbxTransport('key', failing.fetcher)
+      .send({ from: 'me@cold.test', recipients: ['lead@prospect.test'], raw: RAW })
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(MailSendError);
+    expect(error.code).toBe('allowance_reached');
+
+    const suppressed = fakeFetch(() =>
+      json({ message_id: 'x@cold.test', suppressed: ['lead@prospect.test'] }),
+    );
+    await expect(
+      aiInbxTransport('key', suppressed.fetcher).send({
+        from: 'me@cold.test',
+        recipients: ['lead@prospect.test'],
+        raw: RAW,
+      }),
+    ).rejects.toMatchObject({ code: 'E_RECIPIENT_SUPPRESSED' });
+  });
+});
+
+const received: AiInbxEmail = {
+  message_id: 'reply-1@prospect.test',
+  in_reply_to: 'aiinbx-1@cold.test',
+  from: { name: 'Lead', address: 'lead@prospect.test' },
+  to: ['me@cold.test'],
+  cc: [],
+  reply_to: [],
+  subject: 'Re: Quick question',
+  html: '<p>Sounds good</p>',
+  text: 'Sounds good',
+  created_at: '2026-12-14T10:00:00Z',
+  attachments: [
+    { filename: 'deck.pdf', content_type: 'application/pdf', cid: null, download_url: 'https://files.test/deck' },
+  ],
+};
+
+describe('aiInbxEmailToRaw', () => {
+  it('rebuilds a received email as MIME, attachments included', async () => {
+    const { fetcher, calls } = fakeFetch(() => new Response('PDFBYTES'));
+    const email = await parseRawMessage(await aiInbxEmailToRaw(received, fetcher));
+    expect(email.messageId).toBe('<reply-1@prospect.test>');
+    expect(email.inReplyTo).toBe('<aiinbx-1@cold.test>');
+    expect(email.from).toMatchObject({ name: 'Lead', address: 'lead@prospect.test' });
+    expect(email.subject).toBe('Re: Quick question');
+    expect(email.text?.trim()).toBe('Sounds good');
+    expect(email.html).toContain('<p>Sounds good</p>');
+    expect(email.attachments).toHaveLength(1);
+    expect(new TextDecoder().decode(email.attachments[0]!.content as ArrayBuffer)).toBe('PDFBYTES');
+    // The signed URL is fetched without the API key.
+    expect(calls[0]!.init).toBeUndefined();
+  });
+});
+
+describe('verifyAiInbxSignature', () => {
+  const sign = async (secret: string, t: number, body: string) => {
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign'],
+    );
+    const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${t}.${body}`));
+    return Buffer.from(mac).toString('hex');
+  };
+  const now = 1_765_700_000_000;
+  const t = now / 1000;
+  const body = '{"type":"email.received"}';
+
+  it('accepts a current signature, including one of several during rotation', async () => {
+    const good = await sign('whsec_new', t, body);
+    const old = await sign('whsec_old', t, body);
+    expect(await verifyAiInbxSignature('whsec_new', `t=${t},v1=${good}`, body, now)).toBe(true);
+    expect(await verifyAiInbxSignature('whsec_old', `t=${t},v1=${good},v1=${old}`, body, now)).toBe(true);
+  });
+
+  it('rejects a changed body, a wrong secret, a stale timestamp and a malformed header', async () => {
+    const good = await sign('whsec_new', t, body);
+    expect(await verifyAiInbxSignature('whsec_new', `t=${t},v1=${good}`, `${body} `, now)).toBe(false);
+    expect(await verifyAiInbxSignature('whsec_other', `t=${t},v1=${good}`, body, now)).toBe(false);
+    expect(await verifyAiInbxSignature('whsec_new', `t=${t},v1=${good}`, body, now + 301_000)).toBe(false);
+    expect(await verifyAiInbxSignature('whsec_new', `v1=${good}`, body, now)).toBe(false);
+    expect(await verifyAiInbxSignature('whsec_new', undefined, body, now)).toBe(false);
+  });
+});
+
+describe('AiInbxMailManager', () => {
+  it('sends through AI Inbx and threads the reply AI Inbx delivers back', async () => {
+    const blobs = new Map<string, Uint8Array>();
+    const { fetcher, calls } = fakeFetch(() =>
+      json({ id: 'eml_1', message_id: 'aiinbx-1@cold.test', suppressed: [] }),
+    );
+    const driver = new AiInbxMailManager(
+      {
+        auth: { userId: 'u', accessToken: '', refreshToken: '', email: 'me@cold.test' },
+        storage: storage(),
+        aiinbx: {
+          connectionId: 'c1',
+          address: 'me@cold.test',
+          displayName: 'Me',
+          status: 'active',
+          dailySendLimit: 10,
+          apiKey: 'key',
+        },
+      },
+      {
+        blobs: {
+          get: async (key) => blobs.get(key) ?? null,
+          put: async (key, value) => void blobs.set(key, value),
+          delete: async (key) => void blobs.delete(key),
+        },
+        transport: aiInbxTransport('key', fetcher),
+      },
+    );
+    expect(driver.getScope()).toBe('aiinbx');
+
+    const sent = await driver.create({
+      to: [{ email: 'lead@prospect.test', name: 'Lead' }],
+      subject: 'Quick question',
+      message: '<p>Hi</p>',
+      attachments: [],
+      headers: {},
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body.from).toEqual({ name: 'Me', address: 'me@cold.test' });
+
+    const reply = await driver.deliver(
+      await aiInbxEmailToRaw({ ...received, attachments: [] }, fetcher),
+    );
+    expect(reply.threadId).toBe((sent as { threadId?: string }).threadId);
+    expect((await driver.get(reply.threadId)).messages).toHaveLength(2);
+  });
+
+  it('refuses to start without AI Inbx settings', () => {
+    expect(
+      () =>
+        new AiInbxMailManager({
+          auth: { userId: 'u', accessToken: '', refreshToken: '', email: 'me@cold.test' },
+          storage: storage(),
+        }),
+    ).toThrow('AI Inbx mailbox settings are required');
+  });
+});

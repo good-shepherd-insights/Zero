@@ -3,12 +3,14 @@ import { OutlookMailManager } from './microsoft';
 import { GoogleMailManager } from './google';
 import { CloudflareMailManager } from './cloudflare';
 import { ImapMailManager } from './imap';
+import { AiInbxMailManager } from './aiinbx';
 
 const supportedProviders = {
   google: GoogleMailManager,
   microsoft: OutlookMailManager,
   imap: ImapMailManager,
   cloudflare: CloudflareMailManager,
+  aiinbx: AiInbxMailManager,
 };
 
 export const createDriver = (
