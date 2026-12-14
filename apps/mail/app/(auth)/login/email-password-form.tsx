@@ -31,7 +31,7 @@ export function EmailPasswordForm() {
     setPending(false);
     if (error) toast.error(error.message ?? 'Something went wrong');
     // A new account has no mailbox yet: send it to create one.
-    else window.location.href = mode === 'signUp' ? '/settings/connections' : callbackURL;
+    else window.location.href = mode === 'signUp' ? '/settings/connections?add=mailbox' : callbackURL;
   };
 
   return (

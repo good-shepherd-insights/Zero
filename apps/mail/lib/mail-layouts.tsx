@@ -13,6 +13,8 @@ export interface MailLayoutDefinition {
   Sidebar?: ComponentType;
   /** Account, compose and folder controls sit in the top bar. */
   topBarNavigation: boolean;
+  /** On desktop, the reading pane sits beside the list ('split') or replaces it ('replace'). */
+  readingPane: 'split' | 'replace';
 }
 
 // Adding a layout: add its id to the server's settings enum, then one entry here.
@@ -21,10 +23,12 @@ export const mailLayouts: Record<MailLayoutId, MailLayoutDefinition> = {
     label: () => m['pages.settings.general.mailLayoutSidebar'](),
     Sidebar: AppSidebar,
     topBarNavigation: false,
+    readingPane: 'split',
   },
   minimal: {
     label: () => m['pages.settings.general.mailLayoutMinimal'](),
     topBarNavigation: true,
+    readingPane: 'replace',
   },
 };
 

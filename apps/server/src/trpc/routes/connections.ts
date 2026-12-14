@@ -2,8 +2,8 @@ import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router 
 import { getActiveConnection, getZeroDB } from '../../lib/server-utils';
 import { clearMailboxChatData } from '../../lib/chat-attachments';
 import { isConnectionActive } from '../../lib/connection-status';
-import { Ratelimit } from '@upstash/ratelimit';
 import { cloudflareMailRouter } from './cloudflare-mail';
+import { Ratelimit } from '@upstash/ratelimit';
 import { imapConnectionsRouter } from './imap';
 
 import { TRPCError } from '@trpc/server';
@@ -64,7 +64,9 @@ export const connectionsRouter = router({
     }),
   getDefault: publicProcedure.query(async ({ ctx }) => {
     if (!ctx.sessionUser) return null;
-    const connection = await getActiveConnection();
+    const connection = await (await getZeroDB(ctx.sessionUser.id)).findActiveConnection();
+    // A new password account has no mailbox until it creates one.
+    if (!connection) return null;
     return {
       id: connection.id,
       email: connection.email,

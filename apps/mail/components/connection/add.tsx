@@ -6,13 +6,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../ui/dialog';
+import { CloudflareMailboxForm } from './cloudflare-mailbox-form';
 import { IMAP_PRESETS, type ImapPreset } from './imap-presets';
-import { useTRPC } from '@/providers/query-provider';
 import { Building2, Mail, Plus, UserPlus } from 'lucide-react';
+import { useTRPC } from '@/providers/query-provider';
 import { useQuery } from '@tanstack/react-query';
 import { useBilling } from '@/hooks/use-billing';
 import { emailProviders } from '@/lib/constants';
-import { CloudflareMailboxForm } from './cloudflare-mailbox-form';
 import { ImapConnectionForm } from './imap-form';
 import { authClient } from '@/lib/auth-client';
 import { useLocation } from 'react-router';
@@ -28,10 +28,13 @@ export const AddConnectionDialog = ({
   children,
   className,
   onOpenChange,
+  initialMode,
 }: {
   children?: React.ReactNode;
   className?: string;
   onOpenChange?: (open: boolean) => void;
+  /** Opens straight into this step, e.g. right after sign-up. */
+  initialMode?: 'cloudflare';
 }) => {
   const { connections, attach } = useBilling();
 
@@ -49,8 +52,8 @@ export const AddConnectionDialog = ({
   const oauthProviders = emailProviders.filter((provider) =>
     mailboxOptions?.oauthProviders.includes(provider.providerId),
   );
-  const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<'providers' | 'imap' | 'cloudflare'>('providers');
+  const [open, setOpen] = useState(!!initialMode);
+  const [mode, setMode] = useState<'providers' | 'imap' | 'cloudflare'>(initialMode ?? 'providers');
   const [preset, setPreset] = useState<ImapPreset | undefined>();
   const presetIcons: Record<string, typeof ICloud> = { icloud: ICloud };
   const openImap = (selected?: ImapPreset) => {
@@ -99,16 +102,20 @@ export const AddConnectionDialog = ({
       <DialogContent showOverlay={true}>
         <DialogHeader>
           <DialogTitle>
-            {mode === 'imap'
-              ? preset
-                ? m['pages.settings.connections.imap.connectProvider']({ provider: preset.name })
-                : m['pages.settings.connections.imap.title']()
-              : m['pages.settings.connections.connectEmail']()}
+            {mode === 'cloudflare'
+              ? 'Create your email address'
+              : mode === 'imap'
+                ? preset
+                  ? m['pages.settings.connections.imap.connectProvider']({ provider: preset.name })
+                  : m['pages.settings.connections.imap.title']()
+                : m['pages.settings.connections.connectEmail']()}
           </DialogTitle>
           <DialogDescription>
-            {mode === 'imap'
-              ? m['pages.settings.connections.imap.description']()
-              : m['pages.settings.connections.connectEmailDescription']()}
+            {mode === 'cloudflare'
+              ? 'Pick the address people will send mail to.'
+              : mode === 'imap'
+                ? m['pages.settings.connections.imap.description']()
+                : m['pages.settings.connections.connectEmailDescription']()}
           </DialogDescription>
         </DialogHeader>
         {!canCreateConnection && (

@@ -31,7 +31,6 @@ import { useSearchValue } from '@/hooks/use-search-value';
 import { highlightText } from '@/lib/email-utils.client';
 import { getMailLoadState } from '@/lib/mail-load-state';
 import { useMail } from '@/components/mail/use-mail';
-import { EmptyMailState } from './empty-mail-state';
 import { MailLoadError } from './mail-load-error';
 import { markThreadOpenStart } from '@/lib/perf';
 import { Avatar } from '../ui/avatar';
@@ -780,7 +779,7 @@ export const MailList = memo(
     const { data: settingsData } = useSettings();
     const [openThreadId, setThreadId] = useQueryState('threadId');
     const [, setDraftId] = useQueryState('draftId');
-    const [category, setCategory] = useQueryState('category');
+    const [category] = useQueryState('category');
     const [searchValue, setSearchValue] = useSearchValue();
     const [threadsQuery, items, , loadMore, trimPages] = useThreads();
     const { isLoading, isFetching, isFetchingNextPage, hasNextPage } = threadsQuery;
@@ -967,15 +966,6 @@ export const MailList = memo(
       }
     }, [isLoading, isFiltering, setSearchValue]);
 
-    const clearFilters = () => {
-      setCategory(null);
-      setSearchValue({
-        value: '',
-        highlight: '',
-        folder: '',
-      });
-    };
-
     const filteredItems = useMemo(() => items.filter((item) => item.id), [items]);
 
     // Latest values for the stable row actions below (read at event time, not render time).
@@ -1147,10 +1137,12 @@ export const MailList = memo(
             ) : threadsQuery.isError && items.length === 0 ? (
               <MailLoadError onRetry={() => void threadsQuery.refetch()} />
             ) : !items || items.length === 0 ? (
-              <EmptyMailState
-                filtered={isFiltering || !!category}
-                onClearFilters={clearFilters}
-              />
+              // An empty folder keeps the list's shape: still placeholder rows, no message.
+              <div className="w-full opacity-50 [&_*]:animate-none" aria-hidden>
+                {Array.from({ length: 10 }, (_, i) => (
+                  <ThreadRowSkeleton key={i} isDesktop={isDesktop} />
+                ))}
+              </div>
             ) : (
               <div className="flex flex-1 flex-col" id="mail-list-scroll">
                 <ThreadListContextMenu

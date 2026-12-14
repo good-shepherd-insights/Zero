@@ -24,10 +24,14 @@ export function CloudflareMailboxForm({
   const [name, setName] = useState('');
   const [localPart, setLocalPart] = useState('');
   const [domain, setDomain] = useState('');
+  // Without shared domains, the customer's own domain is the only option.
+  const [ownDomain, setOwnDomain] = useState(false);
   const [records, setRecords] = useState<DnsRecord[] | null>(null);
   const startDomain = useMutation(trpc.connections.cloudflare.startDomain.mutationOptions());
   const createMailbox = useMutation(trpc.connections.cloudflare.createMailbox.mutationOptions());
-  const chosenDomain = domain || options?.sharedDomains[0] || '';
+  const noSharedDomains = !!options && options.sharedDomains.length === 0;
+  const usingOwnDomain = ownDomain || noSharedDomains;
+  const chosenDomain = usingOwnDomain ? domain : (options?.sharedDomains[0] ?? '');
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -66,22 +70,37 @@ export function CloudflareMailboxForm({
           required
           placeholder="you"
           aria-label="Address"
-          className="flex-1"
+          className="min-w-0 flex-1"
         />
-        <span className="text-muted-foreground">@</span>
-        <Input
-          value={chosenDomain}
-          onChange={(event) => setDomain(event.target.value)}
-          required
-          placeholder="yourbusiness.com"
-          aria-label="Domain"
-          list="cloudflare-shared-domains"
-          className="flex-1"
-        />
-        <datalist id="cloudflare-shared-domains">
-          {options?.sharedDomains.map((shared) => <option key={shared} value={shared} />)}
-        </datalist>
+        {usingOwnDomain ? (
+          <>
+            <span className="text-muted-foreground">@</span>
+            <Input
+              value={domain}
+              onChange={(event) => setDomain(event.target.value)}
+              required
+              placeholder="yourbusiness.com"
+              aria-label="Domain"
+              className="min-w-0 flex-1"
+            />
+          </>
+        ) : (
+          <span className="text-muted-foreground shrink-0 text-sm">@{chosenDomain}</span>
+        )}
       </div>
+      {!noSharedDomains && (
+        <button
+          type="button"
+          className="text-muted-foreground self-start text-xs underline"
+          onClick={() => {
+            setOwnDomain(!ownDomain);
+            setDomain('');
+            setRecords(null);
+          }}
+        >
+          {ownDomain ? 'Use a free address instead' : 'Use my own domain'}
+        </button>
+      )}
       {records && (
         <div className="rounded-md border p-3 text-sm">
           <p className="mb-2">

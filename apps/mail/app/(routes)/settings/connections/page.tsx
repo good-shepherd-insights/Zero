@@ -53,6 +53,7 @@ export default function ConnectionsPage() {
   const [, setPricingDialog] = useQueryState('pricingDialog');
   const [imapError, setImapError] = useQueryState('imapError');
   const [imapConnected, setImapConnected] = useQueryState('imapConnected');
+  const [addParam] = useQueryState('add');
 
   // Result of the IMAP OAuth (XOAUTH2) redirect flow.
   useEffect(() => {
@@ -95,7 +96,9 @@ export default function ConnectionsPage() {
       description={m['pages.settings.connections.description']()}
       action={
         isPro ? (
-          <AddConnectionDialog>{addEmailButton()}</AddConnectionDialog>
+          <AddConnectionDialog initialMode={addParam === 'mailbox' ? 'cloudflare' : undefined}>
+            {addEmailButton()}
+          </AddConnectionDialog>
         ) : (
           addEmailButton(() => setPricingDialog('true'))
         )

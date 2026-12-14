@@ -12,6 +12,7 @@ import { ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { useCommandPalette } from '../context/command-palette-context';
 import { useCallback, useEffect, useRef } from 'react';
 
+import { MailDisplaySkeleton } from '@/components/mail/mail-skeleton';
 import { ThreadDisplay } from '@/components/mail/thread-display';
 import { useActiveConnection } from '@/hooks/use-connections';
 
@@ -43,7 +44,7 @@ import { useQueryState } from 'nuqs';
 import { useAtom } from 'jotai';
 
 export function MailLayout() {
-  const { topBarNavigation } = useMailLayout();
+  const { topBarNavigation, readingPane } = useMailLayout();
   const params = useParams<{ folder: string }>();
   const folder = params?.folder ?? 'inbox';
   const [mail, setMail] = useMail();
@@ -72,6 +73,7 @@ export function MailLayout() {
   }, [session?.user, isPending]);
 
   const isDesktop = useMediaQuery('(min-width: 768px)');
+  const split = readingPane === 'split' && isDesktop;
 
   const [threadId] = useQueryState('threadId');
 
@@ -129,13 +131,13 @@ export function MailLayout() {
           className={cn('rounded-inherit relative overflow-hidden', threadId && 'bg-sidebar')}
         >
           <ResizablePanel
-            defaultSize={100}
-            minSize={30}
+            defaultSize={split ? 32 : 100}
+            minSize={split ? 24 : 30}
             className={cn(
               'bg-panelLight dark:bg-panelDark h-dvh min-w-0 md:rounded-2xl',
-              threadId && 'pointer-events-none absolute inset-0 -z-10 opacity-0',
+              threadId && !split && 'pointer-events-none absolute inset-0 -z-10 opacity-0',
             )}
-            inert={!!threadId}
+            inert={!!threadId && !split}
             onMouseEnter={handleMailListMouseEnter}
             onMouseLeave={handleMailListMouseLeave}
           >
@@ -157,9 +159,10 @@ export function MailLayout() {
                     <ZenCategories
                       showCategories={
                         mail.bulkSelected.length === 0 &&
-                        // IMAP mailboxes get categories from the server's header rules.
+                        // IMAP and hosted mailboxes get categories from the server's header rules.
                         (activeConnection?.providerId === 'google' ||
-                          activeConnection?.providerId === 'imap') &&
+                          activeConnection?.providerId === 'imap' ||
+                          activeConnection?.providerId === 'cloudflare') &&
                         folder === 'inbox'
                       }
                     />
@@ -257,15 +260,25 @@ export function MailLayout() {
 
           {/* <ResizableHandle className="mr-0.5 hidden opacity-0 md:block" /> */}
 
-          {isDesktop && threadId && (
+          {isDesktop && (threadId || split) && (
             <ResizablePanel
-              className={cn('bg-sidebar relative z-10 h-dvh min-w-0')}
-              defaultSize={100}
+              className={cn(
+                'relative z-10 h-dvh min-w-0',
+                split ? 'bg-panelLight dark:bg-panelDark md:ml-1 md:rounded-2xl' : 'bg-sidebar',
+              )}
+              defaultSize={split ? 68 : 100}
               minSize={30}
             >
-              <div className="relative h-full flex-1">
-                <ThreadDisplay />
-              </div>
+              {threadId ? (
+                <div className="relative h-full flex-1">
+                  <ThreadDisplay />
+                </div>
+              ) : (
+                // No thread open: the pane keeps a still outline of one instead of going blank.
+                <div className="h-full opacity-50 [&_*]:animate-none" aria-hidden>
+                  <MailDisplaySkeleton />
+                </div>
+              )}
             </ResizablePanel>
           )}
 
