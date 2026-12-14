@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { DEFAULT_MAIL_LAYOUT, mailLayouts } from '@/lib/mail-layouts';
 import { useForm, type ControllerRenderProps } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { SettingsCard } from '@/components/settings/settings-card';
@@ -99,7 +100,7 @@ const TimezoneSelect = memo(
                 <div
                   key={timezone}
                   className={cn(
-                    'relative flex h-8 cursor-pointer items-center rounded-lg px-2 text-[13px] outline-none select-none',
+                    'relative flex h-8 cursor-pointer select-none items-center rounded-lg px-2 text-[13px] outline-none',
                     field.value === timezone
                       ? 'bg-[#F0F0F0] dark:bg-[#252525]'
                       : 'hover:bg-[#F5F5F5] dark:hover:bg-[#202020]',
@@ -170,6 +171,7 @@ export default function GeneralPage() {
       zeroSignature: true,
       defaultEmailAlias: '',
       animations: false,
+      mailLayout: DEFAULT_MAIL_LAYOUT,
     },
   });
 
@@ -352,6 +354,33 @@ export default function GeneralPage() {
                   checked={field.value}
                   onCheckedChange={field.onChange}
                 />
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="mailLayout"
+              render={({ field }) => (
+                <FormItem
+                  className={cn(rowClass, 'flex-col items-stretch md:flex-row md:items-center')}
+                >
+                  <FormLabel className={cn(rowTitle, 'flex-1')}>
+                    {m['pages.settings.general.mailLayout']()}
+                  </FormLabel>
+                  <Select onValueChange={field.onChange} value={field.value}>
+                    <FormControl>
+                      <SelectTrigger className={selectTrigger}>
+                        <SelectValue />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {Object.entries(mailLayouts).map(([id, layout]) => (
+                        <SelectItem key={id} value={id} className="text-[13px]">
+                          {layout.label()}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormItem>
               )}
             />
           </SettingsGroup>

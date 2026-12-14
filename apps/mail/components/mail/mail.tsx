@@ -30,6 +30,7 @@ import { useMail } from '@/components/mail/use-mail';
 import { PricingDialog } from '../ui/pricing-dialog';
 import { clearBulkSelectionAtom } from './use-mail';
 import AISidebar from '@/components/ui/ai-sidebar';
+import { useMailLayout } from '@/lib/mail-layouts';
 import AIToggleButton from '../ai-toggle-button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { Button } from '@/components/ui/button';
@@ -42,6 +43,7 @@ import { useQueryState } from 'nuqs';
 import { useAtom } from 'jotai';
 
 export function MailLayout() {
+  const { topBarNavigation } = useMailLayout();
   const params = useParams<{ folder: string }>();
   const folder = params?.folder ?? 'inbox';
   const [mail, setMail] = useMail();
@@ -121,7 +123,7 @@ export function MailLayout() {
   return (
     <TooltipProvider delayDuration={0}>
       <PricingDialog />
-      <div className="rounded-inherit relative z-5 flex p-0 md:mr-0.5">
+      <div className="rounded-inherit z-5 relative flex p-0 md:mr-0.5">
         <ResizablePanelGroup
           direction="horizontal"
           className={cn('rounded-inherit relative overflow-hidden', threadId && 'bg-sidebar')}
@@ -140,12 +142,12 @@ export function MailLayout() {
             <div className="flex h-full w-full flex-col">
               <div
                 className={cn(
-                  'sticky top-0 z-15 flex items-center justify-between gap-1.5 p-2 pb-0 transition-colors',
+                  'z-15 sticky top-0 flex items-center justify-between gap-1.5 p-2 pb-0 transition-colors',
                 )}
               >
                 <div className="w-full">
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-2 md:grid md:grid-cols-[1fr_auto_1fr]">
-                    <ZenNavigation />
+                    {topBarNavigation && <ZenNavigation />}
                     <ZenCategories
                       showCategories={
                         mail.bulkSelected.length === 0 &&
@@ -160,7 +162,7 @@ export function MailLayout() {
                         <Button
                           variant="outline"
                           className={cn(
-                            'text-muted-foreground relative flex h-8 w-full items-center justify-start overflow-hidden rounded-lg border bg-white pl-2 text-left text-sm font-normal shadow-none ring-0 select-none focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-none dark:bg-[#141414]',
+                            'text-muted-foreground relative flex h-8 w-full select-none items-center justify-start overflow-hidden rounded-lg border bg-white pl-2 text-left text-sm font-normal shadow-none ring-0 focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-none dark:bg-[#141414]',
                           )}
                           onClick={() => setIsCommandPaletteOpen('true')}
                         >
@@ -196,16 +198,16 @@ export function MailLayout() {
                                 Clear
                               </Button>
                             )}
-                            <kbd className="bg-muted text-md pointer-events-none mr-0.5 hidden h-7 flex-row items-center gap-1 rounded-md border-none px-2 leading-[0]! font-medium opacity-100 select-none sm:flex dark:bg-[#262626] dark:text-[#929292]">
+                            <kbd className="bg-muted text-md leading-[0]! pointer-events-none mr-0.5 hidden h-7 select-none flex-row items-center gap-1 rounded-md border-none px-2 font-medium opacity-100 sm:flex dark:bg-[#262626] dark:text-[#929292]">
                               <span
                                 className={cn(
-                                  'h-min leading-[0.2]!',
+                                  'leading-[0.2]! h-min',
                                   isMac ? 'mt-px text-lg' : 'text-sm',
                                 )}
                               >
                                 {isMac ? '⌘' : 'Ctrl'}{' '}
                               </span>
-                              <span className="h-min text-sm leading-[0.2]!"> K</span>
+                              <span className="leading-[0.2]! h-min text-sm"> K</span>
                             </kbd>
                           </span>
                         </Button>
@@ -236,7 +238,7 @@ export function MailLayout() {
                 </div>
               </div>
 
-              <div className="relative z-1 min-h-0 flex-1 overflow-hidden pt-0">
+              <div className="z-1 relative min-h-0 flex-1 overflow-hidden pt-0">
                 <MailList />
               </div>
             </div>
@@ -277,6 +279,7 @@ export function MailLayout() {
 }
 
 function ZenCategories({ showCategories }: { showCategories: boolean }) {
+  const { topBarNavigation } = useMailLayout();
   const categories = useMailCategories();
   const defaultCategoryId = useDefaultCategoryId();
   const [category, setCategory] = useQueryState('category', { defaultValue: defaultCategoryId });
@@ -290,12 +293,18 @@ function ZenCategories({ showCategories }: { showCategories: boolean }) {
     Unread: 'bg-[#FF4800]',
   };
 
+  if (!topBarNavigation && !showCategories) return null;
+
   return (
     <div className="bg-muted flex shrink-0 items-center gap-0.5 rounded-lg p-0.5 md:justify-self-center">
-      <ZenComposeButton />
-      <div className="bg-border mx-1 h-4 w-px" />
-      <ZenFolderSelect />
-      {showCategories && <div className="bg-border mx-1 h-4 w-px" />}
+      {topBarNavigation && (
+        <>
+          <ZenComposeButton />
+          <div className="bg-border mx-1 h-4 w-px" />
+          <ZenFolderSelect />
+        </>
+      )}
+      {topBarNavigation && showCategories && <div className="bg-border mx-1 h-4 w-px" />}
       {showCategories &&
         categories.map((item) => (
           <Tooltip key={item.id}>

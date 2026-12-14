@@ -177,6 +177,8 @@ export const userSettingsSchema = z.object({
   imageCompression: z.enum(['low', 'medium', 'original']).default('medium'),
   autoRead: z.boolean().default(true),
   animations: z.boolean().default(false),
+  // Mail screen layout: 'sidebar' (folders on the left, like Gmail) or 'minimal' (top bar only).
+  mailLayout: z.enum(['sidebar', 'minimal']).default('sidebar'),
   ai: aiSettingsSchema.default(defaultAiSettings),
 });
 
@@ -197,5 +199,6 @@ export const defaultUserSettings: UserSettings = {
   categories: defaultMailCategories,
   imageCompression: 'medium',
   animations: false,
+  mailLayout: 'sidebar',
   ai: defaultAiSettings,
 };
