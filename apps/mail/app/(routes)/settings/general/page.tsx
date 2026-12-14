@@ -100,7 +100,7 @@ const TimezoneSelect = memo(
                 <div
                   key={timezone}
                   className={cn(
-                    'relative flex h-8 cursor-pointer select-none items-center rounded-lg px-2 text-[13px] outline-none',
+                    'relative flex h-8 cursor-pointer items-center rounded-lg px-2 text-[13px] outline-none select-none',
                     field.value === timezone
                       ? 'bg-[#F0F0F0] dark:bg-[#252525]'
                       : 'hover:bg-[#F5F5F5] dark:hover:bg-[#202020]',

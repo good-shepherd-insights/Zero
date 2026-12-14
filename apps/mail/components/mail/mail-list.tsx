@@ -40,6 +40,8 @@ import { useLabels } from '@/hooks/use-labels';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { useSettings } from '@/hooks/use-settings';
 
+import { useCommandPalette } from '../context/command-palette-context';
+import { useMailLayout } from '@/lib/mail-layouts';
 import { useKeyState } from '@/hooks/use-hot-key';
 import { VList, type VListHandle } from 'virtua';
 import { BimiAvatar } from '../ui/bimi-avatar';
@@ -116,7 +118,7 @@ const ThreadRowSkeleton = ({ isDesktop }: { isDesktop: boolean }) =>
       </div>
     </div>
   ) : (
-    <div className="select-none border-b" aria-hidden>
+    <div className="border-b select-none" aria-hidden>
       <div className="mx-1 flex items-center gap-4 px-4 py-2">
         <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
         <div className="flex-1">
@@ -149,7 +151,7 @@ const ThreadHoverActions = memo(function ThreadHoverActions({
   return (
     <div
       className={cn(
-        'dark:bg-panelDark z-25 absolute right-2 flex -translate-y-1/2 items-center gap-1 rounded-xl border bg-white p-1 opacity-0 shadow-sm group-hover:opacity-100',
+        'dark:bg-panelDark absolute right-2 z-25 flex -translate-y-1/2 items-center gap-1 rounded-xl border bg-white p-1 opacity-0 shadow-sm group-hover:opacity-100',
         index === 0 ? 'top-4' : 'top-[-1]',
       )}
     >
@@ -519,14 +521,15 @@ const Thread = memo(
                     )}
                   >
                     {isFolderSent ? (
-                      <span className="overflow-hidden truncate text-sm">
+                      <span className="truncate overflow-hidden text-sm">
                         {highlightText(latestMessage.subject, highlight)}
                       </span>
                     ) : (
                       <div className="flex items-center gap-1">
                         <span className="line-clamp-1 overflow-hidden text-sm">
                           {highlightText(
-                            cleanNameDisplay(latestMessage.sender.name) || '',
+                            cleanNameDisplay(latestMessage.sender.name) ||
+                              latestMessage.sender.email,
                             highlight,
                           )}
                         </span>
@@ -675,7 +678,7 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
 
   if (!draft) {
     return (
-      <div className="select-none py-1">
+      <div className="py-1 select-none">
         <div
           key={message.id}
           className={cn(
@@ -707,7 +710,7 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
   }
 
   return (
-    <div className="select-none py-1" onClick={handleMailClick}>
+    <div className="py-1 select-none" onClick={handleMailClick}>
       <div
         key={message.id}
         className={cn(
@@ -841,7 +844,9 @@ export const MailList = memo(
     });
 
     const isKeyPressed = useKeyState();
-    const isDesktop = useMediaQuery('(min-width: 768px)');
+    const { listRows } = useMailLayout();
+    // One-line rows need the full width; a narrow list column keeps the stacked rows.
+    const wideRows = useMediaQuery('(min-width: 768px)') && listRows === 'wide';
 
     const getSelectMode = useCallback((): MailSelectMode => {
       const isAltPressed =
@@ -956,6 +961,8 @@ export const MailList = memo(
     );
 
     const isFiltering = searchValue.value.trim().length > 0;
+    // Searches the person made; folder category filters don't count.
+    const { activeFilters } = useCommandPalette();
 
     useEffect(() => {
       if (isFiltering && !isLoading) {
@@ -1095,7 +1102,7 @@ export const MailList = memo(
                 actions={rowActions}
                 folderFlags={folderFlags}
                 highlight={highlight}
-                isDesktop={isDesktop}
+                isDesktop={wideRows}
                 userLabels={userLabels}
               />
             )}
@@ -1115,7 +1122,7 @@ export const MailList = memo(
         rowActions,
         folderFlags,
         highlight,
-        isDesktop,
+        wideRows,
         userLabels,
       ],
     );
@@ -1137,11 +1144,19 @@ export const MailList = memo(
             ) : threadsQuery.isError && items.length === 0 ? (
               <MailLoadError onRetry={() => void threadsQuery.refetch()} />
             ) : !items || items.length === 0 ? (
-              // An empty folder keeps the list's shape: still placeholder rows, no message.
-              <div className="w-full opacity-50 [&_*]:animate-none" aria-hidden>
-                {Array.from({ length: 10 }, (_, i) => (
-                  <ThreadRowSkeleton key={i} isDesktop={isDesktop} />
-                ))}
+              <div className="flex w-full flex-col items-center gap-1 px-6 pt-24 text-center">
+                {activeFilters.length > 0 ? (
+                  <p className="text-muted-foreground text-sm">No mail matches your search.</p>
+                ) : (
+                  <>
+                    <p className="text-sm font-medium">
+                      {folderFlags.isFolderInbox ? 'Your inbox is empty' : 'Nothing here yet'}
+                    </p>
+                    {folderFlags.isFolderInbox && (
+                      <p className="text-muted-foreground text-sm">Waiting for new mail.</p>
+                    )}
+                  </>
+                )}
               </div>
             ) : (
               <div className="flex flex-1 flex-col" id="mail-list-scroll">
@@ -1157,7 +1172,7 @@ export const MailList = memo(
                     // Rows are uniform and cheap to mount now; fewer offscreen rows per scroll.
                     overscan={3}
                     // Estimates match the rendered row heights so first paint doesn't re-measure/jump.
-                    itemSize={isDraftFolder ? 100 : isDesktop ? 64 : 65}
+                    itemSize={isDraftFolder ? 100 : wideRows ? 64 : 65}
                     className="scrollbar-none flex-1 overflow-x-hidden"
                     onScroll={maybeLoadMore}
                     onScrollEnd={handleScrollEnd}
@@ -1195,7 +1210,7 @@ export const MailLabels = memo(
     if (!visibleLabels.length) return null;
 
     return (
-      <div className={cn('flex select-none items-center')}>
+      <div className={cn('flex items-center select-none')}>
         {visibleLabels.map((label) => {
           const style = getDefaultBadgeStyle(label.name);
           if (label.name.toLowerCase() === 'notes') {

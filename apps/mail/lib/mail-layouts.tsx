@@ -15,6 +15,8 @@ export interface MailLayoutDefinition {
   topBarNavigation: boolean;
   /** On desktop, the reading pane sits beside the list ('split') or replaces it ('replace'). */
   readingPane: 'split' | 'replace';
+  /** Mail list rows on desktop: one wide line, or sender over subject with an avatar. */
+  listRows: 'wide' | 'stacked';
 }
 
 // Adding a layout: add its id to the server's settings enum, then one entry here.
@@ -24,11 +26,13 @@ export const mailLayouts: Record<MailLayoutId, MailLayoutDefinition> = {
     Sidebar: AppSidebar,
     topBarNavigation: false,
     readingPane: 'split',
+    listRows: 'stacked',
   },
   minimal: {
     label: () => m['pages.settings.general.mailLayoutMinimal'](),
     topBarNavigation: true,
     readingPane: 'replace',
+    listRows: 'wide',
   },
 };
 

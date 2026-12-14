@@ -23,6 +23,7 @@ import { useSearchValue } from '@/hooks/use-search-value';
 import * as CustomIcons from '@/components/icons/icons';
 import { isMac } from '@/lib/hotkeys/use-hotkey-utils';
 import { MailList } from '@/components/mail/mail-list';
+import { navigationConfig } from '@/config/navigation';
 import { useHotkeysContext } from 'react-hotkeys-hook';
 import { useAiEnabled } from '@/hooks/use-ai-enabled';
 // import SelectAllCheckbox from './select-all-checkbox';
@@ -74,6 +75,10 @@ export function MailLayout() {
 
   const isDesktop = useMediaQuery('(min-width: 768px)');
   const split = readingPane === 'split' && isDesktop;
+  const folderTitle =
+    navigationConfig.mail?.sections
+      .flatMap((section) => section.items)
+      .find((item) => item.url === `/mail/${folder}`)?.title ?? folder;
 
   const [threadId] = useQueryState('threadId');
 
@@ -125,7 +130,7 @@ export function MailLayout() {
   return (
     <TooltipProvider delayDuration={0}>
       <PricingDialog />
-      <div className="rounded-inherit z-5 relative flex p-0 md:mr-0.5">
+      <div className="rounded-inherit relative z-5 flex p-0 md:mr-0.5">
         <ResizablePanelGroup
           direction="horizontal"
           className={cn('rounded-inherit relative overflow-hidden', threadId && 'bg-sidebar')}
@@ -144,10 +149,15 @@ export function MailLayout() {
             <div className="flex h-full w-full flex-col">
               <div
                 className={cn(
-                  'z-15 sticky top-0 flex items-center justify-between gap-1.5 p-2 pb-0 transition-colors',
+                  'sticky top-0 z-15 flex items-center justify-between gap-1.5 p-2 pb-0 transition-colors',
                 )}
               >
                 <div className="w-full">
+                  {!topBarNavigation && (
+                    <h1 className="-mx-2 -mt-2 mb-3 flex h-[52px] items-center border-b px-4 text-base font-medium dark:border-[#252525]">
+                      {folderTitle}
+                    </h1>
+                  )}
                   <div
                     className={cn(
                       'flex flex-wrap items-center justify-between gap-2 pb-2',
@@ -176,7 +186,7 @@ export function MailLayout() {
                         <Button
                           variant="outline"
                           className={cn(
-                            'text-muted-foreground relative flex h-8 w-full select-none items-center justify-start overflow-hidden rounded-lg border bg-white pl-2 text-left text-sm font-normal shadow-none ring-0 focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-none dark:bg-[#141414]',
+                            'text-muted-foreground relative flex h-8 w-full items-center justify-start overflow-hidden rounded-lg border bg-white pl-2 text-left text-sm font-normal shadow-none ring-0 select-none focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-none dark:bg-[#141414]',
                           )}
                           onClick={() => setIsCommandPaletteOpen('true')}
                         >
@@ -212,16 +222,16 @@ export function MailLayout() {
                                 Clear
                               </Button>
                             )}
-                            <kbd className="bg-muted text-md leading-[0]! pointer-events-none mr-0.5 hidden h-7 select-none flex-row items-center gap-1 rounded-md border-none px-2 font-medium opacity-100 sm:flex dark:bg-[#262626] dark:text-[#929292]">
+                            <kbd className="bg-muted text-md pointer-events-none mr-0.5 hidden h-7 flex-row items-center gap-1 rounded-md border-none px-2 leading-[0]! font-medium opacity-100 select-none sm:flex dark:bg-[#262626] dark:text-[#929292]">
                               <span
                                 className={cn(
-                                  'leading-[0.2]! h-min',
+                                  'h-min leading-[0.2]!',
                                   isMac ? 'mt-px text-lg' : 'text-sm',
                                 )}
                               >
                                 {isMac ? '⌘' : 'Ctrl'}{' '}
                               </span>
-                              <span className="leading-[0.2]! h-min text-sm"> K</span>
+                              <span className="h-min text-sm leading-[0.2]!"> K</span>
                             </kbd>
                           </span>
                         </Button>
@@ -252,7 +262,7 @@ export function MailLayout() {
                 </div>
               </div>
 
-              <div className="z-1 relative min-h-0 flex-1 overflow-hidden pt-0">
+              <div className="relative z-1 min-h-0 flex-1 overflow-hidden pt-0">
                 <MailList />
               </div>
             </div>

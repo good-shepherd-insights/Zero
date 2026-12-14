@@ -6,13 +6,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../ui/dialog';
-import { CloudflareMailboxForm } from './cloudflare-mailbox-form';
 import { IMAP_PRESETS, type ImapPreset } from './imap-presets';
-import { Building2, Mail, Plus, UserPlus } from 'lucide-react';
 import { useTRPC } from '@/providers/query-provider';
+import { Building2, Mail, Plus, UserPlus } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useBilling } from '@/hooks/use-billing';
 import { emailProviders } from '@/lib/constants';
+import { CloudflareMailboxForm } from './cloudflare-mailbox-form';
 import { ImapConnectionForm } from './imap-form';
 import { authClient } from '@/lib/auth-client';
 import { useLocation } from 'react-router';

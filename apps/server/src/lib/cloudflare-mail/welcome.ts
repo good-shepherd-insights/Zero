@@ -8,8 +8,8 @@ import { createMimeMessage } from 'mimetext';
 export interface WelcomeConfig {
   /** Sender shown on the welcome message, e.g. `welcome@mail.example.com`. */
   from: string;
-  /** Product name used in the message. */
-  brand: string;
+  /** Product name used in the message; unset reads "your new mailbox". */
+  brand?: string;
   /** Where the app lives, for the links in the message. */
   appUrl: string;
 }
@@ -22,7 +22,7 @@ export const welcomeConfig = (env: {
   env.CLOUDFLARE_MAIL_WELCOME_FROM
     ? {
         from: env.CLOUDFLARE_MAIL_WELCOME_FROM,
-        brand: env.CLOUDFLARE_MAIL_BRAND_NAME || 'your new mailbox',
+        brand: env.CLOUDFLARE_MAIL_BRAND_NAME || undefined,
         appUrl: env.VITE_PUBLIC_APP_URL,
       }
     : null;
@@ -34,9 +34,9 @@ export const welcomeMessage = (
   mailbox: { connectionId: string; address: string; name?: string | null },
 ): Uint8Array => {
   const msg = createMimeMessage();
-  msg.setSender({ name: config.brand, addr: config.from });
+  msg.setSender(config.brand ? { name: config.brand, addr: config.from } : config.from);
   msg.setTo(mailbox.name ? { name: mailbox.name, addr: mailbox.address } : mailbox.address);
-  msg.setSubject(`Welcome to ${config.brand}`);
+  msg.setSubject(`Welcome to ${config.brand ?? 'your new mailbox'}`);
   // Fixed id: a retried mailbox creation files the same message once.
   msg.setHeader('Message-ID', `<welcome.${mailbox.connectionId}@${config.from.split('@')[1]}>`);
   const greeting = mailbox.name ? `Hi ${mailbox.name},` : 'Hi,';
