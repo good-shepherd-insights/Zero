@@ -1,3 +1,10 @@
+/** Who offers the products below; the logo is a copy of the one on marylandinsights.com. */
+export const productVendor = {
+  name: 'Maryland Insights',
+  logo: '/brand/maryland-insights.svg',
+  url: 'https://marylandinsights.com',
+};
+
 /** Maryland Insights products offered on the mail home screen. Pitches follow marylandinsights.com. */
 export const products = [
   {

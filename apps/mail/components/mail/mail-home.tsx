@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UserSettings } from '@zero/server/schemas';
+import { productVendor, products } from '@/lib/products';
 import { isMac } from '@/lib/hotkeys/use-hotkey-utils';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
 import { useStats } from '@/hooks/use-stats';
 import { Eye, EyeOff } from 'lucide-react';
-import { products } from '@/lib/products';
 import { FOLDERS } from '@/lib/utils';
 
 /** The reading pane when no email is open: what needs a reply today, or nothing at all. */
@@ -88,6 +88,14 @@ export function MailHome() {
 
           {!hideProducts && (
             <div className="text-muted-foreground flex items-center gap-2.5 pb-3.5 pl-4 pr-20 text-xs">
+              <a
+                href={productVendor.url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex h-5 shrink-0 items-center rounded-full bg-white px-1.5"
+              >
+                <img src={productVendor.logo} alt={productVendor.name} className="h-3" />
+              </a>
               {products.map((product, i) => (
                 <span key={product.name} className="flex items-center gap-2.5">
                   {i > 0 && <span aria-hidden>·</span>}

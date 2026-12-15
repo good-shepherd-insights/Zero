@@ -329,6 +329,18 @@ const IMAP_PRESENCE_KEY = 'imap_client_presence';
 const IMAP_IDLE_UNSUPPORTED_KEY = 'imap_idle_unsupported';
 const IMAP_IDLE_BACKOFF_KEY = 'imap_idle_backoff_until';
 
+/** Addresses that send mail nobody replies to (SQLite GLOB patterns, lower case). */
+const AUTOMATED_SENDERS = [
+  'no-reply*@*',
+  'noreply*@*',
+  'do-not-reply*@*',
+  'donotreply*@*',
+  'notification*@*',
+  'mailer-daemon@*',
+  'postmaster@*',
+  'bounce*@*',
+];
+
 @Migratable({
   migrations: {
     1: [
@@ -2425,14 +2437,23 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     return (await this.driver?.sendingStatus?.()) ?? null;
   }
 
-  /** Inbox threads whose latest message is from someone else: they are waiting on a reply. */
+  /**
+   * Inbox threads whose latest message is from a person other than this mailbox: they wait on a
+   * reply. Our welcome sender and the usual automated addresses never do.
+   */
   async waitingOnReply() {
     const own = (await this.getEmailAliases()).map((alias) => alias.email.toLowerCase());
+    const welcome = this.env.CLOUDFLARE_MAIL_WELCOME_FROM?.toLowerCase();
+    const notPeople = [...AUTOMATED_SENDERS, ...(welcome ? [welcome] : [])];
     const [row] = this.sql`
       SELECT COUNT(*) AS waiting FROM threads
       WHERE EXISTS (SELECT 1 FROM json_each(latest_label_ids) WHERE value = 'INBOX')
         AND lower(json_extract(latest_sender, '$.email'))
           NOT IN (SELECT value FROM json_each(${JSON.stringify(own)}))
+        AND NOT EXISTS (
+          SELECT 1 FROM json_each(${JSON.stringify(notPeople)})
+          WHERE lower(json_extract(latest_sender, '$.email')) GLOB value
+        )
     `;
     return Number(row?.waiting ?? 0);
   }

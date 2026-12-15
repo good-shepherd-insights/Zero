@@ -55,6 +55,9 @@ export const connectionsRouter = router({
       const { connectionId } = input;
       const user = ctx.sessionUser;
       const db = await getZeroDB(user.id);
+      // Only the owner's own mailbox: the chat cleanup below is not scoped to the user.
+      if (!(await db.findUserConnection(connectionId)))
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Mailbox not found' });
       await db.deleteConnection(connectionId);
       await clearMailboxChatData(connectionId);
 

@@ -859,6 +859,23 @@ const app = new Hono<HonoContext>()
         throw new Error(`Invalid sentry project id: ${project_id}`);
       }
 
+      // Keep our own record of client crashes: the Sentry project is not ours to read.
+      for (const line of envelope.split('\n')) {
+        if (!line.includes('"exception"')) continue;
+        try {
+          const event = JSON.parse(line);
+          console.error('[client-error]', {
+            errors: event.exception?.values?.map(
+              (v: { type?: string; value?: string }) => `${v.type}: ${v.value}`,
+            ),
+            url: event.request?.url,
+            release: event.release,
+          });
+        } catch {
+          // not an event item
+        }
+      }
+
       const upstream_sentry_url = `https://${SENTRY_HOST}/api/${project_id}/envelope/`;
       await fetch(upstream_sentry_url, {
         method: 'POST',
