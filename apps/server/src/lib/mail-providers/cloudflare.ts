@@ -10,16 +10,20 @@ import { connectWebhook } from '../cloudflare-mail/connect-webhook';
 import { openMailbox } from '../cloudflare-mail/open-mailbox';
 import { tokenAuth, type MailProvider } from './types';
 import { getZeroAgent, withDb } from '../server-utils';
+import { postgresSendPool } from '../usage';
 import { env } from '../../env';
 
 /**
  * The hooks a hosted mailbox (this provider, or any that reuses the hosted engine) sends with:
- * delivery problems count against it, and mail to another hosted mailbox skips the network.
+ * sends count against its business's pool (lib/usage), delivery problems count against it, and
+ * mail to another hosted mailbox skips the network.
  */
-export const hostedMailboxHooks = (
-  connectionId: string,
-): Pick<CloudflareMailboxSettings, 'onDeliveryProblem' | 'deliverLocally'> => ({
-  onDeliveryProblem: (code) => withDb((db) => recordDeliveryProblem(db, connectionId, code)),
+export const hostedMailboxHooks = (conn: {
+  id: string;
+  email: string;
+}): Pick<CloudflareMailboxSettings, 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'> => ({
+  sendPool: postgresSendPool(withDb, conn),
+  onDeliveryProblem: (code) => withDb((db) => recordDeliveryProblem(db, conn.id, code)),
   deliverLocally: async (recipients, raw) => {
     const byAddress = new Map(recipients.map((recipient) => [recipient.toLowerCase(), recipient]));
     const mailboxes = await withDb((db) => findMailboxesByAddress(db, [...byAddress.keys()]));
@@ -44,7 +48,7 @@ export const cloudflare = {
     reconnect: 'none',
   },
   async open(conn, { db, storage }) {
-    const settings = await cloudflareSettingsFor(db, conn, hostedMailboxHooks(conn.id));
+    const settings = await cloudflareSettingsFor(db, conn, hostedMailboxHooks(conn));
     if (!settings) throw new Error('Cloudflare mailbox record is missing');
     return new CloudflareMailManager({ auth: tokenAuth(conn), settings, storage });
   },

@@ -5,6 +5,7 @@
  */
 import {
   businessDomains,
+  businessMailboxes,
   findBusiness,
   deleteAccountWithoutMail,
   holdMailboxes,
@@ -288,9 +289,11 @@ export const teamRouter = router({
       }));
       await withDb(async (db) => {
         const domains = await businessDomains(db, business.id);
-        const theirs = (
-          await db.query.connection.findMany({ where: eq(connection.userId, target.userId) })
-        ).filter((c) => domains.includes(c.email.toLowerCase().split('@')[1] ?? ''));
+        const theirs = businessMailboxes(
+          await db.query.connection.findMany({ where: eq(connection.userId, target.userId) }),
+          domains,
+          findMailProvider,
+        );
         // Each through the provider that hosts it.
         for (const providerId of new Set(theirs.map((c) => c.providerId)))
           await holdMailboxes(db, findMailProvider(providerId), {
@@ -299,8 +302,12 @@ export const teamRouter = router({
             removedUserId: target.userId,
             adminId: ctx.sessionUser.id,
           });
-        // Their default mailbox is the one that moved; some routes look mail up by it.
-        await db.update(user).set({ defaultConnectionId: null }).where(eq(user.id, target.userId));
+        // Their default mailbox, if it moved; some routes look mail up by it.
+        if (theirs.length)
+          await db
+            .update(user)
+            .set({ defaultConnectionId: null })
+            .where(and(eq(user.id, target.userId), inArray(user.defaultConnectionId, theirs.map((c) => c.id))));
         // Their invite can't reopen once the mailbox is gone.
         if (address)
           await db

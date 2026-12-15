@@ -1,3 +1,4 @@
+import type { SendPool } from '../usage';
 import { CloudflareMailManager, MailSendError, type MailTransport } from './cloudflare';
 import type { LabelStorage } from '../mail-label-store';
 import type { IOutgoingMessage } from '../../types';
@@ -33,7 +34,24 @@ const raw = (headers: Record<string, string>, body = 'Hello there') =>
       .join('\r\n') + `\r\nContent-Type: text/plain\r\n\r\n${body}\r\n`,
   );
 
-const setup = (options: { limit?: number; monthly?: number; transport?: MailTransport } = {}) => {
+/** An in-memory send pool; lib/usage's Postgres one is tested there. */
+const fakePool = (dailyLimit: number, monthlyLimit: number, sentThisMonth = 0): SendPool => {
+  const usage = { sentToday: 0, dailyLimit, sentThisMonth, monthlyLimit };
+  return {
+    reserve: async (n) => {
+      if (usage.sentToday + n > dailyLimit) return 'day';
+      if (usage.sentThisMonth + n > monthlyLimit) return 'month';
+      usage.sentToday += n;
+      usage.sentThisMonth += n;
+      return null;
+    },
+    usage: async () => ({ ...usage }),
+  };
+};
+
+const setup = (
+  options: { limit?: number; monthly?: number; sentThisMonth?: number; transport?: MailTransport } = {},
+) => {
   const blobs = new Map<string, Uint8Array>();
   const sent: { from: string; recipients: string[]; raw: string }[] = [];
   const problems: string[] = [];
@@ -47,8 +65,7 @@ const setup = (options: { limit?: number; monthly?: number; transport?: MailTran
         address: 'me@biz.test',
         displayName: 'Me',
         status: 'active',
-        dailySendLimit: options.limit ?? 10,
-        monthlySendLimit: options.monthly ?? 100,
+        sendPool: fakePool(options.limit ?? 10, options.monthly ?? 100, options.sentThisMonth),
         onDeliveryProblem: async (code) => void problems.push(code),
         deliverLocally: async (recipients) => {
           const hosted = recipients.filter((recipient) => recipient.endsWith('@biz.test'));
@@ -148,24 +165,12 @@ describe('CloudflareMailManager', () => {
     });
   });
 
-  it('enforces the monthly cap across days and forgets last month', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
-    try {
-      const { driver, sent } = setup({ monthly: 3 });
-      const insert = 'INSERT INTO cloudflare_send_count (day, sent) VALUES (?, ?)';
-      driver.config.storage!.exec(insert, '2026-11-30', 50);
-      driver.config.storage!.exec(insert, '2026-12-01', 2);
-      await driver.create(outgoing());
-      expect(sent).toHaveLength(1);
-      await expect(driver.create(outgoing())).rejects.toThrow(/Monthly sending limit/);
-      await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 1, sentThisMonth: 3 });
-      expect([...driver.config.storage!.exec('SELECT day FROM cloudflare_send_count')]).not.toContainEqual({
-        day: '2026-11-30',
-      });
-    } finally {
-      vi.useRealTimers();
-    }
+  it('refuses a send past the monthly cap', async () => {
+    const { driver, sent } = setup({ monthly: 3, sentThisMonth: 2 });
+    await driver.create(outgoing());
+    expect(sent).toHaveLength(1);
+    await expect(driver.create(outgoing())).rejects.toThrow(/Monthly sending limit/);
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 1, sentThisMonth: 3 });
   });
 
   it('files mail sent to itself in Inbox without sending it out', async () => {

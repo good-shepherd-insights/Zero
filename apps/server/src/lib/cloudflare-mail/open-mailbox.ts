@@ -31,8 +31,6 @@ export const openMailbox = async (
       address,
       domain,
       name: input.name || null,
-      dailySendLimit: Number(env.CLOUDFLARE_MAIL_DAILY_SEND_LIMIT) || 10,
-      monthlySendLimit: Number(env.CLOUDFLARE_MAIL_MONTHLY_SEND_LIMIT) || 100,
     });
     try {
       await domainSetup(db, env).registerAddress(address);

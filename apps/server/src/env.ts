@@ -121,9 +121,6 @@ export type ZeroEnv = ProviderEnv & {
   CLOUDFLARE_MAIL_WELCOME_FROM?: string;
   /** Product name used in hosted-mailbox messages such as the welcome. */
   CLOUDFLARE_MAIL_BRAND_NAME?: string;
-  /** Recipients a hosted mailbox may send to per UTC day (default 100). */
-  CLOUDFLARE_MAIL_DAILY_SEND_LIMIT?: string;
-  CLOUDFLARE_MAIL_MONTHLY_SEND_LIMIT?: string;
   /** `'true'` enables email + password sign-in (needed for hosted-only accounts). */
   EMAIL_PASSWORD_AUTH?: string;
   THREADS_BUCKET: R2Bucket;

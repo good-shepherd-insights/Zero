@@ -23,10 +23,6 @@ declare module './types' {
     AIINBX_WEBHOOK_SECRET?: string;
     /** Comma-separated AI Inbx domains AI Inbx mailboxes can be created on. */
     AIINBX_MAIL_DOMAINS?: string;
-    /** Recipients an AI Inbx mailbox may send to per UTC day (default 10). */
-    AIINBX_DAILY_SEND_LIMIT?: string;
-    /** Recipients an AI Inbx mailbox may send to per UTC calendar month (default 100). */
-    AIINBX_MONTHLY_SEND_LIMIT?: string;
   }
 }
 
@@ -73,7 +69,7 @@ export const aiinbx = {
   async open(conn, { db, storage }) {
     const apiKey = workerEnv.AIINBX_API_KEY;
     if (!apiKey) throw new Error('AIINBX_API_KEY is not set');
-    const settings = await cloudflareSettingsFor(db, conn, hostedMailboxHooks(conn.id));
+    const settings = await cloudflareSettingsFor(db, conn, hostedMailboxHooks(conn));
     if (!settings) throw new Error('AI Inbx mailbox record is missing');
     return new AiInbxMailManager({
       auth: tokenAuth(conn),

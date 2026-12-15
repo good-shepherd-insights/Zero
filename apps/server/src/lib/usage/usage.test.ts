@@ -1,0 +1,46 @@
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as schema from '../../db/schema';
+import type { DB } from '../../db';
+import { postgresSendPool } from '.';
+
+describe('postgresSendPool', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('shares one pool across a business, and keeps others apart', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
+    const pg = new PGlite();
+    await pg.exec(`CREATE TABLE mail0_organization (id text PRIMARY KEY, name text NOT NULL, slug text NOT NULL, logo text, metadata text, created_at timestamp NOT NULL DEFAULT now());
+      CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+      CREATE TABLE mail0_send_usage (pool_id text NOT NULL, day text NOT NULL, sent integer NOT NULL, PRIMARY KEY (pool_id, day));
+      INSERT INTO mail0_organization (id, name, slug) VALUES ('biz', 'acme.test', 'acme.test');
+      INSERT INTO mail0_organization_domain VALUES ('acme.test', 'biz', 'cloudflare'), ('acme-two.test', 'biz', 'cloudflare');
+      INSERT INTO mail0_send_usage VALUES ('business:biz', '2026-11-30', 90), ('business:biz', '2026-12-01', 5);`);
+    const db = drizzle(pg, { schema }) as unknown as DB;
+    const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
+    const limits = { daily: 4, monthly: 10 };
+    // Two people's mailboxes on two of the business's domains, and one outside any business.
+    const ann = postgresSendPool(withDb, { id: 'a', email: 'ann@acme.test' }, limits);
+    const bo = postgresSendPool(withDb, { id: 'b', email: 'bo@Acme-Two.test' }, limits);
+    const solo = postgresSendPool(withDb, { id: 's', email: 'me@solo.test' }, limits);
+
+    expect(await ann.reserve(2)).toBeNull();
+    expect(await bo.reserve(2)).toBeNull();
+    expect(await ann.reserve(1)).toBe('day');
+    expect(await solo.reserve(4)).toBeNull();
+    // Last month's days don't count, and are dropped.
+    expect(await bo.usage()).toEqual({ sentToday: 4, dailyLimit: 4, sentThisMonth: 9, monthlyLimit: 10 });
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'));
+    expect(await ann.reserve(2)).toBe('month');
+    expect(await ann.reserve(1)).toBeNull();
+    expect((await pg.query("SELECT day FROM mail0_send_usage WHERE pool_id = 'business:biz' ORDER BY day")).rows).toEqual([
+      { day: '2026-12-01' },
+      { day: '2026-12-15' },
+      { day: '2026-12-16' },
+    ]);
+    expect(await solo.usage()).toMatchObject({ sentToday: 0, sentThisMonth: 4 });
+    await pg.close();
+  });
+});

@@ -72,8 +72,6 @@
         "GOOGLE_S_ACCOUNT": "{}",
         "EMAIL_PASSWORD_AUTH": "true",
         "CLOUDFLARE_MAIL_SHARED_DOMAINS": "dev-mail.marylandinsights.com",
-        "CLOUDFLARE_MAIL_DAILY_SEND_LIMIT": "10",
-        "CLOUDFLARE_MAIL_MONTHLY_SEND_LIMIT": "100",
         "CLOUDFLARE_MAIL_WORKER": "zero-server-dev",
         "CLOUDFLARE_MAIL_WELCOME_FROM": "welcome@dev-mail.marylandinsights.com",
       },

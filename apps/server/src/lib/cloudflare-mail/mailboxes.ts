@@ -17,8 +17,6 @@ export const createCloudflareMailbox = async (
     address: string;
     domain: string;
     name: string | null;
-    dailySendLimit: number;
-    monthlySendLimit: number;
     /** The hosted provider the mailbox sends and receives through. */
     providerId?: 'cloudflare' | 'aiinbx';
   },
@@ -55,8 +53,6 @@ export const createCloudflareMailbox = async (
       address,
       connectionId: id,
       domain: input.domain,
-      dailySendLimit: input.dailySendLimit,
-      monthlySendLimit: input.monthlySendLimit,
       createdAt: now,
       updatedAt: now,
     });
@@ -80,7 +76,7 @@ export const findMailboxByAddress = (db: DB, address: string) =>
 export const cloudflareSettingsFor = async (
   db: DB,
   conn: typeof connection.$inferSelect,
-  hooks: Pick<CloudflareMailboxSettings, 'onDeliveryProblem' | 'deliverLocally'>,
+  hooks: Pick<CloudflareMailboxSettings, 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'>,
 ): Promise<CloudflareMailboxSettings | null> => {
   const row = await db.query.cloudflareMailbox.findFirst({
     where: eq(cloudflareMailbox.connectionId, conn.id),
@@ -91,8 +87,6 @@ export const cloudflareSettingsFor = async (
     address: row.address,
     displayName: conn.name,
     status: row.status,
-    dailySendLimit: row.dailySendLimit,
-    monthlySendLimit: row.monthlySendLimit,
     ...hooks,
   };
 };

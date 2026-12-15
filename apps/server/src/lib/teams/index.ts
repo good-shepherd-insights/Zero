@@ -170,6 +170,20 @@ export const findBusiness = async (db: Pick<DB, 'select'>, domain: string) => {
   return found;
 };
 
+/**
+ * Of a member's mailboxes, the ones the business keeps when they leave: on its domains, and
+ * opened by a hosting provider (one with `openMailbox`). Their own logins there (Google, IMAP)
+ * carry their tokens or password, so they stay with the member.
+ */
+export const businessMailboxes = <T extends { email: string; providerId: string }>(
+  mailboxes: T[],
+  domains: string[],
+  provider: (id: string) => Pick<MailProvider, 'openMailbox'> | undefined,
+) =>
+  mailboxes.filter(
+    (c) => domains.includes(c.email.toLowerCase().split('@')[1] ?? '') && !!provider(c.providerId)?.openMailbox,
+  );
+
 /** The domains `organizationId` owns. */
 export const businessDomains = async (db: Pick<DB, 'select'>, organizationId: string) =>
   (

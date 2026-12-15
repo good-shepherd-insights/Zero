@@ -29,6 +29,7 @@ import { messageTags } from '../imap/message-tags';
 import type { MailCategory } from '../imap/categorize';
 import type { CreateDraftData } from '../schemas';
 import { LOCAL_LABEL_TERMS } from './imap';
+import type { SendPool } from '../usage';
 import { scrub } from '../log-error';
 
 export interface BlobStore {
@@ -59,10 +60,8 @@ export interface CloudflareMailboxSettings {
   address: string;
   displayName?: string | null;
   status: 'active' | 'suspended';
-  /** Recipients this mailbox may send to per UTC day. */
-  dailySendLimit: number;
-  /** Recipients this mailbox may send to per UTC calendar month. */
-  monthlySendLimit: number;
+  /** Where this mailbox's sends are counted and capped (lib/usage). */
+  sendPool: SendPool;
   /** A send failed for a reason that counts against the sender (bounce, complaint, ...). */
   onDeliveryProblem?: (code: string) => Promise<void>;
   /**
@@ -141,9 +140,6 @@ export class CloudflareMailManager implements MailManager {
     if (!config.storage) throw new Error('Hosted mailbox driver requires mailbox storage');
     this.store = new ImapIndexStore(config.storage);
     this.store.initialize();
-    config.storage.exec(
-      'CREATE TABLE IF NOT EXISTS cloudflare_send_count (day TEXT PRIMARY KEY, sent INTEGER NOT NULL)',
-    );
     for (const label of SYSTEM_FOLDER_LABELS)
       if (!this.store.folder(FOLDERS[label])) {
         this.store.upsertFolder({
@@ -478,47 +474,16 @@ export class CloudflareMailManager implements MailManager {
 
   // ---------------------------------------------------------------- sending
 
-  /** Recipients sent to on `day` (YYYY-MM-DD) and in its month. */
-  private sentOn(day: string) {
-    const [row] = [
-      ...this.config.storage!.exec(
-        `SELECT COALESCE(SUM(CASE WHEN day = ? THEN sent END), 0) AS today, COALESCE(SUM(sent), 0) AS month
-         FROM cloudflare_send_count WHERE day >= ?`,
-        day,
-        day.slice(0, 8) + '01',
-      ),
-    ];
-    return { today: Number(row?.today ?? 0), month: Number(row?.month ?? 0) };
-  }
-
   async sendingStatus() {
-    const sent = this.sentOn(new Date().toISOString().slice(0, 10));
-    return {
-      active: this.settings.status === 'active',
-      sentToday: sent.today,
-      dailyLimit: this.settings.dailySendLimit,
-      sentThisMonth: sent.month,
-      monthlyLimit: this.settings.monthlySendLimit,
-    };
+    return { active: this.settings.status === 'active', ...(await this.settings.sendPool.usage()) };
   }
 
-  /** Reserves `recipients` sends from today's and this month's caps; throws when one would be exceeded. */
-  private reserveSends(recipients: number) {
-    const day = new Date().toISOString().slice(0, 10);
-    const storage = this.config.storage!;
-    const sent = this.sentOn(day);
-    if (sent.today + recipients > this.settings.dailySendLimit)
-      throw new MailSendError('Daily sending limit reached', 'E_DAILY_LIMIT_EXCEEDED');
-    if (sent.month + recipients > this.settings.monthlySendLimit)
+  /** Counts `recipients` against the mailbox's pool; throws when a limit would be passed. */
+  private async reserveSends(recipients: number) {
+    const over = await this.settings.sendPool.reserve(recipients);
+    if (over === 'day') throw new MailSendError('Daily sending limit reached', 'E_DAILY_LIMIT_EXCEEDED');
+    if (over === 'month')
       throw new MailSendError('Monthly sending limit reached', 'E_MONTHLY_LIMIT_EXCEEDED');
-    storage.exec(
-      `INSERT INTO cloudflare_send_count (day, sent) VALUES (?, ?)
-       ON CONFLICT(day) DO UPDATE SET sent = sent + excluded.sent`,
-      day,
-      recipients,
-    );
-    // Keep this month's days for the monthly total.
-    storage.exec('DELETE FROM cloudflare_send_count WHERE day < ?', day.slice(0, 8) + '01');
   }
 
   private threadingHeaders(data: IOutgoingMessage) {
@@ -554,7 +519,7 @@ export class CloudflareMailManager implements MailManager {
       { defaultFrom: from, messageId: this.messageIdFor() },
     );
     if (!recipients.length) throw new MailSendError('No recipients', 'E_VALIDATION_ERROR');
-    this.reserveSends(recipients.length);
+    await this.reserveSends(recipients.length);
     const deps = await this.depsPromise;
     // Email Routing drops mail sent to its own addresses: self and hosted mailboxes get it here.
     const self = addressOf(this.email).toLowerCase();

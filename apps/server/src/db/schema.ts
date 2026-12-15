@@ -260,8 +260,6 @@ export const cloudflareMailbox = createTable(
       .references(() => connection.id, { onDelete: 'cascade' }),
     domain: text('domain').notNull(),
     status: text('status').$type<'active' | 'suspended'>().notNull().default('active'),
-    dailySendLimit: integer('daily_send_limit').notNull(),
-    monthlySendLimit: integer('monthly_send_limit').notNull().default(100),
     /** Bounces/complaints/suppressions reported by the sending provider. */
     deliveryProblems: integer('delivery_problems').notNull().default(0),
     createdAt: timestamp('created_at').notNull(),
@@ -372,6 +370,17 @@ export const organizationDomain = createTable(
     createdAt: timestamp('created_at').notNull().defaultNow(),
   },
   (t) => [index('organization_domain_organization_id_idx').on(t.organizationId)],
+);
+
+/** Recipients sent to per pool per UTC day (YYYY-MM-DD); see lib/usage. This month's days only. */
+export const sendUsage = createTable(
+  'send_usage',
+  {
+    poolId: text('pool_id').notNull(),
+    day: text('day').notNull(),
+    sent: integer('sent').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.poolId, t.day] })],
 );
 
 export const summary = createTable(

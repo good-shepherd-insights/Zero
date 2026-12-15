@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   attachDomain,
   businessDomains,
+  businessMailboxes,
   deleteAccountWithoutMail,
   findBusiness,
   holdMailboxes,
@@ -228,5 +229,18 @@ describe('teams', () => {
     expect((await findBusiness(db, 'cy.test'))?.business.id).toBe('org:cy.test');
     expect(await findBusiness(db, 'nobody.test')).toBeUndefined();
     await pg.close();
+  });
+
+  it("keeps only the business's own mailboxes when a member leaves, never their logins", () => {
+    const hosted = { openMailbox: vi.fn() };
+    const provider = (id: string) => (id === 'cloudflare' ? hosted : id === 'google' ? {} : undefined);
+    const mailboxes = [
+      { email: 'Ann@Acme.test', providerId: 'cloudflare' },
+      { email: 'ann@acme-two.test', providerId: 'cloudflare' },
+      { email: 'ann@acme.test', providerId: 'google' },
+      { email: 'ann@acme.test', providerId: 'imap' },
+      { email: 'ann@elsewhere.test', providerId: 'cloudflare' },
+    ];
+    expect(businessMailboxes(mailboxes, ['acme.test', 'acme-two.test'], provider)).toEqual(mailboxes.slice(0, 2));
   });
 });

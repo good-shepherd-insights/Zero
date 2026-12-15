@@ -38,8 +38,6 @@ export const aiInbxMailRouter = router({
           address,
           domain: input.domain,
           name: input.name || null,
-          dailySendLimit: Number(env.AIINBX_DAILY_SEND_LIMIT) || 10,
-          monthlySendLimit: Number(env.AIINBX_MONTHLY_SEND_LIMIT) || 100,
           providerId: 'aiinbx',
         }),
       ).catch((error) => {
