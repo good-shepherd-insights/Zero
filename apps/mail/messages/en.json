@@ -317,7 +317,6 @@
       "failedToUpdateGmailAlias": "Failed to update default alias in Gmail settings"
     },
     "mail": {
-      "noThreadSelected": "Select an email to read",
       "replies": [
         {
           "declarations": ["input count", "local countPlural = count: plural"],
