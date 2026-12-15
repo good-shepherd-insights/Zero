@@ -29,6 +29,7 @@ import { messageTags } from '../imap/message-tags';
 import type { MailCategory } from '../imap/categorize';
 import type { CreateDraftData } from '../schemas';
 import { LOCAL_LABEL_TERMS } from './imap';
+import { scrub } from '../log-error';
 
 export interface BlobStore {
   get(key: string): Promise<Uint8Array | null>;
@@ -179,7 +180,7 @@ export class CloudflareMailManager implements MailManager {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[ERROR] [Cloudflare Driver] Operation: ${operation}`, {
-        error: message,
+        error: scrub(message),
         context: sanitizeContext(context),
       });
       throw new StandardizedError(

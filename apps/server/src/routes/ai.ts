@@ -6,12 +6,14 @@ import { generateText } from 'ai';
 import { Tools } from '../types';
 import { createDb } from '../db';
 import { env } from '../env';
+import { logError } from '../lib/log-error';
+import type { HonoContext } from '../ctx';
 import { Hono } from 'hono';
 import { z } from 'zod';
 
 type ToolsReturnType = Awaited<ReturnType<typeof tools>>;
 
-export const aiRouter = new Hono();
+export const aiRouter = new Hono<HonoContext>();
 
 aiRouter.get('/', (c) => c.text('Twilio + ElevenLabs + AI Phone System Ready'));
 
@@ -67,11 +69,8 @@ aiRouter.post('/do/:action', async (c) => {
     });
     return c.json({ success: true, result });
   } catch (error) {
-    console.error(`Error executing tool '${c.req.param('action')}':`, error);
-    return c.json(
-      { success: false, error: error instanceof Error ? error.message : String(error) },
-      400,
-    );
+    const requestId = logError(`ai tool ${c.req.param('action')}`, error, c);
+    return c.json({ success: false, error: 'The tool failed', requestId }, 400);
   }
 });
 

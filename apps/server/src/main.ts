@@ -53,6 +53,7 @@ import { findMailProvider, mailProviders } from './lib/mail-providers';
 import { autumnApi } from './routes/autumn';
 import { env, type ZeroEnv } from './env';
 import type { HonoContext } from './ctx';
+import { logError } from './lib/log-error';
 import { createDb, type DB } from './db';
 import { createAuth } from './lib/auth';
 import { aiRouter } from './routes/ai';
@@ -674,25 +675,6 @@ class ZeroDB extends DurableObject<ZeroEnv> {
       .returning();
   }
 }
-
-/**
- * Logs an error without its causes or data (which can hold tokens or mail), and returns the
- * request id a client can quote. Cloudflare's ray id when there is one.
- */
-const logError = (where: string, err: unknown, c?: Context<HonoContext>, path?: string) => {
-  const requestId = c?.req.header('cf-ray') ?? crypto.randomUUID();
-  const error = err instanceof Error ? err : new Error(String(err));
-  console.error(`Error in ${where} handler`, {
-    requestId,
-    path,
-    name: error.name,
-    message: error.message,
-    code: (error as { code?: unknown }).code,
-    cause: error.cause instanceof Error ? error.cause.message : undefined,
-    user: c?.var.sessionUser?.id.slice(0, 8),
-  });
-  return requestId;
-};
 
 const api = new Hono<HonoContext>()
   .use(contextStorage())

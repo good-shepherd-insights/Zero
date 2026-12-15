@@ -1,5 +1,6 @@
 import { MailSendError, type MailTransport } from '../driver/cloudflare';
 import { EmailMessage } from 'cloudflare:email';
+import { scrub } from '../log-error';
 
 /**
  * Sends through a Cloudflare Email Sending `send_email` binding (the shared account).
@@ -19,7 +20,8 @@ export const cloudflareEmailTransport = (env: { SEND_EMAIL?: SendEmail }): MailT
       } catch (error) {
         const code = (error as { code?: string })?.code ?? 'E_DELIVERY_FAILED';
         throw new MailSendError(
-          `Sending to ${recipient} failed: ${error instanceof Error ? error.message : String(error)}`,
+          // The domain only: this message is logged.
+          `Sending to an address at ${recipient.split('@').pop()} failed: ${scrub(error instanceof Error ? error.message : String(error))}`,
           code,
         );
       }

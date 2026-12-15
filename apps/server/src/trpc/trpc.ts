@@ -7,6 +7,7 @@ import { getConnInfo } from 'hono/cloudflare-workers';
 import { assertAiEnabled } from '../lib/ai-access';
 import { initTRPC, TRPCError } from '@trpc/server';
 
+import { requestIdOf } from '../lib/log-error';
 import { redis } from '../lib/services';
 import type { Context } from 'hono';
 import superjson from 'superjson';
@@ -21,9 +22,12 @@ type TrpcContext = {
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
   isDev: false,
-  // An unexpected error's message can carry internals; the log has it (main.ts onError).
-  errorFormatter: ({ shape, error }) =>
-    error.code === 'INTERNAL_SERVER_ERROR' ? { ...shape, message: 'Something went wrong' } : shape,
+  // An unexpected error's message can carry internals; the log has it, under requestId.
+  errorFormatter: ({ shape, error, ctx }) => ({
+    ...shape,
+    message: error.code === 'INTERNAL_SERVER_ERROR' ? 'Something went wrong' : shape.message,
+    data: { ...shape.data, requestId: requestIdOf(ctx?.c) },
+  }),
 });
 
 export const router = t.router;

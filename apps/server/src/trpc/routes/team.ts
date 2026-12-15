@@ -27,13 +27,19 @@ import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
 import { z } from 'zod';
 
-/** Rethrows Better Auth's errors as tRPC's, so the app shows their message. */
-const toTrpc = (error: unknown): never => {
-  if (!(error instanceof APIError)) throw error;
-  const code =
-    error.status === 'FORBIDDEN' || error.status === 'UNAUTHORIZED' ? error.status : 'BAD_REQUEST';
-  throw new TRPCError({ code, message: error.message });
-};
+/**
+ * Rethrows Better Auth's errors as tRPC's. The app shows the message only when it is one of
+ * Better Auth's own fixed error texts.
+ */
+const toTrpc =
+  (auth: Auth) =>
+  (error: unknown): never => {
+    if (!(error instanceof APIError)) throw error;
+    const code =
+      error.status === 'FORBIDDEN' || error.status === 'UNAUTHORIZED' ? error.status : 'BAD_REQUEST';
+    const known = (Object.values(auth.$ERROR_CODES) as string[]).includes(error.message);
+    throw new TRPCError({ code, message: known ? error.message : 'That did not work', cause: error });
+  };
 
 const invitePageLimit = createRateLimiterMiddleware({
   limiter: Ratelimit.slidingWindow(INVITE_PAGE_LIMIT, '1m'),
@@ -217,7 +223,7 @@ export const teamRouter = router({
           headers: ctx.c.req.raw.headers,
           body: { organizationId: business.id, email: address, role: input.role, resend: true },
         })
-        .catch(toTrpc);
+        .catch(toTrpc(ctx.c.var.auth));
       await withDb((db) =>
         Promise.all([
           db
@@ -294,7 +300,7 @@ export const teamRouter = router({
           headers: ctx.c.req.raw.headers,
           body: { organizationId: business.id, memberIdOrEmail: target.id },
         })
-        .catch(toTrpc);
+        .catch(toTrpc(ctx.c.var.auth));
     }),
 
   /**
@@ -333,7 +339,7 @@ export const teamRouter = router({
       if (target.role === 'owner') throw new TRPCError({ code: 'FORBIDDEN' });
       await ctx.c.var.auth.api
         .updateMemberRole({ headers: ctx.c.req.raw.headers, body: input })
-        .catch(toTrpc);
+        .catch(toTrpc(ctx.c.var.auth));
     }),
 
   /** Cancels an invite. The plugin checks the caller may, in the invite's own business. */
@@ -342,7 +348,7 @@ export const teamRouter = router({
     .mutation(async ({ ctx, input }) => {
       await ctx.c.var.auth.api
         .cancelInvitation({ headers: ctx.c.req.raw.headers, body: { invitationId: input.id } })
-        .catch(toTrpc);
+        .catch(toTrpc(ctx.c.var.auth));
     }),
 
   /** What the invite page shows. The id is the secret the invite email carries. */
@@ -430,7 +436,7 @@ export const teamRouter = router({
             headers: new Headers({ cookie: cookies.map((c: string) => c.split(';')[0]).join('; ') }),
             body: { invitationId: invite.id },
           })
-          .catch(toTrpc);
+          .catch(toTrpc(ctx.c.var.auth));
       else {
         // The plugin marks an invite accepted before it adds the member, outside a transaction.
         const joinedAlready = await withDb((db) =>
