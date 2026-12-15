@@ -5,11 +5,20 @@
  * organization plugin's; this module only adds what the plugin can't know (domains, mailboxes).
  */
 import { createAuthMiddleware, organization } from 'better-auth/plugins';
-import { account, connection, member, organization as organizationTable, session, user } from '../../db/schema';
+import {
+  account,
+  connection,
+  handover,
+  member,
+  organization as organizationTable,
+  session,
+  user,
+} from '../../db/schema';
+import type { MailProvider } from '../mail-providers/types';
 import { APIError } from 'better-auth/api';
 import type { Auth } from '../auth';
 import type { DB } from '../../db';
-import { and, eq, lt, ne, notExists, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, ne, notExists, type SQL } from 'drizzle-orm';
 
 /** How long an invite link works. */
 const INVITE_DAYS = 7;
@@ -82,6 +91,73 @@ export const releaseStray = (db: DB, id: string, linkSeconds: number) =>
         .where(and(eq(account.userId, id), ne(account.providerId, 'credential'))),
     ),
   );
+
+type Transfer = Pick<MailProvider, 'transferMailbox'> | undefined;
+
+/** Gives mailboxes to `toUserId`: their rows, then the provider's own state (see transferMailbox). */
+const moveMailboxes = async (
+  db: Pick<DB, 'update'>,
+  provider: Transfer,
+  ids: string[],
+  toUserId: string,
+) => {
+  await db
+    .update(connection)
+    .set({ userId: toUserId, updatedAt: new Date() })
+    .where(inArray(connection.id, ids));
+  for (const connectionId of ids) await provider?.transferMailbox?.({ connectionId, toUserId });
+};
+
+/** A removed member's mailboxes go to the admin who removed them, held for the next invitee. */
+export const holdMailboxes = (
+  db: DB,
+  provider: Transfer,
+  input: { ids: string[]; organizationId: string; removedUserId: string; adminId: string },
+) =>
+  db.transaction(async (tx) => {
+    await tx
+      .insert(handover)
+      .values(
+        input.ids.map((connectionId) => ({
+          connectionId,
+          organizationId: input.organizationId,
+          removedUserId: input.removedUserId,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: handover.connectionId,
+        set: { organizationId: input.organizationId, removedUserId: input.removedUserId },
+      });
+    await moveMailboxes(tx, provider, input.ids, input.adminId);
+  });
+
+/**
+ * Gives a held mailbox to `toUserId`, once: the handover is claimed first, so of two accepts
+ * one gets it. False if it was already taken.
+ */
+export const takeOverMailbox = (
+  db: DB,
+  provider: Transfer,
+  input: { connectionId: string; organizationId: string; toUserId: string },
+) =>
+  db.transaction(async (tx) => {
+    const [held] = await tx
+      .delete(handover)
+      .where(
+        and(
+          eq(handover.connectionId, input.connectionId),
+          eq(handover.organizationId, input.organizationId),
+        ),
+      )
+      .returning();
+    if (!held) return false;
+    await tx
+      .update(user)
+      .set({ defaultConnectionId: held.connectionId })
+      .where(and(eq(user.id, input.toUserId), isNull(user.defaultConnectionId)));
+    await moveMailboxes(tx, provider, [held.connectionId], input.toUserId);
+    return true;
+  });
 
 /** The business on `domain`, or undefined. */
 export const findBusiness = (db: DB, domain: string) =>

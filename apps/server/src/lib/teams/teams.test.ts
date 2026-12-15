@@ -1,6 +1,14 @@
 import { memoryAdapter } from 'better-auth/adapters/memory';
-import { describe, expect, it } from 'vitest';
-import { deleteAccountWithoutMail, inviteOpen, releaseStray, teamsGuard, teamsPlugin } from '.';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  deleteAccountWithoutMail,
+  holdMailboxes,
+  inviteOpen,
+  releaseStray,
+  takeOverMailbox,
+  teamsGuard,
+  teamsPlugin,
+} from '.';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import type { DB } from '../../db';
@@ -139,6 +147,45 @@ describe('teams', () => {
     expect(await deleteAccountWithoutMail(db, 'keeps-mail')).toBe(false);
     await stray('in-a-team', 2, true, 'member');
     expect(await deleteAccountWithoutMail(db, 'in-a-team')).toBe(false);
+    await pg.close();
+  });
+
+  it('holds a removed member\'s mailbox and gives it to one invitee', async () => {
+    const pg = new PGlite();
+    await pg.exec(`CREATE TABLE mail0_user (id text PRIMARY KEY, default_connection_id text);
+      CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text REFERENCES mail0_user(id), updated_at timestamp);
+      CREATE TABLE mail0_handover (connection_id text PRIMARY KEY REFERENCES mail0_connection(id), organization_id text NOT NULL, removed_user_id text REFERENCES mail0_user(id) ON DELETE SET NULL, created_at timestamp NOT NULL DEFAULT now());
+      INSERT INTO mail0_user (id) VALUES ('gone'), ('again'), ('admin'), ('next');
+      INSERT INTO mail0_connection (id, user_id) VALUES ('box', 'gone');`);
+    const db = drizzle(pg) as unknown as DB;
+    const owner = async () =>
+      (await pg.query<{ user_id: string }>("SELECT user_id FROM mail0_connection WHERE id = 'box'")).rows[0]!.user_id;
+    const hold = { ids: ['box'], organizationId: 'biz', adminId: 'admin' };
+
+    await holdMailboxes(db, undefined, { ...hold, removedUserId: 'gone' });
+    expect(await owner()).toBe('admin');
+    // Removed again later: the handover names the latest removed account.
+    await holdMailboxes(db, undefined, { ...hold, removedUserId: 'again' });
+    expect((await pg.query("SELECT removed_user_id FROM mail0_handover")).rows).toEqual([{ removed_user_id: 'again' }]);
+
+    // A provider whose own step fails: nothing moves, and the mailbox is still held.
+    const failing = { transferMailbox: vi.fn().mockRejectedValue(new Error('provider down')) };
+    const take = { connectionId: 'box', organizationId: 'biz', toUserId: 'next' };
+    await expect(takeOverMailbox(db, failing, take)).rejects.toThrow('provider down');
+    expect(await owner()).toBe('admin');
+
+    const provider = { transferMailbox: vi.fn().mockResolvedValue(undefined) };
+    expect(await takeOverMailbox(db, provider, { ...take, organizationId: 'other' })).toBe(false);
+    const [first, second] = await Promise.all([
+      takeOverMailbox(db, provider, take),
+      takeOverMailbox(db, provider, take),
+    ]);
+    expect([first, second].sort()).toEqual([false, true]);
+    expect(await owner()).toBe('next');
+    expect(provider.transferMailbox).toHaveBeenCalledTimes(1);
+    expect((await pg.query("SELECT default_connection_id FROM mail0_user WHERE id = 'next'")).rows).toEqual([
+      { default_connection_id: 'box' },
+    ]);
     await pg.close();
   });
 });

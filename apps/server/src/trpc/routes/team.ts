@@ -6,9 +6,11 @@
 import {
   businessMailProvider,
   deleteAccountWithoutMail,
+  holdMailboxes,
   INVITE_PAGE_LIMIT,
   inviteOpen,
   releaseStray,
+  takeOverMailbox,
 } from '../../lib/teams';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
@@ -18,7 +20,7 @@ import { connection, handover, invitation, member, organization, user } from '..
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { findMailProvider } from '../../lib/mail-providers';
 import { localPartSchema } from '../../lib/schemas';
-import { and, eq, inArray, isNull, lt } from 'drizzle-orm';
+import { and, eq, inArray, lt } from 'drizzle-orm';
 import { Ratelimit } from '@upstash/ratelimit';
 import { APIError } from 'better-auth/api';
 import { TRPCError } from '@trpc/server';
@@ -79,26 +81,6 @@ const findInvite = (id: string, auth: Auth) =>
     const held = await onAddress(db, row.invite.email, await verifiedSignIn(auth));
     return { ...row, ...held, open: inviteOpen(row.invite, held) };
   });
-
-/**
- * Gives mailboxes to `toUserId` through the business's mail provider, or by moving the
- * connection rows when the provider keeps no per-user state of its own.
- */
-const moveMailboxes = async (
-  db: Pick<DB, 'update'>,
-  business: { metadata: string | null },
-  ids: string[],
-  toUserId: string,
-) => {
-  const provider = findMailProvider(businessMailProvider(business) ?? '');
-  if (provider?.transferMailbox)
-    for (const connectionId of ids) await provider.transferMailbox({ connectionId, toUserId });
-  else
-    await db
-      .update(connection)
-      .set({ userId: toUserId, updatedAt: new Date() })
-      .where(inArray(connection.id, ids));
-};
 
 /** The business, if `userId` is its owner or an admin; FORBIDDEN otherwise. */
 const findAdminBusiness = async (db: DB, organizationId: string, userId: string) => {
@@ -290,19 +272,13 @@ export const teamRouter = router({
         const theirs = (
           await db.query.connection.findMany({ where: eq(connection.userId, target.userId) })
         ).filter((c) => c.email.split('@')[1] === business.slug);
-        if (theirs.length) {
-          await moveMailboxes(db, business, theirs.map((c) => c.id), ctx.sessionUser.id);
-          await db
-            .insert(handover)
-            .values(
-              theirs.map((c) => ({
-                connectionId: c.id,
-                organizationId: business.id,
-                removedUserId: target.userId,
-              })),
-            )
-            .onConflictDoNothing();
-        }
+        if (theirs.length)
+          await holdMailboxes(db, findMailProvider(businessMailProvider(business) ?? ''), {
+            ids: theirs.map((c) => c.id),
+            organizationId: business.id,
+            removedUserId: target.userId,
+            adminId: ctx.sessionUser.id,
+          });
         // Their default mailbox is the one that moved; some routes look mail up by it.
         await db.update(user).set({ defaultConnectionId: null }).where(eq(user.id, target.userId));
         // Their invite can't reopen once the mailbox is gone.
@@ -468,28 +444,16 @@ export const teamRouter = router({
           });
       }
       const claim = row.handover;
-      if (claim)
-        await withDb((db) =>
-          db.transaction(async (tx) => {
-            // Claimed first, so two accepts can't both take the mailbox.
-            const [held] = await tx
-              .delete(handover)
-              .where(
-                and(
-                  eq(handover.connectionId, claim.connectionId),
-                  eq(handover.organizationId, business.id),
-                ),
-              )
-              .returning();
-            if (!held) throw gone;
-            await moveMailboxes(tx, business, [held.connectionId], joined.id);
-            await tx
-              .update(user)
-              .set({ defaultConnectionId: held.connectionId })
-              .where(and(eq(user.id, joined.id), isNull(user.defaultConnectionId)));
+      if (claim) {
+        const taken = await withDb((db) =>
+          takeOverMailbox(db, provider, {
+            connectionId: claim.connectionId,
+            organizationId: business.id,
+            toUserId: joined.id,
           }),
         );
-      else
+        if (!taken) throw gone;
+      } else
         await provider.openMailbox({
           userId: joined.id,
           address: invite.email,

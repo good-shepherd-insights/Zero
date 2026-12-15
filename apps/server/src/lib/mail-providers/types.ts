@@ -58,8 +58,9 @@ export interface MailProvider {
     name?: string | null;
   }): Promise<{ id: string }>;
   /**
-   * Moves a mailbox to another user, for a provider that keeps its own per-user state about it.
-   * Without it, lib/teams moves the connection row alone (a removed member's, or a handover).
+   * For a provider that keeps its own per-user state about a mailbox: called when lib/teams
+   * gives the mailbox to another user, after the connection row moved, inside that transaction.
+   * Must be idempotent: a failure rolls the move back and a retry calls it again.
    */
   transferMailbox?(input: { connectionId: string; toUserId: string }): Promise<void>;
   /** The provider's setup API (connect, settings), mounted at `connections.<id>`. */
