@@ -7,8 +7,9 @@ import { cloudflare } from './cloudflare';
 import { microsoft } from './microsoft';
 import { google } from './google';
 import { imap } from './imap';
+import { aiinbx } from './aiinbx';
 
-export const mailProviders: readonly MailProvider[] = [google, microsoft, imap, cloudflare];
+export const mailProviders: readonly MailProvider[] = [google, microsoft, imap, cloudflare, aiinbx];
 
 const byId = new Map(mailProviders.map((provider) => [provider.id, provider]));
 

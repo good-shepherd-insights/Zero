@@ -1,0 +1,53 @@
+/**
+ * AI Inbx mailboxes (cold email). A hosted mailbox whose mail goes out and comes in through
+ * AI Inbx instead of Cloudflare: its record, limits and local delivery are the hosted ones.
+ */
+import { aiInbxEmailToRaw, AiInbxMailManager, fetchAiInbxEmail, verifyAiInbxSignature } from '../driver/aiinbx';
+import { cloudflareSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/mailboxes';
+import { cloudflare, hostedMailboxHooks, withDb } from './cloudflare';
+import { tokenAuth, type MailProvider } from './types';
+import { getZeroAgent } from '../server-utils';
+import { env as workerEnv, type ZeroEnv } from '../../env';
+
+/** POST /inbound/aiinbx: files each `email.received` in the mailboxes it was delivered to. */
+const webhook = async (request: Request, env: ZeroEnv) => {
+  if (!env.AIINBX_WEBHOOK_SECRET || !env.AIINBX_API_KEY)
+    return new Response('AI Inbx is not configured', { status: 503 });
+  // The signature covers the exact bytes: verify before parsing.
+  const body = await request.text();
+  if (!(await verifyAiInbxSignature(env.AIINBX_WEBHOOK_SECRET, request.headers.get('AIInbx-Signature'), body)))
+    return new Response('Invalid signature', { status: 400 });
+  const event = JSON.parse(body) as {
+    type: string;
+    data: { email_id: string; delivered_to: string[] };
+  };
+  if (event.type !== 'email.received') return new Response(null, { status: 204 });
+  const mailboxes = await withDb((db) =>
+    findMailboxesByAddress(db, event.data.delivered_to.map((address) => address.toLowerCase())),
+  );
+  // Not ours (another product on the same AI Inbx workspace): acknowledge, nothing to file.
+  if (!mailboxes.length) return new Response(null, { status: 204 });
+  const raw = await aiInbxEmailToRaw(await fetchAiInbxEmail(env.AIINBX_API_KEY, event.data.email_id));
+  // Filing is idempotent, so a retried delivery after a partial failure files nothing twice.
+  await Promise.all(
+    mailboxes.map(async ({ connectionId }) => (await getZeroAgent(connectionId)).deliverMail(raw)),
+  );
+  return new Response(null, { status: 204 });
+};
+
+export const aiinbx: MailProvider = {
+  id: 'aiinbx',
+  capabilities: cloudflare.capabilities,
+  async open(conn, { db, storage }) {
+    const apiKey = workerEnv.AIINBX_API_KEY;
+    if (!apiKey) throw new Error('AIINBX_API_KEY is not set');
+    const settings = await cloudflareSettingsFor(db, conn, hostedMailboxHooks(conn.id));
+    if (!settings) throw new Error('AI Inbx mailbox record is missing');
+    return new AiInbxMailManager({
+      auth: tokenAuth(conn),
+      settings: { ...settings, apiKey },
+      storage,
+    });
+  },
+  inbound: { webhook },
+};

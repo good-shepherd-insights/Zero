@@ -199,7 +199,7 @@ export const connection = createTable(
     accessToken: text('access_token'),
     refreshToken: text('refresh_token'),
     scope: text('scope').notNull().default(''),
-    providerId: text('provider_id').$type<'google' | 'microsoft' | 'imap' | 'cloudflare'>().notNull(),
+    providerId: text('provider_id').$type<'google' | 'microsoft' | 'imap' | 'cloudflare' | 'aiinbx'>().notNull(),
     expiresAt: timestamp('expires_at').notNull().defaultNow(),
     createdAt: timestamp('created_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),

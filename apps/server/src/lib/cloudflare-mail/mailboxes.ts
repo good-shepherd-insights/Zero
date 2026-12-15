@@ -18,8 +18,11 @@ export const createCloudflareMailbox = async (
     domain: string;
     name: string | null;
     dailySendLimit: number;
+    /** The hosted provider the mailbox sends and receives through. */
+    providerId?: 'cloudflare' | 'aiinbx';
   },
 ) => {
+  const providerId = input.providerId ?? 'cloudflare';
   const now = new Date();
   const address = input.address.toLowerCase();
   return db.transaction(async (tx) => {
@@ -38,10 +41,10 @@ export const createCloudflareMailbox = async (
       email: address,
       name: input.name,
       picture: null,
-      providerId: 'cloudflare',
+      providerId,
       accessToken: CLOUDFLARE_TOKEN_MARKER,
       refreshToken: CLOUDFLARE_TOKEN_MARKER,
-      scope: 'cloudflare',
+      scope: providerId,
       // Never expires: there is no token to refresh.
       expiresAt: new Date('9999-12-31T00:00:00Z'),
       createdAt: now,

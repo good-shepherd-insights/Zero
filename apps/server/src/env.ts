@@ -114,6 +114,14 @@ export type ZeroEnv = {
   CLOUDFLARE_MAIL_BRAND_NAME?: string;
   /** Recipients a hosted mailbox may send to per UTC day (default 100). */
   CLOUDFLARE_MAIL_DAILY_SEND_LIMIT?: string;
+  /** AI Inbx API key (`sending` scope) that AI Inbx mailboxes send and read with. */
+  AIINBX_API_KEY?: string;
+  /** Signing secret (`whsec_…`) of the AI Inbx webhook endpoint posting to /inbound/aiinbx. */
+  AIINBX_WEBHOOK_SECRET?: string;
+  /** Comma-separated AI Inbx domains AI Inbx mailboxes can be created on. */
+  AIINBX_MAIL_DOMAINS?: string;
+  /** Recipients an AI Inbx mailbox may send to per UTC day (default 100). */
+  AIINBX_DAILY_SEND_LIMIT?: string;
   /** `'true'` enables email + password sign-in (needed for hosted-only accounts). */
   EMAIL_PASSWORD_AUTH?: string;
   THREADS_BUCKET: R2Bucket;

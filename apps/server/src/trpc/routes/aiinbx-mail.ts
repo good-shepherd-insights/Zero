@@ -1,0 +1,63 @@
+/**
+ * Mailbox creation for AI Inbx (cold email). Every address on an AI Inbx domain already
+ * sends and receives, so creating one is only the hosted mailbox record.
+ */
+import { createCloudflareMailbox, MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
+import { withDb } from '../../lib/mail-providers/cloudflare';
+import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
+import { privateProcedure, router } from '../trpc';
+import { TRPCError } from '@trpc/server';
+import { env } from '../../env';
+import { z } from 'zod';
+
+/** Operator-configured AI Inbx domains (comma-separated), e.g. the workspace's `<slug>.aiinbx.app`. */
+const aiInbxDomains = () =>
+  (env.AIINBX_MAIL_DOMAINS ?? '')
+    .split(',')
+    .map((domain) => domain.trim().toLowerCase())
+    .filter(Boolean);
+
+export const aiInbxMailRouter = router({
+  createMailbox: privateProcedure
+    .input(
+      z.object({
+        localPart: z
+          .string()
+          .trim()
+          .toLowerCase()
+          .regex(/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/, 'Invalid address'),
+        domain: z.string().trim().toLowerCase(),
+        name: z.string().trim().max(200).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      if (!aiInbxDomains().includes(input.domain))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Not an AI Inbx domain' });
+      const userId = ctx.sessionUser.id;
+      const address = `${input.localPart}@${input.domain}`;
+      const { id } = await withDb((db) =>
+        createCloudflareMailbox(db, {
+          userId,
+          address,
+          domain: input.domain,
+          name: input.name || null,
+          dailySendLimit: Number(env.AIINBX_DAILY_SEND_LIMIT) || 100,
+          providerId: 'aiinbx',
+        }),
+      ).catch((error) => {
+        if (error instanceof MailboxTakenError)
+          throw new TRPCError({ code: 'CONFLICT', message: error.message });
+        throw error;
+      });
+      const zdb = await getZeroDB(userId);
+      if (!(await zdb.findUser())?.defaultConnectionId)
+        await zdb.updateUser({ defaultConnectionId: id });
+      try {
+        // Opens the mailbox once so its folders exist before the first message arrives.
+        await (await getZeroAgent(id)).retryMailboxSync();
+      } catch (error) {
+        console.warn('[aiInbxMail.createMailbox] mailbox warm-up failed', String(error));
+      }
+      return { id, address };
+    }),
+});
