@@ -3,16 +3,22 @@
  * Members, roles and invitations are Better Auth's organization plugin (lib/teams), which
  * browsers can't call: each procedure here adds what the plugin doesn't check, then calls it.
  */
-import { businessMailProvider, INVITE_PAGE_LIMIT, inviteOpen, releaseStray } from '../../lib/teams';
+import {
+  businessMailProvider,
+  deleteAccountWithoutMail,
+  INVITE_PAGE_LIMIT,
+  inviteOpen,
+  releaseStray,
+} from '../../lib/teams';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
 import type { DB } from '../../db';
 import type { Auth } from '../../lib/auth';
-import { connection, invitation, member, organization, user } from '../../db/schema';
+import { connection, handover, invitation, member, organization, user } from '../../db/schema';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { findMailProvider } from '../../lib/mail-providers';
 import { localPartSchema } from '../../lib/schemas';
-import { and, eq, inArray, lt } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt } from 'drizzle-orm';
 import { Ratelimit } from '@upstash/ratelimit';
 import { APIError } from 'better-auth/api';
 import { TRPCError } from '@trpc/server';
@@ -33,8 +39,8 @@ const invitePageLimit = createRateLimiterMiddleware({
 });
 
 /**
- * Who holds `address`. The mailbox is found by address, whoever holds it now (a removed
- * member's goes to an admin). Where sign-in needs a verified email, an account someone signed
+ * Who holds `address`. The mailbox is found by address, whoever holds it now; a removed
+ * member's is held by an admin as a `handover`, which the next person invited takes over. Where sign-in needs a verified email, an account someone signed
  * up with first and never verified is `stray`: it never signed in, so an invite may take the
  * address over from it (releaseStray makes sure).
  */
@@ -43,8 +49,16 @@ const onAddress = async (db: DB, address: string, verifiedSignIn: boolean) => {
     db.query.user.findFirst({ where: eq(user.email, address) }),
     db.query.connection.findFirst({ where: eq(connection.email, address) }),
   ]);
+  const held =
+    mailbox &&
+    (await db.query.handover.findFirst({ where: eq(handover.connectionId, mailbox.id) }));
   const stray = verifiedSignIn && found && !found.emailVerified ? found : undefined;
-  return { account: stray ? undefined : found, mailbox, stray };
+  return {
+    account: stray ? undefined : found,
+    mailbox: held ? undefined : mailbox,
+    handover: held || undefined,
+    stray,
+  };
 };
 
 /** Whether sign-in needs a verified email, as auth is configured. */
@@ -64,6 +78,18 @@ const findInvite = (id: string, auth: Auth) =>
     const held = await onAddress(db, row.invite.email, await verifiedSignIn(auth));
     return { ...row, ...held, open: inviteOpen(row.invite, held) };
   });
+
+/** The business, if `userId` is its owner or an admin; FORBIDDEN otherwise. */
+const findAdminBusiness = async (db: DB, organizationId: string, userId: string) => {
+  const [business, me] = await Promise.all([
+    db.query.organization.findFirst({ where: eq(organization.id, organizationId) }),
+    db.query.member.findFirst({
+      where: and(eq(member.organizationId, organizationId), eq(member.userId, userId)),
+    }),
+  ]);
+  if (!business || !me || me.role === 'member') throw new TRPCError({ code: 'FORBIDDEN' });
+  return business;
+};
 
 /** How long Better Auth's verification links work when not configured (its own default). */
 const VERIFY_LINK_DEFAULT_SECONDS = 3600;
@@ -125,6 +151,20 @@ export const teamRouter = router({
         email: m.user.email,
       })),
       invites: pending.map((i) => ({ ...i, ...ours.find((o) => o.id === i.id) })),
+      // Removed members' mailboxes; `released` once their address can be invited again.
+      handedOver:
+        myRole === 'member'
+          ? []
+          : await withDb(async (db) =>
+              (
+                await db
+                  .select({ connectionId: handover.connectionId, address: connection.email, account: user.id })
+                  .from(handover)
+                  .innerJoin(connection, eq(connection.id, handover.connectionId))
+                  .leftJoin(user, eq(user.email, connection.email))
+                  .where(eq(handover.organizationId, business.id))
+              ).map(({ account, ...held }) => ({ ...held, released: !account })),
+            ),
     };
   }),
 
@@ -141,14 +181,8 @@ export const teamRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const { business, address, from } = await withDb(async (db) => {
-        const business = await db.query.organization.findFirst({
-          where: eq(organization.id, input.organizationId),
-        });
-        const me = await db.query.member.findFirst({
-          where: and(eq(member.organizationId, input.organizationId), eq(member.userId, ctx.sessionUser.id)),
-        });
         // Before the address check, so it tells nothing to people who can't invite.
-        if (!business || !me || me.role === 'member') throw new TRPCError({ code: 'FORBIDDEN' });
+        const business = await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
         const address = `${input.localPart}@${business.slug}`;
         const taken = await onAddress(db, address, await verifiedSignIn(ctx.auth));
         if (taken.account || taken.mailbox) throw new TRPCError({ code: 'CONFLICT', message: 'This address is already taken' });
@@ -218,30 +252,28 @@ export const teamRouter = router({
     .input(z.object({ organizationId: z.string(), memberId: z.string() }))
     .mutation(async ({ ctx, input }) => {
       const target = await findMember(input.organizationId, input.memberId);
-      const { business, me, address } = await withDb(async (db) => ({
-        business: await db.query.organization.findFirst({
-          where: eq(organization.id, input.organizationId),
-        }),
-        me: await db.query.member.findFirst({
-          where: and(eq(member.organizationId, input.organizationId), eq(member.userId, ctx.sessionUser.id)),
-        }),
-        address: (await db.query.user.findFirst({ where: eq(user.id, target.userId) }))?.email,
-      }));
-      if (!business) throw new TRPCError({ code: 'NOT_FOUND' });
       if (target.userId === ctx.sessionUser.id)
         throw new TRPCError({ code: 'BAD_REQUEST', message: "You can't remove yourself" });
       // Checked here too, because the handover runs first so a failed removal can be retried.
-      if (!me || me.role === 'member' || target.role === 'owner')
-        throw new TRPCError({ code: 'FORBIDDEN' });
+      if (target.role === 'owner') throw new TRPCError({ code: 'FORBIDDEN' });
+      const { business, address } = await withDb(async (db) => ({
+        business: await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id),
+        address: (await db.query.user.findFirst({ where: eq(user.id, target.userId) }))?.email,
+      }));
       await withDb(async (db) => {
         const theirs = (
           await db.query.connection.findMany({ where: eq(connection.userId, target.userId) })
         ).filter((c) => c.email.split('@')[1] === business.slug);
-        if (theirs.length)
+        if (theirs.length) {
           await db
             .update(connection)
             .set({ userId: ctx.sessionUser.id, updatedAt: new Date() })
             .where(inArray(connection.id, theirs.map((c) => c.id)));
+          await db
+            .insert(handover)
+            .values(theirs.map((c) => ({ connectionId: c.id, organizationId: business.id })))
+            .onConflictDoNothing();
+        }
         // Their default mailbox is the one that moved; some routes look mail up by it.
         await db.update(user).set({ defaultConnectionId: null }).where(eq(user.id, target.userId));
         // Their invite can't reopen once the mailbox is gone.
@@ -258,6 +290,36 @@ export const teamRouter = router({
           body: { organizationId: business.id, memberIdOrEmail: target.id },
         })
         .catch(toTrpc);
+    }),
+
+  /**
+   * Frees a removed member's address so it can be invited again: deletes their account, which
+   * holds no mail once their mailbox moved to an admin. The next person invited to the address
+   * takes the mailbox over.
+   */
+  release: privateProcedure
+    .input(z.object({ organizationId: z.string(), connectionId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      await withDb(async (db) => {
+        await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
+        const held = await db
+          .select({ address: connection.email })
+          .from(handover)
+          .innerJoin(connection, eq(connection.id, handover.connectionId))
+          .where(
+            and(
+              eq(handover.connectionId, input.connectionId),
+              eq(handover.organizationId, input.organizationId),
+            ),
+          );
+        if (!held[0]) throw new TRPCError({ code: 'NOT_FOUND' });
+        const removed = await db.query.user.findFirst({ where: eq(user.email, held[0].address) });
+        if (removed && !(await deleteAccountWithoutMail(db, removed.id)))
+          throw new TRPCError({
+            code: 'CONFLICT',
+            message: 'Their account still has another mailbox or team, so it was kept',
+          });
+      });
     }),
 
   /** Makes a member an admin or back. The plugin checks the caller may (never the owner). */
@@ -380,12 +442,26 @@ export const teamRouter = router({
             body: { organizationId: business.id, userId: joined.id, role: invite.role ?? 'member' },
           });
       }
-      await provider.openMailbox({
-        userId: joined.id,
-        address: invite.email,
-        domain: business.slug,
-        name: input.name,
-      });
+      const held = row.handover;
+      if (held?.organizationId === business.id)
+        await withDb(async (db) => {
+          await db
+            .update(connection)
+            .set({ userId: joined.id, updatedAt: new Date() })
+            .where(eq(connection.id, held.connectionId));
+          await db.delete(handover).where(eq(handover.connectionId, held.connectionId));
+          await db
+            .update(user)
+            .set({ defaultConnectionId: held.connectionId })
+            .where(and(eq(user.id, joined.id), isNull(user.defaultConnectionId)));
+        });
+      else
+        await provider.openMailbox({
+          userId: joined.id,
+          address: invite.email,
+          domain: business.slug,
+          name: input.name,
+        });
       for (const cookie of cookies) ctx.c.header('Set-Cookie', cookie, { append: true });
       return { address: invite.email };
     }),

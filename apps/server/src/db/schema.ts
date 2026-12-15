@@ -340,6 +340,20 @@ export const invitation = createTable(
   (t) => [index('invitation_organization_id_idx').on(t.organizationId)],
 );
 
+/**
+ * A removed member's mailbox, now held by the admin who removed them. Once the address is
+ * released, whoever is invited to it next takes the mailbox over, mail and all.
+ */
+export const handover = createTable('handover', {
+  connectionId: text('connection_id')
+    .primaryKey()
+    .references(() => connection.id, { onDelete: 'cascade' }),
+  organizationId: text('organization_id')
+    .notNull()
+    .references(() => organization.id, { onDelete: 'cascade' }),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
 export const summary = createTable(
   'summary',
   {

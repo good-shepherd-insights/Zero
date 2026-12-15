@@ -1,6 +1,6 @@
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { describe, expect, it } from 'vitest';
-import { inviteOpen, releaseStray, teamsGuard, teamsPlugin } from '.';
+import { deleteAccountWithoutMail, inviteOpen, releaseStray, teamsGuard, teamsPlugin } from '.';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import type { DB } from '../../db';
@@ -132,6 +132,13 @@ describe('teams', () => {
       await stray(holds, 2, false, holds);
       expect(await releaseStray(db, holds, hour), holds).toBe(false);
     }
+    // A removed member's account: verified and once signed in, but its mailbox moved away.
+    await stray('removed', 2, true, 'session');
+    expect(await deleteAccountWithoutMail(db, 'removed')).toBe(true);
+    await stray('keeps-mail', 2, true, 'connection');
+    expect(await deleteAccountWithoutMail(db, 'keeps-mail')).toBe(false);
+    await stray('in-a-team', 2, true, 'member');
+    expect(await deleteAccountWithoutMail(db, 'in-a-team')).toBe(false);
     await pg.close();
   });
 });

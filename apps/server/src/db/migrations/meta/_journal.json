@@ -309,6 +309,13 @@
       "when": 1797354631723,
       "tag": "0042_business_teams",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797364179385,
+      "tag": "0043_team_handover",
+      "breakpoints": true
     }
   ]
 }

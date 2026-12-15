@@ -9,7 +9,7 @@ import { account, connection, member, organization as organizationTable, session
 import { APIError } from 'better-auth/api';
 import type { Auth } from '../auth';
 import type { DB } from '../../db';
-import { and, eq, lt, ne, notExists } from 'drizzle-orm';
+import { and, eq, lt, ne, notExists, type SQL } from 'drizzle-orm';
 
 /** How long an invite link works. */
 const INVITE_DAYS = 7;
@@ -45,30 +45,43 @@ export const inviteOpen = (
     : invite.status === 'pending');
 
 /**
- * Deletes a stray account in one statement, only while it still holds nothing but its sign-up:
- * unverified, never signed in, no other login, mailbox or membership. Older than a verification
- * link lasts (`linkSeconds`), so its link can't sign in to the account that takes the address.
- * True if it was deleted.
+ * Deletes an account in one statement, only while it holds no mailbox or membership and meets
+ * `also`, so no mail goes with it. True if it was deleted.
  */
-export const releaseStray = async (db: DB, id: string, linkSeconds: number) => {
+export const deleteAccountWithoutMail = async (db: DB, id: string, ...also: SQL[]) => {
   const gone = await db
     .delete(user)
     .where(
       and(
         eq(user.id, id),
-        eq(user.emailVerified, false),
-        lt(user.createdAt, new Date(Date.now() - linkSeconds * 1000)),
-        notExists(db.select({ id: session.id }).from(session).where(eq(session.userId, id))),
-        notExists(
-          db.select({ id: account.id }).from(account).where(and(eq(account.userId, id), ne(account.providerId, 'credential'))),
-        ),
         notExists(db.select({ id: connection.id }).from(connection).where(eq(connection.userId, id))),
         notExists(db.select({ id: member.id }).from(member).where(eq(member.userId, id))),
+        ...also,
       ),
     )
     .returning({ id: user.id });
   return gone.length > 0;
 };
+
+/**
+ * Deletes a stray account while it still holds nothing but its sign-up: unverified, never signed
+ * in, no other login, mailbox or membership. Older than a verification link lasts
+ * (`linkSeconds`), so its link can't sign in to the account that takes the address.
+ */
+export const releaseStray = (db: DB, id: string, linkSeconds: number) =>
+  deleteAccountWithoutMail(
+    db,
+    id,
+    eq(user.emailVerified, false),
+    lt(user.createdAt, new Date(Date.now() - linkSeconds * 1000)),
+    notExists(db.select({ id: session.id }).from(session).where(eq(session.userId, id))),
+    notExists(
+      db
+        .select({ id: account.id })
+        .from(account)
+        .where(and(eq(account.userId, id), ne(account.providerId, 'credential'))),
+    ),
+  );
 
 /** The business on `domain`, or undefined. */
 export const findBusiness = (db: DB, domain: string) =>
