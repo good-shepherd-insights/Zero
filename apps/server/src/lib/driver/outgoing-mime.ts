@@ -30,7 +30,7 @@ export const addressOf = (value: string) => {
 
 export interface BuiltMime {
   raw: string;
-  /** Envelope recipients (To + Cc + Bcc), deduplicated. */
+  /** Envelope recipients (To + Cc + Bcc), deduplicated ignoring case. */
   recipients: string[];
 }
 
@@ -209,7 +209,9 @@ export const buildOutgoingMime = async (
     }
   }
 
-  return { raw: msg.asRaw(), recipients: [...new Set(envelope.map(addressOf))] };
+  // Case-blind, as mail servers treat addresses: one envelope entry, one count, one refund.
+  const recipients = new Map(envelope.map(addressOf).map((address) => [address.toLowerCase(), address]));
+  return { raw: msg.asRaw(), recipients: [...recipients.values()] };
 };
 
 const splitRecipients = (value: string | undefined) =>
