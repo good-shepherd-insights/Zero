@@ -122,7 +122,7 @@ export const teamRouter = router({
     const domain = mailbox?.email.split('@')[1];
     if (!domain) return null;
     // The plugin returns it only to members.
-    const business = (await ctx.auth.api
+    const business = (await ctx.c.var.auth.api
       .getFullOrganization({ headers: ctx.c.req.raw.headers, query: { organizationSlug: domain } })
       .catch((error: unknown) => {
         if (error instanceof APIError) return null;
@@ -192,7 +192,7 @@ export const teamRouter = router({
         // Before the address check, so it tells nothing to people who can't invite.
         const business = await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
         const address = `${input.localPart}@${business.slug}`;
-        const taken = await onAddress(db, address, await verifiedSignIn(ctx.auth));
+        const taken = await onAddress(db, address, await verifiedSignIn(ctx.c.var.auth));
         if (taken.account || taken.mailbox) throw new TRPCError({ code: 'CONFLICT', message: 'This address is already taken' });
         // The inviter's own mailbox on this domain, hosted by the domain's provider.
         const from = (
@@ -212,7 +212,7 @@ export const teamRouter = router({
         });
 
       // The plugin checks the caller may invite with this role; `resend` lets it invite again.
-      const invite = await ctx.auth.api
+      const invite = await ctx.c.var.auth.api
         .createInvitation({
           headers: ctx.c.req.raw.headers,
           body: { organizationId: business.id, email: address, role: input.role, resend: true },
@@ -288,8 +288,8 @@ export const teamRouter = router({
             .set({ status: 'canceled' })
             .where(and(eq(invitation.organizationId, business.id), eq(invitation.email, address)));
       });
-      await (await ctx.auth.$context).internalAdapter.deleteSessions(target.userId);
-      await ctx.auth.api
+      await (await ctx.c.var.auth.$context).internalAdapter.deleteSessions(target.userId);
+      await ctx.c.var.auth.api
         .removeMember({
           headers: ctx.c.req.raw.headers,
           body: { organizationId: business.id, memberIdOrEmail: target.id },
@@ -331,7 +331,7 @@ export const teamRouter = router({
     .mutation(async ({ ctx, input }) => {
       const target = await findMember(input.organizationId, input.memberId);
       if (target.role === 'owner') throw new TRPCError({ code: 'FORBIDDEN' });
-      await ctx.auth.api
+      await ctx.c.var.auth.api
         .updateMemberRole({ headers: ctx.c.req.raw.headers, body: input })
         .catch(toTrpc);
     }),
@@ -340,7 +340,7 @@ export const teamRouter = router({
   cancelInvite: privateProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      await ctx.auth.api
+      await ctx.c.var.auth.api
         .cancelInvitation({ headers: ctx.c.req.raw.headers, body: { invitationId: input.id } })
         .catch(toTrpc);
     }),
@@ -350,7 +350,7 @@ export const teamRouter = router({
     .use(invitePageLimit)
     .input(z.object({ id: z.string().min(1).max(64) }))
     .query(async ({ ctx, input }) => {
-      const row = await findInvite(input.id, ctx.auth);
+      const row = await findInvite(input.id, ctx.c.var.auth);
       if (!row) return null;
       return {
         address: row.invite.email,
@@ -377,7 +377,7 @@ export const teamRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const row = await findInvite(input.id, ctx.auth);
+      const row = await findInvite(input.id, ctx.c.var.auth);
       const gone = new TRPCError({ code: 'NOT_FOUND', message: 'This invite has expired or was canceled' });
       if (!row?.open) throw gone;
       const { invite, business } = row;
@@ -386,7 +386,7 @@ export const teamRouter = router({
 
       // Not public sign-up: the address has no mailbox yet, so nothing is mailed to it, and
       // opening the emailed link proves they hold the address the invite went to.
-      const auth = await ctx.auth.$context;
+      const auth = await ctx.c.var.auth.$context;
       const registered = new TRPCError({
         code: 'CONFLICT',
         message: 'Someone else registered this address. Ask whoever invited you to look into it.',
@@ -415,7 +415,7 @@ export const teamRouter = router({
           accountId: userId,
           password: await auth.password.hash(input.password),
         });
-      const signedIn = await ctx.auth.api.signInEmail({
+      const signedIn = await ctx.c.var.auth.api.signInEmail({
         body: { email: invite.email, password: input.password },
         asResponse: true,
       });
@@ -425,7 +425,7 @@ export const teamRouter = router({
       const { user: joined } = (await signedIn.json()) as { user: { id: string } };
 
       if (invite.status === 'pending')
-        await ctx.auth.api
+        await ctx.c.var.auth.api
           .acceptInvitation({
             headers: new Headers({ cookie: cookies.map((c: string) => c.split(';')[0]).join('; ') }),
             body: { invitationId: invite.id },
@@ -439,7 +439,7 @@ export const teamRouter = router({
           }),
         );
         if (!joinedAlready)
-          await ctx.auth.api.addMember({
+          await ctx.c.var.auth.api.addMember({
             body: { organizationId: business.id, userId: joined.id, role: invite.role ?? 'member' },
           });
       }
