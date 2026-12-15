@@ -48,11 +48,11 @@ export const cloudflare = {
     if (!settings) throw new Error('Cloudflare mailbox record is missing');
     return new CloudflareMailManager({ auth: tokenAuth(conn), settings, storage });
   },
-  openMailbox: (input) =>
-    openMailbox(withDb, env, { ...input, domain: input.address.split('@')[1]! }),
+  openMailbox: (input) => openMailbox(withDb, env, input),
   inbound: {
     email: handleInboundEmail,
-    webhook: (request, env, ctx) => connectWebhook(request, env, withDb, (work) => ctx.waitUntil(work)),
+    webhook: (request, env, ctx) =>
+      connectWebhook(request, env, withDb, ctx.auth, (work) => ctx.waitUntil(work)),
   },
   setup: cloudflareMailRouter,
 } satisfies MailProvider;

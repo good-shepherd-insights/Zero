@@ -9,7 +9,7 @@ import { normalizeDomain } from './domains';
 import { MailboxTakenError } from './mailboxes';
 import { openMailbox } from './open-mailbox';
 import { createBusiness } from '../teams';
-import { createAuth } from '../auth';
+import type { Auth } from '../auth';
 import type { ZeroEnv } from '../../env';
 import type { DB } from '../../db';
 import { eq } from 'drizzle-orm';
@@ -95,6 +95,7 @@ export const connectWebhook = async (
   request: Request,
   env: ZeroEnv,
   withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>,
+  auth: Auth,
   later?: (work: Promise<unknown>) => void,
 ) => {
   const secret = env.CONNECT_WEBHOOK_SECRET;
@@ -161,10 +162,9 @@ export const connectWebhook = async (
     );
   }
   // The domain is now a business, its owner the owner (lib/teams).
+  const ownerId = row.userId;
   try {
-    await withDb((db) =>
-      createBusiness(createAuth(), db, { domain, ownerId: row!.userId, mailProvider: 'cloudflare' }),
-    );
+    await withDb((db) => createBusiness(auth, db, { domain, ownerId, mailProvider: 'cloudflare' }));
   } catch (error) {
     console.error('[cloudflare-mail] creating the business failed', { domain, error: String(error) });
     return new Response('Business failed', { status: 502 });
@@ -172,7 +172,7 @@ export const connectWebhook = async (
   // The owner lands in the inbox, so the first mailbox on the domain is opened here.
   try {
     const owner = await withDb(async (db) => ({
-      user: await db.query.user.findFirst({ where: eq(user.id, row!.userId) }),
+      user: await db.query.user.findFirst({ where: eq(user.id, ownerId) }),
       has: await db.query.cloudflareMailbox.findFirst({ where: eq(cloudflareMailbox.domain, domain) }),
     }));
     if (owner.user && !owner.has)

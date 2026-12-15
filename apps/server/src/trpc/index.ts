@@ -14,7 +14,7 @@ import { userRouter } from './routes/user';
 import { mailRouter } from './routes/mail';
 import { bimiRouter } from './routes/bimi';
 import type { HonoContext } from '../ctx';
-import { teamRouter } from '../lib/teams/router';
+import { teamRouter } from './routes/team';
 import { aiRouter } from './routes/ai';
 import { router } from './trpc';
 

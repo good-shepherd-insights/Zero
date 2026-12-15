@@ -5,41 +5,56 @@
  * organization plugin's; this module only adds what the plugin can't know (domains, mailboxes).
  */
 import { createAuthMiddleware, organization } from 'better-auth/plugins';
-import { organization as organizationTable } from '../../db/schema';
+import { member, organization as organizationTable } from '../../db/schema';
 import { APIError } from 'better-auth/api';
 import type { Auth } from '../auth';
 import type { DB } from '../../db';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 /** How long an invite link works. */
-export const INVITE_DAYS = 7;
+const INVITE_DAYS = 7;
+/** Requests per minute per IP to the anonymous invite page. */
+export const INVITE_PAGE_LIMIT = 20;
 
 export const teamsPlugin = () =>
   organization({ invitationExpiresIn: INVITE_DAYS * 24 * 60 * 60 });
 
 /**
- * Organizations come only from domains, and joining one opens a mailbox, so browsers may not
- * create, change or delete an organization or accept an invitation directly: those go
- * through createBusiness and team.accept. Server calls carry no request and pass.
+ * Organizations come only from domains, and joining or leaving one is tied to a mailbox, so
+ * browsers may not call the plugin's endpoints at all: the team router and createBusiness call
+ * it from the server, after their own checks. Those calls carry no request and pass.
  */
-const serverOnly = new Set([
-  '/organization/create',
-  '/organization/update',
-  '/organization/delete',
-  '/organization/accept-invitation',
-]);
-
 export const teamsGuard = createAuthMiddleware(async (ctx) => {
-  if (ctx.request && serverOnly.has(ctx.path)) throw new APIError('FORBIDDEN');
+  if (ctx.request && ctx.path.startsWith('/organization/')) throw new APIError('FORBIDDEN');
 });
+
+/**
+ * Whether an invite can still be joined. A retry after a failure part way finds the account the
+ * invite made (verified, which public sign-up can't do for an address with no mailbox yet) and
+ * finishes; an address someone registered outside the invite, or whose mailbox is open, is closed.
+ */
+export const inviteOpen = (
+  invite: { status: string; expiresAt: Date },
+  onAddress: { account?: { emailVerified: boolean } | null; mailbox?: unknown },
+) =>
+  invite.expiresAt > new Date() &&
+  !onAddress.mailbox &&
+  (onAddress.account
+    ? onAddress.account.emailVerified && (invite.status === 'pending' || invite.status === 'accepted')
+    : invite.status === 'pending');
 
 /** The business on `domain`, or undefined. */
 export const findBusiness = (db: DB, domain: string) =>
   db.query.organization.findFirst({ where: eq(organizationTable.slug, domain.toLowerCase()) });
 
 /** The provider that opens mailboxes on a business's domain. */
-export const businessMailProvider = (business: { metadata: string | null }): string | undefined =>
-  (JSON.parse(business.metadata || '{}') as { mailProvider?: string }).mailProvider;
+export const businessMailProvider = (business: { metadata: string | null }): string | undefined => {
+  try {
+    return (JSON.parse(business.metadata || '{}') as { mailProvider?: string }).mailProvider;
+  } catch {
+    return undefined;
+  }
+};
 
 /**
  * Makes `domain` a business owned by `ownerId`, once: called by a mail provider when it starts
@@ -50,13 +65,28 @@ export const createBusiness = async (
   db: DB,
   input: { domain: string; ownerId: string; mailProvider: string },
 ) => {
-  if (await findBusiness(db, input.domain)) return;
-  await auth.api.createOrganization({
-    body: {
-      name: input.domain,
-      slug: input.domain.toLowerCase(),
-      userId: input.ownerId,
-      metadata: { mailProvider: input.mailProvider },
-    },
+  if (!(await findBusiness(db, input.domain)))
+    await auth.api
+      .createOrganization({
+        body: {
+          name: input.domain,
+          slug: input.domain.toLowerCase(),
+          userId: input.ownerId,
+          metadata: { mailProvider: input.mailProvider },
+        },
+      })
+      // A retried webhook racing the first one: the slug is unique, so the other one made it.
+      .catch(async (error: unknown) => {
+        if (!(await findBusiness(db, input.domain))) throw error;
+      });
+  // The plugin adds the owner after the organization, outside a transaction: finish that.
+  const business = await findBusiness(db, input.domain);
+  if (!business) throw new Error(`No business on ${input.domain}`);
+  const owner = await db.query.member.findFirst({
+    where: and(eq(member.organizationId, business.id), eq(member.role, 'owner')),
   });
+  if (!owner)
+    await auth.api.addMember({
+      body: { organizationId: business.id, userId: input.ownerId, role: 'owner' },
+    });
 };

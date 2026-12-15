@@ -36,7 +36,8 @@ ALTER TABLE "mail0_member" ADD CONSTRAINT "mail0_member_organization_id_mail0_or
 ALTER TABLE "mail0_member" ADD CONSTRAINT "mail0_member_user_id_mail0_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."mail0_user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "invitation_organization_id_idx" ON "mail0_invitation" USING btree ("organization_id");--> statement-breakpoint
 CREATE INDEX "member_user_id_idx" ON "mail0_member" USING btree ("user_id");--> statement-breakpoint
--- Every domain already live becomes its business's organization, with its owner as owner.
+-- One-off backfill: every domain already live becomes its business's organization, with its owner
+-- as owner. New domains get theirs from the provider that hosts them (createBusiness), not from here.
 INSERT INTO "mail0_organization" ("id", "name", "slug", "metadata", "created_at")
 SELECT gen_random_uuid()::text, d."domain", d."domain",
   json_build_object('mailProvider', coalesce((

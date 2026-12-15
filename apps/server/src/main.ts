@@ -892,7 +892,10 @@ const app = new Hono<HonoContext>()
   .post('/inbound/:providerId', async (c) => {
     const webhook = findMailProvider(c.req.param('providerId'))?.inbound?.webhook;
     if (!webhook) return c.json({ error: 'Not found' }, { status: 404 });
-    return webhook(c.req.raw, c.env, c.executionCtx);
+    return webhook(c.req.raw, c.env, {
+      waitUntil: (work) => c.executionCtx.waitUntil(work),
+      auth: createAuth(),
+    });
   })
   .post('/a8n/notify/:providerId', async (c) => {
     if (!c.req.header('Authorization')) return c.json({ error: 'Unauthorized' }, { status: 401 });

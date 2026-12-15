@@ -7,6 +7,7 @@ import type { LabelStorage } from '../mail-label-store';
 import type { connection } from '../../db/schema';
 import type { AnyTRPCRouter } from '@trpc/server';
 import type { ZeroEnv } from '../../env';
+import type { Auth } from '../auth';
 import type { DB } from '../../db';
 
 export type Connection = typeof connection.$inferSelect;
@@ -50,7 +51,12 @@ export interface MailProvider {
    * Hosting providers only: opens a new mailbox owned by `userId` at `address`, on a domain the
    * provider already hosts. Used when someone joins a business (lib/teams).
    */
-  openMailbox?(input: { userId: string; address: string; name?: string | null }): Promise<{ id: string }>;
+  openMailbox?(input: {
+    userId: string;
+    address: string;
+    domain: string;
+    name?: string | null;
+  }): Promise<{ id: string }>;
   /** The provider's setup API (connect, settings), mounted at `connections.<id>`. */
   setup?: AnyTRPCRouter;
   inbound?: {
@@ -60,7 +66,7 @@ export interface MailProvider {
     webhook?(
       request: Request,
       env: ZeroEnv,
-      ctx: { waitUntil(work: Promise<unknown>): void },
+      ctx: { waitUntil(work: Promise<unknown>): void; auth: Auth },
     ): Promise<Response>;
   };
 }
