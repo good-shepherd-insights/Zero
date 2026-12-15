@@ -135,7 +135,7 @@ describe('aiInbxTransport', () => {
     ).rejects.toMatchObject({ code: 'E_RECIPIENT_SUPPRESSED', delivered: 0 });
 
     const someSuppressed = fakeFetch(() =>
-      json({ message_id: 'y@cold.test', suppressed: ['lead@prospect.test'] }),
+      json({ message_id: 'y@cold.test', suppressed: ['lead@prospect.test', 'LEAD@prospect.test', 'stranger@else.test'] }),
     );
     await expect(
       aiInbxTransport('key', someSuppressed.fetcher).send({

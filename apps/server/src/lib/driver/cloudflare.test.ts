@@ -219,6 +219,18 @@ describe('CloudflareMailManager', () => {
     await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 1 });
   });
 
+  it('gives back every self copy when a send fails', async () => {
+    const transport = {
+      send: vi.fn(async () => {
+        throw new MailSendError('refused', 'E_DELIVERY_FAILED', 0);
+      }),
+    };
+    const { driver } = setup({ transport });
+    const send = outgoing({ to: [{ email: 'me@biz.test' }, { email: 'a@else.test' }], cc: [{ email: 'Me@biz.test' }] });
+    await expect(driver.create(send)).rejects.toThrow('refused');
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 0 });
+  });
+
   it('gives back recipients the transport refused without sending', async () => {
     const transport = { send: vi.fn(async () => ({ messageIds: ['m1'], refused: 1 })) };
     const { driver } = setup({ transport });

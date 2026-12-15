@@ -129,9 +129,13 @@ export const aiInbxTransport = (apiKey: string, fetcher: Fetch = fetch): MailTra
       },
       fetcher,
     );
-    if (response.suppressed.length >= recipients.length)
+    // Only distinct addresses this send asked for, whatever the list holds.
+    const asked = new Set(recipients.map((address) => address.toLowerCase()));
+    const refused = new Set(
+      response.suppressed.map((address) => address.toLowerCase()).filter((address) => asked.has(address)),
+    ).size;
+    if (refused >= asked.size)
       throw new MailSendError('Every recipient is suppressed', 'E_RECIPIENT_SUPPRESSED', 0);
-    const refused = response.suppressed.length;
     return { messageIds: [response.message_id], ...(refused && { refused }) };
   },
 });
