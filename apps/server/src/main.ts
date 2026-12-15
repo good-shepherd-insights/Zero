@@ -725,7 +725,7 @@ const api = new Hono<HonoContext>()
       endpoint: '/api/trpc',
       router: appRouter,
       createContext: (_, c) => {
-        return { c, sessionUser: c.var['sessionUser'], db: c.var['db'] };
+        return { c, sessionUser: c.var['sessionUser'] };
       },
       allowMethodOverride: true,
       onError: (opts) => {

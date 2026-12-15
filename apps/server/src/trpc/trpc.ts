@@ -16,7 +16,9 @@ type TrpcContext = {
   c: Context<HonoContext>;
 } & Pick<HonoVariables, 'sessionUser'>;
 
-const t = initTRPC.context<TrpcContext>().create({ transformer: superjson });
+// isDev defaults to NODE_ENV !== 'production', which Workers don't set: it put stack traces in
+// every error response. The full error is still logged by onError in main.ts.
+const t = initTRPC.context<TrpcContext>().create({ transformer: superjson, isDev: false });
 
 export const router = t.router;
 export const publicProcedure = t.procedure;
