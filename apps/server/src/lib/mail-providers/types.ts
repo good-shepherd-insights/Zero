@@ -57,6 +57,11 @@ export interface MailProvider {
     domain: string;
     name?: string | null;
   }): Promise<{ id: string }>;
+  /**
+   * Moves a mailbox to another user, for a provider that keeps its own per-user state about it.
+   * Without it, lib/teams moves the connection row alone (a removed member's, or a handover).
+   */
+  transferMailbox?(input: { connectionId: string; toUserId: string }): Promise<void>;
   /** The provider's setup API (connect, settings), mounted at `connections.<id>`. */
   setup?: AnyTRPCRouter;
   inbound?: {

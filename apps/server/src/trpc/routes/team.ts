@@ -40,9 +40,10 @@ const invitePageLimit = createRateLimiterMiddleware({
 
 /**
  * Who holds `address`. The mailbox is found by address, whoever holds it now; a removed
- * member's is held by an admin as a `handover`, which the next person invited takes over. Where sign-in needs a verified email, an account someone signed
- * up with first and never verified is `stray`: it never signed in, so an invite may take the
- * address over from it (releaseStray makes sure).
+ * member's is held by an admin as a `handover`, which the next person invited takes over.
+ * Where sign-in needs a verified email, an account someone signed up with first and never
+ * verified is `stray`: it never signed in, so an invite may take the address over from it
+ * (releaseStray makes sure).
  */
 const onAddress = async (db: DB, address: string, verifiedSignIn: boolean) => {
   const [found, mailbox] = await Promise.all([
@@ -78,6 +79,26 @@ const findInvite = (id: string, auth: Auth) =>
     const held = await onAddress(db, row.invite.email, await verifiedSignIn(auth));
     return { ...row, ...held, open: inviteOpen(row.invite, held) };
   });
+
+/**
+ * Gives mailboxes to `toUserId` through the business's mail provider, or by moving the
+ * connection rows when the provider keeps no per-user state of its own.
+ */
+const moveMailboxes = async (
+  db: Pick<DB, 'update'>,
+  business: { metadata: string | null },
+  ids: string[],
+  toUserId: string,
+) => {
+  const provider = findMailProvider(businessMailProvider(business) ?? '');
+  if (provider?.transferMailbox)
+    for (const connectionId of ids) await provider.transferMailbox({ connectionId, toUserId });
+  else
+    await db
+      .update(connection)
+      .set({ userId: toUserId, updatedAt: new Date() })
+      .where(inArray(connection.id, ids));
+};
 
 /** The business, if `userId` is its owner or an admin; FORBIDDEN otherwise. */
 const findAdminBusiness = async (db: DB, organizationId: string, userId: string) => {
@@ -158,12 +179,17 @@ export const teamRouter = router({
           : await withDb(async (db) =>
               (
                 await db
-                  .select({ connectionId: handover.connectionId, address: connection.email, account: user.id })
+                  .select({
+                    connectionId: handover.connectionId,
+                    address: connection.email,
+                    name: connection.name,
+                    since: handover.createdAt,
+                    removedUserId: handover.removedUserId,
+                  })
                   .from(handover)
                   .innerJoin(connection, eq(connection.id, handover.connectionId))
-                  .leftJoin(user, eq(user.email, connection.email))
                   .where(eq(handover.organizationId, business.id))
-              ).map(({ account, ...held }) => ({ ...held, released: !account })),
+              ).map(({ removedUserId, ...held }) => ({ ...held, released: !removedUserId })),
             ),
     };
   }),
@@ -265,13 +291,16 @@ export const teamRouter = router({
           await db.query.connection.findMany({ where: eq(connection.userId, target.userId) })
         ).filter((c) => c.email.split('@')[1] === business.slug);
         if (theirs.length) {
-          await db
-            .update(connection)
-            .set({ userId: ctx.sessionUser.id, updatedAt: new Date() })
-            .where(inArray(connection.id, theirs.map((c) => c.id)));
+          await moveMailboxes(db, business, theirs.map((c) => c.id), ctx.sessionUser.id);
           await db
             .insert(handover)
-            .values(theirs.map((c) => ({ connectionId: c.id, organizationId: business.id })))
+            .values(
+              theirs.map((c) => ({
+                connectionId: c.id,
+                organizationId: business.id,
+                removedUserId: target.userId,
+              })),
+            )
             .onConflictDoNothing();
         }
         // Their default mailbox is the one that moved; some routes look mail up by it.
@@ -293,28 +322,24 @@ export const teamRouter = router({
     }),
 
   /**
-   * Frees a removed member's address so it can be invited again: deletes their account, which
-   * holds no mail once their mailbox moved to an admin. The next person invited to the address
-   * takes the mailbox over.
+   * Frees a removed member's address so it can be invited again: deletes the account removed
+   * with it, which holds no mail once its mailbox moved to an admin. The next person invited to
+   * the address takes the mailbox over.
    */
   release: privateProcedure
     .input(z.object({ organizationId: z.string(), connectionId: z.string() }))
     .mutation(async ({ ctx, input }) => {
       await withDb(async (db) => {
         await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
-        const held = await db
-          .select({ address: connection.email })
-          .from(handover)
-          .innerJoin(connection, eq(connection.id, handover.connectionId))
-          .where(
-            and(
-              eq(handover.connectionId, input.connectionId),
-              eq(handover.organizationId, input.organizationId),
-            ),
-          );
-        if (!held[0]) throw new TRPCError({ code: 'NOT_FOUND' });
-        const removed = await db.query.user.findFirst({ where: eq(user.email, held[0].address) });
-        if (removed && !(await deleteAccountWithoutMail(db, removed.id)))
+        const held = await db.query.handover.findFirst({
+          where: and(
+            eq(handover.connectionId, input.connectionId),
+            eq(handover.organizationId, input.organizationId),
+          ),
+        });
+        if (!held) throw new TRPCError({ code: 'NOT_FOUND' });
+        // Only the account removed with it; its id clears when that account is gone.
+        if (held.removedUserId && !(await deleteAccountWithoutMail(db, held.removedUserId)))
           throw new TRPCError({
             code: 'CONFLICT',
             message: 'Their account still has another mailbox or team, so it was kept',
@@ -442,19 +467,28 @@ export const teamRouter = router({
             body: { organizationId: business.id, userId: joined.id, role: invite.role ?? 'member' },
           });
       }
-      const held = row.handover;
-      if (held?.organizationId === business.id)
-        await withDb(async (db) => {
-          await db
-            .update(connection)
-            .set({ userId: joined.id, updatedAt: new Date() })
-            .where(eq(connection.id, held.connectionId));
-          await db.delete(handover).where(eq(handover.connectionId, held.connectionId));
-          await db
-            .update(user)
-            .set({ defaultConnectionId: held.connectionId })
-            .where(and(eq(user.id, joined.id), isNull(user.defaultConnectionId)));
-        });
+      const claim = row.handover;
+      if (claim)
+        await withDb((db) =>
+          db.transaction(async (tx) => {
+            // Claimed first, so two accepts can't both take the mailbox.
+            const [held] = await tx
+              .delete(handover)
+              .where(
+                and(
+                  eq(handover.connectionId, claim.connectionId),
+                  eq(handover.organizationId, business.id),
+                ),
+              )
+              .returning();
+            if (!held) throw gone;
+            await moveMailboxes(tx, business, [held.connectionId], joined.id);
+            await tx
+              .update(user)
+              .set({ defaultConnectionId: held.connectionId })
+              .where(and(eq(user.id, joined.id), isNull(user.defaultConnectionId)));
+          }),
+        );
       else
         await provider.openMailbox({
           userId: joined.id,

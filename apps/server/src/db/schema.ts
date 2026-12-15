@@ -344,15 +344,21 @@ export const invitation = createTable(
  * A removed member's mailbox, now held by the admin who removed them. Once the address is
  * released, whoever is invited to it next takes the mailbox over, mail and all.
  */
-export const handover = createTable('handover', {
-  connectionId: text('connection_id')
-    .primaryKey()
-    .references(() => connection.id, { onDelete: 'cascade' }),
-  organizationId: text('organization_id')
-    .notNull()
-    .references(() => organization.id, { onDelete: 'cascade' }),
-  createdAt: timestamp('created_at').notNull().defaultNow(),
-});
+export const handover = createTable(
+  'handover',
+  {
+    connectionId: text('connection_id')
+      .primaryKey()
+      .references(() => connection.id, { onDelete: 'cascade' }),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    /** The removed member; null once their account is gone and the address is released. */
+    removedUserId: text('removed_user_id').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('handover_organization_id_idx').on(t.organizationId)],
+);
 
 export const summary = createTable(
   'summary',

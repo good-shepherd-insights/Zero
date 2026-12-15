@@ -1,5 +1,5 @@
 {
-  "id": "588fccdc-f905-4128-b776-2680f063647e",
+  "id": "dc7895c2-5db3-4408-b79d-edd76a8627b5",
   "prevId": "24d39ce6-212c-4cce-91ba-43dfffc345c8",
   "version": "7",
   "dialect": "postgresql",
@@ -1230,6 +1230,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "removed_user_id": {
+          "name": "removed_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -1238,7 +1244,23 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "handover_organization_id_idx": {
+          "name": "handover_organization_id_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "mail0_handover_connection_id_mail0_connection_id_fk": {
           "name": "mail0_handover_connection_id_mail0_connection_id_fk",
@@ -1264,6 +1286,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "mail0_handover_removed_user_id_mail0_user_id_fk": {
+          "name": "mail0_handover_removed_user_id_mail0_user_id_fk",
+          "tableFrom": "mail0_handover",
+          "tableTo": "mail0_user",
+          "columnsFrom": [
+            "removed_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
