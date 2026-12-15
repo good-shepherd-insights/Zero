@@ -303,22 +303,24 @@ export const teamRouter = router({
       const provider = findMailProvider(businessMailProvider(business) ?? '');
       if (!provider?.openMailbox) throw new Error(`No mail provider opens mailboxes on ${business.slug}`);
 
-      if (!row.account) {
-        // Not public sign-up: the address has no mailbox yet, so nothing is mailed to it, and
-        // opening the emailed link proves they hold the address the invite went to.
-        const auth = await ctx.auth.$context;
-        const created = await auth.internalAdapter.createUser({
+      // Not public sign-up: the address has no mailbox yet, so nothing is mailed to it, and
+      // opening the emailed link proves they hold the address the invite went to.
+      const auth = await ctx.auth.$context;
+      const userId =
+        row.account?.id ??
+        (await auth.internalAdapter.createUser({
           email: invite.email,
           name: input.name,
           emailVerified: true,
-        });
+        })).id;
+      // A retry after the user was made but not its password finishes that too.
+      if (!(await auth.internalAdapter.findAccounts(userId)).some((a) => a.providerId === 'credential'))
         await auth.internalAdapter.linkAccount({
-          userId: created.id,
+          userId,
           providerId: 'credential',
-          accountId: created.id,
+          accountId: userId,
           password: await auth.password.hash(input.password),
         });
-      }
       const signedIn = await ctx.auth.api.signInEmail({
         body: { email: invite.email, password: input.password },
         asResponse: true,
