@@ -70,12 +70,9 @@ export const enableHostedMail = async (env: ZeroEnv, zoneId: string, domain: str
     throw new Error('Mail routing is not configured (CLOUDFLARE_MAIL_ROUTING_TOKEN / _WORKER)');
   const zone = `/zones/${zoneId}/email`;
   const routing = await cloudflareApi<{ enabled: boolean }>(token, `${zone}/routing`);
-  // Adds and locks the MX and SPF records.
-  if (!routing.enabled)
-    await cloudflareApi(token, `${zone}/routing/dns`, {
-      method: 'POST',
-      body: JSON.stringify({ name: domain }),
-    });
+  // Adds and locks the MX and SPF records. No `name`: that field is for a subdomain and
+  // Cloudflare refuses the apex with error 2007.
+  if (!routing.enabled) await cloudflareApi(token, `${zone}/routing/dns`, { method: 'POST', body: '{}' });
   await cloudflareApi(token, `${zone}/routing/rules/catch_all`, {
     method: 'PUT',
     body: JSON.stringify({
