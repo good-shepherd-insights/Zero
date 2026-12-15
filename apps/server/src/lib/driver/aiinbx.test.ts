@@ -211,6 +211,7 @@ describe('AiInbxMailManager', () => {
           displayName: 'Me',
           status: 'active',
           dailySendLimit: 10,
+          monthlySendLimit: 100,
           apiKey: 'key',
         },
       },

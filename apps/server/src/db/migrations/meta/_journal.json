@@ -295,6 +295,13 @@
       "when": 1797276447348,
       "tag": "0040_cloudflare_mailboxes",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797353115944,
+      "tag": "0041_mailbox_monthly_send_limit",
+      "breakpoints": true
     }
   ]
 }

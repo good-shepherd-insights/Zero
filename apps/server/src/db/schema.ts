@@ -259,6 +259,7 @@ export const cloudflareMailbox = createTable(
     domain: text('domain').notNull(),
     status: text('status').$type<'active' | 'suspended'>().notNull().default('active'),
     dailySendLimit: integer('daily_send_limit').notNull(),
+    monthlySendLimit: integer('monthly_send_limit').notNull().default(100),
     /** Bounces/complaints/suppressions reported by the sending provider. */
     deliveryProblems: integer('delivery_problems').notNull().default(0),
     createdAt: timestamp('created_at').notNull(),

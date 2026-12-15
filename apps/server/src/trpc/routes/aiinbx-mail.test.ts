@@ -34,7 +34,8 @@ describe('connections.aiinbx.createMailbox', () => {
       address: 'sales@cold.test',
       domain: 'cold.test',
       name: 'Sales',
-      dailySendLimit: 100,
+      dailySendLimit: 10,
+      monthlySendLimit: 100,
       providerId: 'aiinbx',
     });
     expect(updateUser).toHaveBeenCalledWith({ defaultConnectionId: 'conn-1' });

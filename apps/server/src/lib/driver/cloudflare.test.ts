@@ -33,7 +33,7 @@ const raw = (headers: Record<string, string>, body = 'Hello there') =>
       .join('\r\n') + `\r\nContent-Type: text/plain\r\n\r\n${body}\r\n`,
   );
 
-const setup = (options: { limit?: number; transport?: MailTransport } = {}) => {
+const setup = (options: { limit?: number; monthly?: number; transport?: MailTransport } = {}) => {
   const blobs = new Map<string, Uint8Array>();
   const sent: { from: string; recipients: string[]; raw: string }[] = [];
   const problems: string[] = [];
@@ -48,6 +48,7 @@ const setup = (options: { limit?: number; transport?: MailTransport } = {}) => {
         displayName: 'Me',
         status: 'active',
         dailySendLimit: options.limit ?? 10,
+        monthlySendLimit: options.monthly ?? 100,
         onDeliveryProblem: async (code) => void problems.push(code),
         deliverLocally: async (recipients) => {
           const hosted = recipients.filter((recipient) => recipient.endsWith('@biz.test'));
@@ -142,7 +143,29 @@ describe('CloudflareMailManager', () => {
       active: true,
       sentToday: 1,
       dailyLimit: 1,
+      sentThisMonth: 1,
+      monthlyLimit: 100,
     });
+  });
+
+  it('enforces the monthly cap across days and forgets last month', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
+    try {
+      const { driver, sent } = setup({ monthly: 3 });
+      const insert = 'INSERT INTO cloudflare_send_count (day, sent) VALUES (?, ?)';
+      driver.config.storage!.exec(insert, '2026-11-30', 50);
+      driver.config.storage!.exec(insert, '2026-12-01', 2);
+      await driver.create(outgoing());
+      expect(sent).toHaveLength(1);
+      await expect(driver.create(outgoing())).rejects.toThrow(/Monthly sending limit/);
+      await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 1, sentThisMonth: 3 });
+      expect([...driver.config.storage!.exec('SELECT day FROM cloudflare_send_count')]).not.toContainEqual({
+        day: '2026-11-30',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('files mail sent to itself in Inbox without sending it out', async () => {

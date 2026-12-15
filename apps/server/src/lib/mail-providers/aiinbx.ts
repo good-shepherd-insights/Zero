@@ -23,8 +23,10 @@ declare module './types' {
     AIINBX_WEBHOOK_SECRET?: string;
     /** Comma-separated AI Inbx domains AI Inbx mailboxes can be created on. */
     AIINBX_MAIL_DOMAINS?: string;
-    /** Recipients an AI Inbx mailbox may send to per UTC day (default 100). */
+    /** Recipients an AI Inbx mailbox may send to per UTC day (default 10). */
     AIINBX_DAILY_SEND_LIMIT?: string;
+    /** Recipients an AI Inbx mailbox may send to per UTC calendar month (default 100). */
+    AIINBX_MONTHLY_SEND_LIMIT?: string;
   }
 }
 

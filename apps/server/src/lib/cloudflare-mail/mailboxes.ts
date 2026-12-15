@@ -18,6 +18,7 @@ export const createCloudflareMailbox = async (
     domain: string;
     name: string | null;
     dailySendLimit: number;
+    monthlySendLimit: number;
     /** The hosted provider the mailbox sends and receives through. */
     providerId?: 'cloudflare' | 'aiinbx';
   },
@@ -55,6 +56,7 @@ export const createCloudflareMailbox = async (
       connectionId: id,
       domain: input.domain,
       dailySendLimit: input.dailySendLimit,
+      monthlySendLimit: input.monthlySendLimit,
       createdAt: now,
       updatedAt: now,
     });
@@ -90,6 +92,7 @@ export const cloudflareSettingsFor = async (
     displayName: conn.name,
     status: row.status,
     dailySendLimit: row.dailySendLimit,
+    monthlySendLimit: row.monthlySendLimit,
     ...hooks,
   };
 };

@@ -31,11 +31,20 @@ export function MailHome() {
 
   const facts = [
     unread !== undefined && `${unread} unread`,
-    sending &&
-      (sending.active
-        ? `${sending.sentToday} of ${sending.dailyLimit} sent today`
-        : 'Sending paused'),
+    sending && !sending.active && 'Sending paused',
   ].filter(Boolean);
+  const now = new Date();
+  const meters = sending?.active
+    ? [
+        { label: 'Today', aria: 'Sent today', used: sending.sentToday, limit: sending.dailyLimit },
+        {
+          label: now.toLocaleDateString(undefined, { month: 'long' }),
+          aria: `Sent in ${now.toLocaleDateString(undefined, { month: 'long' })}`,
+          used: sending.sentThisMonth,
+          limit: sending.monthlyLimit,
+        },
+      ]
+    : [];
 
   return (
     <div className="relative flex h-full flex-col text-sm">
@@ -54,7 +63,7 @@ export function MailHome() {
         <>
           <div className="m-auto flex w-[420px] max-w-full flex-col items-center px-4 text-center">
             <p className="text-muted-foreground">
-              {new Date().toLocaleDateString(undefined, {
+              {now.toLocaleDateString(undefined, {
                 weekday: 'long',
                 month: 'long',
                 day: 'numeric',
@@ -69,6 +78,33 @@ export function MailHome() {
             )}
             {facts.length > 0 && (
               <p className="text-muted-foreground mt-2.5">{facts.join('  ·  ')}</p>
+            )}
+            {meters.length > 0 && (
+              <div className="mt-[26px] grid w-full grid-cols-2 gap-7 text-left">
+                {meters.map((meter) => (
+                  <div key={meter.label}>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-muted-foreground">{meter.label}</span>
+                      <span>
+                        {meter.used} <span className="text-muted-foreground">/ {meter.limit}</span>
+                      </span>
+                    </div>
+                    <div
+                      role="meter"
+                      aria-label={`${meter.aria}: ${meter.used} of ${meter.limit}`}
+                      aria-valuemin={0}
+                      aria-valuemax={meter.limit}
+                      aria-valuenow={meter.used}
+                      className="bg-muted mt-2 h-1 rounded-sm dark:bg-[#262626]"
+                    >
+                      <div
+                        className="h-1 rounded-sm bg-[#006FFE]"
+                        style={{ width: `${Math.min(100, (meter.used / meter.limit) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
             <div className="text-muted-foreground mt-7 flex gap-[18px]">
               <span className="flex items-center gap-2">
@@ -103,9 +139,18 @@ export function MailHome() {
                     href={product.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="hover:underline"
+                    className="flex items-center gap-1.5 hover:underline"
                   >
-                    <span className="text-foreground/70">{product.name}</span> {product.pitch}
+                    <span
+                      aria-hidden
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px]"
+                      style={{ background: product.tile }}
+                    >
+                      <img src={product.logo} alt="" className="h-[13px] w-4" />
+                    </span>
+                    <span>
+                      <span className="text-foreground/70">{product.name}</span> {product.pitch}
+                    </span>
                   </a>
                 </span>
               ))}

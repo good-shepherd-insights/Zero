@@ -264,4 +264,6 @@ export interface SendingStatus {
   active: boolean;
   sentToday: number;
   dailyLimit: number;
+  sentThisMonth: number;
+  monthlyLimit: number;
 }

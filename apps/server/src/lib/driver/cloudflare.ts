@@ -60,6 +60,8 @@ export interface CloudflareMailboxSettings {
   status: 'active' | 'suspended';
   /** Recipients this mailbox may send to per UTC day. */
   dailySendLimit: number;
+  /** Recipients this mailbox may send to per UTC calendar month. */
+  monthlySendLimit: number;
   /** A send failed for a reason that counts against the sender (bounce, complaint, ...). */
   onDeliveryProblem?: (code: string) => Promise<void>;
   /**
@@ -475,35 +477,47 @@ export class CloudflareMailManager implements MailManager {
 
   // ---------------------------------------------------------------- sending
 
+  /** Recipients sent to on `day` (YYYY-MM-DD) and in its month. */
   private sentOn(day: string) {
-    return Number(
-      [...this.config.storage!.exec('SELECT sent FROM cloudflare_send_count WHERE day = ?', day)][0]
-        ?.sent ?? 0,
-    );
+    const [row] = [
+      ...this.config.storage!.exec(
+        `SELECT COALESCE(SUM(CASE WHEN day = ? THEN sent END), 0) AS today, COALESCE(SUM(sent), 0) AS month
+         FROM cloudflare_send_count WHERE day >= ?`,
+        day,
+        day.slice(0, 8) + '01',
+      ),
+    ];
+    return { today: Number(row?.today ?? 0), month: Number(row?.month ?? 0) };
   }
 
   async sendingStatus() {
+    const sent = this.sentOn(new Date().toISOString().slice(0, 10));
     return {
       active: this.settings.status === 'active',
-      sentToday: this.sentOn(new Date().toISOString().slice(0, 10)),
+      sentToday: sent.today,
       dailyLimit: this.settings.dailySendLimit,
+      sentThisMonth: sent.month,
+      monthlyLimit: this.settings.monthlySendLimit,
     };
   }
 
-  /** Reserves `recipients` sends from today's cap; false when the cap would be exceeded. */
+  /** Reserves `recipients` sends from today's and this month's caps; throws when one would be exceeded. */
   private reserveSends(recipients: number) {
     const day = new Date().toISOString().slice(0, 10);
     const storage = this.config.storage!;
     const sent = this.sentOn(day);
-    if (sent + recipients > this.settings.dailySendLimit) return false;
+    if (sent.today + recipients > this.settings.dailySendLimit)
+      throw new MailSendError('Daily sending limit reached', 'E_DAILY_LIMIT_EXCEEDED');
+    if (sent.month + recipients > this.settings.monthlySendLimit)
+      throw new MailSendError('Monthly sending limit reached', 'E_MONTHLY_LIMIT_EXCEEDED');
     storage.exec(
       `INSERT INTO cloudflare_send_count (day, sent) VALUES (?, ?)
        ON CONFLICT(day) DO UPDATE SET sent = sent + excluded.sent`,
       day,
       recipients,
     );
-    storage.exec('DELETE FROM cloudflare_send_count WHERE day < ?', day);
-    return true;
+    // Keep this month's days for the monthly total.
+    storage.exec('DELETE FROM cloudflare_send_count WHERE day < ?', day.slice(0, 8) + '01');
   }
 
   private threadingHeaders(data: IOutgoingMessage) {
@@ -539,8 +553,7 @@ export class CloudflareMailManager implements MailManager {
       { defaultFrom: from, messageId: this.messageIdFor() },
     );
     if (!recipients.length) throw new MailSendError('No recipients', 'E_VALIDATION_ERROR');
-    if (!this.reserveSends(recipients.length))
-      throw new MailSendError('Daily sending limit reached', 'E_DAILY_LIMIT_EXCEEDED');
+    this.reserveSends(recipients.length);
     const deps = await this.depsPromise;
     // Email Routing drops mail sent to its own addresses: self and hosted mailboxes get it here.
     const self = addressOf(this.email).toLowerCase();
