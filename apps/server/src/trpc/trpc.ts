@@ -18,7 +18,13 @@ type TrpcContext = {
 
 // isDev defaults to NODE_ENV !== 'production', which Workers don't set: it put stack traces in
 // every error response. The full error is still logged by onError in main.ts.
-const t = initTRPC.context<TrpcContext>().create({ transformer: superjson, isDev: false });
+const t = initTRPC.context<TrpcContext>().create({
+  transformer: superjson,
+  isDev: false,
+  // An unexpected error's message can carry internals; the log has it (main.ts onError).
+  errorFormatter: ({ shape, error }) =>
+    error.code === 'INTERNAL_SERVER_ERROR' ? { ...shape, message: 'Something went wrong' } : shape,
+});
 
 export const router = t.router;
 export const publicProcedure = t.procedure;
@@ -45,7 +51,8 @@ export const activeConnectionProcedure = privateProcedure.use(async ({ ctx, next
     await ctx.c.var.auth.api.signOut({ headers: ctx.c.req.raw.headers });
     throw new TRPCError({
       code: 'BAD_REQUEST',
-      message: err instanceof Error ? err.message : 'Failed to get active connection',
+      message: 'Failed to get active connection',
+      cause: err,
     });
   }
 });

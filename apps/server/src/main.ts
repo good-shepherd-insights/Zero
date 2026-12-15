@@ -59,7 +59,7 @@ import { aiRouter } from './routes/ai';
 import { Autumn } from 'autumn-js';
 import { appRouter } from './trpc';
 import { cors } from 'hono/cors';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 
 export interface ImapConnectionInput {
   /** Used when the address is not connected yet. */
@@ -675,6 +675,25 @@ class ZeroDB extends DurableObject<ZeroEnv> {
   }
 }
 
+/**
+ * Logs an error without its causes or data (which can hold tokens or mail), and returns the
+ * request id a client can quote. Cloudflare's ray id when there is one.
+ */
+const logError = (where: string, err: unknown, c?: Context<HonoContext>, path?: string) => {
+  const requestId = c?.req.header('cf-ray') ?? crypto.randomUUID();
+  const error = err instanceof Error ? err : new Error(String(err));
+  console.error(`Error in ${where} handler`, {
+    requestId,
+    path,
+    name: error.name,
+    message: error.message,
+    code: (error as { code?: unknown }).code,
+    cause: error.cause instanceof Error ? error.cause.message : undefined,
+    user: c?.var.sessionUser?.id.slice(0, 8),
+  });
+  return requestId;
+};
+
 const api = new Hono<HonoContext>()
   .use(contextStorage())
   .use('*', async (c, next) => {
@@ -728,21 +747,13 @@ const api = new Hono<HonoContext>()
         return { c, sessionUser: c.var['sessionUser'] };
       },
       allowMethodOverride: true,
-      onError: (opts) => {
-        console.error('Error in TRPC handler:', opts.error);
-      },
+      onError: ({ error, path, ctx }) => void logError('tRPC', error, ctx?.c, path),
     }),
   )
   .onError(async (err, c) => {
     if (err instanceof Response) return err;
-    console.error('Error in Hono handler:', err);
-    return c.json(
-      {
-        error: 'Internal Server Error',
-        message: err instanceof Error ? err.message : 'Unknown error',
-      },
-      500,
-    );
+    const requestId = logError('Hono', err, c);
+    return c.json({ error: 'Internal Server Error', requestId }, 500);
   });
 
 const app = new Hono<HonoContext>()
