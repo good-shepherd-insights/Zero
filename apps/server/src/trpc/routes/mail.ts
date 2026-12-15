@@ -85,6 +85,9 @@ export const mailRouter = router({
   sendingStatus: activeDriverProcedure.query(async ({ ctx }) =>
     (await getZeroAgent(ctx.activeConnection.id)).sendingStatus(),
   ),
+  waitingOnReply: activeDriverProcedure.query(async ({ ctx }) =>
+    (await getZeroAgent(ctx.activeConnection.id)).waitingOnReply(),
+  ),
   count: activeDriverProcedure
     .output(
       z.array(

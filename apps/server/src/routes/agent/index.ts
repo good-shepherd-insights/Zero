@@ -2425,6 +2425,18 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     return (await this.driver?.sendingStatus?.()) ?? null;
   }
 
+  /** Inbox threads whose latest message is from someone else: they are waiting on a reply. */
+  async waitingOnReply() {
+    const own = (await this.getEmailAliases()).map((alias) => alias.email.toLowerCase());
+    const [row] = this.sql`
+      SELECT COUNT(*) AS waiting FROM threads
+      WHERE EXISTS (SELECT 1 FROM json_each(latest_label_ids) WHERE value = 'INBOX')
+        AND lower(json_extract(latest_sender, '$.email'))
+          NOT IN (SELECT value FROM json_each(${JSON.stringify(own)}))
+    `;
+    return Number(row?.waiting ?? 0);
+  }
+
   // Additional mail operations
   async count() {
     if (!this.driver) {

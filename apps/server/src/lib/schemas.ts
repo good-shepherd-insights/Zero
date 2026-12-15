@@ -181,6 +181,9 @@ export const userSettingsSchema = z.object({
   mailLayout: z.enum(['sidebar', 'minimal']).default('sidebar'),
   // Threads pinned to the top of the inbox. shortcut: per user, not per mailbox; ids rarely collide.
   pinnedThreadIds: z.string().array().max(500).default([]),
+  // Home screen (no email open): quieted to an empty pane, and the products line hidden.
+  homeQuiet: z.boolean().default(false),
+  hideProducts: z.boolean().default(false),
   ai: aiSettingsSchema.default(defaultAiSettings),
 });
 
@@ -203,5 +206,7 @@ export const defaultUserSettings: UserSettings = {
   animations: false,
   mailLayout: 'sidebar',
   pinnedThreadIds: [],
+  homeQuiet: false,
+  hideProducts: false,
   ai: defaultAiSettings,
 };
