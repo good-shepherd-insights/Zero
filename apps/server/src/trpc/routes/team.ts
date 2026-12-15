@@ -65,6 +65,9 @@ const findInvite = (id: string, auth: Auth) =>
     return { ...row, ...held, open: inviteOpen(row.invite, held) };
   });
 
+/** How long Better Auth's verification links work when not configured (its own default). */
+const VERIFY_LINK_DEFAULT_SECONDS = 3600;
+
 /** A member of the business, so a member id from one business can't act on another. */
 const findMember = (organizationId: string, memberId: string) =>
   withDb(async (db) => {
@@ -325,8 +328,7 @@ export const teamRouter = router({
         code: 'CONFLICT',
         message: 'Someone else registered this address. Ask whoever invited you to look into it.',
       });
-      // Better Auth's verification links work an hour unless configured otherwise.
-      const linkSeconds = auth.options.emailVerification?.expiresIn ?? 3600;
+      const linkSeconds = auth.options.emailVerification?.expiresIn ?? VERIFY_LINK_DEFAULT_SECONDS;
       const { stray } = row;
       if (stray && !(await withDb((db) => releaseStray(db, stray.id, linkSeconds)))) throw registered;
       const userId =

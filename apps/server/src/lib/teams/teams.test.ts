@@ -132,5 +132,6 @@ describe('teams', () => {
       await stray(holds, 2, false, holds);
       expect(await releaseStray(db, holds, hour), holds).toBe(false);
     }
+    await pg.close();
   });
 });
