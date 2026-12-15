@@ -10,6 +10,7 @@ import {
   Sparkles,
   Tabs,
   Users,
+  GroupPeople,
   ArrowLeft,
   Danger,
   Sheet,
@@ -167,6 +168,11 @@ export const navigationConfig: Record<string, NavConfig> = {
             title: m['navigation.settings.connections'](),
             url: '/settings/connections',
             icon: Users,
+          },
+          {
+            title: 'Team',
+            url: '/settings/team',
+            icon: GroupPeople,
           },
           {
             title: m['navigation.settings.privacy'](),

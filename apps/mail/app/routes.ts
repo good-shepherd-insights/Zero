@@ -17,6 +17,7 @@ export default [
 
   route('/login', '(auth)/login/page.tsx'),
   route('/login/reconnect', '(auth)/reconnect/page.tsx'),
+  route('/invite/:id', '(auth)/invite/page.tsx'),
   route('/assistant/connect', 'assistant/connect.tsx'),
   route('/assistant/action/:id', 'assistant/action.tsx'),
   route('/assistant/draft/:connectionId/:draftId', 'assistant/draft.tsx'),
@@ -53,6 +54,7 @@ export default [
         route('/privacy', '(routes)/settings/privacy/page.tsx'),
         route('/security', '(routes)/settings/security/page.tsx'),
         route('/shortcuts', '(routes)/settings/shortcuts/page.tsx'),
+        route('/team', '(routes)/settings/team/page.tsx'),
         route('/*', '(routes)/settings/[...settings]/page.tsx'),
       ]),
     ),
