@@ -1,6 +1,9 @@
-import { connectWebhook, enableHostedMail, verifyConnectSignature } from './connect-webhook';
+import { connectWebhook, enableHostedMail, localPartOf, verifyConnectSignature } from './connect-webhook';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZeroEnv } from '../../env';
+import { openMailbox } from './open-mailbox';
+
+vi.mock('./open-mailbox', () => ({ openMailbox: vi.fn(async () => ({ id: 'c1', address: '' })) }));
 
 const secret = 'whsec_test';
 const env = {
@@ -92,13 +95,20 @@ describe('connectWebhook', () => {
     type: 'domain.live',
     session: { id: 's1', domain: 'Acme.test', zone: { host: 'cloudflare', id: 'z1' } },
   };
-  const fakeDb = (row: { state: string; details: object } | undefined) => {
+  type Row = { domain?: string; userId: string; state: string; details: object | null };
+  const fakeDb = (start: Row | undefined, hasMailbox = false) => {
+    let row = start;
     const updates: unknown[] = [];
     const db = {
-      query: { cloudflareMailDomain: { findFirst: async () => row } },
+      query: {
+        cloudflareMailDomain: { findFirst: async () => row },
+        user: { findFirst: async () => ({ id: row?.userId, email: 'Ann.Lee+x@example.com', name: 'Ann' }) },
+        cloudflareMailbox: { findFirst: async () => (hasMailbox ? {} : undefined) },
+      },
+      insert: () => ({ values: (v: Row) => ({ onConflictDoNothing: async () => void (row ??= v) }) }),
       update: () => ({ set: (v: unknown) => ({ where: async () => void updates.push(v) }) }),
     };
-    return { withDb: (<T>(run: (d: never) => Promise<T>) => run(db as never)) as never, updates };
+    return { withDb: (<T>(run: (d: never) => Promise<T>) => run(db as never)) as never, updates, row: () => row };
   };
   const post = async (body: unknown, header?: string) => {
     const text = JSON.stringify(body);
@@ -115,7 +125,7 @@ describe('connectWebhook', () => {
   });
 
   it('sets up mail and marks the domain live', async () => {
-    const { withDb, updates } = fakeDb({ state: 'pending', details: { setupUrl: 'u' } });
+    const { withDb, updates } = fakeDb({ userId: 'u1', state: 'pending', details: { setupUrl: 'u' } });
     expect((await connectWebhook(await post(event), env, withDb)).status).toBe(204);
     expect(calls).toContain('PUT /zones/z1/email/routing/rules/catch_all');
     expect(updates).toEqual([
@@ -125,7 +135,7 @@ describe('connectWebhook', () => {
 
   it('asks connect to retry when Cloudflare fails, without marking it live', async () => {
     failPath = '/catch_all';
-    const { withDb, updates } = fakeDb({ state: 'pending', details: {} });
+    const { withDb, updates } = fakeDb({ userId: 'u1', state: 'pending', details: {} });
     expect((await connectWebhook(await post(event), env, withDb)).status).toBe(502);
     expect(updates).toEqual([]);
   });
@@ -133,11 +143,50 @@ describe('connectWebhook', () => {
   it('accepts events for unknown domains and non-live events without changes', async () => {
     const none = fakeDb(undefined);
     expect((await connectWebhook(await post(event), env, none.withDb)).status).toBe(204);
-    const pending = fakeDb({ state: 'pending', details: {} });
+    const pending = fakeDb({ userId: 'u1', state: 'pending', details: {} });
     expect(
       (await connectWebhook(await post({ ...event, type: 'domain.stalled' }), env, pending.withDb))
         .status,
     ).toBe(204);
     expect([...none.updates, ...pending.updates, ...calls]).toEqual([]);
+  });
+
+  it('records a domain named in connect for its owner and opens their first mailbox', async () => {
+    vi.mocked(openMailbox).mockClear();
+    const db = fakeDb(undefined);
+    const live = { ...event, session: { ...event.session, reference: 'u1' } };
+    expect((await connectWebhook(await post(live), env, db.withDb)).status).toBe(204);
+    expect(db.row()).toMatchObject({ domain: 'acme.test', userId: 'u1' });
+    expect(openMailbox).toHaveBeenCalledWith(expect.anything(), env, {
+      userId: 'u1',
+      address: 'ann.lee@acme.test',
+      domain: 'acme.test',
+      name: 'Ann',
+    });
+  });
+
+  it('leaves a domain another account holds, and opens no second mailbox', async () => {
+    vi.mocked(openMailbox).mockClear();
+    const other = fakeDb({ userId: 'owner', state: 'pending', details: {} });
+    const live = { ...event, session: { ...event.session, reference: 'u1' } };
+    expect((await connectWebhook(await post(live), env, other.withDb)).status).toBe(204);
+    expect(other.updates).toEqual([]);
+    const already = fakeDb({ userId: 'u1', state: 'live', details: {} }, true);
+    expect((await connectWebhook(await post(live), env, already.withDb)).status).toBe(204);
+    expect(openMailbox).not.toHaveBeenCalled();
+  });
+
+  it('still finishes a session from before, whose reference is the domain', async () => {
+    const legacy = fakeDb({ userId: 'u1', state: 'pending', details: {} });
+    const live = { ...event, session: { ...event.session, reference: 'acme.test' } };
+    expect((await connectWebhook(await post(live), env, legacy.withDb)).status).toBe(204);
+    expect(legacy.updates).toEqual([expect.objectContaining({ state: 'live' })]);
+  });
+});
+
+describe('localPartOf', () => {
+  it('turns a sign-in email into an address name', () => {
+    expect(localPartOf('Ann.Lee+news@gmail.com')).toBe('ann.lee');
+    expect(localPartOf('__@x.com')).toBe('hello');
   });
 });

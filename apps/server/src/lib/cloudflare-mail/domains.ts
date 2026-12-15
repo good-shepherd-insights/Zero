@@ -31,6 +31,11 @@ export interface DomainSetupProvider {
   status(domain: string): Promise<DomainStatus | null>;
   /** Makes inbound mail for a new address on a live domain reach the mail worker. */
   registerAddress(address: string): Promise<void>;
+  /**
+   * Hosted setup that starts before the customer names a domain: the page it returns asks for
+   * it, and the provider reports the domain (owned by `userId`) once it is live.
+   */
+  begin?(user: { id: string; email: string; name?: string }): Promise<{ setupUrl: string }>;
 }
 
 export interface DomainSetupEnv {
@@ -152,9 +157,9 @@ export class ManualDomainSetup implements DomainSetupProvider {
 }
 
 /**
- * Setup through the connect service: it moves the customer's nameservers to our Cloudflare
- * account with its own guided pages, then posts `domain.live` (see connect-webhook.ts), which turns
- * on Email Routing and Email Sending for the zone and marks the domain live.
+ * Setup through the connect service: its pages take the customer from "Add a domain" to their
+ * nameservers pointing at our Cloudflare account, then it posts `domain.live` (connect-webhook.ts),
+ * which records the domain for its owner, turns on mail and opens their first mailbox.
  */
 export class ConnectDomainSetup extends ManualDomainSetup {
   /** The connect pages show the steps, so no records are listed here. */
@@ -163,31 +168,26 @@ export class ConnectDomainSetup extends ManualDomainSetup {
     return status && { ...status, records: [] };
   }
 
-  async start(domain: string, userId: string): Promise<DomainStatus> {
-    const status = await super.start(domain, userId);
-    if (status.shared || status.state === 'live' || status.setupUrl || status.ownerId !== userId) return status;
-    const env = this.env;
-    const response = await fetch(`${env.CONNECT_URL}/v1/sessions`, {
+  async begin(user: { id: string; email: string; name?: string }) {
+    const response = await fetch(`${this.env.CONNECT_URL}/v1/sessions`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${env.CONNECT_API_KEY}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${this.env.CONNECT_API_KEY}`, 'content-type': 'application/json' },
+      // No domain: the customer starts on connect's first screen and types it there.
       body: JSON.stringify({
-        domain: status.domain,
-        returnUrl: `${env.VITE_PUBLIC_APP_URL}/mail`,
-        reference: status.domain,
+        // The webhook opens the mailbox before connect says done, so the inbox already has it.
+        returnUrl: `${this.env.VITE_PUBLIC_APP_URL}/mail/inbox`,
+        reference: user.id,
+        ownerEmail: user.email,
+        businessName: user.name || undefined,
       }),
     });
     if (!response.ok) throw new Error(`connect: ${response.status} ${await response.text()}`);
-    const session = (await response.json()) as { id: string; url: string };
-    await this.db
-      .update(cloudflareMailDomain)
-      .set({ details: { connectSessionId: session.id, setupUrl: session.url }, updatedAt: new Date() })
-      .where(eq(cloudflareMailDomain.domain, status.domain));
-    return { ...status, setupUrl: session.url };
+    return { setupUrl: ((await response.json()) as { url: string }).url };
   }
 }
 
 /** Picks the domain setup provider from config. New providers register here. */
-export const domainSetup = (db: DB, env: DomainSetupEnv) => {
+export const domainSetup = (db: DB, env: DomainSetupEnv): DomainSetupProvider => {
   const shared = (env.CLOUDFLARE_MAIL_SHARED_DOMAINS ?? '').split(',').map(normalizeDomain).filter(Boolean);
   return env.CONNECT_URL && env.CONNECT_API_KEY
     ? new ConnectDomainSetup(db, env, shared)

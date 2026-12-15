@@ -1,17 +1,20 @@
 /**
  * POST /inbound/cloudflare: the connect service reports a customer domain live (its zone is
  * now in our Cloudflare account). Turns on Email Routing to this worker and Email Sending for
- * the domain, then marks it live so mailboxes can be created on it. A non-2xx reply makes
- * connect retry; enableHostedMail picks up where a failed attempt stopped.
+ * the domain, marks it live, and opens the owner's first mailbox on it. A non-2xx reply makes
+ * connect retry; each step picks up where a failed attempt stopped.
  */
-import { cloudflareMailDomain } from '../../db/schema';
+import { cloudflareMailbox, cloudflareMailDomain, user } from '../../db/schema';
 import { normalizeDomain } from './domains';
+import { MailboxTakenError } from './mailboxes';
+import { openMailbox } from './open-mailbox';
 import type { ZeroEnv } from '../../env';
 import type { DB } from '../../db';
 import { eq } from 'drizzle-orm';
 
 export interface ConnectEvent {
   type: 'domain.live' | 'domain.stalled' | 'domain.expired';
+  /** `reference` is the owning user's id (see ConnectDomainSetup). */
   session: { id: string; domain: string; reference?: string; zone?: { host: string; id: string } };
 }
 
@@ -100,34 +103,73 @@ export const connectWebhook = async (
   )
     return new Response('Unauthorized', { status: 401 });
   const event = JSON.parse(body) as ConnectEvent;
+  if (event.type !== 'domain.live') return new Response(null, { status: 204 });
   const domain = normalizeDomain(event.session.domain);
-  const row = await withDb((db) =>
-    db.query.cloudflareMailDomain.findFirst({ where: eq(cloudflareMailDomain.domain, domain) }),
-  );
-  // Not ours (or already removed): accept it so connect stops retrying.
-  if (!row) return new Response(null, { status: 204 });
-  if (event.type !== 'domain.live' || row.state === 'live')
-    return new Response(null, { status: 204 });
-  if (event.session.zone?.host !== 'cloudflare')
-    return new Response('Unsupported DNS host', { status: 422 });
-  try {
-    await enableHostedMail(env, event.session.zone.id, domain);
-  } catch (error) {
-    console.error('[cloudflare-mail] enabling hosted mail failed', {
-      domain,
-      error: String(error),
-    });
-    return new Response('Setup failed', { status: 502 });
+  const find = () =>
+    withDb((db) =>
+      db.query.cloudflareMailDomain.findFirst({ where: eq(cloudflareMailDomain.domain, domain) }),
+    );
+  let row = await find();
+  // Hosted setup names the domain in connect's pages; the session's reference is the owner.
+  // Sessions from before that used the domain itself as the reference.
+  const owner = event.session.reference !== domain ? event.session.reference : undefined;
+  if (!row && owner) {
+    const now = new Date();
+    await withDb((db) =>
+      db
+        .insert(cloudflareMailDomain)
+        .values({ domain, userId: owner, state: 'pending', createdAt: now, updatedAt: now })
+        .onConflictDoNothing(),
+    );
+    row = await find();
   }
-  await withDb((db) =>
-    db
-      .update(cloudflareMailDomain)
-      .set({
-        state: 'live',
-        details: { ...(row.details as object), zoneId: event.session.zone!.id },
-        updatedAt: new Date(),
-      })
-      .where(eq(cloudflareMailDomain.domain, domain)),
-  );
+  // Not ours, or another account already holds the domain: accept so connect stops retrying.
+  if (!row || (owner && row.userId !== owner)) {
+    if (row) console.warn('[cloudflare-mail] domain belongs to another account', { domain });
+    return new Response(null, { status: 204 });
+  }
+  if (row.state !== 'live') {
+    if (event.session.zone?.host !== 'cloudflare')
+      return new Response('Unsupported DNS host', { status: 422 });
+    try {
+      await enableHostedMail(env, event.session.zone.id, domain);
+    } catch (error) {
+      console.error('[cloudflare-mail] enabling hosted mail failed', { domain, error: String(error) });
+      return new Response('Setup failed', { status: 502 });
+    }
+    await withDb((db) =>
+      db
+        .update(cloudflareMailDomain)
+        .set({
+          state: 'live',
+          details: { ...(row!.details as object), zoneId: event.session.zone!.id },
+          updatedAt: new Date(),
+        })
+        .where(eq(cloudflareMailDomain.domain, domain)),
+    );
+  }
+  // The owner lands in the inbox, so the first mailbox on the domain is opened here.
+  try {
+    const owner = await withDb(async (db) => ({
+      user: await db.query.user.findFirst({ where: eq(user.id, row!.userId) }),
+      has: await db.query.cloudflareMailbox.findFirst({ where: eq(cloudflareMailbox.domain, domain) }),
+    }));
+    if (owner.user && !owner.has)
+      await openMailbox(withDb, env, {
+        userId: owner.user.id,
+        address: `${localPartOf(owner.user.email)}@${domain}`,
+        domain,
+        name: owner.user.name,
+      });
+  } catch (error) {
+    if (!(error instanceof MailboxTakenError)) {
+      console.error('[cloudflare-mail] opening the mailbox failed', { domain, error: String(error) });
+      return new Response('Mailbox failed', { status: 502 });
+    }
+  }
   return new Response(null, { status: 204 });
 };
+
+/** The owner's sign-in name as an address on their domain ("Ann.Lee+x@gmail.com" -> "ann.lee"). */
+export const localPartOf = (email: string) =>
+  email.split('@')[0]!.split('+')[0]!.toLowerCase().replace(/[^a-z0-9._-]/g, '').replace(/^[._-]+|[._-]+$/g, '') || 'hello';

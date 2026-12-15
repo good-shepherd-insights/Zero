@@ -35,43 +35,28 @@ describe('domainSetup', () => {
 });
 
 describe('ConnectDomainSetup', () => {
-  it('starts one connect session per domain and returns its page', async () => {
+  it('opens a connect session without a domain, owned by the user', async () => {
     const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
       Response.json({ id: 's1', url: 'https://connect.test/s/s1' }, { status: 201 }),
     );
     vi.stubGlobal('fetch', fetch);
-    const { db, row } = fakeDb();
-    const setup = new ConnectDomainSetup(db, env, []);
-
-    const first = await setup.start('Acme.test', 'u1');
-    expect(first).toMatchObject({
-      domain: 'acme.test',
-      state: 'pending',
-      records: [],
+    const setup = new ConnectDomainSetup(fakeDb().db, env, []);
+    expect(await setup.begin({ id: 'u1', email: 'ann@example.com', name: 'Ann' })).toEqual({
       setupUrl: 'https://connect.test/s/s1',
     });
+    expect(fetch.mock.calls[0]![0]).toBe('https://connect.test/v1/sessions');
     expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toEqual({
-      domain: 'acme.test',
-      returnUrl: 'https://app.test/mail',
-      reference: 'acme.test',
+      returnUrl: 'https://app.test/mail/inbox',
+      reference: 'u1',
+      ownerEmail: 'ann@example.com',
+      businessName: 'Ann',
     });
-    expect(row()?.details).toEqual({
-      connectSessionId: 's1',
-      setupUrl: 'https://connect.test/s/s1',
-    });
-
-    // Coming back (or asking again) reuses the session.
-    expect((await setup.start('acme.test', 'u1')).setupUrl).toBe('https://connect.test/s/s1');
-    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('starts nothing for a domain another account owns', async () => {
+  it('starts no session from the form, so nothing skips connect\'s first screen', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
-    const { db } = fakeDb();
-    await new ManualDomainSetup(db, {}, []).start('acme.test', 'owner');
-    const status = await new ConnectDomainSetup(db, env, []).start('acme.test', 'someone-else');
-    expect(status.ownerId).toBe('owner');
+    await new ConnectDomainSetup(fakeDb().db, env, []).start('acme.test', 'u1');
     expect(fetch).not.toHaveBeenCalled();
   });
 });

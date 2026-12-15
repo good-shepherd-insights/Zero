@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 import { useTRPC } from '@/providers/query-provider';
+import { useEffect, useState } from 'react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
-import { useState } from 'react';
 import { toast } from 'sonner';
 
 type DnsRecord = { type: string; name: string; value: string; priority?: number };
@@ -29,8 +30,11 @@ export function CloudflareMailboxForm({
   const [records, setRecords] = useState<DnsRecord[] | null>(null);
   const startDomain = useMutation(trpc.connections.cloudflare.startDomain.mutationOptions());
   const createMailbox = useMutation(trpc.connections.cloudflare.createMailbox.mutationOptions());
+  const connectDomain = useMutation(trpc.connections.cloudflare.connectDomain.mutationOptions());
+  const [setupUrl, setSetupUrl] = useState<string | null>(null);
+  const hosted = !!options?.hostedDomainSetup;
   const noSharedDomains = !!options && options.sharedDomains.length === 0;
-  const usingOwnDomain = ownDomain || noSharedDomains;
+  const usingOwnDomain = !hosted && (ownDomain || noSharedDomains);
   const chosenDomain = usingOwnDomain ? domain : (options?.sharedDomains[0] ?? '');
 
   const submit = async (event: React.FormEvent) => {
@@ -93,7 +97,22 @@ export function CloudflareMailboxForm({
           <span className="text-muted-foreground shrink-0 text-sm">@{chosenDomain}</span>
         )}
       </div>
-      {!noSharedDomains && (
+      {hosted ? (
+        <button
+          type="button"
+          className="text-muted-foreground self-start text-xs underline"
+          disabled={connectDomain.isPending}
+          onClick={async () => {
+            try {
+              setSetupUrl((await connectDomain.mutateAsync()).setupUrl);
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : 'Could not start domain setup');
+            }
+          }}
+        >
+          Connect my own domain
+        </button>
+      ) : !noSharedDomains && (
         <button
           type="button"
           className="text-muted-foreground self-start text-xs underline"
@@ -120,6 +139,7 @@ export function CloudflareMailboxForm({
           </ul>
         </div>
       )}
+      {setupUrl && <DomainSetupOverlay url={setupUrl} onClose={() => setSetupUrl(null)} />}
       <div className="flex justify-between gap-2">
         {onBack && (
           <Button type="button" variant="ghost" onClick={onBack}>
@@ -131,5 +151,34 @@ export function CloudflareMailboxForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * The hosted domain setup in an overlay over the app. It posts `close` when the customer
+ * leaves and `done` once the domain is live, by which point the server has opened the
+ * mailbox, so the inbox is next.
+ */
+function DomainSetupOverlay({ url, onClose }: { url: string; onClose: () => void }) {
+  useEffect(() => {
+    const origin = new URL(url).origin;
+    const listen = (event: MessageEvent) => {
+      if (event.origin !== origin || event.data?.source !== 'connect') return;
+      if (event.data.type === 'done') window.location.assign('/mail/inbox');
+      else onClose();
+    };
+    window.addEventListener('message', listen);
+    return () => window.removeEventListener('message', listen);
+  }, [url, onClose]);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        showOverlay
+        className="h-[100dvh] max-w-none overflow-hidden rounded-none border-0 p-0 sm:h-[680px] sm:max-w-[480px] sm:rounded-[28px]"
+      >
+        <DialogTitle className="sr-only">Connect your domain</DialogTitle>
+        <iframe src={url} title="Connect your domain" className="h-full w-full border-0" allow="clipboard-write" />
+      </DialogContent>
+    </Dialog>
   );
 }

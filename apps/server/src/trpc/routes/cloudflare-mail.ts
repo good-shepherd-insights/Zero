@@ -2,16 +2,13 @@
  * Signup for mailboxes hosted on Cloudflare: domain setup (through the pluggable
  * DomainSetupProvider) and mailbox creation on a live domain.
  */
-import { createCloudflareMailbox, MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
-import { welcomeConfig, welcomeMessage } from '../../lib/cloudflare-mail/welcome';
+import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
+import { openMailbox } from '../../lib/cloudflare-mail/open-mailbox';
 import { domainSetup, normalizeDomain } from '../../lib/cloudflare-mail/domains';
 import { authProviders, isProviderEnabled } from '../../lib/auth-providers';
-import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
 import { privateProcedure, router } from '../trpc';
-import { connection } from '../../db/schema';
 import { TRPCError } from '@trpc/server';
 import { createDb } from '../../db';
-import { eq } from 'drizzle-orm';
 import { env } from '../../env';
 import { z } from 'zod';
 
@@ -20,6 +17,15 @@ const domainSchema = z
   .trim()
   .toLowerCase()
   .regex(/^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, 'Invalid domain');
+
+const mailboxSchema = z.object({
+  localPart: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/, 'Invalid address'),
+  name: z.string().trim().max(200).optional(),
+});
 
 const withDb = async <T>(fn: (db: ReturnType<typeof createDb>['db']) => Promise<T>) => {
   const { db, conn } = createDb(env.HYPERDRIVE.connectionString);
@@ -53,10 +59,22 @@ export const cloudflareMailRouter = router({
       .split(',')
       .map(normalizeDomain)
       .filter(Boolean),
+    hostedDomainSetup: !!(env.CONNECT_URL && env.CONNECT_API_KEY),
     oauthProviders: authProviders(env as unknown as Record<string, string>)
       .filter((provider) => isProviderEnabled(provider, env as unknown as Record<string, string>))
       .map((provider) => provider.id),
   })),
+
+  /** Opens hosted domain setup (when the provider has it); the customer names the domain there. */
+  connectDomain: privateProcedure.mutation(({ ctx }) =>
+    withDb(async (db) => {
+      const setup = domainSetup(db, env);
+      if (!setup.begin)
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Domain setup is not available' });
+      const { id, email, name } = ctx.sessionUser;
+      return setup.begin({ id, email, name });
+    }),
+  ),
 
   startDomain: privateProcedure
     .input(z.object({ domain: domainSchema }))
@@ -78,69 +96,25 @@ export const cloudflareMailRouter = router({
     ),
 
   createMailbox: privateProcedure
-    .input(
-      z.object({
-        localPart: z
-          .string()
-          .trim()
-          .toLowerCase()
-          .regex(/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/, 'Invalid address'),
-        domain: domainSchema,
-        name: z.string().trim().max(200).optional(),
-      }),
-    )
+    .input(z.object({ ...mailboxSchema.shape, domain: domainSchema }))
     .mutation(async ({ input, ctx }) => {
       const userId = ctx.sessionUser.id;
-      const { id } = await withDb(async (db) => {
-        const status = visible(await domainSetup(db, env).status(input.domain), userId);
-        if (status?.state !== 'live')
-          throw new TRPCError({
-            code: 'PRECONDITION_FAILED',
-            message: 'This domain is not set up yet',
-          });
-        try {
-          const address = `${input.localPart}@${status.domain}`;
-          const created = await createCloudflareMailbox(db, {
-            userId,
-            address,
-            domain: status.domain,
-            name: input.name || null,
-            dailySendLimit: Number(env.CLOUDFLARE_MAIL_DAILY_SEND_LIMIT) || 100,
-          });
-          try {
-            await domainSetup(db, env).registerAddress(address);
-          } catch (error) {
-            // Without a route the mailbox could never receive mail: don't keep it.
-            await db.delete(connection).where(eq(connection.id, created.id));
-            throw error;
-          }
-          return created;
-        } catch (error) {
-          if (error instanceof MailboxTakenError)
-            throw new TRPCError({ code: 'CONFLICT', message: error.message });
-          throw error;
-        }
-      });
-      const zdb = await getZeroDB(userId);
-      const user = await zdb.findUser();
-      if (!user?.defaultConnectionId) await zdb.updateUser({ defaultConnectionId: id });
+      const status = await withDb(async (db) =>
+        visible(await domainSetup(db, env).status(input.domain), userId),
+      );
+      if (status?.state !== 'live')
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'This domain is not set up yet' });
       try {
-        // Opens the mailbox once so its folders exist before the first message arrives.
-        await (await getZeroAgent(id)).retryMailboxSync();
+        return await openMailbox(withDb, env, {
+          userId,
+          address: `${input.localPart}@${status.domain}`,
+          domain: status.domain,
+          name: input.name,
+        });
       } catch (error) {
-        console.warn('[cloudflareMail.createMailbox] mailbox warm-up failed', String(error));
+        if (error instanceof MailboxTakenError)
+          throw new TRPCError({ code: 'CONFLICT', message: error.message });
+        throw error;
       }
-      const address = `${input.localPart}@${normalizeDomain(input.domain)}`;
-      const welcome = welcomeConfig(env);
-      if (welcome) {
-        try {
-          const raw = welcomeMessage(welcome, { connectionId: id, address, name: input.name });
-          await (await getZeroAgent(id)).deliverMail(raw);
-        } catch (error) {
-          // The mailbox works without it; don't fail creation over a greeting.
-          console.warn('[cloudflareMail.createMailbox] welcome message failed', String(error));
-        }
-      }
-      return { id, address };
     }),
 });
