@@ -144,7 +144,7 @@ export const imapConnectionsRouter = router({
 
       if (!existing) {
         try {
-          const check = await ctx.autumn?.check({
+          const check = await ctx.c.var.autumn?.check({
             customer_id: sessionUser.id,
             feature_id: 'connections',
           });

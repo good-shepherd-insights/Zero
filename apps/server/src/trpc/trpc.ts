@@ -11,9 +11,10 @@ import { redis } from '../lib/services';
 import type { Context } from 'hono';
 import superjson from 'superjson';
 
+// What createContext (main.ts) passes; everything else is on c.var.
 type TrpcContext = {
   c: Context<HonoContext>;
-} & HonoVariables;
+} & Pick<HonoVariables, 'sessionUser'>;
 
 const t = initTRPC.context<TrpcContext>().create({ transformer: superjson });
 

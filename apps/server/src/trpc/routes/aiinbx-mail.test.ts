@@ -10,8 +10,6 @@ vi.mock('../../lib/server-utils', () => ({
   getActiveConnection: vi.fn(),
   getZeroDB: async () => ({ findUser: async () => ({ defaultConnectionId: null }), updateUser }),
   getZeroAgent: async () => ({ retryMailboxSync }),
-}));
-vi.mock('../../lib/mail-providers/cloudflare', () => ({
   withDb: (run: (db: unknown) => unknown) => run('db'),
 }));
 vi.mock('../../lib/cloudflare-mail/mailboxes', async (actual) => ({

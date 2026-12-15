@@ -6,11 +6,13 @@ const findMailboxesByAddress = vi.fn();
 const fetchAiInbxEmail = vi.fn(async () => ({}));
 
 vi.mock('../../env', () => ({ env: {} }));
-vi.mock('../server-utils', () => ({ getZeroAgent: async () => ({ deliverMail }) }));
+vi.mock('../server-utils', () => ({
+  getZeroAgent: async () => ({ deliverMail }),
+  withDb: (run: (db: unknown) => unknown) => run({}),
+}));
 vi.mock('./cloudflare', () => ({
   cloudflare: { capabilities: {} },
   hostedMailboxHooks: () => ({}),
-  withDb: (run: (db: unknown) => unknown) => run({}),
 }));
 vi.mock('../cloudflare-mail/mailboxes', () => ({
   findMailboxesByAddress: (...args: unknown[]) => findMailboxesByAddress(...args),
