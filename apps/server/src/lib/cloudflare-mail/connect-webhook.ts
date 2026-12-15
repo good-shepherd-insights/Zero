@@ -96,6 +96,7 @@ export const connectWebhook = async (
   request: Request,
   env: ZeroEnv,
   withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>,
+  later?: (work: Promise<unknown>) => void,
 ) => {
   const secret = env.CONNECT_WEBHOOK_SECRET;
   const body = await request.text();
@@ -172,6 +173,8 @@ export const connectWebhook = async (
         address: `${localPartOf(owner.user.email)}@${domain}`,
         domain,
         name: owner.user.name,
+        // connect waits 10 s for this reply; the welcome and first sync finish after it.
+        later,
       });
   } catch (error) {
     if (!(error instanceof MailboxTakenError)) {

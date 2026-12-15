@@ -15,7 +15,14 @@ import { eq } from 'drizzle-orm';
 export const openMailbox = async (
   withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>,
   env: ZeroEnv,
-  input: { userId: string; address: string; domain: string; name?: string | null },
+  input: {
+    userId: string;
+    address: string;
+    domain: string;
+    name?: string | null;
+    /** Runs the first sync and welcome after the caller has replied, when it can't wait. */
+    later?: (work: Promise<unknown>) => void;
+  },
 ) => {
   const { userId, address, domain } = input;
   const { id } = await withDb(async (db) => {
@@ -38,6 +45,14 @@ export const openMailbox = async (
   const zdb = await getZeroDB(userId);
   const user = await zdb.findUser();
   if (!user?.defaultConnectionId) await zdb.updateUser({ defaultConnectionId: id });
+  const work = welcomeMailbox(env, id, address, input.name);
+  if (input.later) input.later(work);
+  else await work;
+  return { id, address };
+};
+
+/** First sync, so folders exist before mail arrives, then the welcome message. Never throws. */
+const welcomeMailbox = async (env: ZeroEnv, id: string, address: string, name?: string | null) => {
   try {
     // Opens the mailbox once so its folders exist before the first message arrives.
     await (await getZeroAgent(id)).retryMailboxSync();
@@ -47,12 +62,11 @@ export const openMailbox = async (
   const welcome = welcomeConfig(env);
   if (welcome) {
     try {
-      const raw = welcomeMessage(welcome, { connectionId: id, address, name: input.name });
+      const raw = welcomeMessage(welcome, { connectionId: id, address, name });
       await (await getZeroAgent(id)).deliverMail(raw);
     } catch (error) {
       // The mailbox works without it; don't fail creation over a greeting.
       console.warn('[cloudflare-mail] welcome message failed', String(error));
     }
   }
-  return { id, address };
 };

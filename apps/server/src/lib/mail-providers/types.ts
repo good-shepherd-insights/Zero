@@ -51,8 +51,12 @@ export interface MailProvider {
   inbound?: {
     /** Email Routing delivery. Returns false when the recipient is not this provider's. */
     email?(message: ForwardableEmailMessage, env: ZeroEnv): Promise<boolean>;
-    /** Served at POST /inbound/:providerId. Checks its own signature. */
-    webhook?(request: Request, env: ZeroEnv): Promise<Response>;
+    /** Served at POST /inbound/:providerId. Checks its own signature; `ctx` runs work after the reply. */
+    webhook?(
+      request: Request,
+      env: ZeroEnv,
+      ctx: { waitUntil(work: Promise<unknown>): void },
+    ): Promise<Response>;
   };
 }
 
