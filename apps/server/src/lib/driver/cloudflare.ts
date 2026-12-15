@@ -49,6 +49,8 @@ export class MailSendError extends Error {
   constructor(
     message: string,
     public code: string,
+    /** Recipients sent to before it failed, when the transport knows. */
+    public delivered?: number,
   ) {
     super(message);
   }
@@ -479,8 +481,8 @@ export class CloudflareMailManager implements MailManager {
   }
 
   /** Counts `recipients` against the mailbox's pool; throws when a limit would be passed. */
-  private async reserveSends(recipients: number) {
-    const over = await this.settings.sendPool.reserve(recipients);
+  private async reserveSends(recipients: number, at: Date) {
+    const over = await this.settings.sendPool.reserve(recipients, at);
     if (over === 'day') throw new MailSendError('Daily sending limit reached', 'E_DAILY_LIMIT_EXCEEDED');
     if (over === 'month')
       throw new MailSendError('Monthly sending limit reached', 'E_MONTHLY_LIMIT_EXCEEDED');
@@ -519,9 +521,9 @@ export class CloudflareMailManager implements MailManager {
       { defaultFrom: from, messageId: this.messageIdFor() },
     );
     if (!recipients.length) throw new MailSendError('No recipients', 'E_VALIDATION_ERROR');
-    const countedAt = new Date();
-    await this.reserveSends(recipients.length);
     const deps = await this.depsPromise;
+    const countedAt = new Date();
+    await this.reserveSends(recipients.length, countedAt);
     // Email Routing drops mail sent to its own addresses: self and hosted mailboxes get it here.
     const self = addressOf(this.email).toLowerCase();
     const toSelf = recipients.some((recipient) => recipient.toLowerCase() === self);
@@ -543,10 +545,10 @@ export class CloudflareMailManager implements MailManager {
           raw: crlf(raw),
         }));
     } catch (error) {
-      // shortcut: refunds every outside recipient, though the transport may have sent to some
-      // before it failed; count per recipient if that is ever abused.
+      // Only those it never sent to; none when the transport can't say.
+      const unsent = error instanceof MailSendError && error.delivered !== undefined ? others.length - error.delivered : 0;
       await this.settings.sendPool
-        .release(others.length, countedAt)
+        .release(unsent, countedAt)
         .catch((reason) => console.warn('[Cloudflare Driver] refund failed', String(reason)));
       if (error instanceof MailSendError && SENDER_PROBLEM_CODES.has(error.code))
         await this.settings.onDeliveryProblem?.(error.code).catch((reason) =>

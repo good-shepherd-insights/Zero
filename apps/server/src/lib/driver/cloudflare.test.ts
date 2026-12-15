@@ -197,7 +197,7 @@ describe('CloudflareMailManager', () => {
   it('reports sender-attributable failures', async () => {
     const transport = {
       send: vi.fn(async () => {
-        throw new MailSendError('suppressed', 'E_RECIPIENT_SUPPRESSED');
+        throw new MailSendError('suppressed', 'E_RECIPIENT_SUPPRESSED', 0);
       }),
     };
     const { driver, problems } = setup({ transport });
@@ -205,6 +205,13 @@ describe('CloudflareMailManager', () => {
     expect(problems).toEqual(['E_RECIPIENT_SUPPRESSED']);
     // Nothing went out, so nothing is counted.
     await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 0, sentThisMonth: 0 });
+  });
+
+  it('keeps the count when the transport cannot say what it sent', async () => {
+    const transport = { send: vi.fn(async () => Promise.reject(new Error('timeout'))) };
+    const { driver } = setup({ transport });
+    await expect(driver.create(outgoing())).rejects.toThrow('timeout');
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 1 });
   });
 
   it('keeps one draft per Message-ID and removes it on send', async () => {

@@ -49,7 +49,7 @@ export const NotificationProvider = () => {
     void queryClient.invalidateQueries({
       queryKey: trpc.mail.listUnifiedInbox.infiniteQueryKey(),
     });
-    // The home screen's.
+    // The home screen's waiting list and send meters.
     void queryClient.invalidateQueries({ queryKey: trpc.mail.waitingOnReply.queryKey() });
     void queryClient.invalidateQueries({ queryKey: trpc.mail.sendingStatus.queryKey() });
     void refreshMailboxQueries(queryClient, {

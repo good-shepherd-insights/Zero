@@ -4,7 +4,6 @@ import {
   recordDeliveryProblem,
 } from '../cloudflare-mail/mailboxes';
 import { CloudflareMailManager, type CloudflareMailboxSettings } from '../driver/cloudflare';
-import type { SendPool } from '../usage';
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
 import { handleInboundEmail } from '../cloudflare-mail/inbound';
 import { connectWebhook } from '../cloudflare-mail/connect-webhook';
@@ -20,39 +19,27 @@ import { env } from '../../env';
  * sends count against its business's pool (lib/usage), delivery problems count against it, and
  * mail to another hosted mailbox skips the network.
  */
-/** The mailbox's send pool, telling everyone who draws from it (their home meters) of each send. */
-const livePool = (conn: { id: string; email: string }): SendPool => {
-  const pool = postgresSendPool(withDb, conn);
-  const tell = async () => {
-    const ids = await withDb((db) => poolMailboxes(db, conn));
-    await Promise.allSettled(
-      ids.map(async (id) =>
-        (await getZeroSocketAgent(id)).broadcastChatMessage({ type: OutgoingMessageType.Mail_Usage }),
+/**
+ * Tells every mailbox drawing from `pool` (their home meters) that its usage changed. Not awaited
+ * by the send; a failed notice only leaves meters stale until their next refresh. The message
+ * carries nothing but its type, so no mailbox learns anything from it but that the pool moved.
+ */
+const tellPool = (pool: string) =>
+  void withDb((db) => poolMailboxes(db, pool))
+    .then((ids) =>
+      Promise.allSettled(
+        ids.map(async (id) =>
+          (await getZeroSocketAgent(id)).broadcastChatMessage({ type: OutgoingMessageType.Mail_Usage }),
+        ),
       ),
-    );
-  };
-  // Not awaited, so the send doesn't wait on it; a failed notice only leaves meters stale until
-  // their next refresh.
-  const notify = () => void tell().catch((error) => console.warn('[usage] notice failed', String(error)));
-  return {
-    usage: pool.usage,
-    release: async (recipients, countedAt) => {
-      await pool.release(recipients, countedAt);
-      notify();
-    },
-    reserve: async (recipients) => {
-      const over = await pool.reserve(recipients);
-      if (!over) notify();
-      return over;
-    },
-  };
-};
+    )
+    .catch((error) => console.warn('[usage] notice failed', String(error)));
 
 export const hostedMailboxHooks = (conn: {
   id: string;
   email: string;
 }): Pick<CloudflareMailboxSettings, 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'> => ({
-  sendPool: livePool(conn),
+  sendPool: postgresSendPool(withDb, conn, { onChange: tellPool }),
   onDeliveryProblem: (code) => withDb((db) => recordDeliveryProblem(db, conn.id, code)),
   deliverLocally: async (recipients, raw) => {
     const byAddress = new Map(recipients.map((recipient) => [recipient.toLowerCase(), recipient]));

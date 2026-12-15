@@ -26,31 +26,31 @@ describe('postgresSendPool', () => {
     const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
     const limits = { daily: 4, monthly: 10 };
     // Two people's mailboxes on two of the business's domains, and one outside any business.
-    const ann = postgresSendPool(withDb, { id: 'a', email: 'ann@acme.test' }, () => limits);
-    const bo = postgresSendPool(withDb, { id: 'b', email: 'bo@Acme-Two.test' }, () => limits);
-    const solo = postgresSendPool(withDb, { id: 's', email: 'me@solo.test' }, () => limits);
+    const ann = postgresSendPool(withDb, { id: 'a', email: 'ann@acme.test' }, { plan: () => limits });
+    const bo = postgresSendPool(withDb, { id: 'b', email: 'bo@Acme-Two.test' }, { plan: () => limits });
+    const solo = postgresSendPool(withDb, { id: 's', email: 'me@solo.test' }, { plan: () => limits });
 
-    expect(await ann.reserve(2)).toBeNull();
-    expect(await bo.reserve(2)).toBeNull();
-    expect(await ann.reserve(1)).toBe('day');
-    expect(await solo.reserve(4)).toBeNull();
+    expect(await ann.reserve(2, new Date())).toBeNull();
+    expect(await bo.reserve(2, new Date())).toBeNull();
+    expect(await ann.reserve(1, new Date())).toBe('day');
+    expect(await solo.reserve(4, new Date())).toBeNull();
     // Last month's days don't count, and are dropped.
     expect(await bo.usage()).toEqual({ sentToday: 4, dailyLimit: 4, sentThisMonth: 9, monthlyLimit: 10 });
     vi.setSystemTime(new Date('2026-12-16T12:00:00Z'));
-    expect(await ann.reserve(2)).toBe('month');
-    expect(await ann.reserve(1)).toBeNull();
+    expect(await ann.reserve(2, new Date())).toBe('month');
+    expect(await ann.reserve(1, new Date())).toBeNull();
     expect((await pg.query("SELECT day FROM mail0_send_usage WHERE pool_id = 'business:biz' ORDER BY day")).rows).toEqual([
       { day: '2026-12-01' },
       { day: '2026-12-15' },
       { day: '2026-12-16' },
     ]);
     expect(await solo.usage()).toMatchObject({ sentToday: 0, sentThisMonth: 4 });
-    // Who hears of a send: its members' mailboxes on the business's domains, or the lone mailbox.
     // A send that never went out gives its recipients back.
     await ann.release(1, new Date());
     expect(await bo.usage()).toMatchObject({ sentToday: 0, sentThisMonth: 9 });
-    expect((await poolMailboxes(db, { id: 'b', email: 'bo@Acme-Two.test' })).sort()).toEqual(['a', 'b', 'g']);
-    expect(await poolMailboxes(db, { id: 's', email: 'me@solo.test' })).toEqual(['s']);
+    // Who hears of a send: its members' mailboxes on the business's domains, or the lone mailbox.
+    expect((await poolMailboxes(db, 'business:biz')).sort()).toEqual(['a', 'b', 'g']);
+    expect(await poolMailboxes(db, 'mailbox:s')).toEqual(['s']);
     await pg.close();
   });
 });

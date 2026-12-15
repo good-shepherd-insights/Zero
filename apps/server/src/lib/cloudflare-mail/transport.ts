@@ -11,9 +11,9 @@ import { scrub } from '../log-error';
  */
 export const cloudflareEmailTransport = (env: { SEND_EMAIL?: SendEmail }): MailTransport => ({
   async send({ from, recipients, raw }) {
-    if (!env.SEND_EMAIL) throw new MailSendError('Email sending is not configured', 'E_NOT_CONFIGURED');
+    if (!env.SEND_EMAIL) throw new MailSendError('Email sending is not configured', 'E_NOT_CONFIGURED', 0);
     const messageIds: string[] = [];
-    for (const recipient of recipients) {
+    for (const [sent, recipient] of recipients.entries()) {
       try {
         const result = await env.SEND_EMAIL.send(new EmailMessage(from, recipient, raw));
         if (result?.messageId) messageIds.push(result.messageId);
@@ -23,6 +23,7 @@ export const cloudflareEmailTransport = (env: { SEND_EMAIL?: SendEmail }): MailT
           // The domain only: this message is logged.
           `Sending to an address at ${recipient.split('@').pop()} failed: ${scrub(error instanceof Error ? error.message : String(error))}`,
           code,
+          sent,
         );
       }
     }
