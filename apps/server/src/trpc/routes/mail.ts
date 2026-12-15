@@ -1,3 +1,4 @@
+import { logError } from '../../lib/log-error';
 import {
   IGetThreadResponseSchema,
   IGetThreadsResponseSchema,
@@ -460,13 +461,8 @@ export const mailRouter = router({
     try {
       return await agent.deleteAllSpam();
     } catch (error) {
-      console.error('Error deleting spam emails:', error);
-      return {
-        success: false,
-        message: 'Failed to delete spam emails',
-        error: String(error),
-        count: 0,
-      };
+      logError('deleteAllSpam', error, ctx.c);
+      return { success: false, message: 'Failed to delete spam emails', count: 0 };
     }
   }),
   bulkUnmarkImportant: activeDriverProcedure

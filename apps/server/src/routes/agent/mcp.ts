@@ -1,3 +1,4 @@
+import { scrub } from '../../lib/log-error';
 /*
  * Licensed to Zero Email Inc. under one or more contributor license agreements.
  * You may not use this file except in compliance with the Apache License, Version 2.0 (the "License").
@@ -289,7 +290,7 @@ export class ZeroMCP extends McpAgent<typeof env, Record<string, unknown>, { use
         } catch (error) {
           console.error('Error sending email:', error);
           throw new Error(
-            'Failed to send email: ' + (error instanceof Error ? error.message : String(error)),
+            'Failed to send email: ' + scrub(error instanceof Error ? error.message : String(error)),
           );
         }
       },

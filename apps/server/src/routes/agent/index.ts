@@ -14,6 +14,7 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 
+import { scrub } from '../../lib/log-error';
 import {
   parseStoredThreadSummary,
   repairStoredThreadSummary,
@@ -4040,7 +4041,7 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
           },
         });
       },
-      onError: (error) => (error instanceof Error ? error.message : 'Assistant request failed'),
+      onError: (error) => (error instanceof Error ? scrub(error.message) : 'Assistant request failed'),
     });
   }
 }

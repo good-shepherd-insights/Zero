@@ -2,10 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { scrub } from './log-error';
 
 describe('scrub', () => {
-  it('hides addresses and tokens, keeps the rest', () => {
-    expect(
-      scrub('Sending to a.b+x@mail.example.com failed: Bearer abc.def; key zz0123456789abcdef0123456789abcdefzz'),
-    ).toBe('Sending to [email] failed: [token] key [token]');
+  it('hides addresses and secrets', () => {
+    expect(scrub('to a.b+x@mail.example.com (Ann <ann@x.org>), a%40b.com')).toBe(
+      'to [email] (Ann <[email]>), [email]',
+    );
+    expect(scrub('auth: bearer abc.def basic dXNlcjpwYXNz')).toBe('auth: [token] [token]');
+    expect(scrub('GET /cb?token=short&x=1')).toBe('GET /cb?token=[token]&x=1');
+    expect(scrub('jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4ifQ.c2lnbmF0dXJlLWJ5dGVzLWhlcmU')).toBe(
+      'jwt [token]',
+    );
+    expect(scrub('key zz0123456789abcdef0123456789abcdefzz/+=')).toBe('key [token]');
+  });
+
+  it('keeps ids and plain text', () => {
+    expect(scrub('connection 66327344-3e35-4b17-859e-a681a316b075 failed')).toBe(
+      'connection 66327344-3e35-4b17-859e-a681a316b075 failed',
+    );
     expect(scrub('Daily sending limit reached')).toBe('Daily sending limit reached');
   });
 });

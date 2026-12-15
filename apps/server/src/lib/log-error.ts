@@ -1,9 +1,14 @@
 import type { HonoContext } from '../ctx';
 import type { Context } from 'hono';
 
-const EMAIL = /[^\s<>"'@]+@[^\s<>"'@]+\.[^\s<>"'@]+/g;
-// Bearer values, and long key-like runs (API keys, JWT parts, signed tokens).
-const TOKEN = /\b(?:Bearer\s+\S+|[A-Za-z0-9_-]{32,})/g;
+const EMAIL = /[^\s<>"'()@]+(?:@|%40)[^\s<>"'()@]+\.[^\s<>"'()@]+/gi;
+// Auth header values, `token=`-style values, and long key-like runs (API keys, JWT parts,
+// base64 secrets). UUIDs are ids, not secrets, and stay.
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const TOKEN = new RegExp(
+  `eyJ[\\w-]+\\.[\\w-]+\\.[\\w-]*|(?:bearer|basic)\\s+\\S+|(?<=(?:token|key|secret|password|code)=)[^&\\s]+|\\b(?!${UUID}\\b)[A-Za-z0-9_\\-+/=]{32,}`,
+  'gi',
+);
 
 /** Text safe to log or show: addresses and token-like values replaced. */
 export const scrub = (text: string) => text.replace(EMAIL, '[email]').replace(TOKEN, '[token]');
@@ -13,12 +18,12 @@ export const requestIdOf = (c?: Context<HonoContext>) => c?.req.header('cf-ray')
 
 /**
  * Logs an error without its data (which can hold tokens or mail), scrubbed, and returns the
- * request id a client can quote.
+ * request id a client can quote (none off Cloudflare).
  */
 export const logError = (where: string, err: unknown, c?: Context<HonoContext>, path?: string) => {
-  const requestId = requestIdOf(c) ?? crypto.randomUUID();
+  const requestId = requestIdOf(c);
   const error = err instanceof Error ? err : new Error(String(err));
-  console.error(`Error in ${where} handler`, {
+  console.error(`Error in ${scrub(where)} handler`, {
     requestId,
     path,
     name: error.name,
