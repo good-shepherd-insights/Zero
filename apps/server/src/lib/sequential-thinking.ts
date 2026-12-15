@@ -1,3 +1,4 @@
+import { scrub } from './log-error';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { env } from 'cloudflare:workers';
 import { McpAgent } from 'agents/mcp';
@@ -146,7 +147,7 @@ export class SequentialThinkingProcessor {
             type: 'text' as const,
             text: JSON.stringify(
               {
-                error: error instanceof Error ? error.message : String(error),
+                error: scrub(error instanceof Error ? error.message : String(error)),
                 status: 'failed',
               },
               null,

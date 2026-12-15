@@ -1638,7 +1638,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         const message = error instanceof Error ? error.message : String(error);
         await this.ctx.storage.put('imap_sync_state', {
           lastRunAt: Date.now(),
-          lastError: message,
+          // Shown to the user as the sync's reason.
+          lastError: scrub(message),
           complete: false,
         });
         if (message.includes('invalid_grant')) {

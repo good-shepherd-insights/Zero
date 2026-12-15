@@ -12,6 +12,12 @@ describe('scrub', () => {
       'jwt [token]',
     );
     expect(scrub('key zz0123456789abcdef0123456789abcdefzz/+=')).toBe('key [token]');
+    expect(scrub('{"token":"abcd1234efgh", "apiKey": "x1"} Bearer: abc123 to bob@localhost')).toBe(
+      '{"token":"[token]", "apiKey": "[token]"} [token] to [email]',
+    );
+    expect(scrub('keys sk_live_1234567890abcdef re_12345678901234567890 AIzaSyA1234567890abcdefgh')).toBe(
+      'keys [token] [token] [token]',
+    );
   });
 
   it('keeps ids and plain text', () => {

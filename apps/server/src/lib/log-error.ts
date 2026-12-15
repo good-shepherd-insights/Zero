@@ -1,12 +1,18 @@
 import type { HonoContext } from '../ctx';
 import type { Context } from 'hono';
 
-const EMAIL = /[^\s<>"'()@]+(?:@|%40)[^\s<>"'()@]+\.[^\s<>"'()@]+/gi;
-// Auth header values, `token=`-style values, and long key-like runs (API keys, JWT parts,
-// base64 secrets). UUIDs are ids, not secrets, and stay.
+const EMAIL = /[^\s<>"'()@:,]+(?:@|%40)[a-z0-9-]+(?:\.[^\s<>"'()@,]+)*/gi;
+// Auth header values; `token=` and JSON `"token": "…"` values; keys with a known prefix; JWTs;
+// and long key-like runs (base64 secrets). UUIDs are ids, not secrets, and stay.
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const TOKEN = new RegExp(
-  `eyJ[\\w-]+\\.[\\w-]+\\.[\\w-]*|(?:bearer|basic)\\s+\\S+|(?<=(?:token|key|secret|password|code)=)[^&\\s]+|\\b(?!${UUID}\\b)[A-Za-z0-9_\\-+/=]{32,}`,
+  [
+    'eyJ[\\w-]+\\.[\\w-]+\\.[\\w-]*',
+    '(?:bearer|basic):?\\s+[^\\s"\',]+',
+    '(?<=(?:token|key|secret|password|code)["\']?\\s*[=:]\\s*["\']?)[^&\\s"\',]+',
+    '\\b(?:sk|pk|rk|re|ghp|gho|ghs|xox[abp]|AIza)[_-]?[A-Za-z0-9_-]{16,}',
+    `\\b(?!${UUID}\\b)[A-Za-z0-9_\\-+/=]{32,}`,
+  ].join('|'),
   'gi',
 );
 
