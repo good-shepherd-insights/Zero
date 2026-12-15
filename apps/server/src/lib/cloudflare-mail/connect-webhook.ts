@@ -125,7 +125,17 @@ export const connectWebhook = async (
     );
     row = await find();
   }
-  // Not ours, or another account already holds the domain: accept so connect stops retrying.
+  // connect gives a domain one owner, so a pending row someone else started here is not proof.
+  if (row && owner && row.userId !== owner && row.state !== 'live') {
+    await withDb((db) =>
+      db
+        .update(cloudflareMailDomain)
+        .set({ userId: owner, updatedAt: new Date() })
+        .where(eq(cloudflareMailDomain.domain, domain)),
+    );
+    row = await find();
+  }
+  // Not ours, or another account already has it live: accept so connect stops retrying.
   if (!row || (owner && row.userId !== owner)) {
     if (row) console.warn('[cloudflare-mail] domain belongs to another account', { domain });
     return new Response(null, { status: 204 });

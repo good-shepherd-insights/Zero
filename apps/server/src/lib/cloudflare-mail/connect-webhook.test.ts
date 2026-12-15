@@ -106,7 +106,14 @@ describe('connectWebhook', () => {
         cloudflareMailbox: { findFirst: async () => (hasMailbox ? {} : undefined) },
       },
       insert: () => ({ values: (v: Row) => ({ onConflictDoNothing: async () => void (row ??= v) }) }),
-      update: () => ({ set: (v: unknown) => ({ where: async () => void updates.push(v) }) }),
+      update: () => ({
+        set: (v: Partial<Row>) => ({
+          where: async () => {
+            updates.push(v);
+            row = { ...row!, ...v };
+          },
+        }),
+      }),
     };
     return { withDb: (<T>(run: (d: never) => Promise<T>) => run(db as never)) as never, updates, row: () => row };
   };
@@ -165,10 +172,14 @@ describe('connectWebhook', () => {
     });
   });
 
-  it('leaves a domain another account holds, and opens no second mailbox', async () => {
+  it('hands a pending domain to connect\'s owner, but leaves one another account has live', async () => {
     vi.mocked(openMailbox).mockClear();
-    const other = fakeDb({ userId: 'owner', state: 'pending', details: {} });
     const live = { ...event, session: { ...event.session, reference: 'u1' } };
+    const squatted = fakeDb({ userId: 'squatter', state: 'pending', details: {} });
+    expect((await connectWebhook(await post(live), env, squatted.withDb)).status).toBe(204);
+    expect(squatted.row()).toMatchObject({ userId: 'u1', state: 'live' });
+    vi.mocked(openMailbox).mockClear();
+    const other = fakeDb({ userId: 'owner', state: 'live', details: {} });
     expect((await connectWebhook(await post(live), env, other.withDb)).status).toBe(204);
     expect(other.updates).toEqual([]);
     const already = fakeDb({ userId: 'u1', state: 'live', details: {} }, true);
