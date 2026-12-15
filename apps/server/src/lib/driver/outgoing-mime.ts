@@ -210,7 +210,10 @@ export const buildOutgoingMime = async (
   }
 
   // Case-blind, as mail servers treat addresses: one envelope entry, one count, one refund.
-  const recipients = new Map(envelope.map(addressOf).map((address) => [address.toLowerCase(), address]));
+  // The first spelling wins.
+  const recipients = new Map<string, string>();
+  for (const address of envelope.map(addressOf))
+    if (!recipients.has(address.toLowerCase())) recipients.set(address.toLowerCase(), address);
   return { raw: msg.asRaw(), recipients: [...recipients.values()] };
 };
 

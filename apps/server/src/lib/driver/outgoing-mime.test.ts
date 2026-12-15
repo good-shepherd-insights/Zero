@@ -15,8 +15,8 @@ describe('outgoing MIME', () => {
       },
       { defaultFrom: 'me@x.com', messageId: '<fixed@x.com>' },
     );
-    // Once each, ignoring case.
-    expect(recipients.map((r) => r.toLowerCase())).toEqual(['a@x.com', 'c@x.com', 'b@x.com']);
+    // Once each, ignoring case, as first spelled.
+    expect(recipients).toEqual(['a@x.com', 'c@x.com', 'b@x.com']);
     expect(raw).toMatch(/^Message-ID: <fixed@x\.com>/m);
     expect(raw).toMatch(/^References: <r1@x> <r2@x>/m);
     expect(raw).toMatch(/^From: <?me@x\.com>?/m);
