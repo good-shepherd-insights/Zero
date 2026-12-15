@@ -92,12 +92,10 @@ export const releaseStray = (db: DB, id: string, linkSeconds: number) =>
     ),
   );
 
-type Transfer = Pick<MailProvider, 'transferMailbox'> | undefined;
-
 /** Gives mailboxes to `toUserId`: their rows, then the provider's own state (see transferMailbox). */
 const moveMailboxes = async (
   db: Pick<DB, 'update'>,
-  provider: Transfer,
+  provider: Pick<MailProvider, 'transferMailbox'> | undefined,
   ids: string[],
   toUserId: string,
 ) => {
@@ -111,7 +109,7 @@ const moveMailboxes = async (
 /** A removed member's mailboxes go to the admin who removed them, held for the next invitee. */
 export const holdMailboxes = (
   db: DB,
-  provider: Transfer,
+  provider: Pick<MailProvider, 'transferMailbox'> | undefined,
   input: { ids: string[]; organizationId: string; removedUserId: string; adminId: string },
 ) =>
   db.transaction(async (tx) => {
@@ -137,7 +135,7 @@ export const holdMailboxes = (
  */
 export const takeOverMailbox = (
   db: DB,
-  provider: Transfer,
+  provider: Pick<MailProvider, 'transferMailbox'> | undefined,
   input: { connectionId: string; organizationId: string; toUserId: string },
 ) =>
   db.transaction(async (tx) => {

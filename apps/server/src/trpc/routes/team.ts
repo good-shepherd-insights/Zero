@@ -452,7 +452,13 @@ export const teamRouter = router({
             toUserId: joined.id,
           }),
         );
-        if (!taken) throw gone;
+        // Lost the claim: fine if the winner was this same account (a retried accept).
+        const mine = await withDb((db) =>
+          db.query.connection.findFirst({
+            where: and(eq(connection.id, claim.connectionId), eq(connection.userId, joined.id)),
+          }),
+        );
+        if (!taken && !mine) throw gone;
       } else
         await provider.openMailbox({
           userId: joined.id,

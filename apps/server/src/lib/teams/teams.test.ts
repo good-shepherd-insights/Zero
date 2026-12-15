@@ -150,7 +150,7 @@ describe('teams', () => {
     await pg.close();
   });
 
-  it('holds a removed member\'s mailbox and gives it to one invitee', async () => {
+  it('holds a removed member\'s mailbox and gives it over once', async () => {
     const pg = new PGlite();
     await pg.exec(`CREATE TABLE mail0_user (id text PRIMARY KEY, default_connection_id text);
       CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text REFERENCES mail0_user(id), updated_at timestamp);
@@ -176,11 +176,9 @@ describe('teams', () => {
 
     const provider = { transferMailbox: vi.fn().mockResolvedValue(undefined) };
     expect(await takeOverMailbox(db, provider, { ...take, organizationId: 'other' })).toBe(false);
-    const [first, second] = await Promise.all([
-      takeOverMailbox(db, provider, take),
-      takeOverMailbox(db, provider, take),
-    ]);
-    expect([first, second].sort()).toEqual([false, true]);
+    // A second claim (PGlite has one connection, so this is sequential, not a true race).
+    expect(await takeOverMailbox(db, provider, take)).toBe(true);
+    expect(await takeOverMailbox(db, provider, take)).toBe(false);
     expect(await owner()).toBe('next');
     expect(provider.transferMailbox).toHaveBeenCalledTimes(1);
     expect((await pg.query("SELECT default_connection_id FROM mail0_user WHERE id = 'next'")).rows).toEqual([
