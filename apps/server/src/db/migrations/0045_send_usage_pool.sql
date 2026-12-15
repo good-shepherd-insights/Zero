@@ -5,5 +5,4 @@ CREATE TABLE "mail0_send_usage" (
 	CONSTRAINT "mail0_send_usage_pool_id_day_pk" PRIMARY KEY("pool_id","day")
 );
 --> statement-breakpoint
-ALTER TABLE "mail0_cloudflare_mailbox" DROP COLUMN "daily_send_limit";--> statement-breakpoint
-ALTER TABLE "mail0_cloudflare_mailbox" DROP COLUMN "monthly_send_limit";
+ALTER TABLE "mail0_cloudflare_mailbox" ALTER COLUMN "daily_send_limit" SET DEFAULT 10;

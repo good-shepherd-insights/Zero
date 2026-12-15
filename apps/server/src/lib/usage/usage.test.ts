@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../db/schema';
 import type { DB } from '../../db';
-import { postgresSendPool } from '.';
+import { poolMailboxes, postgresSendPool } from '.';
 
 describe('postgresSendPool', () => {
   afterEach(() => vi.useRealTimers());
@@ -17,14 +17,16 @@ describe('postgresSendPool', () => {
       CREATE TABLE mail0_send_usage (pool_id text NOT NULL, day text NOT NULL, sent integer NOT NULL, PRIMARY KEY (pool_id, day));
       INSERT INTO mail0_organization (id, name, slug) VALUES ('biz', 'acme.test', 'acme.test');
       INSERT INTO mail0_organization_domain VALUES ('acme.test', 'biz', 'cloudflare'), ('acme-two.test', 'biz', 'cloudflare');
+      CREATE TABLE mail0_connection (id text PRIMARY KEY, email text NOT NULL);
+      INSERT INTO mail0_connection VALUES ('a', 'ann@acme.test'), ('b', 'bo@Acme-Two.test'), ('g', 'cy@acme.test'), ('s', 'me@solo.test');
       INSERT INTO mail0_send_usage VALUES ('business:biz', '2026-11-30', 90), ('business:biz', '2026-12-01', 5);`);
     const db = drizzle(pg, { schema }) as unknown as DB;
     const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
     const limits = { daily: 4, monthly: 10 };
     // Two people's mailboxes on two of the business's domains, and one outside any business.
-    const ann = postgresSendPool(withDb, { id: 'a', email: 'ann@acme.test' }, limits);
-    const bo = postgresSendPool(withDb, { id: 'b', email: 'bo@Acme-Two.test' }, limits);
-    const solo = postgresSendPool(withDb, { id: 's', email: 'me@solo.test' }, limits);
+    const ann = postgresSendPool(withDb, { id: 'a', email: 'ann@acme.test' }, () => limits);
+    const bo = postgresSendPool(withDb, { id: 'b', email: 'bo@Acme-Two.test' }, () => limits);
+    const solo = postgresSendPool(withDb, { id: 's', email: 'me@solo.test' }, () => limits);
 
     expect(await ann.reserve(2)).toBeNull();
     expect(await bo.reserve(2)).toBeNull();
@@ -41,6 +43,12 @@ describe('postgresSendPool', () => {
       { day: '2026-12-16' },
     ]);
     expect(await solo.usage()).toMatchObject({ sentToday: 0, sentThisMonth: 4 });
+    // Who hears of a send: everyone on the business's domains, or the lone mailbox.
+    // A send that never went out gives its recipients back.
+    await ann.release(1);
+    expect(await bo.usage()).toMatchObject({ sentToday: 0, sentThisMonth: 9 });
+    expect((await poolMailboxes(db, { id: 'b', email: 'bo@Acme-Two.test' })).sort()).toEqual(['a', 'b', 'g']);
+    expect(await poolMailboxes(db, { id: 's', email: 'me@solo.test' })).toEqual(['s']);
     await pg.close();
   });
 });

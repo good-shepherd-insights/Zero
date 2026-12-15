@@ -527,7 +527,11 @@ export class CloudflareMailManager implements MailManager {
     const notSelf = recipients.filter((recipient) => recipient.toLowerCase() !== self);
     // Before the outside send, so a failure here sends nothing anywhere.
     const local = new Set(
-      (notSelf.length && (await this.settings.deliverLocally?.(notSelf, encoder.encode(crlf(raw))))) ||
+      (notSelf.length &&
+        (await this.settings.deliverLocally?.(notSelf, encoder.encode(crlf(raw))).catch(async (error) => {
+          await this.settings.sendPool.release(recipients.length);
+          throw error;
+        }))) ||
         [],
     );
     const others = notSelf.filter((recipient) => !local.has(recipient));
@@ -540,6 +544,9 @@ export class CloudflareMailManager implements MailManager {
           raw: crlf(raw),
         }));
     } catch (error) {
+      // shortcut: refunds every outside recipient, though the transport may have sent to some
+      // before it failed; count per recipient if that is ever abused.
+      await this.settings.sendPool.release(others.length);
       if (error instanceof MailSendError && SENDER_PROBLEM_CODES.has(error.code))
         await this.settings.onDeliveryProblem?.(error.code).catch((reason) =>
           console.warn('[Cloudflare Driver] failed to record delivery problem', String(reason)),

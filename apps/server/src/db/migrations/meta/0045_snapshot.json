@@ -1,5 +1,5 @@
 {
-  "id": "913e7bbf-bc57-4215-ac69-8e7852ccbb5e",
+  "id": "1b74a3fb-1425-49fb-8fd3-e2386a18035a",
   "prevId": "59edcf76-d1bd-4c33-a070-2e3c710e6130",
   "version": "7",
   "dialect": "postgresql",
@@ -634,6 +634,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'active'"
+        },
+        "daily_send_limit": {
+          "name": "daily_send_limit",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 10
+        },
+        "monthly_send_limit": {
+          "name": "monthly_send_limit",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 100
         },
         "delivery_problems": {
           "name": "delivery_problems",

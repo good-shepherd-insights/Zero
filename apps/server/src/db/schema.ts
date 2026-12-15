@@ -260,6 +260,11 @@ export const cloudflareMailbox = createTable(
       .references(() => connection.id, { onDelete: 'cascade' }),
     domain: text('domain').notNull(),
     status: text('status').$type<'active' | 'suspended'>().notNull().default('active'),
+    // shortcut: unused since send limits moved to business pools (lib/usage); kept with defaults
+    // so a worker from before that still opens mailboxes mid-deploy. Drop once every
+    // environment runs the pooled worker.
+    dailySendLimit: integer('daily_send_limit').notNull().default(10),
+    monthlySendLimit: integer('monthly_send_limit').notNull().default(100),
     /** Bounces/complaints/suppressions reported by the sending provider. */
     deliveryProblems: integer('delivery_problems').notNull().default(0),
     createdAt: timestamp('created_at').notNull(),

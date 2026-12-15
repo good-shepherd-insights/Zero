@@ -4,13 +4,15 @@ import {
   recordDeliveryProblem,
 } from '../cloudflare-mail/mailboxes';
 import { CloudflareMailManager, type CloudflareMailboxSettings } from '../driver/cloudflare';
+import type { SendPool } from '../usage';
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
 import { handleInboundEmail } from '../cloudflare-mail/inbound';
 import { connectWebhook } from '../cloudflare-mail/connect-webhook';
 import { openMailbox } from '../cloudflare-mail/open-mailbox';
 import { tokenAuth, type MailProvider } from './types';
-import { getZeroAgent, withDb } from '../server-utils';
-import { postgresSendPool } from '../usage';
+import { getZeroAgent, getZeroSocketAgent, withDb } from '../server-utils';
+import { OutgoingMessageType } from '../../routes/agent/types';
+import { poolMailboxes, postgresSendPool } from '../usage';
 import { env } from '../../env';
 
 /**
@@ -18,11 +20,34 @@ import { env } from '../../env';
  * sends count against its business's pool (lib/usage), delivery problems count against it, and
  * mail to another hosted mailbox skips the network.
  */
+/** The mailbox's send pool, telling everyone who draws from it (their home meters) of each send. */
+const livePool = (conn: { id: string; email: string }): SendPool => {
+  const pool = postgresSendPool(withDb, conn);
+  const tell = async () => {
+    const ids = await withDb((db) => poolMailboxes(db, conn));
+    await Promise.allSettled(
+      ids.map(async (id) =>
+        (await getZeroSocketAgent(id)).broadcastChatMessage({ type: OutgoingMessageType.Mail_Usage }),
+      ),
+    );
+  };
+  return {
+    usage: pool.usage,
+    release: pool.release,
+    reserve: async (recipients) => {
+      const over = await pool.reserve(recipients);
+      // Counted already; a failed notice only leaves meters stale until their next refresh.
+      if (!over) await tell().catch((error) => console.warn('[usage] notice failed', String(error)));
+      return over;
+    },
+  };
+};
+
 export const hostedMailboxHooks = (conn: {
   id: string;
   email: string;
 }): Pick<CloudflareMailboxSettings, 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'> => ({
-  sendPool: postgresSendPool(withDb, conn),
+  sendPool: livePool(conn),
   onDeliveryProblem: (code) => withDb((db) => recordDeliveryProblem(db, conn.id, code)),
   deliverLocally: async (recipients, raw) => {
     const byAddress = new Map(recipients.map((recipient) => [recipient.toLowerCase(), recipient]));
@@ -46,6 +71,7 @@ export const cloudflare = {
     crossMailboxReplies: true,
     labels: { noun: 'folders', create: false, open: 'filter' },
     reconnect: 'none',
+    heldByBusiness: true,
   },
   async open(conn, { db, storage }) {
     const settings = await cloudflareSettingsFor(db, conn, hostedMailboxHooks(conn));

@@ -24,6 +24,7 @@ export enum IncomingMessageType {
   User_Topics = 'zero_user_topics',
   Mail_SyncStatus = 'zero_mail_sync_status',
   Mail_Count = 'zero_mail_count',
+  Mail_Usage = 'zero_mail_usage',
 }
 
 export enum OutgoingMessageType {
@@ -48,6 +49,9 @@ export const NotificationProvider = () => {
     void queryClient.invalidateQueries({
       queryKey: trpc.mail.listUnifiedInbox.infiniteQueryKey(),
     });
+    // The home screen's.
+    void queryClient.invalidateQueries({ queryKey: trpc.mail.waitingOnReply.queryKey() });
+    void queryClient.invalidateQueries({ queryKey: trpc.mail.sendingStatus.queryKey() });
     void refreshMailboxQueries(queryClient, {
       threads: trpc.mail.get.queryKey(),
       lists: trpc.mail.listThreads.infiniteQueryKey(),
@@ -112,6 +116,9 @@ export const NotificationProvider = () => {
           mailboxRefresh.trigger();
         } else if (type === IncomingMessageType.Mail_Count) {
           await queryClient.invalidateQueries({ queryKey: trpc.mail.count.queryKey() });
+        } else if (type === IncomingMessageType.Mail_Usage) {
+          // Anyone in the business sent: the shared send meters moved.
+          await queryClient.invalidateQueries({ queryKey: trpc.mail.sendingStatus.queryKey() });
         } else if (type === IncomingMessageType.Mail_SyncStatus) {
           await queryClient.invalidateQueries({ queryKey: trpc.mail.syncStatus.queryKey() });
         } else if (type === IncomingMessageType.Mail_List) {
@@ -123,6 +130,7 @@ export const NotificationProvider = () => {
               q: searchValue.value,
             }),
           });
+          void queryClient.invalidateQueries({ queryKey: trpc.mail.waitingOnReply.queryKey() });
         } else if (type === IncomingMessageType.User_Topics) {
           queryClient.invalidateQueries({
             queryKey: trpc.labels.list.queryKey(),

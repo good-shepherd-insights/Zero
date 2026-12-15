@@ -18,6 +18,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import type { DB } from '../../db';
 import * as schema from '../../db/schema';
 import type { Auth } from '../auth';
+import type { ProviderCapabilities } from '../mail-providers/types';
 import { betterAuth } from 'better-auth';
 
 const makeAuth = () =>
@@ -232,8 +233,10 @@ describe('teams', () => {
   });
 
   it("keeps only the business's own mailboxes when a member leaves, never their logins", () => {
-    const hosted = { openMailbox: vi.fn() };
-    const provider = (id: string) => (id === 'cloudflare' ? hosted : id === 'google' ? {} : undefined);
+    const provider = (id: string) =>
+      id === 'cloudflare' || id === 'google'
+        ? { capabilities: { heldByBusiness: id === 'cloudflare' } as ProviderCapabilities }
+        : undefined;
     const mailboxes = [
       { email: 'Ann@Acme.test', providerId: 'cloudflare' },
       { email: 'ann@acme-two.test', providerId: 'cloudflare' },

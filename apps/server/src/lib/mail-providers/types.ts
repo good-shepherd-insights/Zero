@@ -28,6 +28,11 @@ export interface ProviderCapabilities {
   labels: { noun: 'labels' | 'folders'; create: boolean; open: 'filter' | 'route' };
   /** How settings reconnects it: OAuth sign-in, the IMAP/SMTP server form, or not at all. */
   reconnect: 'oauth' | 'server-settings' | 'none';
+  /**
+   * The business opened the mailbox, so it keeps it when the member leaves (lib/teams). False
+   * for the member's own logins, whose tokens or password must never pass to someone else.
+   */
+  heldByBusiness: boolean;
 }
 
 /** What a mailbox's Durable Object gives a provider when it opens the mailbox. */

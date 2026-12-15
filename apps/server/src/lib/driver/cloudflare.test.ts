@@ -45,6 +45,10 @@ const fakePool = (dailyLimit: number, monthlyLimit: number, sentThisMonth = 0): 
       usage.sentThisMonth += n;
       return null;
     },
+    release: async (n) => {
+      usage.sentToday -= n;
+      usage.sentThisMonth -= n;
+    },
     usage: async () => ({ ...usage }),
   };
 };
@@ -199,6 +203,8 @@ describe('CloudflareMailManager', () => {
     const { driver, problems } = setup({ transport });
     await expect(driver.create(outgoing())).rejects.toThrow();
     expect(problems).toEqual(['E_RECIPIENT_SUPPRESSED']);
+    // Nothing went out, so nothing is counted.
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 0, sentThisMonth: 0 });
   });
 
   it('keeps one draft per Message-ID and removes it on send', async () => {

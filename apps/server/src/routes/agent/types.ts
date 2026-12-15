@@ -20,6 +20,8 @@ export enum OutgoingMessageType {
   User_Topics = 'zero_user_topics',
   Mail_SyncStatus = 'zero_mail_sync_status',
   Mail_Count = 'zero_mail_count',
+  /** The mailbox's send pool changed (lib/usage). */
+  Mail_Usage = 'zero_mail_usage',
 }
 
 export type IncomingMessage =
@@ -55,6 +57,7 @@ export type IncomingMessage =
 export type OutgoingMessage =
   | { type: OutgoingMessageType.Mail_SyncStatus }
   | { type: OutgoingMessageType.Mail_Count }
+  | { type: OutgoingMessageType.Mail_Usage }
   | {
       type: OutgoingMessageType.ChatMessages;
       messages: ChatMessage[];

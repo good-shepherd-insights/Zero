@@ -4,7 +4,7 @@
  * SendPool interface, so a central billing service can own the pool later.
  */
 import { and, eq, gte, lt, sql } from 'drizzle-orm';
-import { sendUsage } from '../../db/schema';
+import { connection, organizationDomain, sendUsage } from '../../db/schema';
 import { findBusiness } from '../teams';
 import type { DB } from '../../db';
 
@@ -25,8 +25,16 @@ export interface SendUsage {
 export interface SendPool {
   /** Counts `recipients` against the pool, or returns the period whose limit they'd pass. */
   reserve(recipients: number): Promise<'day' | 'month' | null>;
+  /** Gives back `recipients` reserved today that were never sent. */
+  release(recipients: number): Promise<void>;
   usage(): Promise<SendUsage>;
 }
+
+/**
+ * The plan a pool is on.
+ * shortcut: every pool is on the free plan until plans exist; then this looks the pool's up.
+ */
+const planOf = (_pool: string): SendLimits => SEND_PLANS.free;
 
 type WithDb = <T>(run: (db: DB) => Promise<T>) => Promise<T>;
 
@@ -34,6 +42,21 @@ type WithDb = <T>(run: (db: DB) => Promise<T>) => Promise<T>;
 const poolOf = async (db: Pick<DB, 'select'>, mailbox: { id: string; email: string }) => {
   const found = await findBusiness(db, mailbox.email.split('@')[1] ?? '');
   return found ? `business:${found.business.id}` : `mailbox:${mailbox.id}`;
+};
+
+/** The mailboxes drawing from `mailbox`'s pool (itself, or every one on its business's domains). */
+export const poolMailboxes = async (db: Pick<DB, 'select'>, mailbox: { id: string; email: string }) => {
+  const found = await findBusiness(db, mailbox.email.split('@')[1] ?? '');
+  if (!found) return [mailbox.id];
+  const rows = await db
+    .select({ id: connection.id })
+    .from(connection)
+    .innerJoin(
+      organizationDomain,
+      eq(organizationDomain.domain, sql`lower(split_part(${connection.email}, '@', 2))`),
+    )
+    .where(eq(organizationDomain.organizationId, found.business.id));
+  return rows.map((r) => r.id);
 };
 
 const used = async (db: Pick<DB, 'select'>, pool: string, day: string) => {
@@ -44,7 +67,7 @@ const used = async (db: Pick<DB, 'select'>, pool: string, day: string) => {
     })
     .from(sendUsage)
     .where(and(eq(sendUsage.poolId, pool), gte(sendUsage.day, day.slice(0, 8) + '01')));
-  return { today: Number(row?.today ?? 0), month: Number(row?.month ?? 0) };
+  return { today: row?.today ?? 0, month: row?.month ?? 0 };
 };
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -56,8 +79,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 export const postgresSendPool = (
   withDb: WithDb,
   mailbox: { id: string; email: string },
-  // shortcut: every pool is on the free plan, until plans exist; then look the pool's plan up.
-  limits: SendLimits = SEND_PLANS.free,
+  plan: (pool: string) => SendLimits = planOf,
 ): SendPool => ({
   reserve: (recipients) =>
     withDb((db) =>
@@ -66,6 +88,7 @@ export const postgresSendPool = (
         const day = today();
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${pool}))`);
         const sent = await used(tx, pool, day);
+        const limits = plan(pool);
         if (sent.today + recipients > limits.daily) return 'day';
         if (sent.month + recipients > limits.monthly) return 'month';
         await tx
@@ -79,13 +102,25 @@ export const postgresSendPool = (
         await tx
           .delete(sendUsage)
           .where(and(eq(sendUsage.poolId, pool), lt(sendUsage.day, day.slice(0, 8) + '01')));
-        console.log('send counted', { pool, recipients, today: sent.today + recipients });
+        // One line per send: the trail of what each pool used.
+        console.info('[usage] send counted', { pool, recipients, today: sent.today + recipients });
         return null;
       }),
     ),
+  release: (recipients) =>
+    withDb(async (db) => {
+      if (!recipients) return;
+      const pool = await poolOf(db, mailbox);
+      await db
+        .update(sendUsage)
+        .set({ sent: sql`greatest(${sendUsage.sent} - ${recipients}, 0)` })
+        .where(and(eq(sendUsage.poolId, pool), eq(sendUsage.day, today())));
+      console.info('[usage] send refunded', { pool, recipients });
+    }),
   usage: () =>
     withDb(async (db) => {
-      const sent = await used(db, await poolOf(db, mailbox), today());
+      const pool = await poolOf(db, mailbox);
+      const [sent, limits] = [await used(db, pool, today()), plan(pool)];
       return {
         sentToday: sent.today,
         dailyLimit: limits.daily,

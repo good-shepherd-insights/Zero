@@ -12,6 +12,7 @@ export const google = {
     crossMailboxReplies: true,
     labels: { noun: 'labels', create: true, open: 'filter' },
     reconnect: 'oauth',
+    heldByBusiness: false,
   },
   open: async (conn) => new GoogleMailManager({ auth: tokenAuth(conn) }),
   oauthDriver: (auth) => new GoogleMailManager({ auth }),
