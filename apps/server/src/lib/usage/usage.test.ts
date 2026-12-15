@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../db/schema';
 import type { DB } from '../../db';
-import { poolMailboxes, postgresSendPool } from '.';
+import { poolMailboxes, postgresSendPool, type PoolId } from '.';
 
 describe('postgresSendPool', () => {
   afterEach(() => vi.useRealTimers());
@@ -45,12 +45,27 @@ describe('postgresSendPool', () => {
       { day: '2026-12-16' },
     ]);
     expect(await solo.usage()).toMatchObject({ sentToday: 0, sentThisMonth: 4 });
-    // A send that never went out gives its recipients back.
+    // A send that never went out gives its recipients back, on the day it was counted.
+    await ann.release(1, new Date('2026-12-15T23:00:00Z'));
+    expect(await bo.usage()).toMatchObject({ sentToday: 1, sentThisMonth: 9 });
     await ann.release(1, new Date());
-    expect(await bo.usage()).toMatchObject({ sentToday: 0, sentThisMonth: 9 });
+    expect(await bo.usage()).toMatchObject({ sentToday: 0, sentThisMonth: 8 });
     // Who hears of a send: its members' mailboxes on the business's domains, or the lone mailbox.
     expect((await poolMailboxes(db, 'business:biz')).sort()).toEqual(['a', 'b', 'g']);
     expect(await poolMailboxes(db, 'mailbox:s')).toEqual(['s']);
+    await expect(poolMailboxes(db, 'team:x' as PoolId)).rejects.toThrow('Not a pool id');
+    // Each count and refund is reported, and a listener that throws doesn't fail the send.
+    const heard: string[] = [];
+    const told = postgresSendPool(withDb, { id: 's', email: 'me@solo.test' }, {
+      plan: () => limits,
+      onChange: (pool) => {
+        heard.push(pool);
+        throw new Error('listener broke');
+      },
+    });
+    expect(await told.reserve(1, new Date())).toBeNull();
+    await told.release(1, new Date());
+    expect(heard).toEqual(['mailbox:s', 'mailbox:s']);
     await pg.close();
   });
 });

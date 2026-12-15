@@ -57,6 +57,7 @@ export type IncomingMessage =
 export type OutgoingMessage =
   | { type: OutgoingMessageType.Mail_SyncStatus }
   | { type: OutgoingMessageType.Mail_Count }
+  /** No payload, ever: it only says the pool moved; meters fetch the numbers themselves. */
   | { type: OutgoingMessageType.Mail_Usage }
   | {
       type: OutgoingMessageType.ChatMessages;

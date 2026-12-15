@@ -114,7 +114,7 @@ describe('aiInbxTransport', () => {
       .send({ from: 'me@cold.test', recipients: ['lead@prospect.test'], raw: RAW })
       .catch((e) => e);
     expect(error).toBeInstanceOf(MailSendError);
-    expect(error.code).toBe('allowance_reached');
+    expect(error).toMatchObject({ code: 'allowance_reached', delivered: 0 });
 
     const suppressed = fakeFetch(() =>
       json({ message_id: 'x@cold.test', suppressed: ['lead@prospect.test'] }),
@@ -125,7 +125,7 @@ describe('aiInbxTransport', () => {
         recipients: ['lead@prospect.test'],
         raw: RAW,
       }),
-    ).rejects.toMatchObject({ code: 'E_RECIPIENT_SUPPRESSED' });
+    ).rejects.toMatchObject({ code: 'E_RECIPIENT_SUPPRESSED', delivered: 0 });
   });
 });
 

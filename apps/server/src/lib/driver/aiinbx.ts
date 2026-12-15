@@ -73,6 +73,8 @@ const request = async <T>(
   throw new MailSendError(
     `AI Inbx ${init.method ?? 'GET'} ${path} failed (${response.status}): ${problem.detail ?? response.statusText}${problem.issues ? ` ${JSON.stringify(problem.issues)}` : ''}`,
     problem.code ?? `E_HTTP_${response.status}`,
+    // A 4xx is refused outright: nothing was sent. Past that, it can't say.
+    response.status < 500 ? 0 : undefined,
   );
 };
 
@@ -121,7 +123,7 @@ export const aiInbxTransport = (apiKey: string, fetcher: Fetch = fetch): MailTra
       fetcher,
     );
     if (response.suppressed.length >= recipients.length)
-      throw new MailSendError('Every recipient is suppressed', 'E_RECIPIENT_SUPPRESSED');
+      throw new MailSendError('Every recipient is suppressed', 'E_RECIPIENT_SUPPRESSED', 0);
     return { messageIds: [response.message_id] };
   },
 });

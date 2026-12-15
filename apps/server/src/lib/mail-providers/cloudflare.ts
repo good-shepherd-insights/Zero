@@ -11,7 +11,7 @@ import { openMailbox } from '../cloudflare-mail/open-mailbox';
 import { tokenAuth, type MailProvider } from './types';
 import { getZeroAgent, getZeroSocketAgent, withDb } from '../server-utils';
 import { OutgoingMessageType } from '../../routes/agent/types';
-import { poolMailboxes, postgresSendPool } from '../usage';
+import { poolMailboxes, postgresSendPool, type PoolId } from '../usage';
 import { env } from '../../env';
 
 /**
@@ -24,7 +24,7 @@ import { env } from '../../env';
  * by the send; a failed notice only leaves meters stale until their next refresh. The message
  * carries nothing but its type, so no mailbox learns anything from it but that the pool moved.
  */
-const tellPool = (pool: string) =>
+const tellPool = (pool: PoolId) =>
   void withDb((db) => poolMailboxes(db, pool))
     .then((ids) =>
       Promise.allSettled(

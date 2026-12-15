@@ -11,22 +11,27 @@
  * - Outbound: `MailTransport` (Cloudflare Email Sending by default), behind a per-mailbox
  *   daily cap; delivery problems are reported through `onDeliveryProblem`.
  */
-import type { IGetThreadResponse, MailManager, ManagerConfig, ParsedDraft } from './types';
-import { ImapIndexStore, headersFromBlock, stableId, type StoredMessage } from '../imap/imap-store';
-import { isKeywordLabel, keywordForName, keywordFromLabelId, keywordLabelId } from '../imap/keywords';
 import {
   attachmentPayload,
   listedAttachments,
   parseRawMessage,
   toParsedMessage,
 } from '../imap/message';
+import {
+  isKeywordLabel,
+  keywordForName,
+  keywordFromLabelId,
+  keywordLabelId,
+} from '../imap/keywords';
+import { ImapIndexStore, headersFromBlock, stableId, type StoredMessage } from '../imap/imap-store';
+import type { IGetThreadResponse, MailManager, ManagerConfig, ParsedDraft } from './types';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
-import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
+import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import { compileLocalLabelQuery } from '../mail-search-overlay';
 import { sanitizeContext, StandardizedError } from './errors';
-import { messageTags } from '../imap/message-tags';
 import type { MailCategory } from '../imap/categorize';
+import { messageTags } from '../imap/message-tags';
 import type { CreateDraftData } from '../schemas';
 import { LOCAL_LABEL_TERMS } from './imap';
 import type { SendPool } from '../usage';
@@ -41,7 +46,11 @@ export interface BlobStore {
 /** Sends one built RFC 5322 message. Pluggable so paid tenants can use their own account. */
 export interface MailTransport {
   /** Returns the Message-IDs the provider gave the delivered message (it may replace ours). */
-  send(input: { from: string; recipients: string[]; raw: string }): Promise<{ messageIds: string[] }>;
+  send(input: {
+    from: string;
+    recipients: string[];
+    raw: string;
+  }): Promise<{ messageIds: string[] }>;
 }
 
 /** Error from a transport carrying a provider code, e.g. `E_RECIPIENT_SUPPRESSED`. */
@@ -55,6 +64,10 @@ export class MailSendError extends Error {
     super(message);
   }
 }
+
+/** Of `tried` recipients, those a failed send never reached; none when the transport can't say. */
+const unsentOf = (error: unknown, tried: number) =>
+  error instanceof MailSendError && error.delivered !== undefined ? tried - error.delivered : 0;
 
 /** The tenant record of a hosted mailbox (see mail0_cloudflare_mailbox). */
 export interface CloudflareMailboxSettings {
@@ -281,7 +294,11 @@ export class CloudflareMailManager implements MailManager {
     }
   }
 
-  private setFlag(locations: { folder: string; uid: number; flags: string[] }[], flag: string, add: boolean) {
+  private setFlag(
+    locations: { folder: string; uid: number; flags: string[] }[],
+    flag: string,
+    add: boolean,
+  ) {
     for (const location of locations) {
       if (hasFlag(location.flags, flag) === add) continue;
       const flags = add
@@ -483,7 +500,8 @@ export class CloudflareMailManager implements MailManager {
   /** Counts `recipients` against the mailbox's pool; throws when a limit would be passed. */
   private async reserveSends(recipients: number, at: Date) {
     const over = await this.settings.sendPool.reserve(recipients, at);
-    if (over === 'day') throw new MailSendError('Daily sending limit reached', 'E_DAILY_LIMIT_EXCEEDED');
+    if (over === 'day')
+      throw new MailSendError('Daily sending limit reached', 'E_DAILY_LIMIT_EXCEEDED');
     if (over === 'month')
       throw new MailSendError('Monthly sending limit reached', 'E_MONTHLY_LIMIT_EXCEEDED');
   }
@@ -545,15 +563,16 @@ export class CloudflareMailManager implements MailManager {
           raw: crlf(raw),
         }));
     } catch (error) {
-      // Only those it never sent to; none when the transport can't say.
-      const unsent = error instanceof MailSendError && error.delivered !== undefined ? others.length - error.delivered : 0;
+      // The self copy is filed only after the send, so it never was either.
       await this.settings.sendPool
-        .release(unsent, countedAt)
+        .release(unsentOf(error, others.length) + (toSelf ? 1 : 0), countedAt)
         .catch((reason) => console.warn('[Cloudflare Driver] refund failed', String(reason)));
       if (error instanceof MailSendError && SENDER_PROBLEM_CODES.has(error.code))
-        await this.settings.onDeliveryProblem?.(error.code).catch((reason) =>
-          console.warn('[Cloudflare Driver] failed to record delivery problem', String(reason)),
-        );
+        await this.settings
+          .onDeliveryProblem?.(error.code)
+          .catch((reason) =>
+            console.warn('[Cloudflare Driver] failed to record delivery problem', String(reason)),
+          );
       throw error;
     }
     // Recipients see the provider's Message-ID; file our copy under it so replies thread.
@@ -572,7 +591,10 @@ export class CloudflareMailManager implements MailManager {
             console.warn('[Cloudflare Driver] Failed to file the copy sent to self', String(error)),
           );
         // Other recipients got other ids: record them as aliases of this message.
-        this.store.addReferences(key, ids.slice(1).map((id) => id.slice(1, -1)));
+        this.store.addReferences(
+          key,
+          ids.slice(1).map((id) => id.slice(1, -1)),
+        );
         return { id: key, threadId };
       },
       (error) => {
@@ -768,7 +790,9 @@ export class CloudflareMailManager implements MailManager {
         this.applyKeywords(threadIds, addLabels, removeLabels);
 
         const folderLabels = ['INBOX', 'SPAM', 'TRASH', 'ARCHIVE'];
-        const addFolder = addLabels.map((l) => l.toUpperCase()).find((l) => folderLabels.includes(l));
+        const addFolder = addLabels
+          .map((l) => l.toUpperCase())
+          .find((l) => folderLabels.includes(l));
         const removed = new Set(
           removeLabels.map((l) => l.toUpperCase()).filter((l) => folderLabels.includes(l)),
         );
@@ -786,7 +810,9 @@ export class CloudflareMailManager implements MailManager {
           else sources = current.filter((l) => labelOf(l.folder) === 'INBOX');
         } else {
           // Archive = leave INBOX; un-spam / restore = back to INBOX.
-          destination = this.folderFor(removed.has('SPAM') || removed.has('TRASH') ? 'INBOX' : 'ARCHIVE')!;
+          destination = this.folderFor(
+            removed.has('SPAM') || removed.has('TRASH') ? 'INBOX' : 'ARCHIVE',
+          )!;
           sources = current.filter((l) => removed.has(labelOf(l.folder)));
         }
         this.move(sources, destination);
@@ -885,7 +911,7 @@ export class CloudflareMailManager implements MailManager {
   }
 
   getScope() {
-    return "cloudflare";
+    return 'cloudflare';
   }
 
   async getTokens() {

@@ -207,6 +207,18 @@ describe('CloudflareMailManager', () => {
     await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 0, sentThisMonth: 0 });
   });
 
+  it('gives back only the recipients a failed send never reached, and the self copy', async () => {
+    const transport = {
+      send: vi.fn(async () => {
+        throw new MailSendError('second failed', 'E_DELIVERY_FAILED', 1);
+      }),
+    };
+    const { driver } = setup({ transport });
+    const to = [{ email: 'a@else.test' }, { email: 'b@else.test' }, { email: 'me@biz.test' }];
+    await expect(driver.create(outgoing({ to }))).rejects.toThrow('second failed');
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 1 });
+  });
+
   it('keeps the count when the transport cannot say what it sent', async () => {
     const transport = { send: vi.fn(async () => Promise.reject(new Error('timeout'))) };
     const { driver } = setup({ transport });
