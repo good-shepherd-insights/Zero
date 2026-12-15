@@ -1,4 +1,4 @@
-import { useActiveConnection } from '@/hooks/use-connections';
+import { useActiveConnection, useConnections } from '@/hooks/use-connections';
 import { Dialog, DialogClose } from '@/components/ui/dialog';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { cleanEmailAddresses } from '@/lib/email-utils';
@@ -63,6 +63,7 @@ export function CreateEmail({
   const [, setThreadId] = useQueryState('threadId');
   const [, setActiveReplyId] = useQueryState('activeReplyId');
   const { data: activeConnection } = useActiveConnection();
+  const { data: connections } = useConnections();
   const { data: settings, isLoading: settingsLoading } = useSettings();
   // If there was an error loading the draft, set the failed state
   useEffect(() => {
@@ -89,6 +90,9 @@ export function CreateEmail({
     draftId?: string | null;
   }) => {
     const fromEmail = data.fromEmail || aliases?.[0]?.email || userEmail;
+    // Picking another of the user's mailboxes in From sends from that mailbox.
+    const sendFrom = connections?.connections.find((c) => c.email === fromEmail);
+    const fromName = sendFrom?.name ?? userName;
 
     const zeroSignature = settings?.settings.zeroSignature
       ? '<p style="color: #666; font-size: 12px;">Sent via <a href="https://0.email/" style="color: #0066cc; text-decoration: none;">Zero</a></p>'
@@ -101,7 +105,8 @@ export function CreateEmail({
       subject: data.subject,
       message: data.message + zeroSignature,
       attachments: await serializeFiles(data.attachments),
-      fromEmail: userName.trim() ? `${userName.replace(/[<>]/g, '')} <${fromEmail}>` : fromEmail,
+      fromEmail: fromName.trim() ? `${fromName.replace(/[<>]/g, '')} <${fromEmail}>` : fromEmail,
+      connectionId: sendFrom?.id,
       // The composer saves right before sending and passes the fresh id; ours may be stale.
       draftId: data.draftId ?? draftId ?? undefined,
     });
@@ -191,6 +196,7 @@ export function CreateEmail({
               key={typedDraft?.id || 'composer'}
               className="mb-12 rounded-2xl border"
               onSendEmail={handleSendEmail}
+              otherMailboxes
               initialMessage={typedDraft?.content || initialBody}
               initialTo={
                 typedDraft?.to?.map((e: string) => e.replace(/[<>]/g, '')) ||

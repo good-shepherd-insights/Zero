@@ -490,6 +490,8 @@ export const mailRouter = router({
         bcc: z.array(senderSchema).optional(),
         threadId: z.string().optional(),
         fromEmail: z.string().optional(),
+        /** Another of the user's mailboxes to send from; the active one when left out. */
+        connectionId: z.string().optional(),
         draftId: z.string().optional(),
         isForward: z.boolean().optional(),
         originalMessage: z.string().optional(),
@@ -501,9 +503,14 @@ export const mailRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { activeConnection } = ctx;
-      const agent = await getZeroAgent(activeConnection.id);
-      const { draftId, forwardAttachments, ...mail } = input;
+      const { draftId, forwardAttachments, connectionId, ...mail } = input;
+      const sendFrom =
+        connectionId && connectionId !== ctx.activeConnection.id
+          ? await (await getZeroDB(ctx.sessionUser.id)).findUserConnection(connectionId)
+          : ctx.activeConnection;
+      if (!sendFrom || !isConnectionActive(sendFrom))
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Mailbox not found' });
+      const agent = await getZeroAgent(sendFrom.id);
 
       if (mail.isForward && mail.replyToMessageId && forwardAttachments?.length) {
         const original = await agent.getMessageAttachments(mail.replyToMessageId);
@@ -531,17 +538,19 @@ export const mailRouter = router({
           // Learning the writing style is an AI call; skip it when AI is off.
           if (!(await isAiEnabledForUser(ctx.sessionUser.id))) return;
           console.warn('Saving writing style matrix...');
-          await updateWritingStyleMatrix(activeConnection.id, input.message);
+          await updateWritingStyleMatrix(sendFrom.id, input.message);
           console.warn('Saved writing style matrix.');
         } catch (error) {
           console.error('Failed to save writing style matrix', error);
         }
       };
 
-      if (draftId) {
+      // A draft lives in the active mailbox; sending it from another one sends a copy.
+      if (draftId && sendFrom === ctx.activeConnection) {
         await agent.sendDraft(draftId, mail);
       } else {
         await agent.create(mail);
+        if (draftId) await (await getZeroAgent(ctx.activeConnection.id)).deleteDraft(draftId);
       }
 
       ctx.c.executionCtx.waitUntil(afterTask());

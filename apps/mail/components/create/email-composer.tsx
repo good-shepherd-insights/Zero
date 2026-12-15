@@ -29,6 +29,7 @@ import { TextEffect } from '@/components/motion-primitives/text-effect';
 import { ImageCompressionSettings } from './image-compression-settings';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isLikelyNoReply, type ReplyMode } from '@/lib/reply';
+import { useActiveConnection, useConnections } from '@/hooks/use-connections';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import type { ImageQuality } from '@/lib/image-compression';
 import useComposeEditor from '@/hooks/use-compose-editor';
@@ -128,6 +129,8 @@ interface EmailComposerProps {
   autofocus?: boolean;
   settingsLoading?: boolean;
   editorClassName?: string;
+  /** New mail: From also lists the user's other mailboxes (replies stay in their thread's). */
+  otherMailboxes?: boolean;
 }
 
 export interface ReplyContext {
@@ -182,12 +185,28 @@ export function EmailComposer({
   autofocus = false,
   settingsLoading = false,
   editorClassName,
+  otherMailboxes = false,
 }: EmailComposerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [showDiscardConfirmation, setShowDiscardConfirmation] = useState(false);
   const { data: aliases } = useEmailAliases();
+  const { data: connections } = useConnections();
+  const { data: activeConnection } = useActiveConnection();
+  const fromOptions = useMemo(
+    () => [
+      ...(aliases ?? []),
+      ...(otherMailboxes
+        ? (connections?.connections ?? [])
+            .filter(
+              (c) => c.id !== activeConnection?.id && !connections?.disconnectedIds.includes(c.id),
+            )
+            .map((c) => ({ email: c.email, name: c.name ?? '', primary: false }))
+        : []),
+    ],
+    [aliases, connections, activeConnection?.id, otherMailboxes],
+  );
   const { data: settings } = useSettings();
   const [showCc, setShowCc] = useState(initialCc.length > 0);
   const [showBcc, setShowBcc] = useState(initialBcc.length > 0);
@@ -397,11 +416,11 @@ export function EmailComposer({
       aliases?.[0]?.email;
 
     const current = form.getValues('fromEmail');
-    const currentIsAlias = !!current && !!aliases?.some((a) => a.email === current);
+    const currentIsAlias = !!current && fromOptions.some((a) => a.email === current);
     if (preferred && !currentIsAlias && current !== preferred) {
       form.setValue('fromEmail', preferred, { shouldDirty: false });
     }
-  }, [settings?.settings?.defaultEmailAlias, aliases, initialFromEmail]);
+  }, [settings?.settings?.defaultEmailAlias, aliases, fromOptions, initialFromEmail]);
 
   const toEmails = watch('to');
   const ccEmails = watch('cc');
@@ -1518,7 +1537,7 @@ export function EmailComposer({
         ) : null}
 
         {/* From */}
-        {aliases && aliases.length > 1 ? (
+        {fromOptions.length > 0 ? (
           <div className="flex items-center gap-2 border-b p-3">
             <p className="text-sm font-medium text-[#8C8C8C]">From:</p>
             <Select
@@ -1532,7 +1551,7 @@ export function EmailComposer({
                 <SelectValue placeholder="Select an email address" />
               </SelectTrigger>
               <SelectContent className="z-99999">
-                {aliases.map((alias) => (
+                {fromOptions.map((alias) => (
                   <SelectItem key={alias.email} value={alias.email}>
                     <div className="flex flex-row items-center gap-1">
                       <span className="text-sm">
