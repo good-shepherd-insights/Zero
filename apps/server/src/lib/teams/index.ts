@@ -57,6 +57,8 @@ export const inviteOpen = (
  * Deletes an account in one statement, only while it holds no mailbox or membership and meets
  * `also`, so no mail goes with it. True if it was deleted.
  */
+// shortcut: deletes at the database, so auth's beforeDelete (Autumn billing cancel) doesn't run;
+// fine while billing is off, upgrade when billing is centralized across products.
 export const deleteAccountWithoutMail = async (db: DB, id: string, ...also: SQL[]) => {
   const gone = await db
     .delete(user)
