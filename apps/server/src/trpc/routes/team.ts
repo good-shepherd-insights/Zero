@@ -6,11 +6,13 @@
 import { businessMailProvider, INVITE_PAGE_LIMIT, inviteOpen } from '../../lib/teams';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
-import { connection, invitation, member, organization, user } from '../../db/schema';
+import type { DB } from '../../db';
+import type { Auth } from '../../lib/auth';
+import { account, connection, invitation, member, organization, session, user } from '../../db/schema';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { findMailProvider } from '../../lib/mail-providers';
 import { localPartSchema } from '../../lib/schemas';
-import { and, eq, inArray, lt } from 'drizzle-orm';
+import { and, eq, inArray, lt, ne, notExists } from 'drizzle-orm';
 import { Ratelimit } from '@upstash/ratelimit';
 import { APIError } from 'better-auth/api';
 import { TRPCError } from '@trpc/server';
@@ -30,8 +32,52 @@ const invitePageLimit = createRateLimiterMiddleware({
   generatePrefix: () => 'ratelimit:team-invite-page',
 });
 
+/**
+ * Who holds `address`. The mailbox is found by address, whoever holds it now (a removed
+ * member's goes to an admin). Where sign-in needs a verified email, an account someone signed
+ * up with first and never verified is `stray`: it never signed in, so an invite may take the
+ * address over from it (releaseStray makes sure).
+ */
+const onAddress = async (db: DB, address: string, verifiedSignIn: boolean) => {
+  const found = await db.query.user.findFirst({ where: eq(user.email, address) });
+  const mailbox = await db.query.connection.findFirst({ where: eq(connection.email, address) });
+  const stray = verifiedSignIn && found && !found.emailVerified ? found : undefined;
+  return { account: stray ? undefined : found, mailbox, stray };
+};
+
+/** Whether sign-in needs a verified email, as auth is configured. */
+const verifiedSignIn = async (auth: Auth) =>
+  !!(await auth.$context).options.emailAndPassword?.requireEmailVerification;
+
+/**
+ * Deletes a stray account in one statement, only while it still holds nothing but its sign-up:
+ * unverified, never signed in, no other login, mailbox or membership. Older than an hour, so its
+ * verification link has expired and can't sign in to the invitee's account. False if it held more.
+ */
+const releaseStray = (id: string) =>
+  withDb(async (db) => {
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    const gone = await db
+      .delete(user)
+      .where(
+        and(
+          eq(user.id, id),
+          eq(user.emailVerified, false),
+          lt(user.createdAt, hourAgo),
+          notExists(db.select().from(session).where(eq(session.userId, id))),
+          notExists(
+            db.select().from(account).where(and(eq(account.userId, id), ne(account.providerId, 'credential'))),
+          ),
+          notExists(db.select().from(connection).where(eq(connection.userId, id))),
+          notExists(db.select().from(member).where(eq(member.userId, id))),
+        ),
+      )
+      .returning({ id: user.id });
+    return gone.length > 0;
+  });
+
 /** An invite with its business and inviter, if its address is on the business's domain. */
-const findInvite = (id: string) =>
+const findInvite = (id: string, auth: Auth) =>
   withDb(async (db) => {
     const [row] = await db
       .select({ invite: invitation, business: organization, inviter: user.name })
@@ -40,12 +86,8 @@ const findInvite = (id: string) =>
       .innerJoin(user, eq(user.id, invitation.inviterId))
       .where(eq(invitation.id, id));
     if (!row?.invite.email.endsWith(`@${row.business.slug}`)) return undefined;
-    // Its mailbox by address, whoever holds it now (a removed member's goes to an admin).
-    const account = await db.query.user.findFirst({ where: eq(user.email, row.invite.email) });
-    const mailbox = await db.query.connection.findFirst({
-      where: eq(connection.email, row.invite.email),
-    });
-    return { ...row, account, open: inviteOpen(row.invite, { account, mailbox }) };
+    const held = await onAddress(db, row.invite.email, await verifiedSignIn(auth));
+    return { ...row, ...held, open: inviteOpen(row.invite, held) };
   });
 
 /** A member of the business, so a member id from one business can't act on another. */
@@ -130,10 +172,8 @@ export const teamRouter = router({
         // Before the address check, so it tells nothing to people who can't invite.
         if (!business || !me || me.role === 'member') throw new TRPCError({ code: 'FORBIDDEN' });
         const address = `${input.localPart}@${business.slug}`;
-        const taken =
-          (await db.query.user.findFirst({ where: eq(user.email, address) })) ??
-          (await db.query.connection.findFirst({ where: eq(connection.email, address) }));
-        if (taken) throw new TRPCError({ code: 'CONFLICT', message: 'This address is already taken' });
+        const taken = await onAddress(db, address, await verifiedSignIn(ctx.auth));
+        if (taken.account || taken.mailbox) throw new TRPCError({ code: 'CONFLICT', message: 'This address is already taken' });
         // The inviter's own mailbox on this domain, hosted by the domain's provider.
         const from = (
           await db.query.connection.findMany({ where: eq(connection.userId, ctx.sessionUser.id) })
@@ -268,8 +308,8 @@ export const teamRouter = router({
   invitation: publicProcedure
     .use(invitePageLimit)
     .input(z.object({ id: z.string().min(1).max(64) }))
-    .query(async ({ input }) => {
-      const row = await findInvite(input.id);
+    .query(async ({ ctx, input }) => {
+      const row = await findInvite(input.id, ctx.auth);
       if (!row) return null;
       return {
         address: row.invite.email,
@@ -296,7 +336,7 @@ export const teamRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const row = await findInvite(input.id);
+      const row = await findInvite(input.id, ctx.auth);
       const gone = new TRPCError({ code: 'NOT_FOUND', message: 'This invite has expired or was canceled' });
       if (!row?.open) throw gone;
       const { invite, business } = row;
@@ -306,6 +346,11 @@ export const teamRouter = router({
       // Not public sign-up: the address has no mailbox yet, so nothing is mailed to it, and
       // opening the emailed link proves they hold the address the invite went to.
       const auth = await ctx.auth.$context;
+      if (row.stray && !(await releaseStray(row.stray.id)))
+        throw new TRPCError({
+          code: 'CONFLICT',
+          message: 'Someone else registered this address. Ask whoever invited you to look into it.',
+        });
       const userId =
         row.account?.id ??
         (await auth.internalAdapter.createUser({

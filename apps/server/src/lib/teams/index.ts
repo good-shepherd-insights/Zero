@@ -31,7 +31,8 @@ export const teamsGuard = createAuthMiddleware(async (ctx) => {
 /**
  * Whether an invite can still be joined. A retry after a failure part way finds the account the
  * invite made (verified, which public sign-up can't do for an address with no mailbox yet) and
- * finishes; an address someone registered outside the invite, or whose mailbox is open, is closed.
+ * finishes; an address whose mailbox is open, or a verified account the invite didn't make
+ * holds, is closed. (An unverified one is passed in as no account, when it can be taken over.)
  */
 export const inviteOpen = (
   invite: { status: string; expiresAt: Date },
