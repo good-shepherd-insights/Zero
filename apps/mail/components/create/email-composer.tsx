@@ -533,6 +533,7 @@ export function EmailComposer({
   }, [editor]);
 
   const proceedWithSend = async () => {
+    let sweep: Animation | undefined;
     try {
       if (isLoading) return;
 
@@ -550,9 +551,20 @@ export function EmailComposer({
 
       setIsLoading(true);
       setAiGeneratedMessage(null);
-      // Save draft before sending, we want to send drafts instead of sending new emails.
-      // Use the id it returns: the draftId captured by the parent's closure may be stale.
-      const savedDraftId = await flushDraft();
+      // No draft save first: the send carries the current content and deletes any saved draft.
+      // Only an autosave already running is awaited, so it can't leave a draft behind.
+      if (savingRef.current) await savingRef.current.catch(() => null);
+      const savedDraftId = draftIdRef.current;
+      hasUnsavedChangesRef.current = false;
+
+      // The box sweeps down toward the toast (bottom centre) before it closes.
+      sweep = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? undefined
+        : rootRef.current?.animate(
+            [{}, { transform: 'translateY(45%) scale(0.4)', opacity: 0 }],
+            { duration: 220, easing: 'ease-in', fill: 'forwards' },
+          );
+      await sweep?.finished;
 
       await onSendEmail({
         to: values.to,
@@ -571,6 +583,8 @@ export function EmailComposer({
       setIsComposeOpen(null);
     } catch (error) {
       console.error('Error sending email:', error);
+      sweep?.cancel();
+      hasUnsavedChangesRef.current = true;
       toast.error('Failed to send email');
     } finally {
       setIsLoading(false);

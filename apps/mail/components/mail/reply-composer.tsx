@@ -27,13 +27,10 @@ import { useSession } from '@/lib/auth-client';
 import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
 import type { ParsedMessage } from '@/types';
-import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
 import posthog from 'posthog-js';
-import { toast } from 'sonner';
+import { sendWithUndo } from '@/lib/undo-send';
 
-/** How long a reply waits before it actually goes out, so it can be undone. */
-const UNDO_SEND_MS = 5000;
 /** Don't hold the composer back forever if aliases are slow; fall back to the account address. */
 const ALIAS_WAIT_MS = 1500;
 
@@ -51,13 +48,6 @@ interface RestoreStash {
 }
 const restoreStash = new Map<string, RestoreStash>();
 
-let pendingSends = 0;
-const warnIfSending = (e: BeforeUnloadEvent) => {
-  if (pendingSends > 0) {
-    e.preventDefault();
-    e.returnValue = '';
-  }
-};
 
 const draftAttachmentsToFiles = (
   attachments: { filename: string; mimeType: string; body: string }[] | undefined,
@@ -439,41 +429,12 @@ function ReplyComposerBody({
     // Close right away; the actual send happens after the undo window.
     close();
 
-    pendingSends++;
-    if (pendingSends === 1) window.addEventListener('beforeunload', warnIfSending);
-    const settle = () => {
-      pendingSends = Math.max(0, pendingSends - 1);
-      if (pendingSends === 0) window.removeEventListener('beforeunload', warnIfSending);
-    };
-
-    let toastId: string | number = '';
-    const timer = setTimeout(async () => {
-      try {
-        await sendEmail(payload);
+    sendWithUndo({
+      send: () => sendEmail(payload),
+      reopen,
+      onSent: () => {
         posthog.capture('Reply Email Sent', { mode: sendMode });
-        toast.success(m['pages.createEmail.emailSent'](), { id: toastId, action: undefined });
         void refetch();
-      } catch (error) {
-        console.error('Error sending email:', error);
-        toast.error(m['pages.createEmail.failedToSendEmail'](), {
-          id: toastId,
-          duration: 10000,
-          action: { label: 'Reopen', onClick: reopen },
-        });
-      } finally {
-        settle();
-      }
-    }, UNDO_SEND_MS);
-
-    toastId = toast('Sending…', {
-      duration: UNDO_SEND_MS + 500,
-      action: {
-        label: 'Undo',
-        onClick: () => {
-          clearTimeout(timer);
-          settle();
-          reopen();
-        },
       },
     });
   };
