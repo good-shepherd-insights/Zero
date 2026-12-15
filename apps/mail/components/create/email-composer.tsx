@@ -410,10 +410,12 @@ export function EmailComposer({
   // (replies pick the alias the original was addressed to) or the user already picked one.
   useEffect(() => {
     if (initialFromEmail) return;
-    const preferred =
-      settings?.settings?.defaultEmailAlias ??
-      aliases?.find((a) => a.primary)?.email ??
-      aliases?.[0]?.email;
+    // The saved default is '' until set, and may belong to another mailbox: take the first that is offered.
+    const preferred = [
+      settings?.settings?.defaultEmailAlias,
+      aliases?.find((a) => a.primary)?.email,
+      aliases?.[0]?.email,
+    ].find((email) => email && fromOptions.some((o) => o.email === email));
 
     const current = form.getValues('fromEmail');
     const currentIsAlias = !!current && fromOptions.some((a) => a.email === current);
