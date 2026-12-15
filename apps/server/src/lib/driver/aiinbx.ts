@@ -65,9 +65,13 @@ const request = async <T>(
   });
   if (response.ok) return response.json() as Promise<T>;
   // Errors are RFC 9457 problem documents carrying a stable `code`.
-  const problem = (await response.json().catch(() => ({}))) as { code?: string; detail?: string };
+  const problem = (await response.json().catch(() => ({}))) as {
+    code?: string;
+    detail?: string;
+    issues?: unknown;
+  };
   throw new MailSendError(
-    `AI Inbx ${init.method ?? 'GET'} ${path} failed (${response.status}): ${problem.detail ?? response.statusText}`,
+    `AI Inbx ${init.method ?? 'GET'} ${path} failed (${response.status}): ${problem.detail ?? response.statusText}${problem.issues ? ` ${JSON.stringify(problem.issues)}` : ''}`,
     problem.code ?? `E_HTTP_${response.status}`,
   );
 };
@@ -91,7 +95,10 @@ export const aiInbxTransport = (apiKey: string, fetcher: Fetch = fetch): MailTra
       {
         method: 'POST',
         body: JSON.stringify({
-          from: email.from?.address && { name: email.from.name || null, address: email.from.address },
+          from: email.from?.address && {
+            ...(email.from.name && { name: email.from.name }),
+            address: email.from.address,
+          },
           to,
           ...(cc.length && { cc }),
           ...(bcc.length && { bcc }),

@@ -98,6 +98,16 @@ describe('aiInbxTransport', () => {
     });
   });
 
+  it('leaves out a sender name it does not have (AI Inbx rejects an empty one)', async () => {
+    const { fetcher, calls } = fakeFetch(() => json({ message_id: 'm@cold.test', suppressed: [] }));
+    await aiInbxTransport('key', fetcher).send({
+      from: 'me@cold.test',
+      recipients: ['lead@prospect.test'],
+      raw: RAW.replace('"Me" <me@cold.test>', 'me@cold.test'),
+    });
+    expect(calls[0]!.body.from).toEqual({ address: 'me@cold.test' });
+  });
+
   it('reports AI Inbx problem codes and fully suppressed sends as MailSendError', async () => {
     const failing = fakeFetch(() => json({ code: 'allowance_reached', detail: 'Out of emails' }, 402));
     const error = await aiInbxTransport('key', failing.fetcher)
