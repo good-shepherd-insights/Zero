@@ -23,7 +23,7 @@ import { APIError } from 'better-auth/api';
 import { getZeroDB } from './server-utils';
 import { type EProviders } from '../types';
 import type { HonoContext } from '../ctx';
-import { createDriver } from './driver';
+import { mailProvider } from './mail-providers';
 import { createDb } from '../db';
 import { Effect } from 'effect';
 import { env } from '../env';
@@ -110,13 +110,13 @@ const connectionHandlerHook = async (account: Account) => {
     throw new APIError('EXPECTATION_FAILED', { message: 'Missing Access/Refresh Tokens' });
   }
 
-  const driver = createDriver(account.providerId, {
-    auth: {
-      accessToken: account.accessToken,
-      refreshToken: account.refreshToken,
-      userId: account.userId,
-      email: '',
-    },
+  const oauthDriver = mailProvider(account.providerId).oauthDriver;
+  if (!oauthDriver) throw new APIError('BAD_REQUEST', { message: 'Not an OAuth mail provider' });
+  const driver = oauthDriver({
+    accessToken: account.accessToken,
+    refreshToken: account.refreshToken,
+    userId: account.userId,
+    email: '',
   });
 
   const userInfo = await driver.getUserInfo().catch(() => {
@@ -239,16 +239,14 @@ export const createAuth = () => {
             await Promise.allSettled(
               connections.map(async (connection) => {
                 if (!connection.accessToken || !connection.refreshToken) return false;
-                // IMAP credentials are deleted with the connection row; nothing to revoke.
-                if (connection.providerId === 'imap' || connection.providerId === 'cloudflare')
-                  return true;
-                const driver = createDriver(connection.providerId, {
-                  auth: {
-                    accessToken: connection.accessToken,
-                    refreshToken: connection.refreshToken,
-                    userId: user.id,
-                    email: connection.email,
-                  },
+                // Non-OAuth credentials are deleted with the connection row; nothing to revoke.
+                const oauthDriver = mailProvider(connection.providerId).oauthDriver;
+                if (!oauthDriver) return true;
+                const driver = oauthDriver({
+                  accessToken: connection.accessToken,
+                  refreshToken: connection.refreshToken,
+                  userId: user.id,
+                  email: connection.email,
                 });
                 const token = connection.refreshToken;
                 return await driver.revokeToken(token || '');

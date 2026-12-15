@@ -15,6 +15,7 @@ import { getPrompt, getEmbeddingVector } from '../pipelines.effect';
 import { messageToXML, threadToXML } from './workflow-utils';
 import type { WorkflowContext } from './workflow-engine';
 import { getZeroAgent } from '../lib/server-utils';
+import { mailProvider } from '../lib/mail-providers';
 import { getPromptName } from '../pipelines';
 import { Effect } from 'effect';
 import { env } from '../env';
@@ -534,12 +535,12 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
   },
 
   /**
-   * IMAP has no native inbox categories; the sync assigns one from headers. With a thread
+   * Providers without native inbox categories get one from headers at sync. With a thread
    * summary available, ask the model for the Personal / Promotions / Updates category and
    * store it as the thread's override (never over a category the user chose).
    */
   classifyCategory: async (context) => {
-    if (!['imap', 'cloudflare'].includes(context.foundConnection.providerId))
+    if (mailProvider(context.foundConnection.providerId).capabilities.categories !== 'assigned')
       return { skipped: 'provider' };
     const summary = getWorkflowResult(context, 'generate-thread-summary')?.summary;
     if (!summary) return { skipped: 'no_summary' };

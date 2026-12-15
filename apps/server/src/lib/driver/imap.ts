@@ -39,7 +39,13 @@ import {
 } from '../imap/folders';
 import { ImapIndexStore, headersFromBlock, stableId, type StoredMessage } from '../imap/imap-store';
 import { OAuthRefreshError, refreshAccessToken, type OAuthClientCredentials } from '../imap/oauth';
-import type { IGetThreadResponse, MailManager, ManagerConfig, ParsedDraft } from './types';
+import type {
+  IGetThreadResponse,
+  ImapManagerSettings,
+  MailManager,
+  ManagerConfig,
+  ParsedDraft,
+} from './types';
 import { SmtpAuthError, SmtpClient, stripBccHeader, type SmtpAuth } from '../smtp/client';
 import { MailConnectionError, type SocketFactory } from '../mail-transport/socket';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
@@ -153,21 +159,21 @@ export class ImapMailManager implements MailManager {
   private syncRuns = 0;
 
   constructor(
-    public config: ManagerConfig,
+    public config: ManagerConfig<ImapManagerSettings>,
     deps?: ImapDriverDeps,
   ) {
-    if (!config.imap) throw new Error('IMAP settings are required');
+    if (!config.settings) throw new Error('IMAP settings are required');
     if (!config.storage) throw new Error('IMAP driver requires mailbox storage');
     this.store = new ImapIndexStore(config.storage);
     this.store.initialize();
     this.engine = new ImapSyncEngine(this.store, defaultSyncOptions);
     this.depsPromise = deps ? Promise.resolve(deps) : defaultDeps();
-    if (config.imap.accessToken)
-      this.oauth = { accessToken: config.imap.accessToken, expiresAt: Date.now() + 5 * 60_000 };
+    if (config.settings.accessToken)
+      this.oauth = { accessToken: config.settings.accessToken, expiresAt: Date.now() + 5 * 60_000 };
   }
 
   private get settings() {
-    return this.config.imap!;
+    return this.config.settings!;
   }
 
   private get email() {

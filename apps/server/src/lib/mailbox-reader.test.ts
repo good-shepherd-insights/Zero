@@ -16,7 +16,6 @@ vi.mock('../env', () => ({
     ZERO_DB: { idFromName: (name: string) => name, get: () => mocks.dbStub },
   },
 }));
-vi.mock('./driver', () => ({ createDriver: vi.fn() }));
 vi.mock('dormroom', () => ({ createClient: vi.fn() }));
 vi.mock('hono/context-storage', () => ({ getContext: () => mocks.context }));
 

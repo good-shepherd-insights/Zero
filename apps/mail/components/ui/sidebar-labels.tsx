@@ -28,8 +28,8 @@ const SidebarLabels = ({ data }: Props) => {
         <Tree className="rounded-md bg-transparent">
           {(() => {
             if (!data) return null;
-            const isMicrosoftAccount = activeAccount?.providerId === 'microsoft';
-            if (isMicrosoftAccount) {
+            // Providers whose folders are routes list them as they are, without grouping.
+            if (activeAccount?.capabilities?.labels.open === 'route') {
               return data?.map((label) => (
                 <RecursiveFolder
                   key={label.id}

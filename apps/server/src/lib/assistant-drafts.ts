@@ -12,6 +12,7 @@ import type { ParsedDraft } from './driver/types';
 import { parseAddressList } from './email-utils';
 import { stripHtml } from 'string-strip-html';
 import { getZeroAgent } from './server-utils';
+import { mailProvider } from './mail-providers';
 import { env } from '../env';
 import { tool } from 'ai';
 import { z } from 'zod';
@@ -412,7 +413,11 @@ export async function prepareDraftAction(
   if (name === 'createReplyDraft') {
     const args = replySchema.parse(input);
     const sourceMailbox = context.sourceMailbox ?? mailbox;
-    if (sourceMailbox.id !== mailbox.id && mailbox.providerId === 'microsoft')
+    if (
+      sourceMailbox.id !== mailbox.id &&
+      mailbox.providerId &&
+      !mailProvider(mailbox.providerId).capabilities.crossMailboxReplies
+    )
       throw new AssistantToolError(
         'Outlook cannot preserve reply threading from a different mailbox through this API. Use the source mailbox or reply in the mailbox UI.',
         'cross_mailbox_reply_unsupported',

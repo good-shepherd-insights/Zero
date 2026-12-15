@@ -186,14 +186,9 @@ export const verifyAiInbxSignature = async (
 };
 
 export class AiInbxMailManager extends CloudflareMailManager {
-  constructor(config: ManagerConfig, deps?: Partial<CloudflareDriverDeps>) {
-    const settings = config.aiinbx;
-    if (!settings) throw new Error('AI Inbx mailbox settings are required');
-    // The hosted-mailbox engine reads its record from `config.cloudflare`.
-    super(
-      { ...config, cloudflare: settings },
-      { transport: aiInbxTransport(settings.apiKey), ...deps },
-    );
+  constructor(config: ManagerConfig<AiInbxMailboxSettings>, deps?: Partial<CloudflareDriverDeps>) {
+    if (!config.settings) throw new Error('AI Inbx mailbox settings are required');
+    super(config, { transport: aiInbxTransport(config.settings.apiKey), ...deps });
   }
 
   getScope() {

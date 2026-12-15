@@ -195,7 +195,7 @@ describe('AiInbxMailManager', () => {
       {
         auth: { userId: 'u', accessToken: '', refreshToken: '', email: 'me@cold.test' },
         storage: storage(),
-        aiinbx: {
+        settings: {
           connectionId: 'c1',
           address: 'me@cold.test',
           displayName: 'Me',

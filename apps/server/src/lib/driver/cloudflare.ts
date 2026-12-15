@@ -131,10 +131,10 @@ export class CloudflareMailManager implements MailManager {
   private depsPromise: Promise<CloudflareDriverDeps>;
 
   constructor(
-    public config: ManagerConfig,
+    public config: ManagerConfig<CloudflareMailboxSettings>,
     deps?: Partial<CloudflareDriverDeps>,
   ) {
-    if (!config.cloudflare) throw new Error('Hosted mailbox settings are required');
+    if (!config.settings) throw new Error('Hosted mailbox settings are required');
     if (!config.storage) throw new Error('Hosted mailbox driver requires mailbox storage');
     this.store = new ImapIndexStore(config.storage);
     this.store.initialize();
@@ -160,7 +160,7 @@ export class CloudflareMailManager implements MailManager {
   }
 
   private get settings() {
-    return this.config.cloudflare!;
+    return this.config.settings!;
   }
 
   private get email() {

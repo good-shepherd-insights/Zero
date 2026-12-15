@@ -5,6 +5,7 @@ import { isConnectionActive } from '../../lib/connection-status';
 import { cloudflareMailRouter } from './cloudflare-mail';
 import { Ratelimit } from '@upstash/ratelimit';
 import { imapConnectionsRouter } from './imap';
+import { findMailProvider } from '../../lib/mail-providers';
 
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -35,6 +36,7 @@ export const connectionsRouter = router({
             picture: connection.picture,
             createdAt: connection.createdAt,
             providerId: connection.providerId,
+            capabilities: findMailProvider(connection.providerId)?.capabilities ?? null,
           };
         }),
         disconnectedIds,
@@ -74,6 +76,7 @@ export const connectionsRouter = router({
       picture: connection.picture,
       createdAt: connection.createdAt,
       providerId: connection.providerId,
+      capabilities: findMailProvider(connection.providerId)?.capabilities ?? null,
     };
   }),
 });

@@ -1,0 +1,19 @@
+import { getGmailQuotaGovernor } from '../gmail-quota-client';
+import { tokenAuth, type MailProvider } from './types';
+import { GoogleMailManager } from '../driver/google';
+
+export const google: MailProvider = {
+  id: 'google',
+  capabilities: {
+    searchSyntax: 'gmail',
+    categories: 'native',
+    scheduledRecovery: true,
+    pushSubscription: true,
+    crossMailboxReplies: true,
+    labels: { noun: 'labels', create: true, open: 'filter' },
+    reconnect: 'oauth',
+  },
+  open: async (conn) => new GoogleMailManager({ auth: tokenAuth(conn) }),
+  oauthDriver: (auth) => new GoogleMailManager({ auth }),
+  quota: (conn) => getGmailQuotaGovernor().status(conn.email.trim().toLowerCase()),
+};

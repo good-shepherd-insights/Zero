@@ -373,13 +373,13 @@ export const ImapSearchAssistantSystemPrompt = () =>
 </SystemPrompt>
     `;
 
-/** The search-query builder prompt matching the mailbox provider's search syntax. */
-export const searchAssistantSystemPrompt = (providerId: string) =>
-  providerId === 'microsoft'
-    ? OutlookSearchAssistantSystemPrompt()
-    : providerId === 'imap' || providerId === 'cloudflare'
-      ? ImapSearchAssistantSystemPrompt()
-      : GmailSearchAssistantSystemPrompt();
+/** The search-query builder prompt for a provider's search syntax. */
+export const searchAssistantSystemPrompt = (syntax: 'gmail' | 'outlook' | 'imap') =>
+  ({
+    gmail: GmailSearchAssistantSystemPrompt,
+    outlook: OutlookSearchAssistantSystemPrompt,
+    imap: ImapSearchAssistantSystemPrompt,
+  })[syntax]();
 
 export const AiChatPrompt = () =>
   dedent`

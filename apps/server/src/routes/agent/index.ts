@@ -15,11 +15,6 @@
  */
 
 import {
-  cloudflareSettingsFor,
-  findMailboxesByAddress,
-  recordDeliveryProblem,
-} from '../../lib/cloudflare-mail/mailboxes';
-import {
   parseStoredThreadSummary,
   repairStoredThreadSummary,
   resolveStoredThreadSummary,
@@ -65,12 +60,8 @@ import {
   bindAssistantConversation,
   ownedMailbox,
 } from '../../lib/assistant';
-import {
-  connectionToDriver,
-  getZeroAgent,
-  getZeroSocketAgent,
-  imapSettingsFromRow,
-} from '../../lib/server-utils';
+import { getZeroSocketAgent } from '../../lib/server-utils';
+import { mailProvider } from '../../lib/mail-providers';
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
@@ -1532,31 +1523,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
             throw Object.assign(new Error('Connection requires reauthorization'), { code: 401 });
           }
           this.providerId = _connection.providerId as EProviders;
-          if (_connection.providerId === 'imap') {
-            const settings = await db.query.connectionImap.findFirst({
-              where: eq(connectionImap.connectionId, _connection.id),
-            });
-            if (!settings) throw new Error('IMAP connection settings are missing');
-            this.driver = connectionToDriver(_connection, {
-              imap: imapSettingsFromRow(_connection, settings, (secret) =>
-                this.persistImapSecret(secret),
-              ),
-              storage: this.mailboxStorage,
-            });
-          } else if (_connection.providerId === 'cloudflare') {
-            const connectionId = _connection.id;
-            const settings = await cloudflareSettingsFor(db, _connection, {
-              onDeliveryProblem: (code) => this.recordCloudflareDeliveryProblem(connectionId, code),
-              deliverLocally: (recipients, raw) => this.deliverToHostedMailboxes(recipients, raw),
-            });
-            if (!settings) throw new Error('Cloudflare mailbox record is missing');
-            this.driver = connectionToDriver(_connection, {
-              cloudflare: settings,
-              storage: this.mailboxStorage,
-            });
-          } else {
-            this.driver = connectionToDriver(_connection);
-          }
+          this.driver = await mailProvider(_connection.providerId).open(_connection, {
+            db,
+            storage: this.mailboxStorage,
+          });
         }
       } finally {
         this.ctx.waitUntil(conn.end());
@@ -1581,7 +1551,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     };
   }
 
-  // ---- Cloudflare-hosted mailboxes (push) --------------------------------------------------
+  // ---- Push-delivered mailboxes ----------------------------------------------------------
 
   /** Inbound delivery from Email Routing: file the message, then import what changed. */
   async deliverMail(connectionId: string, raw: Uint8Array) {
@@ -1594,48 +1564,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     return result;
   }
 
-  /** Delivers to the recipients that are hosted mailboxes; returns the ones it reached. */
-  private async deliverToHostedMailboxes(recipients: string[], raw: Uint8Array) {
-    const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
-    try {
-      const byAddress = new Map(recipients.map((recipient) => [recipient.toLowerCase(), recipient]));
-      const mailboxes = await findMailboxesByAddress(db, [...byAddress.keys()]);
-      await Promise.all(
-        mailboxes.map(async ({ connectionId }) => (await getZeroAgent(connectionId)).deliverMail(raw)),
-      );
-      return mailboxes.map(({ address }) => byAddress.get(address)!);
-    } finally {
-      this.ctx.waitUntil(conn.end());
-    }
-  }
-
-  private async recordCloudflareDeliveryProblem(connectionId: string, code: string) {
-    const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
-    try {
-      await recordDeliveryProblem(db, connectionId, code);
-    } finally {
-      this.ctx.waitUntil(conn.end());
-    }
-  }
-
   // ---- IMAP (pull-based) sync ------------------------------------------------------------
-
-  private async persistImapSecret(secret: { ciphertext: string; iv: string; keyVersion: number }) {
-    const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
-    try {
-      await db
-        .update(connectionImap)
-        .set({
-          encryptedSecret: secret.ciphertext,
-          iv: secret.iv,
-          keyVersion: secret.keyVersion,
-          updatedAt: new Date(),
-        })
-        .where(eq(connectionImap.connectionId, this.name));
-    } finally {
-      this.ctx.waitUntil(conn.end());
-    }
-  }
 
   private async ensureImapSync() {
     if (
@@ -3097,7 +3026,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     const genQueryEffect = Effect.tryPromise(() =>
       generateText({
         model: miniModel(),
-        system: searchAssistantSystemPrompt(this.providerId),
+        system: searchAssistantSystemPrompt(mailProvider(this.providerId).capabilities.searchSyntax),
         prompt: params.query,
       }).then((response) => response.text),
     ).pipe(Effect.catchAll(() => Effect.succeed(query)));

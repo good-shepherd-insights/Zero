@@ -1,0 +1,62 @@
+/**
+ * The contract every mail provider implements. A provider is one module exporting a
+ * `MailProvider`, listed once in ./index.ts; nothing else in the app names it.
+ */
+import type { MailManager, ManagerConfig } from '../driver/types';
+import type { LabelStorage } from '../mail-label-store';
+import type { connection } from '../../db/schema';
+import type { ZeroEnv } from '../../env';
+import type { DB } from '../../db';
+
+export type Connection = typeof connection.$inferSelect;
+
+/** What the app does differently per provider. The client receives these too. */
+export interface ProviderCapabilities {
+  /** The query syntax the AI search assistant writes. */
+  searchSyntax: 'gmail' | 'outlook' | 'imap';
+  /** Inbox categories: the provider's own, assigned by Zero from headers and AI, or none. */
+  categories: 'native' | 'assigned' | 'none';
+  /** The daily job wakes the mailbox to repair its sync. */
+  scheduledRecovery: boolean;
+  /** The daily job renews its push subscription (see lib/factories). */
+  pushSubscription: boolean;
+  /** A reply drafted from another mailbox's message keeps its threading. */
+  crossMailboxReplies: boolean;
+  /** How the sidebar names, creates and opens labels. */
+  labels: { noun: 'labels' | 'folders'; create: boolean; open: 'filter' | 'route' };
+  /** How settings reconnects it: OAuth sign-in, the IMAP/SMTP server form, or not at all. */
+  reconnect: 'oauth' | 'server-settings' | 'none';
+}
+
+/** What a mailbox's Durable Object gives a provider when it opens the mailbox. */
+export interface MailboxHost {
+  db: DB;
+  /** The mailbox's own SQLite, for providers that keep a local index. */
+  storage: LabelStorage;
+}
+
+export interface MailProvider {
+  /** The `connection.providerId` value. */
+  id: string;
+  capabilities: ProviderCapabilities;
+  /** Opens the driver for one connection, loading whatever settings it needs. */
+  open(connection: Connection, host: MailboxHost): Promise<MailManager>;
+  /** OAuth providers only: the driver from tokens alone, for sign-in and token revocation. */
+  oauthDriver?(auth: ManagerConfig['auth']): MailManager;
+  /** API quota shown with sync status; `retryAt` is when a paused sync resumes. */
+  quota?(connection: Connection): Promise<{ retryAt: number }>;
+  inbound?: {
+    /** Email Routing delivery. Returns false when the recipient is not this provider's. */
+    email?(message: ForwardableEmailMessage, env: ZeroEnv): Promise<boolean>;
+    /** Served at POST /inbound/:providerId. Checks its own signature. */
+    webhook?(request: Request, env: ZeroEnv): Promise<Response>;
+  };
+}
+
+/** The driver config of a connection's OAuth tokens. */
+export const tokenAuth = (conn: Connection): ManagerConfig['auth'] => ({
+  userId: conn.userId,
+  accessToken: conn.accessToken!,
+  refreshToken: conn.refreshToken!,
+  email: conn.email,
+});

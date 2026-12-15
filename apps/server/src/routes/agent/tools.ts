@@ -1,5 +1,6 @@
 import { getShortThreadSummary, shortSummaryDepsFromEnv } from '../../lib/thread-short-summary';
 import { getCurrentDateContext, searchAssistantSystemPrompt } from '../../lib/prompts';
+import { mailProvider } from '../../lib/mail-providers';
 import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
 import { composeEmail } from '../../trpc/routes/ai/compose';
 import { userSettingsSchema } from '../../lib/schemas';
@@ -445,7 +446,7 @@ const buildGmailSearchQuery = (connectionId: string) =>
       const providerId = await connectionProviderId(connectionId).catch(() => 'google');
       const result = await generateText({
         model: miniModel(),
-        system: searchAssistantSystemPrompt(providerId),
+        system: searchAssistantSystemPrompt(mailProvider(providerId).capabilities.searchSyntax),
         prompt: params.query,
       });
       return {

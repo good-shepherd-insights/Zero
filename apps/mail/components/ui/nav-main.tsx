@@ -242,10 +242,9 @@ export function NavMain({ items }: NavMainProps) {
             <SidebarMenuItem className="mb-4" style={{ height: 'auto' }}>
               <div className="mx-2 mb-4 flex items-center justify-between">
                 <span className="text-muted-foreground text-[13px] dark:text-[#898989]">
-                  {activeAccount?.providerId === 'google' ? 'Labels' : 'Folders'}
+                  {activeAccount?.capabilities?.labels.noun === 'labels' ? 'Labels' : 'Folders'}
                 </span>
-                {/* IMAP folders can be created too (CREATE mailbox). */}
-                {activeAccount?.providerId === 'google' || activeAccount?.providerId === 'imap' ? (
+                {activeAccount?.capabilities?.labels.create ? (
                   <LabelDialog
                     trigger={
                       <Button
@@ -258,7 +257,7 @@ export function NavMain({ items }: NavMainProps) {
                     }
                     onSubmit={onSubmit}
                   />
-                ) : activeAccount?.providerId === 'microsoft' ? null : null}
+                ) : null}
               </div>
 
               {activeAccount ? <SidebarLabels data={userLabels ?? []} /> : null}

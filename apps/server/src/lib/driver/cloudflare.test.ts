@@ -42,7 +42,7 @@ const setup = (options: { limit?: number; transport?: MailTransport } = {}) => {
     {
       auth: { userId: 'u', accessToken: '', refreshToken: '', email: 'me@biz.test' },
       storage: storage(),
-      cloudflare: {
+      settings: {
         connectionId: 'c1',
         address: 'me@biz.test',
         displayName: 'Me',

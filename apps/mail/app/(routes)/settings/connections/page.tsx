@@ -120,9 +120,8 @@ export default function ConnectionsPage() {
         <SettingsGroup>
           {data.connections.map((connection) => {
             const Icon =
-              emailProviders.find((p) => p.providerId === connection.providerId)?.icon ??
-              (connection.providerId === 'imap' ? Mail : undefined);
-            const isImap = connection.providerId === 'imap';
+              emailProviders.find((p) => p.providerId === connection.providerId)?.icon ?? Mail;
+            const reconnect = connection.capabilities?.reconnect;
             const isDisconnected = data.disconnectedIds?.includes(connection.id);
             return (
               <div key={connection.id} className={rowClass}>
@@ -173,7 +172,7 @@ export default function ConnectionsPage() {
                   </Tooltip>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                  {isImap && (
+                  {reconnect === 'server-settings' && (
                     <ImapReconnectDialog
                       connectionId={connection.id}
                       onDone={() => void refetchConnections()}
@@ -190,7 +189,7 @@ export default function ConnectionsPage() {
                       </Button>
                     </ImapReconnectDialog>
                   )}
-                  {isDisconnected && !isImap && (
+                  {isDisconnected && reconnect === 'oauth' && (
                     <Button
                       variant="ghost"
                       className={cn(subtleButton, 'gap-1.5')}

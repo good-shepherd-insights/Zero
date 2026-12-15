@@ -1,0 +1,78 @@
+import { tokenAuth, type Connection, type MailProvider } from './types';
+import type { ImapManagerSettings } from '../driver/types';
+import { IMAP_TOKEN_MARKER } from '../connection-status';
+import { connectionImap } from '../../db/schema';
+import { ImapMailManager } from '../driver/imap';
+import { createDb } from '../../db';
+import { eq } from 'drizzle-orm';
+import { env } from '../../env';
+
+/** Builds the driver's IMAP settings from a `mail0_connection_imap` row. */
+const settingsFromRow = (
+  conn: Connection,
+  row: typeof connectionImap.$inferSelect,
+): ImapManagerSettings => ({
+  connectionId: conn.id,
+  displayName: conn.name,
+  imap: {
+    host: row.imapHost,
+    port: row.imapPort,
+    security: row.imapSecurity,
+    username: row.imapUsername,
+  },
+  smtp: {
+    host: row.smtpHost,
+    port: row.smtpPort,
+    security: row.smtpSecurity,
+    username: row.smtpUsername,
+  },
+  authMethod: row.authMethod,
+  oauthProvider: row.oauthProvider,
+  secret: { ciphertext: row.encryptedSecret, iv: row.iv, keyVersion: row.keyVersion },
+  accessToken:
+    row.authMethod === 'xoauth2' && conn.accessToken !== IMAP_TOKEN_MARKER
+      ? conn.accessToken
+      : null,
+  serverSavesSent: row.serverSavesSent,
+  // Persists a refresh token the OAuth provider rotated.
+  onSecretRotated: async (secret) => {
+    const { db, conn: pg } = createDb(env.HYPERDRIVE.connectionString);
+    try {
+      await db
+        .update(connectionImap)
+        .set({
+          encryptedSecret: secret.ciphertext,
+          iv: secret.iv,
+          keyVersion: secret.keyVersion,
+          updatedAt: new Date(),
+        })
+        .where(eq(connectionImap.connectionId, conn.id));
+    } finally {
+      await pg.end();
+    }
+  },
+});
+
+export const imap: MailProvider = {
+  id: 'imap',
+  capabilities: {
+    searchSyntax: 'imap',
+    categories: 'assigned',
+    scheduledRecovery: true,
+    pushSubscription: false,
+    crossMailboxReplies: true,
+    labels: { noun: 'folders', create: true, open: 'filter' },
+    reconnect: 'server-settings',
+  },
+  async open(conn, { db, storage }) {
+    const row = await db.query.connectionImap.findFirst({
+      where: eq(connectionImap.connectionId, conn.id),
+    });
+    if (!row) throw new Error('IMAP connection settings are missing');
+    return new ImapMailManager({
+      auth: tokenAuth(conn),
+      settings: settingsFromRow(conn, row),
+      storage,
+    });
+  },
+};

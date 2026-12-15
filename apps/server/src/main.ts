@@ -49,7 +49,7 @@ import { chatAttachmentsRouter } from './routes/chat-attachments';
 import { assistantApi, assistantHooks } from './routes/assistant';
 import { imapOAuthApi } from './routes/imap-oauth';
 import { handleSendingEvent, type SendingEvent } from './lib/cloudflare-mail/events';
-import { handleInboundEmail } from './lib/cloudflare-mail/inbound';
+import { findMailProvider, mailProviders } from './lib/mail-providers';
 import { autumnApi } from './routes/autumn';
 import { env, type ZeroEnv } from './env';
 import type { HonoContext } from './ctx';
@@ -869,6 +869,12 @@ const app = new Hono<HonoContext>()
       return c.json({ error: 'error tunneling to sentry' }, { status: 500 });
     }
   })
+  // Mail providers' inbound webhooks; each verifies its own signature.
+  .post('/inbound/:providerId', async (c) => {
+    const webhook = findMailProvider(c.req.param('providerId'))?.inbound?.webhook;
+    if (!webhook) return c.json({ error: 'Not found' }, { status: 404 });
+    return webhook(c.req.raw, c.env);
+  })
   .post('/a8n/notify/:providerId', async (c) => {
     if (!c.req.header('Authorization')) return c.json({ error: 'Unauthorized' }, { status: 401 });
     const providerId = c.req.param('providerId');
@@ -911,7 +917,9 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
     return app.fetch(request, this.env, this.ctx);
   }
   async email(message: ForwardableEmailMessage) {
-    await handleInboundEmail(message, this.env);
+    for (const provider of mailProviders)
+      if (await provider.inbound?.email?.(message, this.env)) return;
+    message.setReject('No such mailbox');
   }
   async queue(batch: MessageBatch<ISubscribeBatch | IThreadBatch | SendingEvent>) {
     switch (true) {
@@ -991,8 +999,7 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
     for (let index = 0; index < allAccounts.length; index += 4) {
       await Promise.all(
         allAccounts.slice(index, index + 4).map(async ({ id, providerId }) => {
-          // Gmail recovers history sync; IMAP repairs its polling alarm.
-          if (providerId !== EProviders.google && providerId !== EProviders.imap) return;
+          if (!findMailProvider(providerId)?.capabilities.scheduledRecovery) return;
           try {
             const agent = await getZeroAgent(id);
             await agent.recoverMailboxSync();
@@ -1055,9 +1062,8 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
     );
 
     await Promise.all(
-      // Only Gmail has a push subscription to renew.
       allAccounts
-        .filter(({ providerId }) => providerId === EProviders.google)
+        .filter(({ providerId }) => findMailProvider(providerId)?.capabilities.pushSubscription)
         .map(async ({ id, providerId }) => {
           const lastSubscribed = await this.env.gmail_sub_age.get(`${id}__${providerId}`);
 

@@ -169,10 +169,8 @@ export function MailLayout() {
                     <ZenCategories
                       showCategories={
                         mail.bulkSelected.length === 0 &&
-                        // IMAP and hosted mailboxes get categories from the server's header rules.
-                        (activeConnection?.providerId === 'google' ||
-                          activeConnection?.providerId === 'imap' ||
-                          activeConnection?.providerId === 'cloudflare') &&
+                        !!activeConnection?.capabilities &&
+                        activeConnection.capabilities.categories !== 'none' &&
                         folder === 'inbox'
                       }
                     />

@@ -6,7 +6,7 @@ import {
 import { updateWritingStyleMatrix } from '../../services/writing-style-service';
 import { activeDriverProcedure, router, privateProcedure } from '../trpc';
 import { pickForwardedAttachments } from '../../lib/forward-attachments';
-import { getGmailQuotaGovernor } from '../../lib/gmail-quota-client';
+import { mailProvider } from '../../lib/mail-providers';
 import { withThreadListSummaries } from '../../lib/thread-list-page';
 import { isConnectionActive } from '../../lib/connection-status';
 import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
@@ -38,10 +38,7 @@ export const mailRouter = router({
   syncStatus: activeDriverProcedure.query(async ({ ctx }) => {
     const agent = await getZeroAgent(ctx.activeConnection.id);
     const progress = await agent.syncProgress();
-    const quota =
-      ctx.activeConnection.providerId === 'google'
-        ? await getGmailQuotaGovernor().status(ctx.activeConnection.email.trim().toLowerCase())
-        : null;
+    const quota = (await mailProvider(ctx.activeConnection.providerId).quota?.(ctx.activeConnection)) ?? null;
     return { ...progress, quota };
   }),
   labelSyncStatus: activeDriverProcedure.query(async ({ ctx }) => {
