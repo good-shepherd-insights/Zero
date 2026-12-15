@@ -12,7 +12,6 @@ import { ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { useCommandPalette } from '../context/command-palette-context';
 import { useCallback, useEffect, useRef } from 'react';
 
-import { MailDisplaySkeleton } from '@/components/mail/mail-skeleton';
 import { ThreadDisplay } from '@/components/mail/thread-display';
 import { useActiveConnection } from '@/hooks/use-connections';
 
@@ -282,9 +281,8 @@ export function MailLayout() {
                   <ThreadDisplay />
                 </div>
               ) : (
-                // No thread open: the pane keeps a still outline of one instead of going blank.
-                <div className="h-full opacity-50 [&_*]:animate-none" aria-hidden>
-                  <MailDisplaySkeleton />
+                <div className="text-muted-foreground flex h-full items-center justify-center text-sm">
+                  {m['common.mail.noThreadSelected']()}
                 </div>
               )}
             </ResizablePanel>
