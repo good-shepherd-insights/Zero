@@ -45,12 +45,15 @@ export interface BlobStore {
 
 /** Sends one built RFC 5322 message. Pluggable so paid tenants can use their own account. */
 export interface MailTransport {
-  /** Returns the Message-IDs the provider gave the delivered message (it may replace ours). */
+  /**
+   * Returns the Message-IDs the provider gave the delivered message (it may replace ours), and
+   * how many recipients it `refused` without sending (e.g. suppressed), if any.
+   */
   send(input: {
     from: string;
     recipients: string[];
     raw: string;
-  }): Promise<{ messageIds: string[] }>;
+  }): Promise<{ messageIds: string[]; refused?: number }>;
 }
 
 /** Error from a transport carrying a provider code, e.g. `E_RECIPIENT_SUPPRESSED`. */
@@ -544,7 +547,8 @@ export class CloudflareMailManager implements MailManager {
     await this.reserveSends(recipients.length, countedAt);
     // Email Routing drops mail sent to its own addresses: self and hosted mailboxes get it here.
     const self = addressOf(this.email).toLowerCase();
-    const toSelf = recipients.some((recipient) => recipient.toLowerCase() === self);
+    const selfCopies = recipients.filter((recipient) => recipient.toLowerCase() === self).length;
+    const toSelf = selfCopies > 0;
     const notSelf = recipients.filter((recipient) => recipient.toLowerCase() !== self);
     // Before the outside send, so a failure here sends nothing anywhere.
     const local = new Set(
@@ -555,9 +559,10 @@ export class CloudflareMailManager implements MailManager {
     );
     const others = notSelf.filter((recipient) => !local.has(recipient));
     let delivered: string[] = [];
+    let refused = 0;
     try {
       if (others.length)
-        ({ messageIds: delivered } = await deps.transport.send({
+        ({ messageIds: delivered, refused = 0 } = await deps.transport.send({
           from: addressOf(this.email),
           recipients: others,
           raw: crlf(raw),
@@ -565,7 +570,7 @@ export class CloudflareMailManager implements MailManager {
     } catch (error) {
       // The self copy is filed only after the send, so it never was either.
       await this.settings.sendPool
-        .release(unsentOf(error, others.length) + (toSelf ? 1 : 0), countedAt)
+        .release(unsentOf(error, others.length) + selfCopies, countedAt)
         .catch((reason) => console.warn('[Cloudflare Driver] refund failed', String(reason)));
       if (error instanceof MailSendError && SENDER_PROBLEM_CODES.has(error.code))
         await this.settings
@@ -575,6 +580,11 @@ export class CloudflareMailManager implements MailManager {
           );
       throw error;
     }
+    // Refused recipients (e.g. suppressed) were never sent to.
+    if (refused)
+      await this.settings.sendPool
+        .release(refused, countedAt)
+        .catch((reason) => console.warn('[Cloudflare Driver] refund failed', String(reason)));
     // Recipients see the provider's Message-ID; file our copy under it so replies thread.
     const ids = delivered.map((id) => `<${id.replace(/^<|>$/g, '')}>`);
     const split = raw.search(/\r?\n\r?\n/);

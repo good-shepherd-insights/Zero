@@ -17,6 +17,7 @@ import {
 } from './cloudflare';
 import { parseRawMessage, toBase64 } from '../imap/message';
 import type { ManagerConfig } from './types';
+import { scrub } from '../log-error';
 import { createMimeMessage } from 'mimetext';
 import type { Address } from 'postal-mime';
 
@@ -71,12 +72,18 @@ const request = async <T>(
     issues?: unknown;
   };
   throw new MailSendError(
-    `AI Inbx ${init.method ?? 'GET'} ${path} failed (${response.status}): ${problem.detail ?? response.statusText}${problem.issues ? ` ${JSON.stringify(problem.issues)}` : ''}`,
+    // Logged: problem details can name recipients.
+    scrub(
+      `AI Inbx ${init.method ?? 'GET'} ${path} failed (${response.status}): ${problem.detail ?? response.statusText}${problem.issues ? ` ${JSON.stringify(problem.issues)}` : ''}`,
+    ),
     problem.code ?? `E_HTTP_${response.status}`,
-    // A 4xx is refused outright: nothing was sent. Past that, it can't say.
-    response.status < 500 ? 0 : undefined,
+    // Refused outright, so nothing was sent; other failures (a timeout, a conflict) may have.
+    REFUSED_STATUSES.has(response.status) ? 0 : undefined,
   );
 };
+
+/** Statuses AI Inbx answers before sending anything. */
+const REFUSED_STATUSES = new Set([400, 401, 402, 403, 413, 422, 429]);
 
 const addresses = (list: Address[] | undefined) =>
   (list ?? []).flatMap((entry) => entry.group ?? [entry]).map((entry) => entry.address!).filter(Boolean);
@@ -124,7 +131,8 @@ export const aiInbxTransport = (apiKey: string, fetcher: Fetch = fetch): MailTra
     );
     if (response.suppressed.length >= recipients.length)
       throw new MailSendError('Every recipient is suppressed', 'E_RECIPIENT_SUPPRESSED', 0);
-    return { messageIds: [response.message_id] };
+    const refused = response.suppressed.length;
+    return { messageIds: [response.message_id], ...(refused && { refused }) };
   },
 });
 

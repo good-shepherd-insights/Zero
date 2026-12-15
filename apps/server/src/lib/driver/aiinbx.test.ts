@@ -115,6 +115,13 @@ describe('aiInbxTransport', () => {
       .catch((e) => e);
     expect(error).toBeInstanceOf(MailSendError);
     expect(error).toMatchObject({ code: 'allowance_reached', delivered: 0 });
+    // A timeout may have sent it, so it isn't marked as refused.
+    const timedOut = fakeFetch(() => json({ code: 'timeout', issues: [{ to: 'lead@prospect.test' }] }, 408));
+    const late = await aiInbxTransport('key', timedOut.fetcher)
+      .send({ from: 'me@cold.test', recipients: ['lead@prospect.test'], raw: RAW })
+      .catch((e) => e);
+    expect(late.delivered).toBeUndefined();
+    expect(late.message).not.toContain('lead@prospect.test');
 
     const suppressed = fakeFetch(() =>
       json({ message_id: 'x@cold.test', suppressed: ['lead@prospect.test'] }),
@@ -126,6 +133,17 @@ describe('aiInbxTransport', () => {
         raw: RAW,
       }),
     ).rejects.toMatchObject({ code: 'E_RECIPIENT_SUPPRESSED', delivered: 0 });
+
+    const someSuppressed = fakeFetch(() =>
+      json({ message_id: 'y@cold.test', suppressed: ['lead@prospect.test'] }),
+    );
+    await expect(
+      aiInbxTransport('key', someSuppressed.fetcher).send({
+        from: 'me@cold.test',
+        recipients: ['lead@prospect.test', 'other@prospect.test'],
+        raw: RAW,
+      }),
+    ).resolves.toMatchObject({ refused: 1 });
   });
 });
 

@@ -219,6 +219,13 @@ describe('CloudflareMailManager', () => {
     await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 1 });
   });
 
+  it('gives back recipients the transport refused without sending', async () => {
+    const transport = { send: vi.fn(async () => ({ messageIds: ['m1'], refused: 1 })) };
+    const { driver } = setup({ transport });
+    await driver.create(outgoing({ to: [{ email: 'a@else.test' }, { email: 'b@else.test' }] }));
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 1 });
+  });
+
   it('keeps the count when the transport cannot say what it sent', async () => {
     const transport = { send: vi.fn(async () => Promise.reject(new Error('timeout'))) };
     const { driver } = setup({ transport });
