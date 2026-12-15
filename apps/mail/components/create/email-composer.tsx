@@ -249,12 +249,8 @@ export function EmailComposer({
       subject: initialSubject,
       message: initialMessage,
       attachments: initialAttachments,
-      fromEmail:
-        initialFromEmail ||
-        settings?.settings?.defaultEmailAlias ||
-        aliases?.find((alias) => alias.primary)?.email ||
-        aliases?.[0]?.email ||
-        '',
+      // Filled by the effect below, which knows which addresses belong to this mailbox.
+      fromEmail: initialFromEmail || '',
     },
   });
   const { watch, setValue, getValues } = form;
@@ -410,12 +406,13 @@ export function EmailComposer({
   // (replies pick the alias the original was addressed to) or the user already picked one.
   useEffect(() => {
     if (initialFromEmail) return;
-    // The saved default is '' until set, and may belong to another mailbox: take the first that is offered.
+    // Like Gmail, the default is per mailbox: the saved one counts only if it is this mailbox's
+    // own alias ('' until set). Other mailboxes in From are a choice, never the default.
     const preferred = [
       settings?.settings?.defaultEmailAlias,
       aliases?.find((a) => a.primary)?.email,
       aliases?.[0]?.email,
-    ].find((email) => email && fromOptions.some((o) => o.email === email));
+    ].find((email) => email && aliases?.some((a) => a.email === email));
 
     const current = form.getValues('fromEmail');
     const currentIsAlias = !!current && fromOptions.some((a) => a.email === current);

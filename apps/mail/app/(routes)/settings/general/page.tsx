@@ -182,14 +182,14 @@ export default function GeneralPage() {
     }
   }, [form, data?.settings]);
 
+  // The list is this mailbox's addresses; a saved default from another mailbox (or none)
+  // shows this mailbox's primary. Runs after the reset above, which would otherwise undo it.
   useEffect(() => {
-    if (aliases && !data?.settings?.defaultEmailAlias) {
-      const primaryAlias = aliases.find((alias) => alias.primary);
-      if (primaryAlias) {
-        form.setValue('defaultEmailAlias', primaryAlias.email);
-      }
-    }
-  }, [aliases, data?.settings?.defaultEmailAlias, form]);
+    const saved = data?.settings?.defaultEmailAlias;
+    if (!aliases?.length || aliases.some((alias) => alias.email === saved)) return;
+    const primaryAlias = aliases.find((alias) => alias.primary) ?? aliases[0];
+    form.setValue('defaultEmailAlias', primaryAlias.email);
+  }, [aliases, data?.settings, form]);
 
   async function onSubmit(values: z.infer<typeof userSettingsSchema>) {
     setIsSaving(true);
@@ -291,7 +291,7 @@ export default function GeneralPage() {
                     </div>
                     <Select onValueChange={field.onChange} value={field.value || ''}>
                       <FormControl>
-                        <SelectTrigger className={selectTrigger}>
+                        <SelectTrigger className={cn(selectTrigger, 'md:w-[300px]')}>
                           <div className="flex min-w-0 items-center gap-2 truncate">
                             <Mail className="text-iconLight dark:text-iconDark shrink-0" />
                             <SelectValue
@@ -300,12 +300,10 @@ export default function GeneralPage() {
                           </div>
                         </SelectTrigger>
                       </FormControl>
-                      <SelectContent>
+                      <SelectContent align="end">
                         {aliases.map((alias) => (
                           <SelectItem key={alias.email} value={alias.email} className="text-[13px]">
-                            <span className="truncate">
-                              {alias.name ? `${alias.name} <${alias.email}>` : alias.email}
-                            </span>
+                            <span className="truncate">{alias.email}</span>
                             {alias.primary && (
                               <span className="text-muted-foreground ml-1 text-xs">(Primary)</span>
                             )}
