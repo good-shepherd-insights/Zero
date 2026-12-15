@@ -1,7 +1,7 @@
 /**
- * Businesses. A business is a Better Auth organization whose slug is its domain; the domain's
- * owner is its owner, admins invite people, and each person who accepts gets their own mailbox
- * on the domain from the mail provider that hosts it. Members, roles and invitations are the
+ * Businesses. A business is a Better Auth organization that owns one or more domains; whoever
+ * brought its first domain is its owner, admins add domains and invite people, and each person
+ * who accepts gets their own mailbox on one of its domains from the mail provider hosting it. Members, roles and invitations are the
  * organization plugin's; this module only adds what the plugin can't know (domains, mailboxes).
  */
 import { createAuthMiddleware, organization } from 'better-auth/plugins';
@@ -11,6 +11,7 @@ import {
   handover,
   member,
   organization as organizationTable,
+  organizationDomain,
   session,
   user,
 } from '../../db/schema';
@@ -18,7 +19,7 @@ import type { MailProvider } from '../mail-providers/types';
 import { APIError } from 'better-auth/api';
 import type { Auth } from '../auth';
 import type { DB } from '../../db';
-import { and, eq, inArray, isNull, lt, ne, notExists, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, ne, notExists, sql, type SQL } from 'drizzle-orm';
 
 /** How long an invite link works. */
 const INVITE_DAYS = 7;
@@ -30,7 +31,7 @@ export const teamsPlugin = () =>
 
 /**
  * Organizations come only from domains, and joining or leaving one is tied to a mailbox, so
- * browsers may not call the plugin's endpoints at all: the team router and createBusiness call
+ * browsers may not call the plugin's endpoints at all: the team router and attachDomain call
  * it from the server, after their own checks. Those calls carry no request and pass.
  */
 export const teamsGuard = createAuthMiddleware(async (ctx) => {
@@ -159,50 +160,70 @@ export const takeOverMailbox = (
     return true;
   });
 
-/** The business on `domain`, or undefined. */
-export const findBusiness = (db: DB, domain: string) =>
-  db.query.organization.findFirst({ where: eq(organizationTable.slug, domain.toLowerCase()) });
-
-/** The provider that opens mailboxes on a business's domain. */
-export const businessMailProvider = (business: { metadata: string | null }): string | undefined => {
-  try {
-    return (JSON.parse(business.metadata || '{}') as { mailProvider?: string }).mailProvider;
-  } catch {
-    return undefined;
-  }
+/** The business that owns `domain` and the provider hosting it, or undefined. */
+export const findBusiness = async (db: Pick<DB, 'select'>, domain: string) => {
+  const [found] = await db
+    .select({ business: organizationTable, mailProvider: organizationDomain.mailProvider })
+    .from(organizationDomain)
+    .innerJoin(organizationTable, eq(organizationTable.id, organizationDomain.organizationId))
+    .where(eq(organizationDomain.domain, domain.toLowerCase()));
+  return found;
 };
 
+/** The domains `organizationId` owns. */
+export const businessDomains = async (db: Pick<DB, 'select'>, organizationId: string) =>
+  (
+    await db
+      .select({ domain: organizationDomain.domain })
+      .from(organizationDomain)
+      .where(eq(organizationDomain.organizationId, organizationId))
+  ).map((d) => d.domain);
+
 /**
- * Makes `domain` a business owned by `ownerId`, once: called by a mail provider when it starts
- * hosting the domain. `mailProvider` is that provider's id.
+ * Gives `domain` to the business `userId` runs (owns, else administers; the oldest), or to a
+ * new one they own if they run none, once: called by a mail provider when it starts hosting the
+ * domain. `mailProvider` is that provider's id.
  */
-export const createBusiness = async (
+export const attachDomain = async (
   auth: Auth,
   db: DB,
-  input: { domain: string; ownerId: string; mailProvider: string },
+  input: { domain: string; userId: string; mailProvider: string },
 ) => {
-  if (!(await findBusiness(db, input.domain)))
-    await auth.api
-      .createOrganization({
-        body: {
-          name: input.domain,
-          slug: input.domain.toLowerCase(),
-          userId: input.ownerId,
-          metadata: { mailProvider: input.mailProvider },
-        },
-      })
-      // A retried webhook racing the first one: the slug is unique, so the other one made it.
-      .catch(async (error: unknown) => {
-        if (!(await findBusiness(db, input.domain))) throw error;
-      });
+  const domain = input.domain.toLowerCase();
+  if (await findBusiness(db, domain)) return;
+  const [runs] = await db
+    .select({ id: member.organizationId })
+    .from(member)
+    .where(and(eq(member.userId, input.userId), inArray(member.role, ['owner', 'admin'])))
+    .orderBy(sql`${member.role} = 'owner' desc`, member.createdAt)
+    .limit(1);
+  // shortcut: two first domains of one user going live at once can make two businesses; merge by
+  // hand, or lock on the user here if it is ever seen.
+  const organizationId = runs?.id ?? (await createBusiness(auth, db, domain, input.userId));
+  // A retried webhook racing the first one: the domain is the key, so the other one attached it.
+  await db
+    .insert(organizationDomain)
+    .values({ domain, organizationId, mailProvider: input.mailProvider })
+    .onConflictDoNothing();
+};
+
+/** A new business owned by `ownerId`, named and keyed by its first domain. */
+const createBusiness = async (auth: Auth, db: DB, domain: string, ownerId: string) => {
+  const bySlug = () =>
+    db.query.organization.findFirst({ where: eq(organizationTable.slug, domain) });
+  await auth.api
+    .createOrganization({ body: { name: domain, slug: domain, userId: ownerId } })
+    // A retried webhook racing the first one: the slug is unique, so the other one made it.
+    .catch(async (error: unknown) => {
+      if (!(await bySlug())) throw error;
+    });
   // The plugin adds the owner after the organization, outside a transaction: finish that.
-  const business = await findBusiness(db, input.domain);
-  if (!business) throw new Error(`No business on ${input.domain}`);
+  const business = await bySlug();
+  if (!business) throw new Error(`No business on ${domain}`);
   const owner = await db.query.member.findFirst({
     where: and(eq(member.organizationId, business.id), eq(member.role, 'owner')),
   });
   if (!owner)
-    await auth.api.addMember({
-      body: { organizationId: business.id, userId: input.ownerId, role: 'owner' },
-    });
+    await auth.api.addMember({ body: { organizationId: business.id, userId: ownerId, role: 'owner' } });
+  return business.id;
 };

@@ -1,7 +1,10 @@
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  attachDomain,
+  businessDomains,
   deleteAccountWithoutMail,
+  findBusiness,
   holdMailboxes,
   inviteOpen,
   releaseStray,
@@ -12,6 +15,8 @@ import {
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import type { DB } from '../../db';
+import * as schema from '../../db/schema';
+import type { Auth } from '../auth';
 import { betterAuth } from 'better-auth';
 
 const makeAuth = () =>
@@ -184,6 +189,44 @@ describe('teams', () => {
     expect((await pg.query("SELECT default_connection_id FROM mail0_user WHERE id = 'next'")).rows).toEqual([
       { default_connection_id: 'box' },
     ]);
+    await pg.close();
+  });
+
+  it('gives every domain a user brings to the one business they run', async () => {
+    const pg = new PGlite();
+    await pg.exec(`CREATE TABLE mail0_organization (id text PRIMARY KEY, name text NOT NULL, slug text NOT NULL UNIQUE, logo text, metadata text, created_at timestamp NOT NULL DEFAULT now());
+      CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL REFERENCES mail0_organization(id), user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL);
+      CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL REFERENCES mail0_organization(id) ON DELETE CASCADE, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());`);
+    const db = drizzle(pg, { schema }) as unknown as DB;
+    let n = 0;
+    const join = (organizationId: string, userId: string, role: string) =>
+      pg.query('INSERT INTO mail0_member VALUES ($1, $2, $3, $4, $5)', [`m${++n}`, organizationId, userId, role, new Date(Date.UTC(2026, 0, n)).toISOString()]);
+    // The plugin as the server calls it: makes the organization, then adds its owner.
+    const auth = {
+      api: {
+        createOrganization: async ({ body }: { body: { slug: string; userId: string } }) => {
+          await pg.query('INSERT INTO mail0_organization (id, name, slug) VALUES ($1, $2, $2)', [`org:${body.slug}`, body.slug]);
+          await join(`org:${body.slug}`, body.userId, 'owner');
+        },
+        addMember: vi.fn(),
+      },
+    } as unknown as Auth;
+    const attach = (domain: string, userId: string) =>
+      attachDomain(auth, db, { domain, userId, mailProvider: 'cloudflare' });
+
+    await attach('Acme.test', 'ann');
+    await attach('acme-two.test', 'ann');
+    expect(await businessDomains(db, 'org:acme.test')).toEqual(['acme.test', 'acme-two.test']);
+    // An admin's new domain joins the business they administer; a retry changes nothing.
+    await join('org:acme.test', 'bo', 'admin');
+    await attach('acme-three.test', 'bo');
+    await attach('acme-three.test', 'bo');
+    expect((await findBusiness(db, 'ACME-THREE.test'))?.business.id).toBe('org:acme.test');
+    // A member runs nothing, so their domain is a new business of their own.
+    await join('org:acme.test', 'cy', 'member');
+    await attach('cy.test', 'cy');
+    expect((await findBusiness(db, 'cy.test'))?.business.id).toBe('org:cy.test');
+    expect(await findBusiness(db, 'nobody.test')).toBeUndefined();
     await pg.close();
   });
 });

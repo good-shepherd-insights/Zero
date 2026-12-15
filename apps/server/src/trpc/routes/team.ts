@@ -4,7 +4,8 @@
  * browsers can't call: each procedure here adds what the plugin doesn't check, then calls it.
  */
 import {
-  businessMailProvider,
+  businessDomains,
+  findBusiness,
   deleteAccountWithoutMail,
   holdMailboxes,
   INVITE_PAGE_LIMIT,
@@ -74,7 +75,7 @@ const onAddress = async (db: DB, address: string, verifiedSignIn: boolean) => {
 const verifiedSignIn = async (auth: Auth) =>
   !!(await auth.$context).options.emailAndPassword?.requireEmailVerification;
 
-/** An invite with its business and inviter, if its address is on the business's domain. */
+/** An invite with its business and inviter, if its address is on one of the business's domains. */
 const findInvite = (id: string, auth: Auth) =>
   withDb(async (db) => {
     const [row] = await db
@@ -83,9 +84,12 @@ const findInvite = (id: string, auth: Auth) =>
       .innerJoin(organization, eq(organization.id, invitation.organizationId))
       .innerJoin(user, eq(user.id, invitation.inviterId))
       .where(eq(invitation.id, id));
-    if (!row?.invite.email.endsWith(`@${row.business.slug}`)) return undefined;
+    if (!row) return undefined;
+    const domain = row.invite.email.split('@')[1] ?? '';
+    const at = await findBusiness(db, domain);
+    if (at?.business.id !== row.business.id) return undefined;
     const held = await onAddress(db, row.invite.email, await verifiedSignIn(auth));
-    return { ...row, ...held, open: inviteOpen(row.invite, held) };
+    return { ...row, ...held, domain, mailProvider: at.mailProvider, open: inviteOpen(row.invite, held) };
   });
 
 /** The business, if `userId` is its owner or an admin; FORBIDDEN otherwise. */
@@ -122,14 +126,18 @@ type FullBusiness = {
 };
 
 export const teamRouter = router({
-  /** The business on the active mailbox's domain, if the user belongs to it. */
+  /** The business that owns the active mailbox's domain, if the user belongs to it. */
   get: privateProcedure.query(async ({ ctx }) => {
     const mailbox = await (await getZeroDB(ctx.sessionUser.id)).findActiveConnection();
     const domain = mailbox?.email.split('@')[1];
-    if (!domain) return null;
+    const at = domain && (await withDb((db) => findBusiness(db, domain)));
+    if (!at) return null;
     // The plugin returns it only to members.
     const business = (await ctx.c.var.auth.api
-      .getFullOrganization({ headers: ctx.c.req.raw.headers, query: { organizationSlug: domain } })
+      .getFullOrganization({
+        headers: ctx.c.req.raw.headers,
+        query: { organizationId: at.business.id },
+      })
       .catch((error: unknown) => {
         if (error instanceof APIError) return null;
         throw error;
@@ -188,6 +196,7 @@ export const teamRouter = router({
       z.object({
         organizationId: z.string(),
         localPart: localPartSchema,
+        domain: z.string().trim().toLowerCase().min(1).max(253),
         name: z.string().trim().min(1).max(200),
         sendTo: z.string().trim().toLowerCase().email(),
         role: z.enum(['member', 'admin']),
@@ -197,7 +206,10 @@ export const teamRouter = router({
       const { business, address, from } = await withDb(async (db) => {
         // Before the address check, so it tells nothing to people who can't invite.
         const business = await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
-        const address = `${input.localPart}@${business.slug}`;
+        const at = await findBusiness(db, input.domain);
+        if (at?.business.id !== business.id)
+          throw new TRPCError({ code: 'BAD_REQUEST', message: "That domain isn't this business's" });
+        const address = `${input.localPart}@${input.domain}`;
         const taken = await onAddress(db, address, await verifiedSignIn(ctx.c.var.auth));
         if (taken.account || taken.mailbox) throw new TRPCError({ code: 'CONFLICT', message: 'This address is already taken' });
         // The inviter's own mailbox on this domain, hosted by the domain's provider.
@@ -205,7 +217,7 @@ export const teamRouter = router({
           await db.query.connection.findMany({ where: eq(connection.userId, ctx.sessionUser.id) })
         ).find(
           (c) =>
-            c.email.split('@')[1] === business.slug && c.providerId === businessMailProvider(business),
+            c.email.split('@')[1] === input.domain && c.providerId === at.mailProvider,
         );
         return { business, address, from };
       });
@@ -214,7 +226,7 @@ export const teamRouter = router({
       if (!from)
         throw new TRPCError({
           code: 'PRECONDITION_FAILED',
-          message: `Invites are sent from your own address on ${business.slug}`,
+          message: `Invites are sent from your own address on ${input.domain}`,
         });
 
       // The plugin checks the caller may invite with this role; `resend` lets it invite again.
@@ -260,7 +272,7 @@ export const teamRouter = router({
 
   /**
    * Removes someone from the business. Like a workspace handover, their mail is kept: each of
-   * their mailboxes on the domain moves to the admin who removed them, and they are signed out.
+   * their mailboxes on its domains moves to the admin who removed them, and they are signed out.
    */
   remove: privateProcedure
     .input(z.object({ organizationId: z.string(), memberId: z.string() }))
@@ -275,12 +287,14 @@ export const teamRouter = router({
         address: (await db.query.user.findFirst({ where: eq(user.id, target.userId) }))?.email,
       }));
       await withDb(async (db) => {
+        const domains = await businessDomains(db, business.id);
         const theirs = (
           await db.query.connection.findMany({ where: eq(connection.userId, target.userId) })
-        ).filter((c) => c.email.split('@')[1] === business.slug);
-        if (theirs.length)
-          await holdMailboxes(db, findMailProvider(businessMailProvider(business) ?? ''), {
-            ids: theirs.map((c) => c.id),
+        ).filter((c) => domains.includes(c.email.split('@')[1] ?? ''));
+        // Each through the provider that hosts it.
+        for (const providerId of new Set(theirs.map((c) => c.providerId)))
+          await holdMailboxes(db, findMailProvider(providerId), {
+            ids: theirs.filter((c) => c.providerId === providerId).map((c) => c.id),
             organizationId: business.id,
             removedUserId: target.userId,
             adminId: ctx.sessionUser.id,
@@ -386,9 +400,9 @@ export const teamRouter = router({
       const row = await findInvite(input.id, ctx.c.var.auth);
       const gone = new TRPCError({ code: 'NOT_FOUND', message: 'This invite has expired or was canceled' });
       if (!row?.open) throw gone;
-      const { invite, business } = row;
-      const provider = findMailProvider(businessMailProvider(business) ?? '');
-      if (!provider?.openMailbox) throw new Error(`No mail provider opens mailboxes on ${business.slug}`);
+      const { invite, business, domain } = row;
+      const provider = findMailProvider(row.mailProvider);
+      if (!provider?.openMailbox) throw new Error(`No mail provider opens mailboxes on ${domain}`);
 
       // Not public sign-up: the address has no mailbox yet, so nothing is mailed to it, and
       // opening the emailed link proves they hold the address the invite went to.
@@ -469,7 +483,7 @@ export const teamRouter = router({
         await provider.openMailbox({
           userId: joined.id,
           address: invite.email,
-          domain: business.slug,
+          domain,
           name: input.name,
         });
       for (const cookie of cookies) ctx.c.header('Set-Cookie', cookie, { append: true });

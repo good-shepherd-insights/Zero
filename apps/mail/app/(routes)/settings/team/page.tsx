@@ -30,7 +30,7 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
 type Role = 'member' | 'admin';
-type Invite = { localPart: string; name: string; sendTo: string; role: Role };
+type Invite = { localPart: string; name: string; sendTo: string; role: Role; domain?: string };
 
 const initials = (name: string) =>
   name
@@ -89,7 +89,7 @@ export default function TeamPage() {
         return false;
       });
   const send = (input: Invite) =>
-    run(invite({ organizationId: team.id, ...input }), `Invite sent to ${input.sendTo}`);
+    run(invite({ organizationId: team.id, domain: team.domain, ...input }), `Invite sent to ${input.sendTo}`);
 
   return (
     <SettingsCard
@@ -173,6 +173,7 @@ export default function TeamPage() {
                           onClick={() =>
                             send({
                               localPart: pending.email.split('@')[0]!,
+                              domain: pending.email.split('@')[1],
                               name: pending.name ?? '',
                               sendTo: pending.sendTo!,
                               role: pending.role === 'admin' ? 'admin' : 'member',

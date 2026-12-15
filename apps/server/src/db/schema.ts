@@ -287,16 +287,15 @@ export const cloudflareMailDomain = createTable('cloudflare_mail_domain', {
 });
 
 /**
- * Better Auth organization plugin tables (lib/teams). A business is an organization whose
- * `slug` is its domain; each member owns their own mailbox on it.
+ * Better Auth organization plugin tables (lib/teams). A business is an organization; it owns
+ * every domain in `organization_domain`, and each member owns their own mailbox on one of them.
  */
 export const organization = createTable('organization', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
-  /** The business's domain. */
+  /** Unique handle: the first domain the business had. Its domains are organization_domain's. */
   slug: text('slug').notNull().unique(),
   logo: text('logo'),
-  /** JSON; `mailProvider` is the provider that opens mailboxes on the domain. */
   metadata: text('metadata'),
   createdAt: timestamp('created_at').notNull(),
 });
@@ -358,6 +357,21 @@ export const handover = createTable(
     createdAt: timestamp('created_at').notNull().defaultNow(),
   },
   (t) => [index('handover_organization_id_idx').on(t.organizationId)],
+);
+
+/** A domain and the business that owns it; a business owns any number. Not Better Auth's. */
+export const organizationDomain = createTable(
+  'organization_domain',
+  {
+    domain: text('domain').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    /** The mail provider that hosts the domain and opens mailboxes on it. */
+    mailProvider: text('mail_provider').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('organization_domain_organization_id_idx').on(t.organizationId)],
 );
 
 export const summary = createTable(
