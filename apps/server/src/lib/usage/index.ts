@@ -4,7 +4,7 @@
  * SendPool interface, so a central billing service can own the pool later.
  */
 import { and, eq, gte, lt, sql } from 'drizzle-orm';
-import { connection, organizationDomain, sendUsage } from '../../db/schema';
+import { connection, member, organizationDomain, sendUsage } from '../../db/schema';
 import { findBusiness } from '../teams';
 import type { DB } from '../../db';
 
@@ -25,8 +25,8 @@ export interface SendUsage {
 export interface SendPool {
   /** Counts `recipients` against the pool, or returns the period whose limit they'd pass. */
   reserve(recipients: number): Promise<'day' | 'month' | null>;
-  /** Gives back `recipients` reserved today that were never sent. */
-  release(recipients: number): Promise<void>;
+  /** Gives back `recipients` reserved at `countedAt` that were never sent. */
+  release(recipients: number, countedAt: Date): Promise<void>;
   usage(): Promise<SendUsage>;
 }
 
@@ -44,7 +44,7 @@ const poolOf = async (db: Pick<DB, 'select'>, mailbox: { id: string; email: stri
   return found ? `business:${found.business.id}` : `mailbox:${mailbox.id}`;
 };
 
-/** The mailboxes drawing from `mailbox`'s pool (itself, or every one on its business's domains). */
+/** The mailboxes drawing from `mailbox`'s pool: itself, or every member's on its business's domains. */
 export const poolMailboxes = async (db: Pick<DB, 'select'>, mailbox: { id: string; email: string }) => {
   const found = await findBusiness(db, mailbox.email.split('@')[1] ?? '');
   if (!found) return [mailbox.id];
@@ -54,6 +54,10 @@ export const poolMailboxes = async (db: Pick<DB, 'select'>, mailbox: { id: strin
     .innerJoin(
       organizationDomain,
       eq(organizationDomain.domain, sql`lower(split_part(${connection.email}, '@', 2))`),
+    )
+    .innerJoin(
+      member,
+      and(eq(member.userId, connection.userId), eq(member.organizationId, organizationDomain.organizationId)),
     )
     .where(eq(organizationDomain.organizationId, found.business.id));
   return rows.map((r) => r.id);
@@ -70,7 +74,8 @@ const used = async (db: Pick<DB, 'select'>, pool: string, day: string) => {
   return { today: row?.today ?? 0, month: row?.month ?? 0 };
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
+const dayOf = (at: Date) => at.toISOString().slice(0, 10);
+const today = () => dayOf(new Date());
 
 /**
  * The Postgres pool for `mailbox`. Reserving takes a lock on the pool for its transaction, so
@@ -107,14 +112,14 @@ export const postgresSendPool = (
         return null;
       }),
     ),
-  release: (recipients) =>
+  release: (recipients, countedAt) =>
     withDb(async (db) => {
       if (!recipients) return;
       const pool = await poolOf(db, mailbox);
       await db
         .update(sendUsage)
         .set({ sent: sql`greatest(${sendUsage.sent} - ${recipients}, 0)` })
-        .where(and(eq(sendUsage.poolId, pool), eq(sendUsage.day, today())));
+        .where(and(eq(sendUsage.poolId, pool), eq(sendUsage.day, dayOf(countedAt))));
       console.info('[usage] send refunded', { pool, recipients });
     }),
   usage: () =>

@@ -519,6 +519,7 @@ export class CloudflareMailManager implements MailManager {
       { defaultFrom: from, messageId: this.messageIdFor() },
     );
     if (!recipients.length) throw new MailSendError('No recipients', 'E_VALIDATION_ERROR');
+    const countedAt = new Date();
     await this.reserveSends(recipients.length);
     const deps = await this.depsPromise;
     // Email Routing drops mail sent to its own addresses: self and hosted mailboxes get it here.
@@ -528,10 +529,8 @@ export class CloudflareMailManager implements MailManager {
     // Before the outside send, so a failure here sends nothing anywhere.
     const local = new Set(
       (notSelf.length &&
-        (await this.settings.deliverLocally?.(notSelf, encoder.encode(crlf(raw))).catch(async (error) => {
-          await this.settings.sendPool.release(recipients.length);
-          throw error;
-        }))) ||
+        // No refund if this fails: some hosted mailboxes may have the mail already.
+        (await this.settings.deliverLocally?.(notSelf, encoder.encode(crlf(raw))))) ||
         [],
     );
     const others = notSelf.filter((recipient) => !local.has(recipient));
@@ -546,7 +545,9 @@ export class CloudflareMailManager implements MailManager {
     } catch (error) {
       // shortcut: refunds every outside recipient, though the transport may have sent to some
       // before it failed; count per recipient if that is ever abused.
-      await this.settings.sendPool.release(others.length);
+      await this.settings.sendPool
+        .release(others.length, countedAt)
+        .catch((reason) => console.warn('[Cloudflare Driver] refund failed', String(reason)));
       if (error instanceof MailSendError && SENDER_PROBLEM_CODES.has(error.code))
         await this.settings.onDeliveryProblem?.(error.code).catch((reason) =>
           console.warn('[Cloudflare Driver] failed to record delivery problem', String(reason)),

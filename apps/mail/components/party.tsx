@@ -96,6 +96,14 @@ export const NotificationProvider = () => {
     createCoalescedRunner(() => refreshMailboxRef.current(), MAILBOX_REFRESH_WINDOW_MS),
   );
   useEffect(() => () => mailboxRefresh.cancel(), [mailboxRefresh]);
+  // The home screen's waiting list, coalesced the same way over bursts of new mail.
+  const [homeRefresh] = useState(() =>
+    createCoalescedRunner(
+      () => void queryClient.invalidateQueries({ queryKey: trpc.mail.waitingOnReply.queryKey() }),
+      MAILBOX_REFRESH_WINDOW_MS,
+    ),
+  );
+  useEffect(() => () => homeRefresh.cancel(), [homeRefresh]);
 
   usePartySocket({
     party: 'zero-agent',
@@ -130,7 +138,7 @@ export const NotificationProvider = () => {
               q: searchValue.value,
             }),
           });
-          void queryClient.invalidateQueries({ queryKey: trpc.mail.waitingOnReply.queryKey() });
+          homeRefresh.trigger();
         } else if (type === IncomingMessageType.User_Topics) {
           queryClient.invalidateQueries({
             queryKey: trpc.labels.list.queryKey(),

@@ -31,13 +31,18 @@ const livePool = (conn: { id: string; email: string }): SendPool => {
       ),
     );
   };
+  // Not awaited, so the send doesn't wait on it; a failed notice only leaves meters stale until
+  // their next refresh.
+  const notify = () => void tell().catch((error) => console.warn('[usage] notice failed', String(error)));
   return {
     usage: pool.usage,
-    release: pool.release,
+    release: async (recipients, countedAt) => {
+      await pool.release(recipients, countedAt);
+      notify();
+    },
     reserve: async (recipients) => {
       const over = await pool.reserve(recipients);
-      // Counted already; a failed notice only leaves meters stale until their next refresh.
-      if (!over) await tell().catch((error) => console.warn('[usage] notice failed', String(error)));
+      if (!over) notify();
       return over;
     },
   };

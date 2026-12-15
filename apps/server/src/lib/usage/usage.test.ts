@@ -17,8 +17,10 @@ describe('postgresSendPool', () => {
       CREATE TABLE mail0_send_usage (pool_id text NOT NULL, day text NOT NULL, sent integer NOT NULL, PRIMARY KEY (pool_id, day));
       INSERT INTO mail0_organization (id, name, slug) VALUES ('biz', 'acme.test', 'acme.test');
       INSERT INTO mail0_organization_domain VALUES ('acme.test', 'biz', 'cloudflare'), ('acme-two.test', 'biz', 'cloudflare');
-      CREATE TABLE mail0_connection (id text PRIMARY KEY, email text NOT NULL);
-      INSERT INTO mail0_connection VALUES ('a', 'ann@acme.test'), ('b', 'bo@Acme-Two.test'), ('g', 'cy@acme.test'), ('s', 'me@solo.test');
+      CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL);
+      INSERT INTO mail0_connection VALUES ('a', 'ann', 'ann@acme.test'), ('b', 'bo', 'bo@Acme-Two.test'), ('g', 'cy', 'cy@acme.test'), ('x', 'stranger', 'old@acme.test'), ('s', 'me', 'me@solo.test');
+      CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+      INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'owner'), ('2', 'biz', 'bo', 'member'), ('3', 'biz', 'cy', 'member');
       INSERT INTO mail0_send_usage VALUES ('business:biz', '2026-11-30', 90), ('business:biz', '2026-12-01', 5);`);
     const db = drizzle(pg, { schema }) as unknown as DB;
     const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
@@ -43,9 +45,9 @@ describe('postgresSendPool', () => {
       { day: '2026-12-16' },
     ]);
     expect(await solo.usage()).toMatchObject({ sentToday: 0, sentThisMonth: 4 });
-    // Who hears of a send: everyone on the business's domains, or the lone mailbox.
+    // Who hears of a send: its members' mailboxes on the business's domains, or the lone mailbox.
     // A send that never went out gives its recipients back.
-    await ann.release(1);
+    await ann.release(1, new Date());
     expect(await bo.usage()).toMatchObject({ sentToday: 0, sentThisMonth: 9 });
     expect((await poolMailboxes(db, { id: 'b', email: 'bo@Acme-Two.test' })).sort()).toEqual(['a', 'b', 'g']);
     expect(await poolMailboxes(db, { id: 's', email: 'me@solo.test' })).toEqual(['s']);
