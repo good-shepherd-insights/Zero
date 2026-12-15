@@ -105,8 +105,16 @@ export type ZeroEnv = ProviderEnv & {
   SEND_EMAIL?: SendEmail;
   /** Comma-separated operator-provisioned domains anyone can take a hosted address on. */
   CLOUDFLARE_MAIL_SHARED_DOMAINS?: string;
-  /** Zone Read + Email Routing Rules Write token, to route new shared-domain addresses. */
+  /**
+   * Token to route mail: Zone Read + Email Routing Rules Write for shared-domain addresses; with
+   * connect, also Zone Settings Read/Write + Email Sending Read/Write on all account zones.
+   */
   CLOUDFLARE_MAIL_ROUTING_TOKEN?: string;
+  /** connect (domain setup service) base URL; with CONNECT_API_KEY it runs customer-domain setup. */
+  CONNECT_URL?: string;
+  CONNECT_API_KEY?: string;
+  /** Verifies connect's webhooks at POST /inbound/cloudflare. */
+  CONNECT_WEBHOOK_SECRET?: string;
   /** Name of the worker that receives inbound mail (this worker). */
   CLOUDFLARE_MAIL_WORKER?: string;
   /** Sender of the welcome message filed in each new hosted mailbox; unset sends none. */

@@ -6,6 +6,7 @@ import {
 import { CloudflareMailManager, type CloudflareMailboxSettings } from '../driver/cloudflare';
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
 import { handleInboundEmail } from '../cloudflare-mail/inbound';
+import { connectWebhook } from '../cloudflare-mail/connect-webhook';
 import { tokenAuth, type MailProvider } from './types';
 import { getZeroAgent } from '../server-utils';
 import { createDb, type DB } from '../../db';
@@ -56,6 +57,9 @@ export const cloudflare = {
     if (!settings) throw new Error('Cloudflare mailbox record is missing');
     return new CloudflareMailManager({ auth: tokenAuth(conn), settings, storage });
   },
-  inbound: { email: handleInboundEmail },
+  inbound: {
+    email: handleInboundEmail,
+    webhook: (request, env) => connectWebhook(request, env, withDb),
+  },
   setup: cloudflareMailRouter,
 } satisfies MailProvider;

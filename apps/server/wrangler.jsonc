@@ -63,6 +63,7 @@
         "COOKIE_DOMAIN": "dev-mail.marylandinsights.com",
         "VITE_PUBLIC_BACKEND_URL": "https://api.dev-mail.marylandinsights.com",
         "VITE_PUBLIC_APP_URL": "https://dev-mail.marylandinsights.com",
+        "CONNECT_URL": "https://connect.marylandinsights.com",
         "DISABLE_CALLS": "true",
         "DROP_AGENT_TABLES": "false",
         "THREAD_SYNC_MAX_COUNT": "10",

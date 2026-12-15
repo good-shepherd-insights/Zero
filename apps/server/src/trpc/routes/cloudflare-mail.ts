@@ -42,6 +42,7 @@ const visible = (
     state: status.state,
     records: status.records,
     shared: status.shared,
+    setupUrl: status.setupUrl,
   };
 };
 

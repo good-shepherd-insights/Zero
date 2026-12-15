@@ -22,6 +22,8 @@ export interface DomainStatus {
   /** Shared domains take addresses from any user; others belong to `ownerId`. */
   shared: boolean;
   ownerId: string | null;
+  /** Hosted setup page to send the customer to, when a setup service runs the steps. */
+  setupUrl?: string;
 }
 
 export interface DomainSetupProvider {
@@ -32,6 +34,12 @@ export interface DomainSetupProvider {
 }
 
 export interface DomainSetupEnv {
+  /** connect service (domain setup for all our products): base URL, API key, webhook secret. */
+  CONNECT_URL?: string;
+  CONNECT_API_KEY?: string;
+  CONNECT_WEBHOOK_SECRET?: string;
+  /** Where the connect flow returns the customer. */
+  VITE_PUBLIC_APP_URL?: string;
   CLOUDFLARE_MAIL_SHARED_DOMAINS?: string;
   /** API token with Zone Read + Email Routing Rules Write on the shared domains' zones. */
   CLOUDFLARE_MAIL_ROUTING_TOKEN?: string;
@@ -88,8 +96,8 @@ export const normalizeDomain = (domain: string) => domain.trim().toLowerCase().r
  */
 export class ManualDomainSetup implements DomainSetupProvider {
   constructor(
-    private db: DB,
-    private env: DomainSetupEnv,
+    protected db: DB,
+    protected env: DomainSetupEnv,
     private sharedDomains: string[],
   ) {}
 
@@ -126,6 +134,7 @@ export class ManualDomainSetup implements DomainSetupProvider {
       records: row.state === 'live' ? [] : this.requiredRecords(domain),
       shared: false,
       ownerId: row.userId,
+      setupUrl: (row.details as { setupUrl?: string } | null)?.setupUrl,
     };
   }
 
@@ -142,10 +151,45 @@ export class ManualDomainSetup implements DomainSetupProvider {
   }
 }
 
+/**
+ * Setup through the connect service: it moves the customer's nameservers to our Cloudflare
+ * account with its own guided pages, then posts `domain.live` (see connect-webhook.ts), which turns
+ * on Email Routing and Email Sending for the zone and marks the domain live.
+ */
+export class ConnectDomainSetup extends ManualDomainSetup {
+  /** The connect pages show the steps, so no records are listed here. */
+  async status(domain: string): Promise<DomainStatus | null> {
+    const status = await super.status(domain);
+    return status && { ...status, records: [] };
+  }
+
+  async start(domain: string, userId: string): Promise<DomainStatus> {
+    const status = await super.start(domain, userId);
+    if (status.shared || status.state === 'live' || status.setupUrl || status.ownerId !== userId) return status;
+    const env = this.env;
+    const response = await fetch(`${env.CONNECT_URL}/v1/sessions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.CONNECT_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        domain: status.domain,
+        returnUrl: `${env.VITE_PUBLIC_APP_URL}/mail`,
+        reference: status.domain,
+      }),
+    });
+    if (!response.ok) throw new Error(`connect: ${response.status} ${await response.text()}`);
+    const session = (await response.json()) as { id: string; url: string };
+    await this.db
+      .update(cloudflareMailDomain)
+      .set({ details: { connectSessionId: session.id, setupUrl: session.url }, updatedAt: new Date() })
+      .where(eq(cloudflareMailDomain.domain, status.domain));
+    return { ...status, setupUrl: session.url };
+  }
+}
+
 /** Picks the domain setup provider from config. New providers register here. */
-export const domainSetup = (db: DB, env: DomainSetupEnv) =>
-  new ManualDomainSetup(
-    db,
-    env,
-    (env.CLOUDFLARE_MAIL_SHARED_DOMAINS ?? '').split(',').map(normalizeDomain).filter(Boolean),
-  );
+export const domainSetup = (db: DB, env: DomainSetupEnv) => {
+  const shared = (env.CLOUDFLARE_MAIL_SHARED_DOMAINS ?? '').split(',').map(normalizeDomain).filter(Boolean);
+  return env.CONNECT_URL && env.CONNECT_API_KEY
+    ? new ConnectDomainSetup(db, env, shared)
+    : new ManualDomainSetup(db, env, shared);
+};
