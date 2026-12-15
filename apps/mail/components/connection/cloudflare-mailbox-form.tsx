@@ -41,11 +41,6 @@ export function CloudflareMailboxForm({
     event.preventDefault();
     try {
       const status = await startDomain.mutateAsync({ domain: chosenDomain });
-      // A setup service walks the customer through it and brings them back here.
-      if (status?.state !== 'live' && status?.setupUrl) {
-        window.location.assign(status.setupUrl);
-        return;
-      }
       if (status?.state !== 'live') {
         setRecords(status?.records ?? []);
         return;

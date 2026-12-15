@@ -52,6 +52,8 @@ const cloudflareApi = async <T>(token: string, path: string, init?: RequestInit)
   const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    // connect gives up on the webhook after 10 s and retries; don't outlive that.
+    signal: AbortSignal.timeout(8_000),
   });
   const body = (await response.json()) as { success: boolean; result: T; errors: unknown };
   if (!body.success) throw new Error(`Cloudflare ${path}: ${JSON.stringify(body.errors)}`);

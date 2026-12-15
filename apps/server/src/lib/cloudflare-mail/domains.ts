@@ -22,8 +22,6 @@ export interface DomainStatus {
   /** Shared domains take addresses from any user; others belong to `ownerId`. */
   shared: boolean;
   ownerId: string | null;
-  /** Hosted setup page to send the customer to, when a setup service runs the steps. */
-  setupUrl?: string;
 }
 
 export interface DomainSetupProvider {
@@ -139,7 +137,6 @@ export class ManualDomainSetup implements DomainSetupProvider {
       records: row.state === 'live' ? [] : this.requiredRecords(domain),
       shared: false,
       ownerId: row.userId,
-      setupUrl: (row.details as { setupUrl?: string } | null)?.setupUrl,
     };
   }
 
@@ -162,12 +159,6 @@ export class ManualDomainSetup implements DomainSetupProvider {
  * which records the domain for its owner, turns on mail and opens their first mailbox.
  */
 export class ConnectDomainSetup extends ManualDomainSetup {
-  /** The connect pages show the steps, so no records are listed here. */
-  async status(domain: string): Promise<DomainStatus | null> {
-    const status = await super.status(domain);
-    return status && { ...status, records: [] };
-  }
-
   async begin(user: { id: string; email: string; name?: string }) {
     const response = await fetch(`${this.env.CONNECT_URL}/v1/sessions`, {
       method: 'POST',

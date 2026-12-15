@@ -125,11 +125,11 @@ describe('connectWebhook', () => {
   });
 
   it('sets up mail and marks the domain live', async () => {
-    const { withDb, updates } = fakeDb({ userId: 'u1', state: 'pending', details: { setupUrl: 'u' } });
+    const { withDb, updates } = fakeDb({ userId: 'u1', state: 'pending', details: { note: 'kept' } });
     expect((await connectWebhook(await post(event), env, withDb)).status).toBe(204);
     expect(calls).toContain('PUT /zones/z1/email/routing/rules/catch_all');
     expect(updates).toEqual([
-      expect.objectContaining({ state: 'live', details: { setupUrl: 'u', zoneId: 'z1' } }),
+      expect.objectContaining({ state: 'live', details: { note: 'kept', zoneId: 'z1' } }),
     ]);
   });
 

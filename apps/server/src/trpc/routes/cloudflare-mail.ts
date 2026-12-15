@@ -18,15 +18,6 @@ const domainSchema = z
   .toLowerCase()
   .regex(/^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, 'Invalid domain');
 
-const mailboxSchema = z.object({
-  localPart: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .regex(/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/, 'Invalid address'),
-  name: z.string().trim().max(200).optional(),
-});
-
 const withDb = async <T>(fn: (db: ReturnType<typeof createDb>['db']) => Promise<T>) => {
   const { db, conn } = createDb(env.HYPERDRIVE.connectionString);
   try {
@@ -48,7 +39,6 @@ const visible = (
     state: status.state,
     records: status.records,
     shared: status.shared,
-    setupUrl: status.setupUrl,
   };
 };
 
@@ -96,7 +86,17 @@ export const cloudflareMailRouter = router({
     ),
 
   createMailbox: privateProcedure
-    .input(z.object({ ...mailboxSchema.shape, domain: domainSchema }))
+    .input(
+      z.object({
+        localPart: z
+          .string()
+          .trim()
+          .toLowerCase()
+          .regex(/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/, 'Invalid address'),
+        domain: domainSchema,
+        name: z.string().trim().max(200).optional(),
+      }),
+    )
     .mutation(async ({ input, ctx }) => {
       const userId = ctx.sessionUser.id;
       const status = await withDb(async (db) =>
