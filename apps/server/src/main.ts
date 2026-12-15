@@ -296,6 +296,8 @@ class ZeroDB extends DurableObject<ZeroEnv> {
   async findManyConnections(userId: string): Promise<(typeof connection.$inferSelect)[]> {
     return await this.db.query.connection.findMany({
       where: eq(connection.userId, userId),
+      // Stable order, so the mailbox switcher's icons keep their place.
+      orderBy: [asc(connection.createdAt)],
     });
   }
 

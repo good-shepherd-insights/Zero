@@ -135,6 +135,16 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
     return data.connections.filter((connection) => connection.id !== activeAccount?.id);
   }, [data, activeAccount]);
 
+  // Fixed order (oldest first), so switching moves only the ring, never the icons.
+  const [visibleConnections, hiddenConnections] = useMemo(() => {
+    if (!data || !activeAccount) return [[], []];
+    const first = data.connections.slice(0, 3);
+    const visible = first.some((c) => c.id === activeAccount.id)
+      ? first
+      : [...first.slice(0, 2), ...data.connections.filter((c) => c.id === activeAccount.id)];
+    return [visible, data.connections.filter((c) => !visible.includes(c))];
+  }, [data, activeAccount]);
+
   const handleThemeToggle = () => {
     setTheme(theme === 'dark' ? 'light' : 'dark');
   };
@@ -377,31 +387,65 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
           <div className="flex w-full items-center justify-between">
             <div className="flex items-center gap-2">
               {data && activeAccount ? (
-                <div
-                  key={activeAccount.id}
-                  className={cn('flex shrink-0 items-center', ACTIVE_ACCOUNT_RING)}
-                >
-                  <div className="relative">
-                    <Avatar className="size-7 rounded-[5px]">
-                      <AvatarImage
-                        className="rounded-[5px]"
-                        src={activeAccount.picture || undefined}
-                        alt={activeAccount.name || activeAccount.email}
-                      />
-                      <AvatarFallback className="rounded-[5px] text-[10px]">
-                        {(activeAccount.name || activeAccount.email)
-                          .split(' ')
-                          .map((n) => n[0])
-                          .join('')
-                          .toUpperCase()
-                          .slice(0, 2)}
-                      </AvatarFallback>
-                    </Avatar>
-                    {data.connections.length > 1 && (
-                      <CircleCheck className="fill-mainBlue absolute -right-2 -bottom-2 size-4 rounded-full bg-white dark:bg-[#141414]" />
-                    )}
-                  </div>
-                </div>
+                visibleConnections.map((connection) =>
+                  connection.id === activeAccount.id ? (
+                    <div
+                      key={connection.id}
+                      className={cn('flex shrink-0 items-center', ACTIVE_ACCOUNT_RING)}
+                    >
+                      <div className="relative">
+                        <Avatar className="size-7 rounded-[5px]">
+                          <AvatarImage
+                            className="rounded-[5px]"
+                            src={activeAccount.picture || undefined}
+                            alt={activeAccount.name || activeAccount.email}
+                          />
+                          <AvatarFallback className="rounded-[5px] text-[10px]">
+                            {(activeAccount.name || activeAccount.email)
+                              .split(' ')
+                              .map((n) => n[0])
+                              .join('')
+                              .toUpperCase()
+                              .slice(0, 2)}
+                          </AvatarFallback>
+                        </Avatar>
+                        {data.connections.length > 1 && (
+                          <CircleCheck className="fill-mainBlue absolute -right-2 -bottom-2 size-4 rounded-full bg-white dark:bg-[#141414]" />
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <Tooltip key={connection.id}>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label={`Switch to ${connection.email}`}
+                          onClick={handleAccountSwitch(connection.id)}
+                          className="flex shrink-0 cursor-pointer items-center"
+                        >
+                          <Avatar className="size-7 rounded-[5px] opacity-70 transition-opacity hover:opacity-100">
+                            <AvatarImage
+                              className="rounded-[5px]"
+                              src={connection.picture || undefined}
+                              alt={connection.name || connection.email}
+                            />
+                            <AvatarFallback className="rounded-[5px] text-[10px]">
+                              {(connection.name || connection.email)
+                                .split(' ')
+                                .map((n) => n[0])
+                                .join('')
+                                .toUpperCase()
+                                .slice(0, 2)}
+                            </AvatarFallback>
+                          </Avatar>
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent className="text-muted-foreground text-xs">
+                        {connection.email}
+                      </TooltipContent>
+                    </Tooltip>
+                  ),
+                )
               ) : (
                 <div className="flex cursor-pointer items-center">
                   <div className="relative">
@@ -409,43 +453,12 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                   </div>
                 </div>
               )}
-              {otherConnections.slice(0, 2).map((connection) => (
-                <Tooltip key={connection.id}>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={`Switch to ${connection.email}`}
-                      onClick={handleAccountSwitch(connection.id)}
-                      className="flex shrink-0 cursor-pointer items-center"
-                    >
-                      <Avatar className="size-7 rounded-[5px] opacity-70 transition-opacity hover:opacity-100">
-                        <AvatarImage
-                          className="rounded-[5px]"
-                          src={connection.picture || undefined}
-                          alt={connection.name || connection.email}
-                        />
-                        <AvatarFallback className="rounded-[5px] text-[10px]">
-                          {(connection.name || connection.email)
-                            .split(' ')
-                            .map((n) => n[0])
-                            .join('')
-                            .toUpperCase()
-                            .slice(0, 2)}
-                        </AvatarFallback>
-                      </Avatar>
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent className="text-muted-foreground text-xs">
-                    {connection.email}
-                  </TooltipContent>
-                </Tooltip>
-              ))}
 
-              {otherConnections.length > 2 && (
+              {hiddenConnections.length > 0 && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button className="hover:bg-muted flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[5px]">
-                      <span className="text-[10px]">+{otherConnections.length - 2}</span>
+                      <span className="text-[10px]">+{hiddenConnections.length}</span>
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent
@@ -454,7 +467,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                     side={'bottom'}
                     sideOffset={8}
                   >
-                    {otherConnections.slice(2).map((connection) => (
+                    {hiddenConnections.map((connection) => (
                       <DropdownMenuItem
                         key={connection.id}
                         onClick={handleAccountSwitch(connection.id)}
@@ -633,7 +646,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                 <BadgeCheck className="h-4 w-4 text-white dark:text-[#141414]" fill="#1D9BF0" />
               ) : null}
             </div>
-            <div className="h-5 max-w-[200px] truncate overflow-hidden text-xs leading-none font-normal text-[#898989]">
+            <div className="h-5 max-w-[200px] overflow-hidden truncate text-xs font-normal leading-none text-[#898989]">
               {activeAccount?.email || session.user.email}
             </div>
             {!isPro && (
