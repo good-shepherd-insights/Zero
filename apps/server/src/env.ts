@@ -2,9 +2,10 @@ import type { ThinkingMCP, WorkflowRunner, ZeroDB, ZeroMCP } from './main';
 import type { ZeroAgent, ZeroDriver } from './routes/agent';
 import type { GmailQuota } from './routes/gmail-quota';
 import { env as _env } from 'cloudflare:workers';
+import type { ProviderEnv } from './lib/mail-providers/types';
 import type { QueryableHandler } from 'dormroom';
 
-export type ZeroEnv = {
+export type ZeroEnv = ProviderEnv & {
   /** Account assistant credentials; Keiki is the sole assistant runtime. */
   KEIKI_API_KEY?: string;
   /** One shared Keiki agent; users are isolated by conversation/principal. */
@@ -114,14 +115,6 @@ export type ZeroEnv = {
   CLOUDFLARE_MAIL_BRAND_NAME?: string;
   /** Recipients a hosted mailbox may send to per UTC day (default 100). */
   CLOUDFLARE_MAIL_DAILY_SEND_LIMIT?: string;
-  /** AI Inbx API key (`sending` scope) that AI Inbx mailboxes send and read with. */
-  AIINBX_API_KEY?: string;
-  /** Signing secret (`whsec_…`) of the AI Inbx webhook endpoint posting to /inbound/aiinbx. */
-  AIINBX_WEBHOOK_SECRET?: string;
-  /** Comma-separated AI Inbx domains AI Inbx mailboxes can be created on. */
-  AIINBX_MAIL_DOMAINS?: string;
-  /** Recipients an AI Inbx mailbox may send to per UTC day (default 100). */
-  AIINBX_DAILY_SEND_LIMIT?: string;
   /** `'true'` enables email + password sign-in (needed for hosted-only accounts). */
   EMAIL_PASSWORD_AUTH?: string;
   THREADS_BUCKET: R2Bucket;

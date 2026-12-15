@@ -1,8 +1,8 @@
 import { OutlookMailManager } from '../driver/microsoft';
 import { tokenAuth, type MailProvider } from './types';
 
-export const microsoft: MailProvider = {
-  id: 'microsoft',
+export const microsoft = {
+  id: 'microsoft' as const,
   capabilities: {
     searchSyntax: 'outlook',
     categories: 'none',
@@ -15,4 +15,4 @@ export const microsoft: MailProvider = {
   },
   open: async (conn) => new OutlookMailManager({ auth: tokenAuth(conn) }),
   oauthDriver: (auth) => new OutlookMailManager({ auth }),
-};
+} satisfies MailProvider;

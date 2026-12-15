@@ -21,7 +21,6 @@ import { dubAnalytics } from '@dub/better-auth';
 import { defaultUserSettings } from './schemas';
 import { APIError } from 'better-auth/api';
 import { getZeroDB } from './server-utils';
-import { type EProviders } from '../types';
 import type { HonoContext } from '../ctx';
 import { mailProvider } from './mail-providers';
 import { createDb } from '../db';
@@ -139,7 +138,7 @@ const connectionHandlerHook = async (account: Account) => {
 
   const db = await getZeroDB(account.userId);
   const [result] = await db.createConnection(
-    account.providerId as EProviders,
+    account.providerId,
     userInfo.address,
     updatingInfo,
   );

@@ -36,7 +36,6 @@ import {
   type OutgoingMessage,
 } from './types';
 import {
-  EProviders,
   type IOutgoingMessage,
   type ISnoozeBatch,
   type ParsedMessage,
@@ -367,7 +366,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   private syncThreadsInProgress: Map<string, boolean> = new Map();
   private driver: MailManager | null = null;
   /** Provider of this mailbox's connection, known once auth is set up. */
-  private providerId: EProviders = EProviders.google;
+  private providerId = 'google';
   private agent: DurableObjectStub<ZeroAgent> | null = null;
   private unreadFlushInProgress = false;
   private lastSyncProgress: string | undefined;
@@ -1522,7 +1521,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
           if (!isConnectionActive(_connection)) {
             throw Object.assign(new Error('Connection requires reauthorization'), { code: 401 });
           }
-          this.providerId = _connection.providerId as EProviders;
+          this.providerId = _connection.providerId;
           this.driver = await mailProvider(_connection.providerId).open(_connection, {
             db,
             storage: this.mailboxStorage,

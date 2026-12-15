@@ -4,6 +4,7 @@ import {
   recordDeliveryProblem,
 } from '../cloudflare-mail/mailboxes';
 import { CloudflareMailManager, type CloudflareMailboxSettings } from '../driver/cloudflare';
+import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
 import { handleInboundEmail } from '../cloudflare-mail/inbound';
 import { tokenAuth, type MailProvider } from './types';
 import { getZeroAgent } from '../server-utils';
@@ -39,8 +40,8 @@ export const hostedMailboxHooks = (
   },
 });
 
-export const cloudflare: MailProvider = {
-  id: 'cloudflare',
+export const cloudflare = {
+  id: 'cloudflare' as const,
   capabilities: {
     searchSyntax: 'imap',
     categories: 'assigned',
@@ -56,4 +57,5 @@ export const cloudflare: MailProvider = {
     return new CloudflareMailManager({ auth: tokenAuth(conn), settings, storage });
   },
   inbound: { email: handleInboundEmail },
-};
+  setup: cloudflareMailRouter,
+} satisfies MailProvider;

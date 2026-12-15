@@ -31,7 +31,7 @@ import { getZeroAgent } from './lib/server-utils';
 import type { AiSettings } from './lib/schemas';
 import { connection } from './db/schema';
 import type { EPrompts } from './types';
-import { EProviders } from './types';
+import { findMailProvider } from './lib/mail-providers';
 import type { ZeroEnv } from './env';
 import { Autumn } from 'autumn-js';
 import { eq } from 'drizzle-orm';
@@ -144,7 +144,7 @@ export class WorkflowRunner extends DurableObject<ZeroEnv> {
   ) {
     // Every provider is read through its mailbox DO (agent.getThread, createDraft, labels),
     // so the workflows themselves are provider-agnostic.
-    if (!Object.values<string>(EProviders).includes(params.providerId))
+    if (!findMailProvider(params.providerId))
       throw new Error(`Unsupported provider ${params.providerId}`);
 
     const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);

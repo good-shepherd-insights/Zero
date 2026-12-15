@@ -1,6 +1,6 @@
 /**
  * Every mail provider the app runs, side by side. Adding one is a module implementing
- * `MailProvider` (./types.ts) and one line in this list; no other code names providers.
+ * `MailProvider` (./types.ts) and one entry in `registered`; no other code names providers.
  */
 import type { MailProvider } from './types';
 import { cloudflare } from './cloudflare';
@@ -9,7 +9,20 @@ import { google } from './google';
 import { imap } from './imap';
 import { aiinbx } from './aiinbx';
 
-export const mailProviders: readonly MailProvider[] = [google, microsoft, imap, cloudflare, aiinbx];
+const registered = [google, microsoft, imap, cloudflare, aiinbx] as const;
+
+export const mailProviders: readonly MailProvider[] = registered;
+
+type Registered = (typeof registered)[number];
+
+/** Every provider's setup API by id, for `connections.<id>` (see trpc/routes/connections.ts). */
+export const setupRouters = Object.fromEntries(
+  registered.flatMap((provider) => ('setup' in provider ? [[provider.id, provider.setup]] : [])),
+) as {
+  [P in Registered as P extends { setup: unknown } ? P['id'] : never]: P extends { setup: infer R }
+    ? R
+    : never;
+};
 
 const byId = new Map(mailProviders.map((provider) => [provider.id, provider]));
 
@@ -22,4 +35,4 @@ export const mailProvider = (id: string): MailProvider => {
   return provider;
 };
 
-export type { MailProvider, ProviderCapabilities } from './types';
+export type { MailProvider, ProviderCapabilities, ProviderEnv } from './types';

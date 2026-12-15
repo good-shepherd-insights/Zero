@@ -2,8 +2,8 @@ import { getGmailQuotaGovernor } from '../gmail-quota-client';
 import { tokenAuth, type MailProvider } from './types';
 import { GoogleMailManager } from '../driver/google';
 
-export const google: MailProvider = {
-  id: 'google',
+export const google = {
+  id: 'google' as const,
   capabilities: {
     searchSyntax: 'gmail',
     categories: 'native',
@@ -16,4 +16,4 @@ export const google: MailProvider = {
   open: async (conn) => new GoogleMailManager({ auth: tokenAuth(conn) }),
   oauthDriver: (auth) => new GoogleMailManager({ auth }),
   quota: (conn) => getGmailQuotaGovernor().status(conn.email.trim().toLowerCase()),
-};
+} satisfies MailProvider;

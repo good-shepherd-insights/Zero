@@ -5,6 +5,7 @@
 import type { MailManager, ManagerConfig } from '../driver/types';
 import type { LabelStorage } from '../mail-label-store';
 import type { connection } from '../../db/schema';
+import type { AnyTRPCRouter } from '@trpc/server';
 import type { ZeroEnv } from '../../env';
 import type { DB } from '../../db';
 
@@ -45,6 +46,8 @@ export interface MailProvider {
   oauthDriver?(auth: ManagerConfig['auth']): MailManager;
   /** API quota shown with sync status; `retryAt` is when a paused sync resumes. */
   quota?(connection: Connection): Promise<{ retryAt: number }>;
+  /** The provider's setup API (connect, settings), mounted at `connections.<id>`. */
+  setup?: AnyTRPCRouter;
   inbound?: {
     /** Email Routing delivery. Returns false when the recipient is not this provider's. */
     email?(message: ForwardableEmailMessage, env: ZeroEnv): Promise<boolean>;
@@ -52,6 +55,13 @@ export interface MailProvider {
     webhook?(request: Request, env: ZeroEnv): Promise<Response>;
   };
 }
+
+/**
+ * Secrets and settings a provider reads from the worker env. Each provider declares its own:
+ * `declare module './types' { interface ProviderEnv { MY_API_KEY?: string } }`.
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface ProviderEnv {}
 
 /** The driver config of a connection's OAuth tokens. */
 export const tokenAuth = (conn: Connection): ManagerConfig['auth'] => ({

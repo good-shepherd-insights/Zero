@@ -175,7 +175,7 @@ export class DbRpcDO extends RpcTarget {
   }
 
   async createConnection(
-    providerId: EProviders,
+    providerId: string,
     email: string,
     updatingInfo: {
       expiresAt: Date;
@@ -461,7 +461,7 @@ class ZeroDB extends DurableObject<ZeroEnv> {
   }
 
   async createConnection(
-    providerId: EProviders,
+    providerId: string,
     email: string,
     userId: string,
     updatingInfo: {

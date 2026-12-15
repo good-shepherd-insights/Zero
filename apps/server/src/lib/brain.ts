@@ -3,6 +3,7 @@ import { getSubscriptionFactory } from './factories/subscription-factory.registr
 import { AiChatPrompt, StyledEmailAssistantSystemPrompt } from './prompts';
 import { EPrompts, EProviders } from '../types';
 import { getPromptName } from '../pipelines';
+import { findMailProvider } from './mail-providers';
 import { env } from '../env';
 
 /**
@@ -10,10 +11,10 @@ import { env } from '../env';
  * watch) that mailbox sync uses for real-time updates. Only Gmail has one; other
  * providers rely on polling. Failures are logged and retried by the scheduled renewal.
  */
-export const provisionMailboxPush = async (connection: { id: string; providerId: EProviders }) => {
-  if (connection.providerId !== EProviders.google) return;
+export const provisionMailboxPush = async (connection: { id: string; providerId: string }) => {
+  if (!findMailProvider(connection.providerId)?.capabilities.pushSubscription) return;
   try {
-    await getSubscriptionFactory(connection.providerId).subscribe({
+    await getSubscriptionFactory(connection.providerId as EProviders).subscribe({
       body: { connectionId: connection.id },
     });
   } catch (error) {

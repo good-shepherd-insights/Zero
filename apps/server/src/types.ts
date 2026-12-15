@@ -1,12 +1,10 @@
 import type { Context } from 'hono';
 import { z } from 'zod';
 
+/** Providers with a push subscription factory (lib/factories). Mail providers: lib/mail-providers. */
 export enum EProviders {
   'google' = 'google',
   'microsoft' = 'microsoft',
-  'imap' = 'imap',
-  'cloudflare' = 'cloudflare',
-  'aiinbx' = 'aiinbx',
 }
 
 export interface ISubscribeBatch {

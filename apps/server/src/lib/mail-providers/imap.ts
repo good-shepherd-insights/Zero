@@ -1,4 +1,5 @@
 import { tokenAuth, type Connection, type MailProvider } from './types';
+import { imapConnectionsRouter } from '../../trpc/routes/imap';
 import type { ImapManagerSettings } from '../driver/types';
 import { IMAP_TOKEN_MARKER } from '../connection-status';
 import { connectionImap } from '../../db/schema';
@@ -53,8 +54,8 @@ const settingsFromRow = (
   },
 });
 
-export const imap: MailProvider = {
-  id: 'imap',
+export const imap = {
+  id: 'imap' as const,
   capabilities: {
     searchSyntax: 'imap',
     categories: 'assigned',
@@ -64,6 +65,7 @@ export const imap: MailProvider = {
     labels: { noun: 'folders', create: true, open: 'filter' },
     reconnect: 'server-settings',
   },
+  setup: imapConnectionsRouter,
   async open(conn, { db, storage }) {
     const row = await db.query.connectionImap.findFirst({
       where: eq(connectionImap.connectionId, conn.id),
@@ -75,4 +77,4 @@ export const imap: MailProvider = {
       storage,
     });
   },
-};
+} satisfies MailProvider;

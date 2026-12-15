@@ -2,12 +2,31 @@
  * AI Inbx mailboxes (cold email). A hosted mailbox whose mail goes out and comes in through
  * AI Inbx instead of Cloudflare: its record, limits and local delivery are the hosted ones.
  */
-import { aiInbxEmailToRaw, AiInbxMailManager, fetchAiInbxEmail, verifyAiInbxSignature } from '../driver/aiinbx';
+import {
+  aiInbxEmailToRaw,
+  AiInbxMailManager,
+  fetchAiInbxEmail,
+  verifyAiInbxSignature,
+} from '../driver/aiinbx';
 import { cloudflareSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/mailboxes';
 import { cloudflare, hostedMailboxHooks, withDb } from './cloudflare';
+import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
+import { env as workerEnv, type ZeroEnv } from '../../env';
 import { tokenAuth, type MailProvider } from './types';
 import { getZeroAgent } from '../server-utils';
-import { env as workerEnv, type ZeroEnv } from '../../env';
+
+declare module './types' {
+  interface ProviderEnv {
+    /** AI Inbx API key (`sending` scope) that AI Inbx mailboxes send and read with. */
+    AIINBX_API_KEY?: string;
+    /** Signing secret (`whsec_…`) of the AI Inbx webhook endpoint posting to /inbound/aiinbx. */
+    AIINBX_WEBHOOK_SECRET?: string;
+    /** Comma-separated AI Inbx domains AI Inbx mailboxes can be created on. */
+    AIINBX_MAIL_DOMAINS?: string;
+    /** Recipients an AI Inbx mailbox may send to per UTC day (default 100). */
+    AIINBX_DAILY_SEND_LIMIT?: string;
+  }
+}
 
 /** POST /inbound/aiinbx: files each `email.received` in the mailboxes it was delivered to. */
 const webhook = async (request: Request, env: ZeroEnv) => {
@@ -15,7 +34,13 @@ const webhook = async (request: Request, env: ZeroEnv) => {
     return new Response('AI Inbx is not configured', { status: 503 });
   // The signature covers the exact bytes: verify before parsing.
   const body = await request.text();
-  if (!(await verifyAiInbxSignature(env.AIINBX_WEBHOOK_SECRET, request.headers.get('AIInbx-Signature'), body)))
+  if (
+    !(await verifyAiInbxSignature(
+      env.AIINBX_WEBHOOK_SECRET,
+      request.headers.get('AIInbx-Signature'),
+      body,
+    ))
+  )
     return new Response('Invalid signature', { status: 400 });
   const event = JSON.parse(body) as {
     type: string;
@@ -23,11 +48,16 @@ const webhook = async (request: Request, env: ZeroEnv) => {
   };
   if (event.type !== 'email.received') return new Response(null, { status: 204 });
   const mailboxes = await withDb((db) =>
-    findMailboxesByAddress(db, event.data.delivered_to.map((address) => address.toLowerCase())),
+    findMailboxesByAddress(
+      db,
+      event.data.delivered_to.map((address) => address.toLowerCase()),
+    ),
   );
   // Not ours (another product on the same AI Inbx workspace): acknowledge, nothing to file.
   if (!mailboxes.length) return new Response(null, { status: 204 });
-  const raw = await aiInbxEmailToRaw(await fetchAiInbxEmail(env.AIINBX_API_KEY, event.data.email_id));
+  const raw = await aiInbxEmailToRaw(
+    await fetchAiInbxEmail(env.AIINBX_API_KEY, event.data.email_id),
+  );
   // Filing is idempotent, so a retried delivery after a partial failure files nothing twice.
   await Promise.all(
     mailboxes.map(async ({ connectionId }) => (await getZeroAgent(connectionId)).deliverMail(raw)),
@@ -35,8 +65,8 @@ const webhook = async (request: Request, env: ZeroEnv) => {
   return new Response(null, { status: 204 });
 };
 
-export const aiinbx: MailProvider = {
-  id: 'aiinbx',
+export const aiinbx = {
+  id: 'aiinbx' as const,
   capabilities: cloudflare.capabilities,
   async open(conn, { db, storage }) {
     const apiKey = workerEnv.AIINBX_API_KEY;
@@ -50,4 +80,5 @@ export const aiinbx: MailProvider = {
     });
   },
   inbound: { webhook },
-};
+  setup: aiInbxMailRouter,
+} satisfies MailProvider;
