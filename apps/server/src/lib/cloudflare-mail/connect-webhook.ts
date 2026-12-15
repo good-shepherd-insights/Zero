@@ -8,6 +8,8 @@ import { cloudflareMailbox, cloudflareMailDomain, user } from '../../db/schema';
 import { normalizeDomain } from './domains';
 import { MailboxTakenError } from './mailboxes';
 import { openMailbox } from './open-mailbox';
+import { createBusiness } from '../teams';
+import { createAuth } from '../auth';
 import type { ZeroEnv } from '../../env';
 import type { DB } from '../../db';
 import { eq } from 'drizzle-orm';
@@ -157,6 +159,15 @@ export const connectWebhook = async (
         })
         .where(eq(cloudflareMailDomain.domain, domain)),
     );
+  }
+  // The domain is now a business, its owner the owner (lib/teams).
+  try {
+    await withDb((db) =>
+      createBusiness(createAuth(), db, { domain, ownerId: row!.userId, mailProvider: 'cloudflare' }),
+    );
+  } catch (error) {
+    console.error('[cloudflare-mail] creating the business failed', { domain, error: String(error) });
+    return new Response('Business failed', { status: 502 });
   }
   // The owner lands in the inbox, so the first mailbox on the domain is opened here.
   try {

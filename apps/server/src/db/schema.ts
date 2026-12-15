@@ -104,6 +104,8 @@ export const session = createTable(
     updatedAt: timestamp('updated_at').notNull(),
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
+    /** Better Auth organization plugin: the organization the session acts in. */
+    activeOrganizationId: text('active_organization_id'),
     userId: text('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
@@ -283,6 +285,60 @@ export const cloudflareMailDomain = createTable('cloudflare_mail_domain', {
   createdAt: timestamp('created_at').notNull(),
   updatedAt: timestamp('updated_at').notNull(),
 });
+
+/**
+ * Better Auth organization plugin tables (lib/teams). A business is an organization whose
+ * `slug` is its domain; each member owns their own mailbox on it.
+ */
+export const organization = createTable('organization', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  /** The business's domain. */
+  slug: text('slug').notNull().unique(),
+  logo: text('logo'),
+  /** JSON; `mailProvider` is the provider that opens mailboxes on the domain. */
+  metadata: text('metadata'),
+  createdAt: timestamp('created_at').notNull(),
+});
+
+export const member = createTable(
+  'member',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    createdAt: timestamp('created_at').notNull(),
+  },
+  (t) => [unique().on(t.organizationId, t.userId), index('member_user_id_idx').on(t.userId)],
+);
+
+export const invitation = createTable(
+  'invitation',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    /** The address the invitee will have on the domain; they sign in with it. */
+    email: text('email').notNull(),
+    role: text('role'),
+    status: text('status').notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    inviterId: text('inviter_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** Not Better Auth's: where the invite is emailed (the new address can't receive yet). */
+    sendTo: text('send_to'),
+    /** Not Better Auth's: the invitee's name as the admin typed it. */
+    name: text('name'),
+  },
+  (t) => [index('invitation_organization_id_idx').on(t.organizationId)],
+);
 
 export const summary = createTable(
   'summary',

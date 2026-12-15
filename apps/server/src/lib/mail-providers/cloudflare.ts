@@ -7,19 +7,10 @@ import { CloudflareMailManager, type CloudflareMailboxSettings } from '../driver
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
 import { handleInboundEmail } from '../cloudflare-mail/inbound';
 import { connectWebhook } from '../cloudflare-mail/connect-webhook';
+import { openMailbox } from '../cloudflare-mail/open-mailbox';
 import { tokenAuth, type MailProvider } from './types';
-import { getZeroAgent } from '../server-utils';
-import { createDb, type DB } from '../../db';
+import { getZeroAgent, withDb } from '../server-utils';
 import { env } from '../../env';
-
-export const withDb = async <T>(run: (db: DB) => Promise<T>) => {
-  const { db, conn } = createDb(env.HYPERDRIVE.connectionString);
-  try {
-    return await run(db);
-  } finally {
-    await conn.end();
-  }
-};
 
 /**
  * The hooks a hosted mailbox (this provider, or any that reuses the hosted engine) sends with:
@@ -57,6 +48,8 @@ export const cloudflare = {
     if (!settings) throw new Error('Cloudflare mailbox record is missing');
     return new CloudflareMailManager({ auth: tokenAuth(conn), settings, storage });
   },
+  openMailbox: (input) =>
+    openMailbox(withDb, env, { ...input, domain: input.address.split('@')[1]! }),
   inbound: {
     email: handleInboundEmail,
     webhook: (request, env, ctx) => connectWebhook(request, env, withDb, (work) => ctx.waitUntil(work)),

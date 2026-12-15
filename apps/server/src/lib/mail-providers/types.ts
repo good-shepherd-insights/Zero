@@ -46,6 +46,11 @@ export interface MailProvider {
   oauthDriver?(auth: ManagerConfig['auth']): MailManager;
   /** API quota shown with sync status; `retryAt` is when a paused sync resumes. */
   quota?(connection: Connection): Promise<{ retryAt: number }>;
+  /**
+   * Hosting providers only: opens a new mailbox owned by `userId` at `address`, on a domain the
+   * provider already hosts. Used when someone joins a business (lib/teams).
+   */
+  openMailbox?(input: { userId: string; address: string; name?: string | null }): Promise<{ id: string }>;
   /** The provider's setup API (connect, settings), mounted at `connections.<id>`. */
   setup?: AnyTRPCRouter;
   inbound?: {

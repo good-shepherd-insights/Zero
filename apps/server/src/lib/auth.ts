@@ -21,6 +21,7 @@ import { dubAnalytics } from '@dub/better-auth';
 import { defaultUserSettings } from './schemas';
 import { APIError } from 'better-auth/api';
 import { getZeroDB } from './server-utils';
+import { teamsGuard, teamsPlugin } from './teams';
 import type { HonoContext } from '../ctx';
 import { mailProvider } from './mail-providers';
 import { createDb } from '../db';
@@ -175,6 +176,7 @@ export const createAuth = () => {
       }),
       jwt(),
       bearer(),
+      teamsPlugin(),
       ...(twilioConfigured
         ? [
             phoneNumber({
@@ -315,6 +317,7 @@ export const createAuth = () => {
       },
     },
     hooks: {
+      before: teamsGuard,
       after: createAuthMiddleware(async (ctx) => {
         // all hooks that run on sign-up routes
         if (ctx.path.startsWith('/sign-up')) {

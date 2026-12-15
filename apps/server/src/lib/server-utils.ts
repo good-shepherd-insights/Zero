@@ -4,7 +4,18 @@ import { getContext } from 'hono/context-storage';
 import type { HonoContext } from '../ctx';
 import { createClient } from 'dormroom';
 import type { DbRpcDO } from '../main';
+import { createDb, type DB } from '../db';
 import { env } from '../env';
+
+/** One Postgres connection for the length of `run`. */
+export const withDb = async <T>(run: (db: DB) => Promise<T>) => {
+  const { db, conn } = createDb(env.HYPERDRIVE.connectionString);
+  try {
+    return await run(db);
+  } finally {
+    await conn.end();
+  }
+};
 
 export const getZeroDB = async (userId: string) => {
   return scopedRpc<DbRpcDO>(async () => {

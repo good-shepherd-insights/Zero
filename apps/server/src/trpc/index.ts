@@ -14,6 +14,7 @@ import { userRouter } from './routes/user';
 import { mailRouter } from './routes/mail';
 import { bimiRouter } from './routes/bimi';
 import type { HonoContext } from '../ctx';
+import { teamRouter } from '../lib/teams/router';
 import { aiRouter } from './routes/ai';
 import { router } from './trpc';
 
@@ -32,6 +33,7 @@ export const appRouter = router({
   settings: settingsRouter,
   user: userRouter,
   templates: templatesRouter,
+  team: teamRouter,
 });
 
 export type AppRouter = typeof appRouter;

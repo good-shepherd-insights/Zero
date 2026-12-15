@@ -1,9 +1,12 @@
 import { connectWebhook, enableHostedMail, localPartOf, verifyConnectSignature } from './connect-webhook';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZeroEnv } from '../../env';
+import { createBusiness } from '../teams';
 import { openMailbox } from './open-mailbox';
 
 vi.mock('./open-mailbox', () => ({ openMailbox: vi.fn(async () => ({ id: 'c1', address: '' })) }));
+vi.mock('../teams', () => ({ createBusiness: vi.fn(async () => {}) }));
+vi.mock('../auth', () => ({ createAuth: () => ({}) }));
 
 const secret = 'whsec_test';
 const env = {
@@ -164,6 +167,11 @@ describe('connectWebhook', () => {
     const live = { ...event, session: { ...event.session, reference: 'u1' } };
     expect((await connectWebhook(await post(live), env, db.withDb)).status).toBe(204);
     expect(db.row()).toMatchObject({ domain: 'acme.test', userId: 'u1' });
+    expect(createBusiness).toHaveBeenCalledWith({}, expect.anything(), {
+      domain: 'acme.test',
+      ownerId: 'u1',
+      mailProvider: 'cloudflare',
+    });
     expect(openMailbox).toHaveBeenCalledWith(expect.anything(), env, {
       userId: 'u1',
       address: 'ann.lee@acme.test',

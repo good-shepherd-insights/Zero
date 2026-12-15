@@ -1,5 +1,12 @@
 import { z } from 'zod';
 
+/** The part of a new address before the @. */
+export const localPartSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/, 'Invalid address');
+
 export const serializedFileSchema = z.object({
   name: z.string(),
   type: z.string(),

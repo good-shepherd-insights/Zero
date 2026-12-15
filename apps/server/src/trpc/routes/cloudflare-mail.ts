@@ -8,8 +8,9 @@ import { domainSetup, normalizeDomain } from '../../lib/cloudflare-mail/domains'
 import { authProviders, isProviderEnabled } from '../../lib/auth-providers';
 import { privateProcedure, router } from '../trpc';
 import { TRPCError } from '@trpc/server';
-import { createDb } from '../../db';
+import { withDb } from '../../lib/server-utils';
 import { env } from '../../env';
+import { localPartSchema } from '../../lib/schemas';
 import { z } from 'zod';
 
 const domainSchema = z
@@ -17,15 +18,6 @@ const domainSchema = z
   .trim()
   .toLowerCase()
   .regex(/^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, 'Invalid domain');
-
-const withDb = async <T>(fn: (db: ReturnType<typeof createDb>['db']) => Promise<T>) => {
-  const { db, conn } = createDb(env.HYPERDRIVE.connectionString);
-  try {
-    return await fn(db);
-  } finally {
-    await conn.end();
-  }
-};
 
 const visible = (
   status: Awaited<ReturnType<ReturnType<typeof domainSetup>['status']>>,
@@ -88,11 +80,7 @@ export const cloudflareMailRouter = router({
   createMailbox: privateProcedure
     .input(
       z.object({
-        localPart: z
-          .string()
-          .trim()
-          .toLowerCase()
-          .regex(/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/, 'Invalid address'),
+        localPart: localPartSchema,
         domain: domainSchema,
         name: z.string().trim().max(200).optional(),
       }),

@@ -9,11 +9,11 @@ import {
   verifyAiInbxSignature,
 } from '../driver/aiinbx';
 import { cloudflareSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/mailboxes';
-import { cloudflare, hostedMailboxHooks, withDb } from './cloudflare';
+import { cloudflare, hostedMailboxHooks } from './cloudflare';
 import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
 import { env as workerEnv, type ZeroEnv } from '../../env';
 import { tokenAuth, type MailProvider } from './types';
-import { getZeroAgent } from '../server-utils';
+import { getZeroAgent, withDb } from '../server-utils';
 
 declare module './types' {
   interface ProviderEnv {

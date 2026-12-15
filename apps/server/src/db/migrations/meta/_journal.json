@@ -302,6 +302,13 @@
       "when": 1797353115944,
       "tag": "0041_mailbox_monthly_send_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797354631723,
+      "tag": "0042_business_teams",
+      "breakpoints": true
     }
   ]
 }

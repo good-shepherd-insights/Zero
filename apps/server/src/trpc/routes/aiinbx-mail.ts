@@ -3,11 +3,12 @@
  * sends and receives, so creating one is only the hosted mailbox record.
  */
 import { createCloudflareMailbox, MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
-import { withDb } from '../../lib/mail-providers/cloudflare';
+import { withDb } from '../../lib/server-utils';
 import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
 import { privateProcedure, router } from '../trpc';
 import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
+import { localPartSchema } from '../../lib/schemas';
 import { z } from 'zod';
 
 /** Operator-configured AI Inbx domains (comma-separated), e.g. the workspace's `<slug>.aiinbx.app`. */
@@ -21,11 +22,7 @@ export const aiInbxMailRouter = router({
   createMailbox: privateProcedure
     .input(
       z.object({
-        localPart: z
-          .string()
-          .trim()
-          .toLowerCase()
-          .regex(/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/, 'Invalid address'),
+        localPart: localPartSchema,
         domain: z.string().trim().toLowerCase(),
         name: z.string().trim().max(200).optional(),
       }),
