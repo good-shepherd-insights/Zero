@@ -217,7 +217,7 @@ export const teamRouter = router({
           await db.query.connection.findMany({ where: eq(connection.userId, ctx.sessionUser.id) })
         ).find(
           (c) =>
-            c.email.split('@')[1] === input.domain && c.providerId === at.mailProvider,
+            c.email.toLowerCase().split('@')[1] === input.domain && c.providerId === at.mailProvider,
         );
         return { business, address, from };
       });
@@ -290,7 +290,7 @@ export const teamRouter = router({
         const domains = await businessDomains(db, business.id);
         const theirs = (
           await db.query.connection.findMany({ where: eq(connection.userId, target.userId) })
-        ).filter((c) => domains.includes(c.email.split('@')[1] ?? ''));
+        ).filter((c) => domains.includes(c.email.toLowerCase().split('@')[1] ?? ''));
         // Each through the provider that hosts it.
         for (const providerId of new Set(theirs.map((c) => c.providerId)))
           await holdMailboxes(db, findMailProvider(providerId), {

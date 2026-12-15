@@ -2,13 +2,12 @@ import type { HonoContext } from '../ctx';
 import type { Context } from 'hono';
 
 const EMAIL = /[^\s<>"'()@:,]+(?:@|%40)[a-z0-9-]+(?:\.[^\s<>"'()@,]+)*/gi;
-// Auth header values; `token=` and JSON `"token": "…"` values; JWTs; keys with a known prefix
-// (case-sensitive, so words like "skipping_…" stay); and long key-like runs (base64 secrets).
+// Auth header values; `token=` and JSON `"token": "…"` values; and long key-like runs (base64
+// secrets). JWTs and keys with a known prefix are PREFIXED_KEY's.
 // UUIDs are ids, not secrets, and stay.
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const TOKEN = new RegExp(
   [
-    'eyJ[\\w-]+\\.[\\w-]+\\.[\\w-]*',
     '(?:bearer|basic):?\\s+[^\\s"\',]+',
     '(?<=(?:token|key|secret|password|code)=)[^&\\s"\',]+',
     '(?<="(?:\\w*(?:token|key|secret|password))"\\s*:\\s*")[^"]+',
@@ -17,10 +16,12 @@ const TOKEN = new RegExp(
   ].join('|'),
   'gi',
 );
-const PREFIXED_KEY = /\b(?:(?:sk|pk|rk|re|ghp|gho|ghs|xox[abp])[_-]|AIza)[A-Za-z0-9_-]{16,}/g;
+// Case-sensitive, and with a digit, so words like "re_authenticate_session" stay.
+const PREFIXED_KEY =
+  /\beyJ[\w-]+\.[\w-]+\.[\w-]*|\b(?:(?:sk|pk|rk|re|ghp|gho|ghs|xox[abp])[_-]|AIza)(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{16,}/g;
 
 /** Text safe to log or show: addresses and token-like values replaced. */
-export const scrub = (text: string) => text.replace(EMAIL, '[email]').replace(TOKEN, '[token]').replace(PREFIXED_KEY, '[token]');
+export const scrub = (text: string) => text.replace(EMAIL, '[email]').replace(PREFIXED_KEY, '[token]').replace(TOKEN, '[token]');
 
 /** The id a client can quote to find a request's log line: Cloudflare's ray id. */
 export const requestIdOf = (c?: Context<HonoContext>) => c?.req.header('cf-ray');

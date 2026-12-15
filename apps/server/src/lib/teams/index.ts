@@ -223,6 +223,8 @@ const createBusiness = async (auth: Auth, db: DB, domain: string, ownerId: strin
   const owner = await db.query.member.findFirst({
     where: and(eq(member.organizationId, business.id), eq(member.role, 'owner')),
   });
+  // A business left by an earlier failure is reused only by the user who was making it.
+  if (owner && owner.userId !== ownerId) throw new Error(`${domain}'s business has another owner`);
   if (!owner)
     await auth.api.addMember({ body: { organizationId: business.id, userId: ownerId, role: 'owner' } });
   return business.id;

@@ -25,6 +25,7 @@ describe('scrub', () => {
       'reconnecting_to_server_after_timeout skipping_message_without_body',
     );
     expect(scrub('error code: 500, status code: ECONNRESET')).toBe('error code: 500, status code: ECONNRESET');
+    expect(scrub('re_authenticate_session_now EYJ.not.jwt')).toBe('re_authenticate_session_now EYJ.not.jwt');
     expect(scrub('connection 66327344-3e35-4b17-859e-a681a316b075 failed')).toBe(
       'connection 66327344-3e35-4b17-859e-a681a316b075 failed',
     );
