@@ -5,11 +5,11 @@
  * organization plugin's; this module only adds what the plugin can't know (domains, mailboxes).
  */
 import { createAuthMiddleware, organization } from 'better-auth/plugins';
-import { member, organization as organizationTable } from '../../db/schema';
+import { account, connection, member, organization as organizationTable, session, user } from '../../db/schema';
 import { APIError } from 'better-auth/api';
 import type { Auth } from '../auth';
 import type { DB } from '../../db';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, lt, ne, notExists } from 'drizzle-orm';
 
 /** How long an invite link works. */
 const INVITE_DAYS = 7;
@@ -43,6 +43,32 @@ export const inviteOpen = (
   (onAddress.account
     ? onAddress.account.emailVerified && (invite.status === 'pending' || invite.status === 'accepted')
     : invite.status === 'pending');
+
+/**
+ * Deletes a stray account in one statement, only while it still holds nothing but its sign-up:
+ * unverified, never signed in, no other login, mailbox or membership. Older than a verification
+ * link lasts (`linkSeconds`), so its link can't sign in to the account that takes the address.
+ * True if it was deleted.
+ */
+export const releaseStray = async (db: DB, id: string, linkSeconds: number) => {
+  const gone = await db
+    .delete(user)
+    .where(
+      and(
+        eq(user.id, id),
+        eq(user.emailVerified, false),
+        lt(user.createdAt, new Date(Date.now() - linkSeconds * 1000)),
+        notExists(db.select({ id: session.id }).from(session).where(eq(session.userId, id))),
+        notExists(
+          db.select({ id: account.id }).from(account).where(and(eq(account.userId, id), ne(account.providerId, 'credential'))),
+        ),
+        notExists(db.select({ id: connection.id }).from(connection).where(eq(connection.userId, id))),
+        notExists(db.select({ id: member.id }).from(member).where(eq(member.userId, id))),
+      ),
+    )
+    .returning({ id: user.id });
+  return gone.length > 0;
+};
 
 /** The business on `domain`, or undefined. */
 export const findBusiness = (db: DB, domain: string) =>

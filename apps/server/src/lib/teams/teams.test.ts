@@ -1,6 +1,9 @@
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { describe, expect, it } from 'vitest';
-import { inviteOpen, teamsGuard, teamsPlugin } from '.';
+import { inviteOpen, releaseStray, teamsGuard, teamsPlugin } from '.';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import type { DB } from '../../db';
 import { betterAuth } from 'better-auth';
 
 const makeAuth = () =>
@@ -90,5 +93,44 @@ describe('teams', () => {
     expect(inviteOpen(accepted, {})).toBe(false);
     expect(inviteOpen({ status: 'canceled', expiresAt: later }, {})).toBe(false);
     expect(inviteOpen({ status: 'pending', expiresAt: new Date(0) }, {})).toBe(false);
+  });
+
+  it('releases a stray account only while it holds nothing but its sign-up', async () => {
+    const pg = new PGlite();
+    await pg.exec(`CREATE TABLE mail0_user (id text PRIMARY KEY, email_verified boolean NOT NULL, created_at timestamp NOT NULL);
+      CREATE TABLE mail0_session (id text PRIMARY KEY, user_id text REFERENCES mail0_user(id) ON DELETE CASCADE);
+      CREATE TABLE mail0_account (id text PRIMARY KEY, provider_id text, user_id text REFERENCES mail0_user(id) ON DELETE CASCADE);
+      CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text REFERENCES mail0_user(id) ON DELETE CASCADE);
+      CREATE TABLE mail0_member (id text PRIMARY KEY, user_id text REFERENCES mail0_user(id) ON DELETE CASCADE);`);
+    const db = drizzle(pg) as unknown as DB;
+    const hour = 3600;
+    const stray = async (id: string, hoursOld = 2, verified = false, holds?: string) => {
+      // Dates as the app writes them, not the test database's local now().
+      await pg.query(`INSERT INTO mail0_user VALUES ($1, $2, $3)`, [
+        id,
+        verified,
+        new Date(Date.now() - hoursOld * hour * 1000).toISOString(),
+      ]);
+      await pg.query(`INSERT INTO mail0_account VALUES ($1, 'credential', $2)`, [`c-${id}`, id]);
+      if (holds === 'google')
+        await pg.query(`INSERT INTO mail0_account VALUES ($1, 'google', $2)`, [`g-${id}`, id]);
+      else if (holds) await pg.query(`INSERT INTO mail0_${holds} VALUES ($1, $2)`, [`h-${id}`, id]);
+    };
+    await stray('plain');
+    expect(await releaseStray(db, 'plain', hour)).toBe(true);
+    // Its sign-up goes with it.
+    expect((await pg.query('SELECT id FROM mail0_account WHERE user_id = $1', ['plain'])).rows).toEqual([]);
+
+    await stray('young', 0);
+    expect(await releaseStray(db, 'young', hour), 'link still works').toBe(false);
+    // A longer-lived link keeps it longer.
+    await stray('older', 2);
+    expect(await releaseStray(db, 'older', 3 * hour)).toBe(false);
+    await stray('verified', 2, true);
+    expect(await releaseStray(db, 'verified', hour)).toBe(false);
+    for (const holds of ['session', 'connection', 'member', 'google']) {
+      await stray(holds, 2, false, holds);
+      expect(await releaseStray(db, holds, hour), holds).toBe(false);
+    }
   });
 });

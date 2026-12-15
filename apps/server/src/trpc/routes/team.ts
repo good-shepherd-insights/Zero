@@ -3,16 +3,16 @@
  * Members, roles and invitations are Better Auth's organization plugin (lib/teams), which
  * browsers can't call: each procedure here adds what the plugin doesn't check, then calls it.
  */
-import { businessMailProvider, INVITE_PAGE_LIMIT, inviteOpen } from '../../lib/teams';
+import { businessMailProvider, INVITE_PAGE_LIMIT, inviteOpen, releaseStray } from '../../lib/teams';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
 import type { DB } from '../../db';
 import type { Auth } from '../../lib/auth';
-import { account, connection, invitation, member, organization, session, user } from '../../db/schema';
+import { connection, invitation, member, organization, user } from '../../db/schema';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { findMailProvider } from '../../lib/mail-providers';
 import { localPartSchema } from '../../lib/schemas';
-import { and, eq, inArray, lt, ne, notExists } from 'drizzle-orm';
+import { and, eq, inArray, lt } from 'drizzle-orm';
 import { Ratelimit } from '@upstash/ratelimit';
 import { APIError } from 'better-auth/api';
 import { TRPCError } from '@trpc/server';
@@ -39,8 +39,10 @@ const invitePageLimit = createRateLimiterMiddleware({
  * address over from it (releaseStray makes sure).
  */
 const onAddress = async (db: DB, address: string, verifiedSignIn: boolean) => {
-  const found = await db.query.user.findFirst({ where: eq(user.email, address) });
-  const mailbox = await db.query.connection.findFirst({ where: eq(connection.email, address) });
+  const [found, mailbox] = await Promise.all([
+    db.query.user.findFirst({ where: eq(user.email, address) }),
+    db.query.connection.findFirst({ where: eq(connection.email, address) }),
+  ]);
   const stray = verifiedSignIn && found && !found.emailVerified ? found : undefined;
   return { account: stray ? undefined : found, mailbox, stray };
 };
@@ -48,33 +50,6 @@ const onAddress = async (db: DB, address: string, verifiedSignIn: boolean) => {
 /** Whether sign-in needs a verified email, as auth is configured. */
 const verifiedSignIn = async (auth: Auth) =>
   !!(await auth.$context).options.emailAndPassword?.requireEmailVerification;
-
-/**
- * Deletes a stray account in one statement, only while it still holds nothing but its sign-up:
- * unverified, never signed in, no other login, mailbox or membership. Older than an hour, so its
- * verification link has expired and can't sign in to the invitee's account. False if it held more.
- */
-const releaseStray = (id: string) =>
-  withDb(async (db) => {
-    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
-    const gone = await db
-      .delete(user)
-      .where(
-        and(
-          eq(user.id, id),
-          eq(user.emailVerified, false),
-          lt(user.createdAt, hourAgo),
-          notExists(db.select().from(session).where(eq(session.userId, id))),
-          notExists(
-            db.select().from(account).where(and(eq(account.userId, id), ne(account.providerId, 'credential'))),
-          ),
-          notExists(db.select().from(connection).where(eq(connection.userId, id))),
-          notExists(db.select().from(member).where(eq(member.userId, id))),
-        ),
-      )
-      .returning({ id: user.id });
-    return gone.length > 0;
-  });
 
 /** An invite with its business and inviter, if its address is on the business's domain. */
 const findInvite = (id: string, auth: Auth) =>
@@ -346,18 +321,27 @@ export const teamRouter = router({
       // Not public sign-up: the address has no mailbox yet, so nothing is mailed to it, and
       // opening the emailed link proves they hold the address the invite went to.
       const auth = await ctx.auth.$context;
-      if (row.stray && !(await releaseStray(row.stray.id)))
-        throw new TRPCError({
-          code: 'CONFLICT',
-          message: 'Someone else registered this address. Ask whoever invited you to look into it.',
-        });
+      const registered = new TRPCError({
+        code: 'CONFLICT',
+        message: 'Someone else registered this address. Ask whoever invited you to look into it.',
+      });
+      // Better Auth's verification links work an hour unless configured otherwise.
+      const linkSeconds = auth.options.emailVerification?.expiresIn ?? 3600;
+      const { stray } = row;
+      if (stray && !(await withDb((db) => releaseStray(db, stray.id, linkSeconds)))) throw registered;
       const userId =
         row.account?.id ??
-        (await auth.internalAdapter.createUser({
-          email: invite.email,
-          name: input.name,
-          emailVerified: true,
-        })).id;
+        (
+          await auth.internalAdapter
+            .createUser({ email: invite.email, name: input.name, emailVerified: true })
+            // Someone signed up with the address since it was checked: the email is unique.
+            .catch(async (error: unknown) => {
+              const raced = await withDb((db) =>
+                db.query.user.findFirst({ where: eq(user.email, invite.email) }),
+              );
+              throw raced ? registered : error;
+            })
+        ).id;
       // A retry after the user was made but not its password finishes that too.
       if (!(await auth.internalAdapter.findAccounts(userId)).some((a) => a.providerId === 'credential'))
         await auth.internalAdapter.linkAccount({
