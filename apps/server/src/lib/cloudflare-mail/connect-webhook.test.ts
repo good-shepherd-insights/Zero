@@ -78,7 +78,12 @@ describe('enableHostedMail', () => {
 describe('connectWebhook', () => {
   const event = {
     type: 'domain.live',
-    session: { id: 's1', domain: 'Acme.test', zone: { host: 'cloudflare', id: 'z1' } },
+    session: {
+      id: 's1',
+      domain: 'Acme.test',
+      reference: 'u1',
+      zone: { host: 'cloudflare', id: 'z1' },
+    },
   };
   type Row = { domain?: string; userId: string; state: string; details: object | null };
   const fakeDb = (start: Row | undefined, hasMailbox = false) => {
@@ -93,7 +98,10 @@ describe('connectWebhook', () => {
         cloudflareMailbox: { findFirst: async () => (hasMailbox ? {} : undefined) },
       },
       insert: () => ({
-        values: (v: Row) => ({ onConflictDoNothing: async () => void (row ??= v) }),
+        values: (v: Row) => ({
+          onConflictDoUpdate: async ({ set }: { set: Partial<Row> }) =>
+            void (row = !row ? v : row.state === 'live' ? row : { ...row, ...set }),
+        }),
       }),
       update: () => ({
         set: (v: Partial<Row>) => ({
@@ -153,9 +161,10 @@ describe('connectWebhook', () => {
     expect(updates).toEqual([]);
   });
 
-  it('accepts events for unknown domains and non-live events without changes', async () => {
+  it('accepts events without an owner and non-live events without changes', async () => {
     const none = fakeDb(undefined);
-    expect((await connectWebhook(await post(event), env, none.withDb, auth)).status).toBe(204);
+    const ownerless = { ...event, session: { ...event.session, reference: undefined } };
+    expect((await connectWebhook(await post(ownerless), env, none.withDb, auth)).status).toBe(204);
     const pending = fakeDb({ userId: 'u1', state: 'pending', details: {} });
     expect(
       (
@@ -204,11 +213,12 @@ describe('connectWebhook', () => {
     expect(openMailbox).not.toHaveBeenCalled();
   });
 
-  it('still finishes a session from before, whose reference is the domain', async () => {
-    const legacy = fakeDb({ userId: 'u1', state: 'pending', details: {} });
+  it('ignores a session without an owner reference, so a pending claim cannot go live', async () => {
+    const legacy = fakeDb({ userId: 'squatter', state: 'pending', details: {} });
     const live = { ...event, session: { ...event.session, reference: 'acme.test' } };
     expect((await connectWebhook(await post(live), env, legacy.withDb, auth)).status).toBe(204);
-    expect(legacy.updates).toEqual([expect.objectContaining({ state: 'live' })]);
+    expect(legacy.row()).toMatchObject({ userId: 'squatter', state: 'pending' });
+    expect([...legacy.updates, ...calls]).toEqual([]);
   });
 });
 

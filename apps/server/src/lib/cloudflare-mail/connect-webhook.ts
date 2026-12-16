@@ -13,9 +13,9 @@ import { parseJson } from '../parse-json';
 import type { ZeroEnv } from '../../env';
 import { logError } from '../log-error';
 import { attachDomain } from '../teams';
+import { eq, ne } from 'drizzle-orm';
 import type { Auth } from '../auth';
 import type { DB } from '../../db';
-import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 
 const connectEvent = z.object({
@@ -78,37 +78,28 @@ export const connectWebhook = async (
   if (!event) return new Response('Bad event', { status: 400 });
   if (event.type !== 'domain.live') return new Response(null, { status: 204 });
   const domain = normalizeDomain(event.session.domain);
-  const find = () =>
-    withDb((db) =>
-      db.query.cloudflareMailDomain.findFirst({ where: eq(cloudflareMailDomain.domain, domain) }),
-    );
-  let row = await find();
-  // Hosted setup names the domain in connect's pages; the session's reference is the owner.
-  // Sessions from before that used the domain itself as the reference.
-  const owner = event.session.reference !== domain ? event.session.reference : undefined;
-  if (!row && owner) {
-    const now = new Date();
-    await withDb((db) =>
-      db
-        .insert(cloudflareMailDomain)
-        .values({ domain, userId: owner, state: 'pending', createdAt: now, updatedAt: now })
-        .onConflictDoNothing(),
-    );
-    row = await find();
-  }
-  // connect gives a domain one owner, so a pending row someone else started here is not proof.
-  if (row && owner && row.userId !== owner && row.state !== 'live') {
-    await withDb((db) =>
-      db
-        .update(cloudflareMailDomain)
-        .set({ userId: owner, updatedAt: new Date() })
-        .where(eq(cloudflareMailDomain.domain, domain)),
-    );
-    row = await find();
-  }
-  // Not ours, or another account already has it live: accept so connect stops retrying.
-  if (!row || (owner && row.userId !== owner)) {
-    if (row) console.warn('[cloudflare-mail] domain belongs to another account', { domain });
+  // The session's reference is the user who started it. Sessions from before that used the
+  // domain itself, which proves no owner, so they are ignored.
+  const owner = event.session.reference;
+  if (!owner || owner === domain) return new Response(null, { status: 204 });
+  // connect hands over a domain only once its zone is in our account: that is the proof, so a
+  // pending claim someone else started here goes to connect's owner. A live one stays put.
+  const now = new Date();
+  const row = await withDb(async (db) => {
+    await db
+      .insert(cloudflareMailDomain)
+      .values({ domain, userId: owner, state: 'pending', createdAt: now, updatedAt: now })
+      .onConflictDoUpdate({
+        target: cloudflareMailDomain.domain,
+        set: { userId: owner, updatedAt: now },
+        setWhere: ne(cloudflareMailDomain.state, 'live'),
+      });
+    return db.query.cloudflareMailDomain.findFirst({
+      where: eq(cloudflareMailDomain.domain, domain),
+    });
+  });
+  if (!row || row.userId !== owner) {
+    console.warn('[cloudflare-mail] domain belongs to another account', { domain });
     return new Response(null, { status: 204 });
   }
   if (row.state !== 'live') {
@@ -125,7 +116,7 @@ export const connectWebhook = async (
         .update(cloudflareMailDomain)
         .set({
           state: 'live',
-          details: { ...(row!.details as object), zoneId: event.session.zone!.id },
+          details: { ...(row.details as object), zoneId: event.session.zone!.id },
           updatedAt: new Date(),
         })
         .where(eq(cloudflareMailDomain.domain, domain)),

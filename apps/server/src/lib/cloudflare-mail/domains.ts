@@ -4,8 +4,8 @@
  * a provider reports "domain is live" by returning `state: 'live'` (and persisting it).
  */
 import { cloudflareMailDomain } from '../../db/schema';
+import { eq, ne } from 'drizzle-orm';
 import type { DB } from '../../db';
-import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 
 export interface DnsRecord {
@@ -175,12 +175,18 @@ export class ManualDomainSetup implements DomainSetupProvider {
   async start(domain: string, userId: string): Promise<DomainStatus> {
     domain = normalizeDomain(domain);
     const existing = await this.status(domain);
-    if (existing) return existing;
+    if (existing?.state === 'live' || existing?.ownerId === userId) return existing;
+    // A pending claim proves nothing (going live needs the zone, or an operator), so it never
+    // locks the real owner out: whoever starts setup last holds it.
     const now = new Date();
     await this.db
       .insert(cloudflareMailDomain)
       .values({ domain, userId, state: 'pending', createdAt: now, updatedAt: now })
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: cloudflareMailDomain.domain,
+        set: { userId, updatedAt: now },
+        setWhere: ne(cloudflareMailDomain.state, 'live'),
+      });
     return (await this.status(domain))!;
   }
 }

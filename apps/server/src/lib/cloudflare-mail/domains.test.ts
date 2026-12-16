@@ -16,7 +16,12 @@ const fakeDb = () => {
       query: { cloudflareMailDomain: { findFirst: async () => row } },
       insert: () => ({
         values: (v: { domain: string; userId: string; state: string }) => ({
-          onConflictDoNothing: async () => void (row ??= { ...v, details: null }),
+          onConflictDoUpdate: async ({ set }: { set: object }) =>
+            void (row = !row
+              ? { ...v, details: null }
+              : row.state === 'live'
+                ? row
+                : { ...row, ...set }),
         }),
       }),
       update: () => ({ set: (v: object) => ({ where: async () => void Object.assign(row!, v) }) }),
@@ -63,11 +68,22 @@ describe('ConnectDomainSetup', () => {
     await expect(begin()).rejects.toThrow(/^connect: HTTP 500, codes none$/);
   });
 
-  it('starts no session from the form, so nothing skips connect\'s first screen', async () => {
+  it("starts no session from the form, so nothing skips connect's first screen", async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     await new ConnectDomainSetup(fakeDb().db, env, []).start('acme.test', 'u1');
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('ManualDomainSetup.start', () => {
+  it("takes over someone else's pending claim, never a live domain", async () => {
+    const { db, row } = fakeDb();
+    const setup = new ManualDomainSetup(db, {}, []);
+    await setup.start('acme.test', 'squatter');
+    expect((await setup.start('acme.test', 'owner')).ownerId).toBe('owner');
+    row()!.state = 'live';
+    expect((await setup.start('acme.test', 'squatter')).ownerId).toBe('owner');
   });
 });
 

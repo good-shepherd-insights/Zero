@@ -18,8 +18,11 @@ const visible = (
   userId: string,
 ) => {
   if (!status) return null;
-  if (!status.shared && status.ownerId !== userId)
+  if (!status.shared && status.ownerId !== userId) {
+    // Someone else's pending claim is no claim: this user may start setup over it.
+    if (status.state !== 'live') return null;
     throw new TRPCError({ code: 'FORBIDDEN', message: 'This domain belongs to another account' });
+  }
   return {
     domain: status.domain,
     state: status.state,
