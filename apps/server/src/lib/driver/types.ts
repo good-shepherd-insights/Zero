@@ -245,6 +245,8 @@ export interface IGetThreadsResponse {
     summary?: ThreadListSummary | null;
   }[];
   nextPageToken: string | null;
+  /** Search operators the provider could not apply; threads they would decide are left out. */
+  ignoredOperators?: string[];
 }
 
 export const IGetThreadsResponseSchema = z.object({
@@ -258,6 +260,7 @@ export const IGetThreadsResponseSchema = z.object({
     }),
   ),
   nextPageToken: z.string().nullable(),
+  ignoredOperators: z.array(z.string()).optional(),
 });
 
 export interface SendingStatus {

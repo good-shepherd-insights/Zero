@@ -93,6 +93,7 @@ export class MailSearchStore {
     const response: IGetThreadsResponse = {
       threads: provider.threads.map((thread) => ({ id: thread.id, historyId: thread.historyId })),
       nextPageToken: provider.nextPageToken,
+      ignoredOperators: provider.ignoredOperators,
     };
     if (this.revision() === revision) {
       this.storage.transaction(() => {

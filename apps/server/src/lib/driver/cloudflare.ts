@@ -15,7 +15,6 @@ import {
   evaluateSearchQuery,
   matchSearchTerm,
   parseSearchQueryLenient,
-  searchQueryTerms,
   splitSearchTerm,
   type QueryNode,
 } from '../mail-search-query';
@@ -102,6 +101,23 @@ export interface CloudflareMailboxSettings {
    * Email Routing drops Email Sending mail addressed to its own routed addresses.
    */
   deliverLocally?: (recipients: string[], raw: Uint8Array) => Promise<string[]>;
+  searchBackfill: SearchBackfillLimits;
+}
+
+/** What a hosted mailbox gets from its provider rather than from its record. */
+export type HostedMailboxHooks = Pick<
+  CloudflareMailboxSettings,
+  'onDeliveryProblem' | 'deliverLocally' | 'sendPool' | 'searchBackfill'
+>;
+
+/** Bounds on the search-field backfill, which reads stored messages from the blob store. */
+export interface SearchBackfillLimits {
+  /** Messages read per pass. */
+  batch: number;
+  /** Least time between passes; with `batch`, the most reads per interval. */
+  intervalMs: number;
+  /** Passes that retry a batch with unreadable messages before skipping them. */
+  attempts: number;
 }
 
 export interface CloudflareDriverDeps {
@@ -127,13 +143,6 @@ const FOLDERS: Record<SystemFolderLabel, string> = {
 const UID_VALIDITY = 1;
 /** Threads read from the index per step of a search scan. */
 const SEARCH_BATCH = 200;
-/**
- * Messages read from R2 per search-field backfill pass. The DO runs a pass every few seconds
- * while the backfill is incomplete (runImapSync), which bounds its rate.
- */
-const SEARCH_BACKFILL_BATCH = 25;
-/** Passes that retry a backfill batch with unreadable messages before skipping them. */
-const SEARCH_BACKFILL_ATTEMPTS = 3;
 
 /** The search fields indexed for a message, from its full header block. */
 const searchFields = (fields: Map<string, string[]> | undefined): SearchIndexFields => {
@@ -146,18 +155,9 @@ const searchFields = (fields: Map<string, string[]> | undefined): SearchIndexFie
   };
 };
 
-/** Operators answered from search fields, which may be missing (logged when ignored). */
-const UNINDEXED_OPERATORS = new Set(['to', 'cc', 'bcc', 'has']);
+/** The operator a search term uses, for notices: its field, or `text` for plain words. */
+const operatorOf = (term: string) => splitSearchTerm(term).field ?? 'text';
 
-/** Logs that a search ignored operators: their names only, never values or addresses. */
-const logIgnoredOperators = (node: QueryNode) => {
-  const fields = searchQueryTerms(node).map((term) => splitSearchTerm(term).field ?? '');
-  const operators = [...new Set(fields.filter((field) => UNINDEXED_OPERATORS.has(field)))];
-  if (operators.length)
-    console.warn('[Cloudflare Driver] search ignored operators the index cannot answer', {
-      operators,
-    });
-};
 const encoder = new TextEncoder();
 const crlf = (raw: string) => raw.replace(/\r?\n/g, '\r\n');
 const hasFlag = (flags: string[], flag: string) =>
@@ -199,6 +199,8 @@ export class CloudflareMailManager implements MailManager {
   private depsPromise: Promise<CloudflareDriverDeps>;
   /** Failed passes over the current search-backfill batch. */
   private searchBackfillFailures = 0;
+  /** When the last search-backfill pass started (epoch ms). */
+  private searchBackfillAt = 0;
 
   constructor(
     public config: ManagerConfig<CloudflareMailboxSettings>,
@@ -383,13 +385,18 @@ export class CloudflareMailManager implements MailManager {
    * existed, from the stored header block: one bounded batch per call, resuming from a cursor.
    * Idempotent: rows that have them are skipped, and the cursor only moves after a batch
    * succeeds. A message whose bytes are gone keeps them unknown, and so does one that cannot
-   * be read in SEARCH_BACKFILL_ATTEMPTS passes: it is skipped (its key logged), never retried
-   * forever or reported as a sync error.
+   * be read in `limits.attempts` passes: it is skipped (its key logged), never retried
+   * forever or reported as a sync error. A call sooner than `limits.intervalMs` after the last
+   * pass does nothing, however often the sync loop runs.
    */
   private async backfillSearchFields() {
     const state = this.store.searchBackfill();
     if (state.complete) return true;
-    const rows = this.store.messageKeysAfter(state.cursor, SEARCH_BACKFILL_BATCH);
+    const limits = this.settings.searchBackfill;
+    const now = Date.now();
+    if (now - this.searchBackfillAt < limits.intervalMs) return false;
+    this.searchBackfillAt = now;
+    const rows = this.store.messageKeysAfter(state.cursor, limits.batch);
     const deps = await this.depsPromise;
     const failed: string[] = [];
     await Promise.all(
@@ -410,13 +417,13 @@ export class CloudflareMailManager implements MailManager {
     );
     if (failed.length) {
       // The next pass re-reads only the rows still missing.
-      if (++this.searchBackfillFailures < SEARCH_BACKFILL_ATTEMPTS) return false;
+      if (++this.searchBackfillFailures < limits.attempts) return false;
       console.warn('[Cloudflare Driver] search backfill skipped unreadable messages', {
         keys: failed,
       });
     }
     this.searchBackfillFailures = 0;
-    const complete = rows.length < SEARCH_BACKFILL_BATCH;
+    const complete = rows.length < limits.batch;
     this.store.saveSearchBackfill(rows.at(-1)?.key ?? state.cursor, complete);
     return complete;
   }
@@ -510,13 +517,14 @@ export class CloudflareMailManager implements MailManager {
    * only, never from stored messages: labels, dates, subject:, from: and plain words (subject
    * or sender address), and to:/cc:/bcc: addresses and has:attachment. Operators the index
    * cannot answer (unsupported ones, or to:/cc:/bcc:/has:attachment until the search-field
-   * backfill is complete) are ignored, as the IMAP driver does; the latter are logged by name.
+   * backfill is complete) never widen the query: a message they would decide is left out, and
+   * the page names them in `ignoredOperators`.
    */
   private search(query: string, labelIds: string[], maxResults: number, offset: number) {
     const node = parseSearchQueryLenient(query);
     // Until every message has search fields, answering from some would be partial: ignore them.
     const searchIndexed = this.store.searchBackfill().complete;
-    let undecided = false;
+    const ignored = new Set<string>();
     const matches = (message: StoredMessage) => {
       const labels = new Set(messageTags(this.store, message).tags.map((tag) => tag.id));
       if (!labelIds.every((label) => labels.has(label))) return false;
@@ -525,9 +533,9 @@ export class CloudflareMailManager implements MailManager {
       const own = message.locations.some(
         (location) => location.folder === FOLDERS.SENT || location.folder === FOLDERS.DRAFT,
       );
-      const verdict = evaluateSearchQuery(
-        node,
-        (term) =>
+      const unknown: string[] = [];
+      const verdict = evaluateSearchQuery(node, (term) => {
+        const value =
           byLabel(term) ??
           matchSearchTerm(term, {
             date: message.date,
@@ -539,10 +547,13 @@ export class CloudflareMailManager implements MailManager {
               bcc: message.bcc ?? undefined,
               hasAttachment: message.hasAttachment ?? undefined,
             }),
-          }),
-      );
-      if (verdict === null) undecided = true;
-      return verdict !== false;
+          });
+        if (value === null) unknown.push(term);
+        return value;
+      });
+      // Undecided is not a match: dropping the unknown terms would widen the query.
+      if (verdict === null) for (const term of unknown) ignored.add(operatorOf(term));
+      return verdict === true;
     };
     const threads: { id: string; historyId: null }[] = [];
     let scanned = offset;
@@ -558,10 +569,14 @@ export class CloudflareMailManager implements MailManager {
         if (threads.length === maxResults) break;
       }
       if (threads.length === maxResults || ids.length < SEARCH_BATCH) {
-        if (undecided) logIgnoredOperators(node);
         const more =
           threads.length === maxResults && this.store.threadsByDate(1, scanned).length > 0;
-        return { threads, nextPageToken: more ? String(scanned) : null };
+        const page = { threads, nextPageToken: more ? String(scanned) : null };
+        if (!ignored.size) return page;
+        const ignoredOperators = [...ignored];
+        // Names only: values can be addresses.
+        console.warn('[Cloudflare Driver] search could not apply operators', { ignoredOperators });
+        return { ...page, ignoredOperators };
       }
     }
   }

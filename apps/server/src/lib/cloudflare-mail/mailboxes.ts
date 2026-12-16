@@ -1,7 +1,7 @@
 /** Postgres access for Cloudflare-hosted mailboxes (tenant records). */
 import { CLOUDFLARE_TOKEN_MARKER } from '../connection-status';
 import { cloudflareMailbox, connection } from '../../db/schema';
-import type { CloudflareMailboxSettings } from '../driver/cloudflare';
+import type { CloudflareMailboxSettings, HostedMailboxHooks } from '../driver/cloudflare';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { DB } from '../../db';
 
@@ -76,7 +76,7 @@ export const findMailboxByAddress = (db: DB, address: string) =>
 export const cloudflareSettingsFor = async (
   db: DB,
   conn: typeof connection.$inferSelect,
-  hooks: Pick<CloudflareMailboxSettings, 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'>,
+  hooks: HostedMailboxHooks,
 ): Promise<CloudflareMailboxSettings | null> => {
   const row = await db.query.cloudflareMailbox.findFirst({
     where: eq(cloudflareMailbox.connectionId, conn.id),
