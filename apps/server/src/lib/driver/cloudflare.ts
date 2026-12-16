@@ -127,6 +127,11 @@ const FOLDERS: Record<SystemFolderLabel, string> = {
 const UID_VALIDITY = 1;
 /** Threads read from the index per step of a search scan. */
 const SEARCH_BATCH = 200;
+/**
+ * Messages read from R2 per search-field backfill pass. The DO runs a pass every few seconds
+ * while the backfill is incomplete (runImapSync), which bounds its rate.
+ */
+const SEARCH_BACKFILL_BATCH = 25;
 
 /** The search fields indexed for a message, from its full header block. */
 const searchFields = (fields: Map<string, string[]> | undefined): SearchIndexFields => {
@@ -139,7 +144,7 @@ const searchFields = (fields: Map<string, string[]> | undefined): SearchIndexFie
   };
 };
 
-/** Operators messages indexed before search fields existed cannot answer (logged when ignored). */
+/** Operators answered from search fields, which may be missing (logged when ignored). */
 const UNINDEXED_OPERATORS = new Set(['to', 'cc', 'bcc', 'has']);
 
 /** Logs that a search ignored operators: their names only, never values or addresses. */
@@ -361,8 +366,40 @@ export class CloudflareMailManager implements MailManager {
 
   // ---------------------------------------------------------------- index plumbing (DO)
 
+  /**
+   * One pass of the DO's sync loop, which repeats while this is not complete. Hosted mail
+   * arrives by push, so the only work is the search-field backfill.
+   */
   async syncMailbox() {
-    return { complete: true, fetched: 0 };
+    return { complete: await this.backfillSearchFields(), fetched: 0 };
+  }
+
+  /**
+   * Fills the search fields (to/cc/bcc, has:attachment) of messages indexed before they
+   * existed, from the stored header block: one bounded batch per call, resuming from a cursor.
+   * Idempotent: rows that have them are skipped, and the cursor only moves after a batch
+   * succeeds. A message whose bytes are gone keeps them unknown.
+   */
+  private async backfillSearchFields() {
+    const state = this.store.searchBackfill();
+    if (state.complete) return true;
+    const rows = this.store.messageKeysAfter(state.cursor, SEARCH_BACKFILL_BATCH);
+    const deps = await this.depsPromise;
+    await Promise.all(
+      rows
+        .filter((row) => row.missing)
+        .map(async ({ key }) => {
+          const raw = await deps.blobs.get(this.rawKey(key));
+          if (raw)
+            this.store.setSearchFields(
+              key,
+              searchFields(headersFromBlock(headerBlock(raw)).fields),
+            );
+        }),
+    );
+    const complete = rows.length < SEARCH_BACKFILL_BATCH;
+    this.store.saveSearchBackfill(rows.at(-1)?.key ?? state.cursor, complete);
+    return complete;
   }
 
   pendingThreadChanges(limit: number) {
@@ -453,8 +490,8 @@ export class CloudflareMailManager implements MailManager {
    * `labelIds` and matches `query` (see mail-search-query). Terms are decided from the index
    * only, never from stored messages: labels, dates, subject:, from: and plain words (subject
    * or sender address), and to:/cc:/bcc: addresses and has:attachment. Operators the index
-   * cannot answer (unsupported ones, or search fields of a message indexed before they
-   * existed) are ignored, as the IMAP driver does; the latter are logged by name.
+   * cannot answer (unsupported ones, or to:/cc:/bcc:/has:attachment until the search-field
+   * backfill is complete) are ignored, as the IMAP driver does; the latter are logged by name.
    */
   private search(query: string, labelIds: string[], maxResults: number, offset: number) {
     let node: QueryNode;
@@ -464,6 +501,8 @@ export class CloudflareMailManager implements MailManager {
       // Unbalanced quotes or groups: search the words.
       node = parseSearchQuery(query.replace(/["(){}]/g, ' '));
     }
+    // Until every message has search fields, answering from some would be partial: ignore them.
+    const searchIndexed = this.store.searchBackfill().complete;
     let undecided = false;
     const matches = (message: StoredMessage) => {
       const labels = new Set(messageTags(this.store, message).tags.map((tag) => tag.id));
@@ -481,10 +520,12 @@ export class CloudflareMailManager implements MailManager {
             date: message.date,
             subject: message.subject,
             from: message.sender ?? (own ? this.email : ''),
-            to: message.to ?? undefined,
-            cc: message.cc ?? undefined,
-            bcc: message.bcc ?? undefined,
-            hasAttachment: message.hasAttachment ?? undefined,
+            ...(searchIndexed && {
+              to: message.to ?? undefined,
+              cc: message.cc ?? undefined,
+              bcc: message.bcc ?? undefined,
+              hasAttachment: message.hasAttachment ?? undefined,
+            }),
           }),
       );
       if (verdict === null) undecided = true;

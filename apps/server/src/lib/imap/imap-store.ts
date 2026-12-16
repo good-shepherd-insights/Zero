@@ -219,6 +219,11 @@ export class ImapIndexStore {
       if (!columns.has(column)) exec(`ALTER TABLE imap_messages ADD COLUMN ${column} TEXT`);
     if (!columns.has('has_attachment'))
       exec('ALTER TABLE imap_messages ADD COLUMN has_attachment INTEGER');
+    // Progress of filling those for rows indexed before them (hosted mailboxes); one row.
+    exec(`CREATE TABLE IF NOT EXISTS imap_search_backfill (
+      id INTEGER PRIMARY KEY, cursor TEXT NOT NULL DEFAULT '', complete INTEGER NOT NULL DEFAULT 0
+    )`);
+    exec('INSERT OR IGNORE INTO imap_search_backfill (id) VALUES (1)');
     exec('CREATE INDEX IF NOT EXISTS imap_messages_sender ON imap_messages(sender)');
     exec('CREATE INDEX IF NOT EXISTS imap_messages_thread ON imap_messages(thread_id)');
     // A thread's category chosen by the AI workflow (or the user); wins over header rules.
@@ -498,16 +503,7 @@ export class ImapIndexStore {
           this.storage.exec('INSERT OR IGNORE INTO imap_refs (key, ref) VALUES (?, ?)', key, ref);
       }
 
-      if (input.search)
-        this.storage.exec(
-          `UPDATE imap_messages SET to_addrs = ?, cc_addrs = ?, bcc_addrs = ?, has_attachment = ?
-           WHERE key = ?`,
-          input.search.to,
-          input.search.cc,
-          input.search.bcc,
-          input.search.hasAttachment ? 1 : 0,
-          key,
-        );
+      if (input.search) this.setSearchFields(key, input.search);
       this.storage.exec(
         `INSERT INTO imap_locations (folder, uid, key, flags, modseq, size) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(folder, uid) DO UPDATE SET key = excluded.key, flags = excluded.flags,
@@ -798,6 +794,42 @@ export class ImapIndexStore {
         this.storage.exec('DELETE FROM imap_refs WHERE key = ?', key);
       }
     }
+  }
+
+  setSearchFields(key: string, fields: SearchIndexFields) {
+    this.storage.exec(
+      `UPDATE imap_messages SET to_addrs = ?, cc_addrs = ?, bcc_addrs = ?, has_attachment = ?
+       WHERE key = ?`,
+      fields.to,
+      fields.cc,
+      fields.bcc,
+      fields.hasAttachment ? 1 : 0,
+      key,
+    );
+  }
+
+  /** Where the search-field backfill stands: the last key it passed, and whether it is done. */
+  searchBackfill(): { cursor: string; complete: boolean } {
+    const row = this.rows('SELECT cursor, complete FROM imap_search_backfill WHERE id = 1')[0];
+    return { cursor: String(row?.cursor ?? ''), complete: Number(row?.complete) === 1 };
+  }
+
+  saveSearchBackfill(cursor: string, complete: boolean) {
+    this.storage.exec(
+      'UPDATE imap_search_backfill SET cursor = ?, complete = ? WHERE id = 1',
+      cursor,
+      complete ? 1 : 0,
+    );
+  }
+
+  /** The next `limit` message keys after `cursor`, in key order, and whether each lacks search fields. */
+  messageKeysAfter(cursor: string, limit: number): { key: string; missing: boolean }[] {
+    return this.rows(
+      `SELECT key, to_addrs IS NULL AS missing FROM imap_messages WHERE key > ?
+       ORDER BY key LIMIT ?`,
+      cursor,
+      limit,
+    ).map((row) => ({ key: String(row.key), missing: Number(row.missing) === 1 }));
   }
 
   threadMessages(threadId: string): StoredMessage[] {

@@ -303,6 +303,8 @@ describe('CloudflareMailManager', () => {
       outgoing({ to: [{ email: 'carol@else.test', name: 'Carol' }], subject: 'Contract' }),
     );
     await driver.markAsRead([bob.threadId]);
+    // New mail is indexed with search fields; the backfill pass finds nothing to fill.
+    await expect(driver.syncMailbox()).resolves.toEqual({ complete: true, fetched: 0 });
     const reads = vi.spyOn(blobs, 'get');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ids = async (query: string) =>
@@ -329,14 +331,17 @@ describe('CloudflareMailManager', () => {
     expect(await ids('-has:attachment from:bob')).toEqual([bob.threadId]);
     expect(warn).not.toHaveBeenCalled();
 
-    // A message indexed before search fields existed: those operators are ignored for it,
-    // with a notice naming them, without addresses.
+    // A mailbox whose search-field backfill is not complete: those operators are ignored for
+    // every message (no partial results), with a notice naming them, without addresses.
     driver.config.storage!.exec(
       `UPDATE imap_messages SET to_addrs = NULL, cc_addrs = NULL, bcc_addrs = NULL,
        has_attachment = NULL WHERE subject = 'Lunch plans'`,
     );
+    driver.config.storage!.exec("UPDATE imap_search_backfill SET cursor = '', complete = 0");
     expect(await ids('to:carol@else.test from:bob')).toEqual([bob.threadId]);
-    expect(await ids('cc:team has:attachment')).toEqual([bob.threadId]);
+    expect(await ids('cc:team has:attachment')).toEqual(
+      sorted(canva.threadId, bob.threadId, sent.threadId!),
+    );
     expect(warn).toHaveBeenCalledTimes(2);
     expect(warn.mock.calls[1]).toEqual([
       '[Cloudflare Driver] search ignored operators the index cannot answer',
@@ -345,6 +350,50 @@ describe('CloudflareMailManager', () => {
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/@/);
     // Search never reads stored messages.
     expect(reads).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('backfills search fields in bounded, resumable, idempotent passes', async () => {
+    const { driver, blobs } = setup();
+    for (let i = 0; i < 30; i++)
+      await driver.deliver(
+        raw({
+          From: 'friend@else.test',
+          To: i === 29 ? 'Last <last@biz.test>' : 'me@biz.test',
+          Subject: `Note ${i}`,
+          'Message-ID': `<n${i}@else.test>`,
+        }),
+      );
+    const storage = driver.config.storage!;
+    // As if indexed before search fields existed.
+    storage.exec(
+      'UPDATE imap_messages SET to_addrs = NULL, cc_addrs = NULL, bcc_addrs = NULL, has_attachment = NULL',
+    );
+    storage.exec("UPDATE imap_search_backfill SET cursor = '', complete = 0");
+    const reads = vi.spyOn(blobs, 'get');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ids = async (query: string) =>
+      (await driver.list({ folder: 'inbox', query })).threads.length;
+
+    // Not complete: to: is ignored, so every thread is listed.
+    expect(await ids('to:last@biz.test')).toBe(30);
+    expect(reads).not.toHaveBeenCalled();
+
+    // A pass reads one bounded batch and resumes where it stopped.
+    expect((await driver.syncMailbox()).complete).toBe(false);
+    expect(reads).toHaveBeenCalledTimes(25);
+    expect(await ids('to:last@biz.test')).toBe(30);
+    expect((await driver.syncMailbox()).complete).toBe(true);
+    expect(reads).toHaveBeenCalledTimes(30);
+    expect(new Set(reads.mock.calls.map(([key]) => key)).size).toBe(30);
+    expect(await ids('to:last@biz.test')).toBe(1);
+
+    // Done: further passes do nothing; a rerun from the start skips filled rows.
+    expect((await driver.syncMailbox()).complete).toBe(true);
+    storage.exec("UPDATE imap_search_backfill SET cursor = '', complete = 0");
+    expect((await driver.syncMailbox()).complete).toBe(false);
+    expect((await driver.syncMailbox()).complete).toBe(true);
+    expect(reads).toHaveBeenCalledTimes(30);
     warn.mockRestore();
   });
 });
