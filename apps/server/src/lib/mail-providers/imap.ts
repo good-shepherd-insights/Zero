@@ -65,7 +65,6 @@ export const imap = {
     labels: { noun: 'folders', create: true, open: 'filter' },
     reconnect: 'server-settings',
     heldByBusiness: false,
-    sendingSettings: false,
   },
   setup: imapConnectionsRouter,
   async open(conn, { db, storage }) {

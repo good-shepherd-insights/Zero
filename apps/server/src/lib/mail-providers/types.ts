@@ -34,10 +34,31 @@ export interface ProviderCapabilities {
    */
   heldByBusiness: boolean;
   /**
-   * Sending is managed with the mailbox: a usage card in the sidebar, sends left in the composer
-   * and a Settings › Sending page for its plan.
+   * Outreach sending the provider manages, each piece shown only when declared: the Sending
+   * folders, usage card, composer line, attachment text and Settings › Sending. Absent for
+   * business mail, which then looks as it always has.
    */
-  sendingSettings: boolean;
+  sending?: SendingCapabilities;
+}
+
+/** Where a pace limit counts sends: the whole rule, or per sender or recipient address or domain. */
+export type RateLimitScope = 'rule' | 'from_address' | 'from_domain' | 'to_address' | 'to_domain';
+
+export interface SendingCapabilities {
+  /** Mail held by sending hours or pace waits in a queue the member can see and send now. */
+  queue: boolean;
+  /** Sends can be set for later, at most this many days ahead; null when they cannot. */
+  schedule: { maxDays: number } | null;
+  /** Weekly hours mail may go out in. */
+  sendingHours: boolean;
+  /** Pace limits, by the scopes they can count in; null when there are none. */
+  rateLimits: { scopes: RateLimitScope[] } | null;
+  /** Attachments come with their text, readable without downloading. */
+  attachmentText: boolean;
+  /** Bounces, complaints and opt-outs are skipped on later sends. */
+  suppressions: boolean;
+  /** A new domain's limit is raised step by step. */
+  warmup: boolean;
 }
 
 /** What a mailbox's Durable Object gives a provider when it opens the mailbox. */

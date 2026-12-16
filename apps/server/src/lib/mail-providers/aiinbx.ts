@@ -69,7 +69,19 @@ const webhook = async (request: Request, env: ZeroEnv) => {
 
 export const aiinbx = {
   id: 'aiinbx' as const,
-  capabilities: { ...hostedCapabilities, sendingSettings: true },
+  capabilities: {
+    ...hostedCapabilities,
+    // What AI Inbx's API offers (docs.aiinbx.com); warm-up is a schedule we would run, not built.
+    sending: {
+      queue: true,
+      schedule: { maxDays: 30 },
+      sendingHours: true,
+      rateLimits: { scopes: ['rule', 'from_address', 'from_domain', 'to_address', 'to_domain'] },
+      attachmentText: true,
+      suppressions: true,
+      warmup: false,
+    },
+  },
   async open(conn, { db, storage }) {
     const apiKey = workerEnv.AIINBX_API_KEY;
     if (!apiKey) throw new Error('AIINBX_API_KEY is not set');

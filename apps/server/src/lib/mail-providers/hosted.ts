@@ -26,7 +26,6 @@ export const hostedCapabilities = {
   labels: { noun: 'folders', create: false, open: 'filter' },
   reconnect: 'none',
   heldByBusiness: true,
-  sendingSettings: false,
 } satisfies ProviderCapabilities;
 
 declare module './types' {
