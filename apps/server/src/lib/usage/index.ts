@@ -13,7 +13,11 @@ import type { DB } from '../../db';
 export type SendLimits = { daily: number; monthly: number };
 
 /** A plan: recipients per UTC day and calendar month, and mailboxes it may hold per provider. */
-export type Plan = SendLimits & { mailboxes: Record<MailProviderId, number> };
+/** A plan's mailbox allowance for one provider: a count, or no limit. */
+export const UNLIMITED = 'unlimited' as const;
+export type Allowance = number | typeof UNLIMITED;
+
+export type Plan = SendLimits & { mailboxes: Record<MailProviderId, Allowance> };
 
 /** A count the operator configures, e.g. `AIINBX_OUTREACH_MAILBOXES`; unset or invalid is 0. */
 const configuredCount = (value: string | undefined) => {
@@ -21,12 +25,18 @@ const configuredCount = (value: string | undefined) => {
   return Number.isInteger(count) && count >= 0 ? count : 0;
 };
 
-/** Each plan's limits; the only source of mailbox allowances (Infinity: no limit). */
+/** Each plan's limits; the only source of mailbox allowances. */
 export const SEND_PLANS = {
   free: {
     daily: 10,
     monthly: 100,
-    mailboxes: { google: Infinity, microsoft: Infinity, imap: Infinity, cloudflare: Infinity, aiinbx: 0 },
+    mailboxes: {
+      google: UNLIMITED,
+      microsoft: UNLIMITED,
+      imap: UNLIMITED,
+      cloudflare: UNLIMITED,
+      aiinbx: 0,
+    },
   },
   /**
    * Cold email: $5 for 1,000 a month, no separate daily cap.
@@ -37,10 +47,10 @@ export const SEND_PLANS = {
     monthly: 1000,
     get mailboxes() {
       return {
-        google: Infinity,
-        microsoft: Infinity,
-        imap: Infinity,
-        cloudflare: Infinity,
+        google: UNLIMITED,
+        microsoft: UNLIMITED,
+        imap: UNLIMITED,
+        cloudflare: UNLIMITED,
         aiinbx: configuredCount(env.AIINBX_OUTREACH_MAILBOXES),
       };
     },
@@ -132,7 +142,7 @@ export const assertMailboxAllowance = async (
   const [business] = await memberBusiness(tx, mailbox);
   const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;
   const allowed = plan(holder).mailboxes[mailbox.providerId];
-  if (allowed === Infinity) return;
+  if (allowed === UNLIMITED) return;
   await tx.execute(
     sql`select pg_advisory_xact_lock(hashtext(${`mailboxes:${mailbox.providerId}:${holder}`}))`,
   );
