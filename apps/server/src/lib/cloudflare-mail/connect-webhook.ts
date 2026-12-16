@@ -5,17 +5,17 @@
  * connect retry; each step picks up where a failed attempt stopped.
  */
 import { cloudflareMailbox, cloudflareMailDomain, user } from '../../db/schema';
+import { verifyWebhookSignature } from '../webhook-signature';
 import { cloudflareApi, normalizeDomain } from './domains';
 import { MailboxTakenError } from './mailboxes';
 import { openMailbox } from './open-mailbox';
+import { parseJson } from '../parse-json';
+import type { ZeroEnv } from '../../env';
+import { logError } from '../log-error';
 import { attachDomain } from '../teams';
 import type { Auth } from '../auth';
-import type { ZeroEnv } from '../../env';
 import type { DB } from '../../db';
 import { eq } from 'drizzle-orm';
-import { logError } from '../log-error';
-import { parseJson } from '../parse-json';
-import { verifyWebhookSignature } from '../webhook-signature';
 import { z } from 'zod';
 
 const connectEvent = z.object({
@@ -134,7 +134,9 @@ export const connectWebhook = async (
   // The domain joins the business its owner runs, or a new one (lib/teams).
   const ownerId = row.userId;
   try {
-    await withDb((db) => attachDomain(auth, db, { domain, userId: ownerId, mailProvider: 'cloudflare' }));
+    await withDb((db) =>
+      attachDomain(auth, db, { domain, userId: ownerId, mailProvider: 'cloudflare' }),
+    );
   } catch (error) {
     logError(`cloudflare-mail attaching ${domain} to a business`, error);
     return new Response('Business failed', { status: 502 });
@@ -143,7 +145,9 @@ export const connectWebhook = async (
   try {
     const owner = await withDb(async (db) => ({
       user: await db.query.user.findFirst({ where: eq(user.id, ownerId) }),
-      has: await db.query.cloudflareMailbox.findFirst({ where: eq(cloudflareMailbox.domain, domain) }),
+      has: await db.query.cloudflareMailbox.findFirst({
+        where: eq(cloudflareMailbox.domain, domain),
+      }),
     }));
     if (owner.user && !owner.has)
       await openMailbox(withDb, env, {
@@ -165,4 +169,9 @@ export const connectWebhook = async (
 
 /** The owner's sign-in name as an address on their domain ("Ann.Lee+x@gmail.com" -> "ann.lee"). */
 export const localPartOf = (email: string) =>
-  email.split('@')[0]!.split('+')[0]!.toLowerCase().replace(/[^a-z0-9._-]/g, '').replace(/^[._-]+|[._-]+$/g, '') || 'hello';
+  email
+    .split('@')[0]!
+    .split('+')[0]!
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '')
+    .replace(/^[._-]+|[._-]+$/g, '') || 'hello';

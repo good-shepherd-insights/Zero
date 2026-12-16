@@ -1,9 +1,9 @@
 import { connectWebhook, enableHostedMail, localPartOf } from './connect-webhook';
-import { verifyWebhookSignature } from '../webhook-signature';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { verifyWebhookSignature } from '../webhook-signature';
+import { openMailbox } from './open-mailbox';
 import type { ZeroEnv } from '../../env';
 import { attachDomain } from '../teams';
-import { openMailbox } from './open-mailbox';
 
 vi.mock('./open-mailbox', () => ({ openMailbox: vi.fn(async () => ({ id: 'c1', address: '' })) }));
 vi.mock('../teams', () => ({ attachDomain: vi.fn(async () => {}) }));
@@ -107,10 +107,14 @@ describe('connectWebhook', () => {
     const db = {
       query: {
         cloudflareMailDomain: { findFirst: async () => row },
-        user: { findFirst: async () => ({ id: row?.userId, email: 'Ann.Lee+x@example.com', name: 'Ann' }) },
+        user: {
+          findFirst: async () => ({ id: row?.userId, email: 'Ann.Lee+x@example.com', name: 'Ann' }),
+        },
         cloudflareMailbox: { findFirst: async () => (hasMailbox ? {} : undefined) },
       },
-      insert: () => ({ values: (v: Row) => ({ onConflictDoNothing: async () => void (row ??= v) }) }),
+      insert: () => ({
+        values: (v: Row) => ({ onConflictDoNothing: async () => void (row ??= v) }),
+      }),
       update: () => ({
         set: (v: Partial<Row>) => ({
           where: async () => {
@@ -120,7 +124,11 @@ describe('connectWebhook', () => {
         }),
       }),
     };
-    return { withDb: (<T>(run: (d: never) => Promise<T>) => run(db as never)) as never, updates, row: () => row };
+    return {
+      withDb: (<T>(run: (d: never) => Promise<T>) => run(db as never)) as never,
+      updates,
+      row: () => row,
+    };
   };
   const post = async (body: unknown, header?: string) => {
     const text = JSON.stringify(body);
@@ -133,16 +141,24 @@ describe('connectWebhook', () => {
 
   it('refuses a bad signature', async () => {
     const { withDb } = fakeDb(undefined);
-    expect((await connectWebhook(await post(event, 't=1,v1=00'), env, withDb, auth)).status).toBe(401);
+    expect((await connectWebhook(await post(event, 't=1,v1=00'), env, withDb, auth)).status).toBe(
+      401,
+    );
   });
 
   it('answers 400 to a signed event of the wrong shape', async () => {
     const bad = { type: 'domain.live', session: {} };
-    expect((await connectWebhook(await post(bad), env, fakeDb(undefined).withDb, auth)).status).toBe(400);
+    expect(
+      (await connectWebhook(await post(bad), env, fakeDb(undefined).withDb, auth)).status,
+    ).toBe(400);
   });
 
   it('sets up mail and marks the domain live', async () => {
-    const { withDb, updates } = fakeDb({ userId: 'u1', state: 'pending', details: { note: 'kept' } });
+    const { withDb, updates } = fakeDb({
+      userId: 'u1',
+      state: 'pending',
+      details: { note: 'kept' },
+    });
     expect((await connectWebhook(await post(event), env, withDb, auth)).status).toBe(204);
     expect(calls).toContain('PUT /zones/z1/email/routing/rules/catch_all');
     expect(updates).toEqual([
@@ -162,8 +178,14 @@ describe('connectWebhook', () => {
     expect((await connectWebhook(await post(event), env, none.withDb, auth)).status).toBe(204);
     const pending = fakeDb({ userId: 'u1', state: 'pending', details: {} });
     expect(
-      (await connectWebhook(await post({ ...event, type: 'domain.stalled' }), env, pending.withDb, auth))
-        .status,
+      (
+        await connectWebhook(
+          await post({ ...event, type: 'domain.stalled' }),
+          env,
+          pending.withDb,
+          auth,
+        )
+      ).status,
     ).toBe(204);
     expect([...none.updates, ...pending.updates, ...calls]).toEqual([]);
   });
@@ -187,7 +209,7 @@ describe('connectWebhook', () => {
     });
   });
 
-  it('hands a pending domain to connect\'s owner, but leaves one another account has live', async () => {
+  it("hands a pending domain to connect's owner, but leaves one another account has live", async () => {
     vi.mocked(openMailbox).mockClear();
     const live = { ...event, session: { ...event.session, reference: 'u1' } };
     const squatted = fakeDb({ userId: 'squatter', state: 'pending', details: {} });

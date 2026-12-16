@@ -9,11 +9,6 @@
  * Pacing and sending hours are AI Inbx pacing rules on the account, applied to every send.
  */
 import {
-  CloudflareMailManager,
-  type CloudflareDriverDeps,
-  type CloudflareMailboxSettings,
-} from './cloudflare';
-import {
   MailSendError,
   type MailTransport,
   type AttachmentText,
@@ -24,6 +19,11 @@ import {
   type SendingRule,
   type SendingRuleInput,
 } from './types';
+import {
+  CloudflareMailManager,
+  type CloudflareDriverDeps,
+  type CloudflareMailboxSettings,
+} from './cloudflare';
 import { parseRawMessage, toBase64 } from '../imap/message';
 import type { LabelStorage } from '../mail-label-store';
 import { logError, scrub } from '../log-error';

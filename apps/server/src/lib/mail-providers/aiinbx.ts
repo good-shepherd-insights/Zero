@@ -2,18 +2,14 @@
  * AI Inbx mailboxes (cold email). A hosted mailbox whose mail goes out and comes in through
  * AI Inbx instead of Cloudflare: its record, limits and local delivery are the hosted ones.
  */
-import {
-  aiInbxEmailToRaw,
-  AiInbxMailManager,
-  fetchAiInbxEmail,
-} from '../driver/aiinbx';
+import { aiInbxEmailToRaw, AiInbxMailManager, fetchAiInbxEmail } from '../driver/aiinbx';
 import { cloudflareSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/mailboxes';
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted } from './hosted';
 import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
+import { verifyWebhookSignature } from '../webhook-signature';
 import { getZeroAgent, withDb } from '../server-utils';
 import { tokenAuth, type MailProvider } from './types';
 import { parseJson } from '../parse-json';
-import { verifyWebhookSignature } from '../webhook-signature';
 import { memberBusiness } from '../teams';
 import { env } from '../../env';
 import { z } from 'zod';

@@ -104,7 +104,10 @@ export interface MailProvider {
     /** Queues it consumes, by exact name (configured per environment). */
     queue?: { names: string[]; consume(batch: MessageBatch<unknown>): Promise<void> };
     /** Served at POST /inbound/:providerId. Checks its own signature; `ctx` runs work after the reply. */
-    webhook?(request: Request, ctx: { waitUntil(work: Promise<unknown>): void; auth: Auth }): Promise<Response>;
+    webhook?(
+      request: Request,
+      ctx: { waitUntil(work: Promise<unknown>): void; auth: Auth },
+    ): Promise<Response>;
   };
 }
 
