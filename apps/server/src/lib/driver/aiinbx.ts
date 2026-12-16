@@ -93,7 +93,7 @@ interface AiInbxSent {
 }
 
 /** What a send counted against the pool, for a refund if it is canceled before it goes. */
-type SentCount = { recipients: number; countedAt?: Date; scheduledAt?: string };
+type ScheduledCount = { recipients: number; countedAt: Date; scheduledAt: string };
 
 /** The header filed received mail carries, naming its AI Inbx email (for attachment text). */
 export const EMAIL_ID_HEADER = 'X-AIInbx-Email-Id';
@@ -149,7 +149,7 @@ export const aiInbxTransport = (
   fetcher: Fetch = fetch,
   hooks: {
     before?: () => Promise<unknown>;
-    sent?: (email: AiInbxSent, send: SentCount) => void;
+    sent?: (email: AiInbxSent, scheduled: ScheduledCount | null) => void;
   } = {},
 ): MailTransport => ({
   async send({ recipients, raw, scheduledAt, countedAt }) {
@@ -202,7 +202,12 @@ export const aiInbxTransport = (
     ).size;
     if (refused >= asked.size)
       throw new MailSendError('Every recipient is suppressed', 'E_RECIPIENT_SUPPRESSED', 0);
-    hooks.sent?.(response, { recipients: recipients.length - refused, countedAt, scheduledAt });
+    hooks.sent?.(
+      response,
+      scheduledAt && countedAt
+        ? { recipients: recipients.length - refused, countedAt, scheduledAt }
+        : null,
+    );
     return { messageIds: [response.message_id], ...(refused && { refused }) };
   },
 });
@@ -337,7 +342,8 @@ export const aiInbxSending = (
   )`);
   // What each send for later counted against the pool, refunded if it is canceled.
   storage.exec(`CREATE TABLE IF NOT EXISTS aiinbx_scheduled (
-    email_id TEXT PRIMARY KEY, recipients INTEGER NOT NULL, counted_at INTEGER NOT NULL
+    email_id TEXT PRIMARY KEY, recipients INTEGER NOT NULL, counted_at INTEGER NOT NULL,
+    scheduled_at INTEGER NOT NULL
   )`);
   /** Every list page by page, up to `maxItems`. */
   const all = async <T>(path: string) => {
@@ -492,20 +498,19 @@ export const aiInbxSending = (
     /** Before each send: the mail must leave inside the business's space. */
     space: typeof space;
     /** After each send: keeps why it is held (the queue does not say) and what a send for later counted. */
-    record(email: AiInbxSent, send?: SentCount): void;
+    record(email: AiInbxSent, scheduled?: ScheduledCount | null): void;
   } = {
     space,
-    record(email, send) {
-      if (send?.scheduledAt && send.countedAt && send.recipients > 0) {
+    record(email, scheduled) {
+      if (scheduled && scheduled.recipients > 0) {
+        // Gone by now, so no longer cancelable.
+        storage.exec('DELETE FROM aiinbx_scheduled WHERE scheduled_at < ?', Date.now());
         storage.exec(
-          'DELETE FROM aiinbx_scheduled WHERE counted_at < ?',
-          Date.now() - settings.limits.heldDays * 86_400_000,
-        );
-        storage.exec(
-          'INSERT OR REPLACE INTO aiinbx_scheduled VALUES (?, ?, ?)',
+          'INSERT OR REPLACE INTO aiinbx_scheduled VALUES (?, ?, ?, ?)',
           email.id,
-          send.recipients,
-          send.countedAt.getTime(),
+          scheduled.recipients,
+          scheduled.countedAt.getTime(),
+          Date.parse(scheduled.scheduledAt),
         );
       }
       const pacing = email.pacing;
@@ -712,7 +717,7 @@ export class AiInbxMailManager extends CloudflareMailManager {
           holder
             .sending!.space()
             .catch((error) => logError('AI Inbx space', error, undefined, { level: 'warn' })),
-        sent: (email, send) => holder.sending!.record(email, send),
+        sent: (email, scheduled) => holder.sending!.record(email, scheduled),
       }),
       ...deps,
     });

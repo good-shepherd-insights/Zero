@@ -437,6 +437,26 @@ describe('aiInbxSending', () => {
     expect(using.released).toHaveLength(1);
   });
 
+  it('still refunds a send set far ahead, past the held-reason retention', async () => {
+    const { fetcher } = outreachApi();
+    const using = host();
+    const sending = open(fetcher, using);
+    const day = 86_400_000;
+    const countedAt = new Date(Date.now() - 35 * day);
+    const scheduledAt = new Date(countedAt.getTime() + 40 * day).toISOString();
+    sending.record(
+      { id: 'eml_a', message_id: 'm', suppressed: [], pacing: null },
+      { recipients: 2, countedAt, scheduledAt },
+    );
+    // A later send for later purges what has gone, which eml_a has not.
+    sending.record(
+      { id: 'eml_c', message_id: 'm2', suppressed: [], pacing: null },
+      { recipients: 1, countedAt: new Date(), scheduledAt },
+    );
+    await sending.cancel('eml_a');
+    expect(using.released).toEqual([[2, countedAt.getTime()]]);
+  });
+
   it('removes the Sent copy of a canceled send', async () => {
     const { fetcher } = outreachApi();
     const using = host();
