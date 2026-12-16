@@ -83,7 +83,7 @@ export function MailTypeStep({ onContinue }: { onContinue: () => void }) {
                     <Icon className="size-4" />
                   </span>
                   <span className="text-[15px] font-semibold">{type.label}</span>
-                  <span className="bg-muted rounded-md px-1.5 py-0.5 text-[11px]">
+                  <span className="bg-muted shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px]">
                     {priceOf(type.plan.price)}
                   </span>
                 </span>
