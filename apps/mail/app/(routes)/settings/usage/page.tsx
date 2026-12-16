@@ -8,6 +8,7 @@ import { useTRPC } from '@/providers/query-provider';
 import type { AppRouter } from '@zero/server/trpc';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
+import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
 
@@ -47,12 +48,12 @@ const byMailbox = (report: Report): Row[] =>
     title: s.email ? (
       <>
         {s.name || s.email}
-        {s.mine && <RoleTag>You</RoleTag>}
+        {s.mine && <RoleTag>{m['pages.settings.usage.you']()}</RoleTag>}
       </>
     ) : (
-      'Removed mailbox'
+      m['pages.settings.usage.removedMailbox']()
     ),
-    detail: s.email ?? 'Its sends still count',
+    detail: s.email ?? m['pages.settings.usage.removedMailboxDetail'](),
     avatar: s.email ? s.name || s.email : undefined,
     today: s.today,
     month: s.month,
@@ -61,7 +62,7 @@ const byMailbox = (report: Report): Row[] =>
 const byDomain = (report: Report): Row[] => {
   const groups = new Map<string, { names: string[]; today: number; month: number }>();
   for (const s of report.senders) {
-    const key = s.email ? domainOf(s.email) : 'Removed mailboxes';
+    const key = s.email ? domainOf(s.email) : m['pages.settings.usage.removedMailboxes']();
     const group = groups.get(key) ?? { names: [], today: 0, month: 0 };
     if (s.email) group.names.push((s.name || s.email).split(/\s+/)[0]!);
     group.today += s.today;
@@ -73,9 +74,15 @@ const byDomain = (report: Report): Row[] => {
     .map(([domain, g]) => ({
       key: domain,
       title: domain,
-      detail: g.names.length
-        ? `${g.names.length} ${g.names.length === 1 ? 'mailbox' : 'mailboxes'}: ${g.names.join(', ')}`
-        : 'Their sends still count',
+      detail:
+        g.names.length === 0
+          ? m['pages.settings.usage.removedMailboxesDetail']()
+          : g.names.length === 1
+            ? m['pages.settings.usage.oneMailbox']({ names: g.names[0]! })
+            : m['pages.settings.usage.manyMailboxes']({
+                count: g.names.length,
+                names: g.names.join(', '),
+              }),
       today: g.today,
       month: g.month,
     }));
@@ -98,11 +105,9 @@ export default function UsagePage() {
   if (!team || !isAdmin)
     return (
       <SettingsCard
-        title="Usage"
+        title={m['pages.settings.usage.title']()}
         description={
-          team
-            ? 'Only owners and admins see the team’s sending. Your own limits are on Home.'
-            : 'Usage is for businesses on your own domain. Your own limits are on Home.'
+          team ? m['pages.settings.usage.notAdmin']() : m['pages.settings.usage.noBusiness']()
         }
       >
         {null}
@@ -111,11 +116,11 @@ export default function UsagePage() {
   if (isError)
     return (
       <SettingsCard
-        title="Usage"
-        description="Usage couldn’t load."
+        title={m['pages.settings.usage.title']()}
+        description={m['pages.settings.usage.loadError']()}
         action={
           <Button variant="outline" size="sm" onClick={() => void refetch()}>
-            Try again
+            {m['pages.settings.usage.retry']()}
           </Button>
         }
       >
@@ -132,8 +137,11 @@ export default function UsagePage() {
 
   return (
     <SettingsCard
-      title="Usage"
-      description={`Sending at ${team.name}, shared by everyone on ${new Intl.ListFormat(undefined).format(report.domains)}.`}
+      title={m['pages.settings.usage.title']()}
+      description={m['pages.settings.usage.description']({
+        business: team.name,
+        domains: new Intl.ListFormat(undefined).format(report.domains),
+      })}
     >
       {reached && (
         <div
@@ -143,14 +151,20 @@ export default function UsagePage() {
           <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[#D9A441]" />
           <div>
             <p className="font-medium">
-              {team.name} reached {reached === 'day' ? 'today’s' : 'this month’s'} limit of{' '}
-              {reached === 'day' ? daily : monthly}
+              {reached === 'day'
+                ? m['pages.settings.usage.reachedDay']({ business: team.name, limit: daily })
+                : m['pages.settings.usage.reachedMonth']({ business: team.name, limit: monthly })}
             </p>
             <p className="mt-0.5 text-[#8A6A2B] dark:text-[#A8956B]">
-              No one on the team can send until{' '}
               {reached === 'day'
-                ? `${cal.dayResets.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}, when the day resets.`
-                : `${shortDate(cal.monthResets)}, when the month resets.`}
+                ? m['pages.settings.usage.blockedDay']({
+                    time: cal.dayResets.toLocaleTimeString(undefined, {
+                      hour: 'numeric',
+                      minute: '2-digit',
+                      timeZoneName: 'short',
+                    }),
+                  })
+                : m['pages.settings.usage.blockedMonth']({ date: shortDate(cal.monthResets) })}
             </p>
           </div>
         </div>
@@ -159,18 +173,28 @@ export default function UsagePage() {
       <div className={cn(surface, 'flex flex-col gap-4 p-4 text-[13px]')}>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <span className="flex flex-wrap items-center gap-x-2">
-            <span className="font-medium">{name} plan</span>
+            <span className="font-medium">{m['pages.settings.usage.plan']({ name })}</span>
             <span className="text-muted-foreground">
-              {daily.toLocaleString()} emails a day, {monthly.toLocaleString()} a month
+              {m['pages.settings.usage.planLimits']({
+                daily: daily.toLocaleString(),
+                monthly: monthly.toLocaleString(),
+              })}
             </span>
           </span>
-          <span className="text-muted-foreground">Month resets {shortDate(cal.monthResets)}</span>
+          <span className="text-muted-foreground">
+            {m['pages.settings.usage.monthResets']({ date: shortDate(cal.monthResets) })}
+          </span>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-7">
-          <UsageMeter label="Today" aria="Sent today" used={sentToday} limit={daily} />
+          <UsageMeter
+            label={m['pages.settings.usage.today']()}
+            aria={m['pages.settings.usage.sentToday']()}
+            used={sentToday}
+            limit={daily}
+          />
           <UsageMeter
             label={cal.month}
-            aria={`Sent in ${cal.month}`}
+            aria={m['pages.settings.usage.sentIn']({ month: cal.month })}
             used={sentThisMonth}
             limit={monthly}
           />
@@ -180,25 +204,30 @@ export default function UsagePage() {
 
       <Tabs defaultValue="mailbox" className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
-          <span className="text-muted-foreground pl-0.5 text-[13px]">Who sent what</span>
+          <span className="text-muted-foreground pl-0.5 text-[13px]">
+            {m['pages.settings.usage.whoSentWhat']()}
+          </span>
           <TabsList
-            aria-label="Break down by"
+            aria-label={m['pages.settings.usage.breakDownBy']()}
             className="h-8 rounded-lg border bg-transparent p-0.5 dark:border-[#252525]"
           >
             {(['mailbox', 'domain'] as const).map((value) => (
               <TabsTrigger
                 key={value}
                 value={value}
-                className="data-[state=active]:bg-muted h-[26px] rounded-md px-2.5 text-xs font-normal capitalize data-[state=active]:shadow-none dark:data-[state=active]:bg-[#262626]"
+                className="data-[state=active]:bg-muted h-[26px] rounded-md px-2.5 text-xs font-normal data-[state=active]:shadow-none dark:data-[state=active]:bg-[#262626]"
               >
-                {value}
+                {value === 'mailbox'
+                  ? m['pages.settings.usage.mailbox']()
+                  : m['pages.settings.usage.domain']()}
               </TabsTrigger>
             ))}
           </TabsList>
         </div>
         <TabsContent value="mailbox" className="mt-0">
           <SenderTable
-            heading="Mailbox"
+            heading={m['pages.settings.usage.mailbox']()}
+            label={m['pages.settings.usage.byMailbox']()}
             rows={byMailbox(report)}
             business={team.name}
             month={cal.month}
@@ -208,7 +237,8 @@ export default function UsagePage() {
         </TabsContent>
         <TabsContent value="domain" className="mt-0">
           <SenderTable
-            heading="Domain"
+            heading={m['pages.settings.usage.domain']()}
+            label={m['pages.settings.usage.byDomain']()}
             rows={byDomain(report)}
             business={team.name}
             month={cal.month}
@@ -218,10 +248,7 @@ export default function UsagePage() {
         </TabsContent>
       </Tabs>
 
-      <p className="text-muted-foreground text-[13px]">
-        Only admins see this page. Everyone shares one daily and one monthly limit, so one busy
-        mailbox can use up the day for the whole team.
-      </p>
+      <p className="text-muted-foreground text-[13px]">{m['pages.settings.usage.footnote']()}</p>
     </SettingsCard>
   );
 }
@@ -243,13 +270,21 @@ function DailyChart({
   const date = (day: number) =>
     shortDate(utc(cal.first.getUTCFullYear(), cal.first.getUTCMonth(), day));
   const tip = (day: number) =>
-    `${date(day)}: ${day > cal.today ? 'to come' : `${sent.get(day) ?? 0} sent`}`;
+    day > cal.today
+      ? m['pages.settings.usage.dayToCome']({ date: date(day) })
+      : m['pages.settings.usage.daySent']({ date: date(day), sent: sent.get(day) ?? 0 });
 
   return (
     <figure
       role="img"
-      aria-label={`Emails sent each day in ${cal.month}.${
-        busiest ? ` Busiest day: ${date(busiest[0])}, ${busiest[1]} of ${daily}.` : ' None yet.'
+      aria-label={`${m['pages.settings.usage.chart']({ month: cal.month })} ${
+        busiest
+          ? m['pages.settings.usage.chartBusiest']({
+              date: date(busiest[0]),
+              sent: busiest[1],
+              limit: daily,
+            })
+          : m['pages.settings.usage.chartEmpty']()
       }`}
       className="relative m-0 pt-1.5"
       onMouseLeave={() => setHovered(null)}
@@ -258,7 +293,7 @@ function DailyChart({
         aria-hidden="true"
         className="text-muted-foreground absolute -top-2.5 right-0 text-[11px]"
       >
-        {hovered ? tip(hovered) : `Daily limit ${daily}`}
+        {hovered ? tip(hovered) : m['pages.settings.usage.dailyLimit']({ limit: daily })}
       </span>
       <div className="relative flex h-20 items-end gap-[2px] sm:gap-1">
         <div
@@ -299,7 +334,7 @@ function DailyChart({
         className="text-muted-foreground mt-1.5 flex justify-between text-[11px]"
       >
         <span>{shortDate(cal.first)}</span>
-        <span>Today</span>
+        <span>{m['pages.settings.usage.today']()}</span>
         <span>{shortDate(cal.last)}</span>
       </figcaption>
     </figure>
@@ -308,6 +343,7 @@ function DailyChart({
 
 function SenderTable({
   heading,
+  label,
   rows,
   business,
   month,
@@ -315,6 +351,7 @@ function SenderTable({
   sentThisMonth,
 }: {
   heading: string;
+  label: string;
   rows: Row[];
   business: string;
   month: string;
@@ -325,23 +362,20 @@ function SenderTable({
   const num = 'px-4 py-2.5 text-right tabular-nums';
   return (
     <div className={cn(surface, 'overflow-x-auto')}>
-      <table
-        className="w-full min-w-[480px] text-[13px]"
-        aria-label={`Emails sent by ${heading.toLowerCase()}`}
-      >
+      <table className="w-full min-w-[480px] text-[13px]" aria-label={label}>
         <thead className="text-muted-foreground text-xs">
           <tr className="border-b dark:border-[#252525]">
             <th scope="col" className="w-[52%] px-4 py-2 text-left font-normal">
               {heading}
             </th>
             <th scope="col" className="w-[12%] px-4 py-2 text-right font-normal">
-              Today
+              {m['pages.settings.usage.today']()}
             </th>
             <th scope="col" className="w-[14%] px-4 py-2 text-right font-normal">
               {month}
             </th>
             <th scope="col" className="w-[22%] px-4 py-2">
-              <span className="sr-only">Share of {month}</span>
+              <span className="sr-only">{m['pages.settings.usage.shareOf']({ month })}</span>
             </th>
           </tr>
         </thead>
@@ -349,7 +383,7 @@ function SenderTable({
           {rows.length === 0 && (
             <tr>
               <td colSpan={4} className="text-muted-foreground px-4 py-6 text-center">
-                Nothing sent yet this month.
+                {m['pages.settings.usage.nothingSent']()}
               </td>
             </tr>
           )}
@@ -382,7 +416,7 @@ function SenderTable({
         <tfoot>
           <tr className="border-t dark:border-[#2E2E2E]">
             <th scope="row" className="px-4 py-2.5 text-left font-medium">
-              All of {business}
+              {m['pages.settings.usage.allOf']({ business })}
             </th>
             <td className={num}>{sentToday}</td>
             <td className={num}>{sentThisMonth}</td>

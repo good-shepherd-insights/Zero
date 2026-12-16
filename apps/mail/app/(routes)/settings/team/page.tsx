@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
 import { RemoveDialog } from './remove-dialog';
 import { InviteDialog } from './invite-dialog';
+import { m } from '@/paraglide/messages';
 import { Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
@@ -49,8 +50,8 @@ export default function TeamPage() {
   if (!team)
     return (
       <SettingsCard
-        title="Team"
-        description="Teams are for addresses on your own domain. Switch to one to see who's on it."
+        title={m['pages.settings.team.title']()}
+        description={m['pages.settings.team.noBusiness']()}
       >
         {null}
       </SettingsCard>
@@ -71,13 +72,16 @@ export default function TeamPage() {
   const send = (input: Invite) =>
     run(
       invite({ organizationId: team.id, domain: team.domain, ...input }),
-      `Invite sent to ${input.sendTo}`,
+      m['pages.settings.team.inviteSent']({ email: input.sendTo }),
     );
 
   return (
     <SettingsCard
-      title="Team"
-      description={`Everyone at ${team.name} with an address on ${team.domain}.`}
+      title={m['pages.settings.team.title']()}
+      description={m['pages.settings.team.description']({
+        business: team.name,
+        domain: team.domain,
+      })}
       action={
         isAdmin && (
           <Button
@@ -86,7 +90,7 @@ export default function TeamPage() {
             onClick={() => setInviting({})}
           >
             <Plus className="size-3.5" />
-            Invite
+            {m['pages.settings.team.invite']()}
           </Button>
         )
       }
@@ -105,7 +109,7 @@ export default function TeamPage() {
         onRemove={(person) =>
           run(
             remove({ organizationId: team.id, memberId: person.id }),
-            `${person.name || person.email} was removed`,
+            m['pages.settings.team.removed']({ name: person.name || person.email }),
           ).then((removed) => removed && setRemoving(null))
         }
       />
@@ -117,9 +121,9 @@ export default function TeamPage() {
               <div className={cn(rowTitle, 'flex items-center gap-2')}>
                 <span className="truncate">{person.name}</span>
                 {person.email.toLowerCase() === session?.user.email.toLowerCase() && (
-                  <RoleTag>You</RoleTag>
+                  <RoleTag>{m['pages.settings.team.you']()}</RoleTag>
                 )}
-                {person.role === 'owner' && <RoleTag>Owner</RoleTag>}
+                {person.role === 'owner' && <RoleTag>{m['pages.settings.team.owner']()}</RoleTag>}
               </div>
               <p className={cn(rowDescription, 'truncate')}>{person.email}</p>
             </div>
@@ -133,25 +137,29 @@ export default function TeamPage() {
                       memberId: person.id,
                       role: role as Role,
                     }),
-                    `${person.name} is now ${role === 'admin' ? 'an admin' : 'a member'}`,
+                    role === 'admin'
+                      ? m['pages.settings.team.nowAdmin']({ name: person.name })
+                      : m['pages.settings.team.nowMember']({ name: person.name }),
                   )
                 }
               >
                 <SelectTrigger
                   className={cn(selectTrigger, 'md:w-[120px]')}
-                  aria-label="Change role"
+                  aria-label={m['pages.settings.team.changeRole']()}
                 >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="member">Member</SelectItem>
-                  <SelectItem value="admin">Admin</SelectItem>
+                  <SelectItem value="member">{m['pages.settings.team.member']()}</SelectItem>
+                  <SelectItem value="admin">{m['pages.settings.team.admin']()}</SelectItem>
                 </SelectContent>
               </Select>
             ) : (
               person.role !== 'owner' && (
                 <span className={rowDescription}>
-                  {person.role === 'admin' ? 'Admin' : 'Member'}
+                  {person.role === 'admin'
+                    ? m['pages.settings.team.admin']()
+                    : m['pages.settings.team.member']()}
                 </span>
               )
             )}
@@ -164,7 +172,7 @@ export default function TeamPage() {
                 )}
                 onClick={() => setRemoving(person)}
               >
-                Remove
+                {m['pages.settings.team.remove']()}
               </Button>
             )}
           </div>
@@ -173,7 +181,9 @@ export default function TeamPage() {
 
       {team.invites.length > 0 && (
         <div className="space-y-2">
-          <h2 className="text-muted-foreground pl-0.5 text-[13px] font-normal">Waiting to join</h2>
+          <h2 className="text-muted-foreground pl-0.5 text-[13px] font-normal">
+            {m['pages.settings.team.waitingToJoin']()}
+          </h2>
           <SettingsGroup>
             {team.invites.map((pending) => {
               const expired = new Date(pending.expiresAt) < new Date();
@@ -186,8 +196,11 @@ export default function TeamPage() {
                     </div>
                     <p className={cn(rowDescription, 'truncate', expired && 'text-[#B7791F]')}>
                       {expired
-                        ? `Invite expired on ${day(pending.expiresAt)}`
-                        : `Invite sent to ${pending.sendTo} · expires ${day(pending.expiresAt)}`}
+                        ? m['pages.settings.team.inviteExpired']({ date: day(pending.expiresAt) })
+                        : m['pages.settings.team.invitePending']({
+                            email: pending.sendTo ?? '',
+                            date: day(pending.expiresAt),
+                          })}
                     </p>
                   </div>
                   {isAdmin && (
@@ -206,15 +219,20 @@ export default function TeamPage() {
                             })
                           }
                         >
-                          Resend
+                          {m['pages.settings.team.resend']()}
                         </Button>
                       )}
                       <Button
                         variant="ghost"
                         className={ghostButton}
-                        onClick={() => run(cancelInvite({ id: pending.id }), 'Invite canceled')}
+                        onClick={() =>
+                          run(
+                            cancelInvite({ id: pending.id }),
+                            m['pages.settings.team.inviteCanceled'](),
+                          )
+                        }
                       >
-                        Cancel
+                        {m['pages.settings.team.cancel']()}
                       </Button>
                     </div>
                   )}
@@ -231,7 +249,7 @@ export default function TeamPage() {
         onRelease={(mailbox) =>
           run(
             release({ organizationId: team.id, connectionId: mailbox.connectionId }),
-            `${mailbox.address} can be invited again`,
+            m['pages.settings.team.released']({ address: mailbox.address }),
           )
         }
       />
@@ -239,9 +257,7 @@ export default function TeamPage() {
       {/* With held mailboxes, their release note is the footnote. */}
       {!team.handedOver.length && (
         <p className={rowDescription}>
-          {isAdmin
-            ? 'Admins can remove anyone but the owner and themselves.'
-            : 'Ask an admin to invite someone or change a role.'}
+          {isAdmin ? m['pages.settings.team.adminNote']() : m['pages.settings.team.memberNote']()}
         </p>
       )}
     </SettingsCard>

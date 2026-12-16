@@ -170,12 +170,12 @@ export const navigationConfig: Record<string, NavConfig> = {
             icon: Users,
           },
           {
-            title: 'Team',
+            title: m['navigation.settings.team'](),
             url: '/settings/team',
             icon: GroupPeople,
           },
           {
-            title: 'Usage',
+            title: m['navigation.settings.usage'](),
             url: '/settings/usage',
             icon: ChartColumn,
           },
