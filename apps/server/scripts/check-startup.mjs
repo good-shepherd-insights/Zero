@@ -8,10 +8,12 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const wranglerEnv = process.env.STARTUP_ENV ?? 'dev';
-const budgetMs = Number(process.env.STARTUP_BUDGET_MS ?? 1000);
-const runs = Number(process.env.STARTUP_RUNS ?? 3);
-const banned = (process.env.STARTUP_BANNED ?? 'prismjs').split(',').filter(Boolean);
+const DEFAULTS = { STARTUP_ENV: 'dev', STARTUP_BUDGET_MS: '1000', STARTUP_RUNS: '3', STARTUP_BANNED: 'prismjs' };
+const config = Object.fromEntries(Object.entries(DEFAULTS).map(([key, value]) => [key, process.env[key] ?? value]));
+const wranglerEnv = config.STARTUP_ENV;
+const budgetMs = Number(config.STARTUP_BUDGET_MS);
+const runs = Number(config.STARTUP_RUNS);
+const banned = config.STARTUP_BANNED.split(',').filter(Boolean);
 if (!(budgetMs > 0) || !(runs > 0)) throw new Error('STARTUP_BUDGET_MS and STARTUP_RUNS must be positive');
 
 const wrangler = (...args) =>
@@ -28,9 +30,14 @@ export const bannedIn = (sources, names) =>
   names.filter((name) => sources.some((source) => source.includes(`node_modules/${name}/`)));
 
 if (process.argv[1] === import.meta.filename) {
+  // Printed every run so a loosened guard shows in the logs. STARTUP_ENV differs per deploy script by design.
+  console.log(`startup guard: env ${wranglerEnv}, budget ${budgetMs} ms, runs ${runs}, banned ${banned.join(', ') || 'none'}`);
+  for (const key of ['STARTUP_BUDGET_MS', 'STARTUP_RUNS', 'STARTUP_BANNED'])
+    if (config[key] !== DEFAULTS[key]) console.warn(`warning: ${key}=${config[key]} overrides the default ${DEFAULTS[key]}`);
   const dir = mkdtempSync(join(tmpdir(), 'startup-'));
   try {
-    wrangler('deploy', '--dry-run', '--outdir', dir);
+    // The source map lists every bundled file; ask for it explicitly rather than rely on wrangler.jsonc.
+    wrangler('deploy', '--dry-run', '--upload-source-maps', '--outdir', dir);
     const found = bannedIn(JSON.parse(readFileSync(join(dir, 'main.js.map'), 'utf8')).sources, banned);
 
     const times = [];
