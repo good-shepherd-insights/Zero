@@ -6,6 +6,7 @@
  * (selects the folder), -term / NOT term, and `a OR b`. Operators with no IMAP equivalent
  * (category:, is:personal, ...) are ignored rather than failing the search.
  */
+import { parseSearchDate, relativeSearchDate } from '../mail-search-query';
 import { formatSearchDate } from './client';
 import type { CommandArg } from './client';
 
@@ -34,23 +35,6 @@ const tokenize = (query: string) => {
   const pattern = /(-?)(\w+:)?("([^"]*)"|\S+)/g;
   for (const match of query.replace(/[()]/g, ' ').matchAll(pattern)) tokens.push(match[0]);
   return tokens;
-};
-
-const parseDate = (value: string) => {
-  const normalized = value.replace(/\//g, '-');
-  const parsed = Date.parse(
-    /^\d{4}-\d{1,2}-\d{1,2}$/.test(normalized) ? `${normalized}T00:00:00Z` : normalized,
-  );
-  return Number.isFinite(parsed) ? new Date(parsed) : null;
-};
-
-const relativeDate = (value: string) => {
-  const match = /^(\d+)([dmy])$/i.exec(value);
-  if (!match) return null;
-  const amount = Number(match[1]);
-  const unit = match[2]!.toLowerCase();
-  const days = unit === 'd' ? amount : unit === 'm' ? amount * 30 : amount * 365;
-  return new Date(Date.now() - days * 86_400_000);
 };
 
 const unquote = (value: string) => value.replace(/^"(.*)"$/, '$1');
@@ -95,19 +79,19 @@ const termCriteria = (term: string, out: { folder?: string }): CommandArg[] | nu
           ? ['HEADER', { quoted: 'Content-Type' }, { quoted: 'multipart/mixed' }]
           : null;
       case 'after': {
-        const date = parseDate(value);
+        const date = parseSearchDate(value);
         return date ? ['SINCE', formatSearchDate(date)] : null;
       }
       case 'before': {
-        const date = parseDate(value);
+        const date = parseSearchDate(value);
         return date ? ['BEFORE', formatSearchDate(date)] : null;
       }
       case 'newer_than': {
-        const date = relativeDate(value);
+        const date = relativeSearchDate(value);
         return date ? ['SINCE', formatSearchDate(date)] : null;
       }
       case 'older_than': {
-        const date = relativeDate(value);
+        const date = relativeSearchDate(value);
         return date ? ['BEFORE', formatSearchDate(date)] : null;
       }
       case 'in':

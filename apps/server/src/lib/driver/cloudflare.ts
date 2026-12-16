@@ -12,6 +12,23 @@
  *   daily cap; delivery problems are reported through `onDeliveryProblem`.
  */
 import {
+  evaluateSearchQuery,
+  matchSearchTerm,
+  parseSearchQuery,
+  searchQueryTerms,
+  splitSearchTerm,
+  type QueryNode,
+  type SearchableMessage,
+} from '../mail-search-query';
+import {
+  decodeEncodedWords,
+  headersFromBlock,
+  ImapIndexStore,
+  parseHeaderBlock,
+  stableId,
+  type StoredMessage,
+} from '../imap/imap-store';
+import {
   attachmentPayload,
   listedAttachments,
   parseRawMessage,
@@ -23,15 +40,14 @@ import {
   keywordFromLabelId,
   keywordLabelId,
 } from '../imap/keywords';
-import { ImapIndexStore, headersFromBlock, stableId, type StoredMessage } from '../imap/imap-store';
 import type { IGetThreadResponse, MailManager, ManagerConfig, ParsedDraft } from './types';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
-import { compileLocalLabelQuery } from '../mail-search-overlay';
 import { sanitizeContext, StandardizedError } from './errors';
 import type { MailCategory } from '../imap/categorize';
 import { messageTags } from '../imap/message-tags';
+import { byLabels } from '../mail-search-overlay';
 import type { CreateDraftData } from '../schemas';
 import { LOCAL_LABEL_TERMS } from './imap';
 import type { SendPool } from '../usage';
@@ -110,6 +126,8 @@ const FOLDERS: Record<SystemFolderLabel, string> = {
   ARCHIVE: 'Archive',
 };
 const UID_VALIDITY = 1;
+/** Threads read from the index per step of a search scan. */
+const SEARCH_BATCH = 200;
 const encoder = new TextEncoder();
 const crlf = (raw: string) => raw.replace(/\r?\n/g, '\r\n');
 const hasFlag = (flags: string[], flag: string) =>
@@ -393,15 +411,8 @@ export class CloudflareMailManager implements MailManager {
           threads: ids.slice(0, maxResults).map((id) => ({ id, historyId: null })),
           nextPageToken: ids.length > maxResults ? String(offset + maxResults) : null,
         });
-        const local = query.trim() ? compileLocalLabelQuery(query, LOCAL_LABEL_TERMS) : undefined;
-        if (local || labelIds.some(isKeywordLabel))
-          return this.listLocal(local ?? (() => true), labelIds, maxResults, offset);
-        // Free text: subject/sender match over the whole mailbox. Operators are ignored.
-        const text = query
-          .split(/\s+/)
-          .filter((word) => word && !word.includes(':'))
-          .join(' ');
-        if (text) return page(this.store.searchThreads(text, maxResults + 1, offset));
+        if (query.trim() || labelIds.some(isKeywordLabel))
+          return this.search(query, labelIds, maxResults, offset);
         const path =
           this.folderFor(labelIds[0] ?? '') ??
           this.folderFor({ bin: 'TRASH', draft: 'DRAFT', drafts: 'DRAFT' }[folder] ?? folder);
@@ -413,26 +424,69 @@ export class CloudflareMailManager implements MailManager {
     );
   }
 
-  private listLocal(
-    matches: (labels: Set<string>) => boolean,
-    labelIds: string[],
-    maxResults: number,
-    offset: number,
-  ) {
+  /**
+   * Scans the whole mailbox newest first for threads with a message that has every label in
+   * `labelIds` and matches `query` (see mail-search-query). Terms are decided from the index
+   * first: labels, dates, subject:, and from: and plain words (subject or sender address) for
+   * received mail. Only a message that leaves the query undecided (to:, cc:, bcc:,
+   * has:attachment, or the sender of Sent/Drafts) has its stored header block read. Operators
+   * the mailbox cannot answer are ignored, as the IMAP driver does.
+   */
+  private async search(query: string, labelIds: string[], maxResults: number, offset: number) {
+    let node: QueryNode;
+    try {
+      node = parseSearchQuery(query);
+    } catch {
+      // Unbalanced quotes or groups: search the words.
+      node = parseSearchQuery(query.replace(/["(){}]/g, ' '));
+    }
+    // Whether some term can need a header the index lacks; if not, unknown means unsupported.
+    const headerTerms = searchQueryTerms(node).some((term) =>
+      [null, 'from', 'to', 'cc', 'bcc', 'has'].includes(splitSearchTerm(term).field),
+    );
+    const deps = await this.depsPromise;
+    const matches = async (message: StoredMessage) => {
+      const labels = new Set(messageTags(this.store, message).tags.map((tag) => tag.id));
+      if (!labelIds.every((label) => labels.has(label))) return false;
+      const byLabel = byLabels(labels, LOCAL_LABEL_TERMS);
+      const evaluate = (fields: SearchableMessage) =>
+        evaluateSearchQuery(node, (term) => byLabel(term) ?? matchSearchTerm(term, fields));
+      const indexed = {
+        date: message.date,
+        subject: message.subject,
+        from: message.sender ?? undefined,
+      };
+      const verdict = evaluate(indexed);
+      if (verdict !== null || !headerTerms) return verdict !== false;
+      const raw = await deps.blobs.get(this.rawKey(message.key));
+      if (!raw) return false;
+      const fields = parseHeaderBlock(headerBlock(raw));
+      const header = (name: string) => decodeEncodedWords((fields.get(name) ?? []).join(', '));
+      return (
+        evaluate({
+          ...indexed,
+          from: header('from'),
+          to: header('to'),
+          cc: header('cc'),
+          bcc: header('bcc'),
+          hasAttachment: /^\s*multipart\/mixed/i.test(fields.get('content-type')?.[0] ?? ''),
+        }) !== false
+      );
+    };
     const threads: { id: string; historyId: null }[] = [];
     let scanned = offset;
     for (;;) {
-      const ids = this.store.threadsByDate(200, scanned);
+      const ids = this.store.threadsByDate(SEARCH_BATCH, scanned);
       for (const id of ids) {
         scanned++;
-        const hit = this.store.threadMessages(id).some((message) => {
-          const labels = new Set(messageTags(this.store, message).tags.map((tag) => tag.id));
-          return labelIds.every((label) => labels.has(label)) && matches(labels);
-        });
-        if (hit) threads.push({ id, historyId: null });
+        for (const message of this.store.threadMessages(id))
+          if (await matches(message)) {
+            threads.push({ id, historyId: null });
+            break;
+          }
         if (threads.length === maxResults) break;
       }
-      if (threads.length === maxResults || ids.length < 200) {
+      if (threads.length === maxResults || ids.length < SEARCH_BATCH) {
         const more =
           threads.length === maxResults && this.store.threadsByDate(1, scanned).length > 0;
         return { threads, nextPageToken: more ? String(scanned) : null };
