@@ -270,7 +270,7 @@ describe('AiInbxMailManager', () => {
           searchBackfill: { batch: 25, intervalMs: 0, attempts: 3 },
           apiKey: 'key',
           spaceKey: 'org_1',
-          limits: { queueSample: 2000, pageSize: 100, maxItems: 1000 },
+          limits: { queueSample: 2000, pageSize: 100, maxItems: 1000, heldDays: 31 },
         },
       },
       {
@@ -374,7 +374,7 @@ describe('aiInbxSending', () => {
     apiKey: 'key',
     spaceKey: 'org_1',
     address: 'me@cold.test',
-    limits: { queueSample: 2000, pageSize: 100, maxItems: 1000 },
+    limits: { queueSample: 2000, pageSize: 100, maxItems: 1000, heldDays: 31 },
   };
   const open = (fetcher: typeof fetch) =>
     aiInbxSending(settings, storage(), async () => undefined, fetcher);

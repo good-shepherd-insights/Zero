@@ -5,10 +5,9 @@
  */
 import type { SendingCapabilities } from '../../lib/mail-providers/types';
 import { getZeroAgent, withDb } from '../../lib/server-utils';
-import { member, organizationDomain } from '../../db/schema';
 import { findMailProvider } from '../../lib/mail-providers';
+import { managesMailboxBusiness } from '../../lib/teams';
 import { activeDriverProcedure, router } from '../trpc';
-import { and, eq, inArray, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -77,31 +76,10 @@ const refusal = (error: unknown): never => {
 const agentOf = (ctx: { activeConnection: { id: string } }) =>
   getZeroAgent(ctx.activeConnection.id);
 
-/** Owners and admins of the business that owns the mailbox's domain change its whole-business rules. */
 const managesBusiness = (ctx: {
   sessionUser: { id: string };
   activeConnection: { email: string };
-}) =>
-  withDb((db) =>
-    db
-      .select({ id: member.id })
-      .from(organizationDomain)
-      .innerJoin(
-        member,
-        and(
-          eq(member.organizationId, organizationDomain.organizationId),
-          eq(member.userId, ctx.sessionUser.id),
-          inArray(member.role, ['owner', 'admin']),
-        ),
-      )
-      .where(
-        eq(
-          organizationDomain.domain,
-          sql`lower(split_part(${ctx.activeConnection.email}, '@', 2))`,
-        ),
-      )
-      .limit(1),
-  ).then((rows) => rows.length > 0);
+}) => withDb((db) => managesMailboxBusiness(db, ctx.sessionUser.id, ctx.activeConnection.email));
 
 export const sendingRouter = router({
   held: capable((s) => s.queue).query(async ({ ctx }) =>

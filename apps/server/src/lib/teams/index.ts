@@ -213,6 +213,31 @@ export const memberBusiness = (
  * Of a member's mailboxes, the ones the business keeps when they leave: on its domains, from a
  * provider whose mailboxes the business holds. Their own logins there stay with the member.
  */
+/**
+ * Whether `userId` is an owner or admin of the business that owns `email`'s domain: who changes
+ * what reaches the whole business, e.g. its sending hours.
+ */
+export const managesMailboxBusiness = async (
+  db: Pick<DB, 'select'>,
+  userId: string,
+  email: string,
+) => {
+  const [row] = await db
+    .select({ id: member.id })
+    .from(organizationDomain)
+    .innerJoin(
+      member,
+      and(
+        eq(member.organizationId, organizationDomain.organizationId),
+        eq(member.userId, userId),
+        inArray(member.role, ['owner', 'admin']),
+      ),
+    )
+    .where(sql`lower(${organizationDomain.domain}) = lower(split_part(${email}, '@', 2))`)
+    .limit(1);
+  return !!row;
+};
+
 export const businessMailboxes = <T extends { email: string; providerId: string }>(
   mailboxes: T[],
   domains: string[],

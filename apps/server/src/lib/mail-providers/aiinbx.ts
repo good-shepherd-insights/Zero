@@ -34,6 +34,11 @@ declare module './types' {
     AIINBX_PAGE_SIZE?: string;
     /** Most items one such list returns, across pages (default 1000). */
     AIINBX_LIST_MAX?: string;
+    /**
+     * Days a held send's reason is kept (default 31: a send is set at most 30 days ahead, so
+     * nothing waits longer).
+     */
+    AIINBX_HELD_RETENTION_DAYS?: string;
   }
 }
 
@@ -115,6 +120,7 @@ export const aiinbx = {
           queueSample: countIn(workerEnv.AIINBX_QUEUE_SAMPLE, 2000, 2000),
           pageSize: countIn(workerEnv.AIINBX_PAGE_SIZE, 100, 100),
           maxItems: countIn(workerEnv.AIINBX_LIST_MAX, 1000),
+          heldDays: countIn(workerEnv.AIINBX_HELD_RETENTION_DAYS, 31),
         },
       },
       storage,

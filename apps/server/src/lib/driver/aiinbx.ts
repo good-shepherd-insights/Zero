@@ -38,8 +38,14 @@ export interface AiInbxMailboxSettings extends CloudflareMailboxSettings {
   apiKey: string;
   /** Active custom pace rules the AI Inbx plan allows (config), for the message at the cap. */
   ruleLimit?: number;
-  /** Held mail read per queue snapshot (AI Inbx allows 1–2000), and items per list page (1–100). */
-  limits: { queueSample: number; pageSize: number; maxItems: number };
+  /** Held mail read per queue snapshot (AI Inbx allows 1–2000), items per list page (1–100). */
+  limits: {
+    queueSample: number;
+    pageSize: number;
+    maxItems: number;
+    /** Days a held send's saved reason is kept; past them it is assumed gone. */
+    heldDays: number;
+  };
   /**
    * The business the mailbox belongs to: its AI Inbx space's `external_id`. Each business has
    * its own space, so its pace rules, opt-outs and sender reputation reach its mail alone.
@@ -311,6 +317,8 @@ export const aiInbxSending = (
   const address = addressIn(settings.address);
   const ours = (from: string) => addressIn(from) === address;
 
+  // Its first shape, never deployed with data worth keeping.
+  storage.exec('DROP TABLE IF EXISTS aiinbx_pacing');
   storage.exec(`CREATE TABLE IF NOT EXISTS aiinbx_held (
     email_id TEXT PRIMARY KEY, kind TEXT NOT NULL, rule_id TEXT NOT NULL,
     estimated_send_at TEXT, recorded_at INTEGER NOT NULL
@@ -418,7 +426,7 @@ export const aiInbxSending = (
     throw error;
   };
 
-  const toRule = (rule: AiInbxRule): SendingRule =>
+  const toRule = (rule: AiInbxRule, reached: 'business' | 'mailbox'): SendingRule =>
     rule.kind === 'hours'
       ? {
           id: rule.id,
@@ -435,7 +443,7 @@ export const aiInbxSending = (
       : {
           id: rule.id,
           kind: 'limit',
-          reach: reach(rule)!,
+          reach: reached,
           scope: rule.limit.scope,
           amount: rule.limit.amount,
           perSeconds: rule.limit.per_seconds,
@@ -469,17 +477,20 @@ export const aiInbxSending = (
   } = {
     space,
     record(email) {
-      const held = email.pacing?.held_by;
-      if (!held || held.kind === 'ready') return;
+      const pacing = email.pacing;
+      const held = pacing?.held_by;
+      if (!pacing || !held || held.kind === 'ready') return;
       const now = Date.now();
-      // Nothing waits longer than the 30 days a send can be set ahead, plus a day.
-      storage.exec('DELETE FROM aiinbx_held WHERE recorded_at < ?', now - 31 * 86_400_000);
+      storage.exec(
+        'DELETE FROM aiinbx_held WHERE recorded_at < ?',
+        now - settings.limits.heldDays * 86_400_000,
+      );
       storage.exec(
         'INSERT OR REPLACE INTO aiinbx_held VALUES (?, ?, ?, ?, ?)',
         email.id,
         held.kind,
         held.rule_id,
-        email.pacing!.estimated_send_at,
+        pacing.estimated_send_at,
         now,
       );
     },
@@ -565,7 +576,10 @@ export const aiInbxSending = (
 
     async rules() {
       const rules = await all<AiInbxRule>(`/pacing-rules?${await inSpace()}`);
-      return rules.filter((rule) => !rule.builtin && reach(rule)).map(toRule);
+      return rules.flatMap((rule) => {
+        const reached = reach(rule);
+        return !rule.builtin && reached ? [toRule(rule, reached)] : [];
+      });
     },
 
     async saveRule(rule, managesBusiness) {
