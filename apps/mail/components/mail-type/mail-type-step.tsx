@@ -21,9 +21,17 @@ const priceOf = ({ amount, currency }: { amount: number; currency: string }) =>
 
 /**
  * Signup step "What kind of email will you send?". Cards come from the server's mail type list,
- * with each plan's price and limits; a type that can't be added yet shows for information only.
+ * with each plan's price and limits. `steps` names the types this app has a mailbox step for;
+ * any other shows for information only.
  */
-export function MailTypeStep({ onContinue }: { onContinue: () => void }) {
+export function MailTypeStep({
+  steps,
+  onContinue,
+}: {
+  steps: readonly string[];
+  /** Opens the mailbox step for the first chosen type that has one. */
+  onContinue: (typeId: string) => void;
+}) {
   const trpc = useTRPC();
   const { data: types } = useQuery(trpc.mailTypes.list.queryOptions());
   const [picked, setPicked] = useState<string[] | null>(null);
@@ -36,9 +44,10 @@ export function MailTypeStep({ onContinue }: { onContinue: () => void }) {
   const isChosen = (type: { id: string }) => chosen.includes(type.id);
   const paid = types.filter((type) => isChosen(type) && type.plan.price.amount > 0);
   const free = types.filter((type) => isChosen(type) && type.plan.price.amount === 0);
-  const unavailable = types.filter((type) => isChosen(type) && !type.addable);
-  const addLater = types.filter((type) => !isChosen(type) && type.addable);
-  const canContinue = types.some((type) => isChosen(type) && type.addable);
+  const addable = (type: { id: string }) => steps.includes(type.id);
+  const unavailable = types.filter((type) => isChosen(type) && !addable(type));
+  const addLater = types.filter((type) => !isChosen(type) && addable(type));
+  const next = types.find((type) => isChosen(type) && addable(type));
 
   return (
     <div className="mt-2 flex flex-col gap-5 text-[13px]">
@@ -171,10 +180,10 @@ export function MailTypeStep({ onContinue }: { onContinue: () => void }) {
         <Button
           type="button"
           // Continue opens a mailbox step, so it needs a type that has one.
-          disabled={!canContinue}
-          onClick={onContinue}
+          disabled={!next}
+          onClick={() => next && onContinue(next.id)}
         >
-          {canContinue
+          {next
             ? m['pages.settings.connections.mailType.continue']()
             : m['pages.settings.connections.mailType.pickOne']()}
         </Button>

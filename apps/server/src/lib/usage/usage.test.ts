@@ -314,4 +314,12 @@ describe('assertMailboxAllowance', () => {
     expect(SEND_PLANS.outreach.mailboxes.aiinbx).toBe(3);
     await pg.close();
   });
+
+  it('refuses nothing with no billing provider, though the free plan allows no AI Inbx', async () => {
+    const { pg, db } = await setup();
+    await db.transaction((tx) =>
+      assertMailboxAllowance(tx, { userId: 'ann', email: 'more@cold.test', providerId: 'aiinbx' }),
+    );
+    await pg.close();
+  });
 });

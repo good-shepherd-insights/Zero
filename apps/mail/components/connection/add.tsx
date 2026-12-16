@@ -25,6 +25,9 @@ import { Button } from '../ui/button';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
+/** The mailbox step for each mail type (server lib/mail-types) the app has a form for. */
+const MAILBOX_STEPS: Partial<Record<string, 'hosted'>> = { business: 'hosted' };
+
 export const AddConnectionDialog = ({
   children,
   className,
@@ -143,8 +146,10 @@ export const AddConnectionDialog = ({
           </div>
         )}
         {mode === 'mail-type' ? (
-          // Types that can't be added yet say so in the step; the rest go on to the hosted mailbox form.
-          <MailTypeStep onContinue={() => setMode('hosted')} />
+          <MailTypeStep
+            steps={Object.keys(MAILBOX_STEPS)}
+            onContinue={(typeId) => setMode(MAILBOX_STEPS[typeId] ?? 'providers')}
+          />
         ) : mode === 'hosted' ? (
           <CloudflareMailboxForm
             onBack={() => setMode('providers')}

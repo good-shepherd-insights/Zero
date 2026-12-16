@@ -20,8 +20,6 @@ interface MailType {
   sendsFrom: string;
   /** The card's icon, by name. */
   icon: 'mail' | 'megaphone';
-  /** There is a step to add its mailbox; false shows the type for information only. */
-  addable: boolean;
   /** An unsubscribe link is added to every send. */
   unsubscribeLink: boolean;
   notFor?: string;
@@ -38,7 +36,6 @@ export const MAIL_TYPES: readonly MailType[] = [
     provider: 'cloudflare',
     sendsFrom: 'Your business address',
     icon: 'mail',
-    addable: true,
     unsubscribeLink: false,
     notFor: 'Newsletters or cold outreach',
   },
@@ -52,8 +49,6 @@ export const MAIL_TYPES: readonly MailType[] = [
     provider: 'aiinbx',
     sendsFrom: 'A second domain, or Gmail or Outlook',
     icon: 'megaphone',
-    // shortcut: no outreach mailbox step yet, and no plan allows its mailboxes; true once both exist.
-    addable: false,
     unsubscribeLink: true,
   },
 ];

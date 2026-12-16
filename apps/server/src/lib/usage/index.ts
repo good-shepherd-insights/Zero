@@ -84,14 +84,29 @@ export interface SendPool {
 }
 
 /** Who holds a plan: a send pool, or a user outside any business (for their mailboxes). */
-type PlanHolder = PoolId | `user:${string}`;
+export type PlanHolder = PoolId | `user:${string}`;
 
 /**
- * The plan a pool or user is on.
- * shortcut: every holder is on the free plan until billing assigns plans; then this looks the
- * holder's up. Until then no one may hold an AI Inbx mailbox (free allows none).
+ * Decides which plan a holder is on; its plan's mailbox allowances are then enforced. Adding one
+ * is an entry in `billingProviders`, picked by `BILLING_PROVIDER`.
  */
-const planOf = (_holder: PlanHolder): Plan => SEND_PLANS.free;
+export interface BillingProvider {
+  planOf(holder: PlanHolder): Plan;
+}
+
+const billingProviders: Record<string, BillingProvider> = {};
+
+/** The configured billing provider, if any; a name nothing registered is a config error. */
+const billing = (): BillingProvider | undefined => {
+  const id = env.BILLING_PROVIDER;
+  if (!id) return undefined;
+  const provider = billingProviders[id];
+  if (!provider) throw new Error(`Billing provider not registered: ${id}`);
+  return provider;
+};
+
+/** The plan a pool or user is on: the billing provider's, or the free plan's limits without one. */
+const planOf = (holder: PlanHolder): Plan => billing()?.planOf(holder) ?? SEND_PLANS.free;
 
 type WithDb = <T>(run: (db: DB) => Promise<T>) => Promise<T>;
 
@@ -143,13 +158,15 @@ export class MailboxLimitError extends Error {
  * Refuses another `providerId` mailbox at `email` for `userId` once their plan's allowance is
  * used: counted across the business when they are a member of the domain's business, else across
  * their own mailboxes. Call inside the transaction that inserts the mailbox: the lock it takes is
- * held until that commits, so two creates can't both take the last place.
+ * held until that commits, so two creates can't both take the last place. With no billing
+ * provider no plan is paid for, so nothing is refused.
  */
 export const assertMailboxAllowance = async (
   tx: Pick<DB, 'select' | 'execute'>,
   mailbox: { userId: string; email: string; providerId: MailProviderId },
-  plan: (holder: PlanHolder) => Plan = planOf,
+  plan: ((holder: PlanHolder) => Plan) | undefined = billing() ? planOf : undefined,
 ) => {
+  if (!plan) return;
   const [business] = await memberBusiness(tx, mailbox);
   const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;
   const allowed = plan(holder).mailboxes[mailbox.providerId];

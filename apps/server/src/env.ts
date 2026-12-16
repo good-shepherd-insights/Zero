@@ -21,6 +21,8 @@ export type ZeroEnv = ProviderEnv & {
   RATE_LIMITER: DurableObjectNamespace<RateLimiter>;
   GMAIL_PROJECT_QUOTA_PER_MINUTE?: string;
   GMAIL_MAILBOX_QUOTA_PER_MINUTE?: string;
+  /** The billing provider that assigns plans (lib/usage); unset: none, so nothing waits on payment. */
+  BILLING_PROVIDER?: string;
   /** Days of send counts kept (lib/usage); at least 31, default 62. */
   SEND_USAGE_RETENTION_DAYS?: string;
   /** The cron trigger (wrangler.jsonc) that runs the send-usage sweep; the others run the rest. */
