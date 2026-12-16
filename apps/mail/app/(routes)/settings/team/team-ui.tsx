@@ -10,4 +10,7 @@ export type Invite = {
 };
 
 export const day = (date: Date | string) =>
-  new Date(date).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });
+  new Date(date).toLocaleDateString(getLocale().replace('_', '-'), {
+    month: 'short',
+    day: 'numeric',
+  });
