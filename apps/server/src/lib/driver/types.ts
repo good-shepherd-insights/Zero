@@ -299,11 +299,15 @@ export interface SendingWindow {
   endMinute: number;
 }
 
-/** A Settings › Sending rule: weekly sending hours, or a pace limit. */
+/**
+ * A Settings › Sending rule: weekly sending hours, or a pace limit. `reach` is the whole
+ * business's mail (owners and admins change it) or this mailbox's alone.
+ */
 export type SendingRule =
   | {
       id: string;
       kind: 'hours';
+      reach: 'business';
       timezone: string;
       windows: SendingWindow[];
       /** Opening and closing drift by up to this many minutes either way. */
@@ -312,15 +316,16 @@ export type SendingRule =
   | {
       id: string;
       kind: 'limit';
+      reach: 'business' | 'mailbox';
       scope: RateLimitScope;
       amount: number;
       perSeconds: number;
     };
 
-/** A rule to create (no id) or replace (its id). */
+/** A rule to create (no id) or replace (its id). Its reach follows from its kind and scope. */
 export type SendingRuleInput =
-  | (Omit<Extract<SendingRule, { kind: 'hours' }>, 'id'> & { id?: string })
-  | (Omit<Extract<SendingRule, { kind: 'limit' }>, 'id'> & { id?: string });
+  | (Omit<Extract<SendingRule, { kind: 'hours' }>, 'id' | 'reach'> & { id?: string })
+  | (Omit<Extract<SendingRule, { kind: 'limit' }>, 'id' | 'reach'> & { id?: string });
 
 export interface OptOut {
   address: string;
@@ -347,8 +352,16 @@ export interface OutreachSending {
   reschedule(id: string, at: string): Promise<void>;
   cancel(id: string): Promise<void>;
   rules(): Promise<SendingRule[]>;
-  saveRule(rule: SendingRuleInput): Promise<void>;
-  deleteRule(id: string): Promise<void>;
+  /** `managesBusiness`: the member is an owner or admin, so may change business-wide rules. */
+  saveRule(rule: SendingRuleInput, managesBusiness: boolean): Promise<void>;
+  deleteRule(id: string, managesBusiness: boolean): Promise<void>;
   optOuts(): Promise<OptOut[]>;
   attachmentText(messageId: string, attachmentId: string): Promise<AttachmentText | null>;
 }
+
+/** OutreachSending's methods by name, so one can be called by name with its own arguments. */
+export type OutreachMethods = {
+  [K in keyof OutreachSending]: (
+    ...args: Parameters<OutreachSending[K]>
+  ) => ReturnType<OutreachSending[K]>;
+};

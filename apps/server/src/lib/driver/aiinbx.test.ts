@@ -270,6 +270,7 @@ describe('AiInbxMailManager', () => {
           searchBackfill: { batch: 25, intervalMs: 0, attempts: 3 },
           apiKey: 'key',
           spaceKey: 'org_1',
+          limits: { queueSample: 2000, pageSize: 100, maxItems: 1000 },
         },
       },
       {
@@ -312,10 +313,12 @@ describe('AiInbxMailManager', () => {
 });
 
 /** An AI Inbx stand-in for one business space holding mail of two mailboxes. */
-const outreachApi = () =>
+const outreachApi = (atCap = false) =>
   fakeFetch((url, init) => {
     const path = url.replace('https://api.aiinbx.com/api/v2', '');
     const method = init?.method ?? 'GET';
+    if (atCap && path === '/pacing-rules' && method === 'POST')
+      return json({ code: 'allowance_reached', detail: 'no rules left' }, 402);
     if (path.startsWith('/spaces?'))
       return json({ data: [{ id: 'spc_1' }], next_cursor: null }, 200);
     if (path.startsWith('/addresses?'))
@@ -349,19 +352,32 @@ const outreachApi = () =>
     if (path === '/emails/eml_b')
       return json({ from: { address: 'other@cold.test' }, space_id: 'spc_1' }, 200);
     if (path === '/pacing-rules/pace_other')
-      return json({ id: 'pace_other', space_id: 'spc_2', builtin: false, kind: 'limit' }, 200);
+      return json(
+        {
+          id: 'pace_other',
+          space_id: 'spc_2',
+          builtin: false,
+          match: [{ field: 'from', pattern: '*' }],
+          kind: 'limit',
+        },
+        200,
+      );
     if (path === '/pacing-rules' && method === 'POST') return json({ id: 'pace_new' });
+    if (path === `/emails/${received.id}`)
+      return json({ ...received, to: ['someone@else.test'], space_id: 'spc_1' }, 200);
+    if (url === 'https://files.test/deck') return new Response('PDFBYTES');
     return json({ detail: `unexpected ${method} ${path}` }, 500);
   });
 
 describe('aiInbxSending', () => {
+  const settings = {
+    apiKey: 'key',
+    spaceKey: 'org_1',
+    address: 'me@cold.test',
+    limits: { queueSample: 2000, pageSize: 100, maxItems: 1000 },
+  };
   const open = (fetcher: typeof fetch) =>
-    aiInbxSending(
-      { apiKey: 'key', spaceKey: 'org_1', address: 'me@cold.test' },
-      storage(),
-      async () => undefined,
-      fetcher,
-    );
+    aiInbxSending(settings, storage(), async () => undefined, fetcher);
 
   it("lists only this mailbox's held mail, with the reason its send reported", async () => {
     const { fetcher } = outreachApi();
@@ -399,23 +415,48 @@ describe('aiInbxSending', () => {
     const { fetcher, calls } = outreachApi();
     const sending = open(fetcher);
     await expect(sending.cancel('eml_b')).rejects.toThrow(/Not this mailbox/);
-    await expect(sending.deleteRule('pace_other')).rejects.toThrow(/Not this business/);
+    await expect(sending.deleteRule('pace_other', true)).rejects.toThrow(/Not this business/);
     expect(calls.some((c) => c.init?.method === 'DELETE' || c.url.endsWith('/cancel'))).toBe(false);
   });
 
-  it("creates rules in the business's space, for all its mail", async () => {
+  it('keeps per-mailbox pace for the member and whole-business rules for owners and admins', async () => {
     const { fetcher, calls } = outreachApi();
-    await open(fetcher).saveRule({
-      kind: 'limit',
-      scope: 'from_address',
-      amount: 20,
-      perSeconds: 3600,
-    });
+    const sending = open(fetcher);
+    await sending.saveRule(
+      { kind: 'limit', scope: 'from_address', amount: 20, perSeconds: 3600 },
+      false,
+    );
     expect(calls.find((c) => c.url.endsWith('/pacing-rules'))?.body).toMatchObject({
       kind: 'limit',
       space_id: 'spc_1',
-      match: [{ field: 'from', pattern: '*' }],
+      match: [{ field: 'from', pattern: 'me@cold.test' }],
       limit: { scope: 'from_address', amount: 20, per_seconds: 3600 },
     });
+    const business = { kind: 'limit', scope: 'to_domain', amount: 2, perSeconds: 86400 } as const;
+    await expect(sending.saveRule(business, false)).rejects.toThrow(/Only owners and admins/);
+    await sending.saveRule(business, true);
+    expect(calls.filter((c) => c.url.endsWith('/pacing-rules')).at(-1)?.body).toMatchObject({
+      match: [{ field: 'from', pattern: '*' }],
+    });
+  });
+
+  it("won't read attachment text of an email this mailbox wasn't on", async () => {
+    const { fetcher } = outreachApi();
+    const raw = await aiInbxEmailToRaw(received, fetcher);
+    const sending = aiInbxSending(settings, storage(), async () => raw, fetcher);
+    await expect(sending.attachmentText('m1', '0')).rejects.toThrow(/Not this mailbox/);
+  });
+
+  it('explains the plan rule cap', async () => {
+    const { fetcher } = outreachApi(true);
+    const sending = aiInbxSending(
+      { ...settings, ruleLimit: 100 },
+      storage(),
+      async () => undefined,
+      fetcher,
+    );
+    await expect(
+      sending.saveRule({ kind: 'limit', scope: 'from_address', amount: 1, perSeconds: 60 }, false),
+    ).rejects.toThrow(/every one of the 100 pace rules/);
   });
 });

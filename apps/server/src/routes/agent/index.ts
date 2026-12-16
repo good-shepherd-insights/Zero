@@ -33,6 +33,7 @@ import type {
   IGetThreadResponse,
   IGetThreadsResponse,
   MailManager,
+  OutreachMethods,
   OutreachSending,
 } from '../../lib/driver/types';
 import {
@@ -2454,9 +2455,9 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     ...args: Parameters<OutreachSending[K]>
   ): Promise<Awaited<ReturnType<OutreachSending[K]>>> {
     if (!this.driver) await this.setupAuth();
-    const sending = this.driver?.sending;
+    const sending: OutreachMethods | undefined = this.driver?.sending;
     if (!sending) throw new Error('This mailbox has no outreach sending');
-    return (sending[method] as (...a: typeof args) => Promise<never>)(...args);
+    return await sending[method](...args);
   }
 
   /**

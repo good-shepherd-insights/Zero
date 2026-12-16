@@ -4,9 +4,11 @@
  * (`capabilities.sending`); the provider does the work (MailManager.sending).
  */
 import type { SendingCapabilities } from '../../lib/mail-providers/types';
+import { getZeroAgent, withDb } from '../../lib/server-utils';
+import { member, organizationDomain } from '../../db/schema';
 import { findMailProvider } from '../../lib/mail-providers';
 import { activeDriverProcedure, router } from '../trpc';
-import { getZeroAgent } from '../../lib/server-utils';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -45,13 +47,13 @@ const capable = (need: (sending: SendingCapabilities) => unknown) =>
     const sending = findMailProvider(ctx.activeConnection.providerId)?.capabilities.sending;
     if (!sending || !need(sending))
       throw new TRPCError({ code: 'FORBIDDEN', message: 'This mailbox does not offer this' });
-    return next();
+    return next({ ctx: { sending } });
   });
 
 /** The provider's refusal (`… failed (403): detail`), shown as it gave it; anything else rethrown. */
 const refusal = (error: unknown): never => {
   const message = error instanceof Error ? error.message : String(error);
-  const match = /failed \((\d{3})\): ([\s\S]*)$/.exec(message);
+  const match = /(?:failed|refused) \((\d{3})\): ([\s\S]*)$/.exec(message);
   if (match) {
     const status = Number(match[1]);
     throw new TRPCError({
@@ -67,11 +69,39 @@ const refusal = (error: unknown): never => {
   }
   if (/^Not this (mailbox|business)/.test(message))
     throw new TRPCError({ code: 'NOT_FOUND', message, cause: error });
+  if (/^Only owners and admins/.test(message))
+    throw new TRPCError({ code: 'FORBIDDEN', message, cause: error });
   throw error;
 };
 
 const agentOf = (ctx: { activeConnection: { id: string } }) =>
   getZeroAgent(ctx.activeConnection.id);
+
+/** Owners and admins of the business that owns the mailbox's domain change its whole-business rules. */
+const managesBusiness = (ctx: {
+  sessionUser: { id: string };
+  activeConnection: { email: string };
+}) =>
+  withDb((db) =>
+    db
+      .select({ id: member.id })
+      .from(organizationDomain)
+      .innerJoin(
+        member,
+        and(
+          eq(member.organizationId, organizationDomain.organizationId),
+          eq(member.userId, ctx.sessionUser.id),
+          inArray(member.role, ['owner', 'admin']),
+        ),
+      )
+      .where(
+        eq(
+          organizationDomain.domain,
+          sql`lower(split_part(${ctx.activeConnection.email}, '@', 2))`,
+        ),
+      )
+      .limit(1),
+  ).then((rows) => rows.length > 0);
 
 export const sendingRouter = router({
   held: capable((s) => s.queue).query(async ({ ctx }) =>
@@ -101,7 +131,7 @@ export const sendingRouter = router({
   saveRule: capable((s) => s.sendingHours || s.rateLimits)
     .input(ruleSchema)
     .mutation(async ({ ctx, input }) => {
-      const sending = findMailProvider(ctx.activeConnection.providerId)!.capabilities.sending!;
+      const { sending } = ctx;
       if (
         input.kind === 'hours'
           ? !sending.sendingHours
@@ -111,12 +141,16 @@ export const sendingRouter = router({
           code: 'BAD_REQUEST',
           message: 'This mailbox does not offer this rule',
         });
-      return (await agentOf(ctx)).outreach('saveRule', input).catch(refusal);
+      return (await agentOf(ctx))
+        .outreach('saveRule', input, await managesBusiness(ctx))
+        .catch(refusal);
     }),
   deleteRule: capable((s) => s.sendingHours || s.rateLimits)
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) =>
-      (await agentOf(ctx)).outreach('deleteRule', input.id).catch(refusal),
+      (await agentOf(ctx))
+        .outreach('deleteRule', input.id, await managesBusiness(ctx))
+        .catch(refusal),
     ),
   optOuts: capable((s) => s.suppressions).query(async ({ ctx }) =>
     (await agentOf(ctx)).outreach('optOuts').catch(refusal),

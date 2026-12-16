@@ -36,11 +36,16 @@ export const AIINBX_API = 'https://api.aiinbx.com/api/v2';
 export interface AiInbxMailboxSettings extends CloudflareMailboxSettings {
   /** A `sending` (or `full`) scope key of the AI Inbx workspace that owns the address. */
   apiKey: string;
+  /** Active custom pace rules the AI Inbx plan allows (config), for the message at the cap. */
+  ruleLimit?: number;
+  /** Held mail read per queue snapshot (AI Inbx allows 1–2000), and items per list page (1–100). */
+  limits: { queueSample: number; pageSize: number; maxItems: number };
   /**
    * The business the mailbox belongs to: its AI Inbx space's `external_id`. Each business has
    * its own space, so its pace rules, opt-outs and sender reputation reach its mail alone.
+   * Null for a mailbox of no business: it gets no space and no outreach settings.
    */
-  spaceKey: string;
+  spaceKey: string | null;
 }
 
 /** The fields of an AI Inbx email (`GET /emails/{id}`) this driver reads. */
@@ -262,7 +267,12 @@ export const verifyAiInbxSignature = async (
 
 type Page<T> = { data: T[]; next_cursor: string | null };
 
-type AiInbxRule = { id: string; space_id: string | null; builtin: boolean } & (
+type AiInbxRule = {
+  id: string;
+  space_id: string | null;
+  builtin: boolean;
+  match: { field: string; pattern: string }[];
+} & (
   | {
       kind: 'hours';
       schedule: {
@@ -289,7 +299,7 @@ const addressIn = (value: string) => (value.match(/<([^>]+)>/)?.[1] ?? value).tr
  * Whatever is read or changed is checked to be this mailbox's mail or this space's rule first.
  */
 export const aiInbxSending = (
-  settings: Pick<AiInbxMailboxSettings, 'apiKey' | 'spaceKey' | 'address'>,
+  settings: Pick<AiInbxMailboxSettings, 'apiKey' | 'spaceKey' | 'address' | 'ruleLimit' | 'limits'>,
   storage: LabelStorage,
   readRaw: (messageId: string) => Promise<Uint8Array | undefined>,
   fetcher: Fetch = fetch,
@@ -301,26 +311,48 @@ export const aiInbxSending = (
   const address = addressIn(settings.address);
   const ours = (from: string) => addressIn(from) === address;
 
-  storage.exec(`CREATE TABLE IF NOT EXISTS aiinbx_pacing (
-    email_id TEXT PRIMARY KEY, kind TEXT NOT NULL, rule_id TEXT NOT NULL, estimated_send_at TEXT
+  storage.exec(`CREATE TABLE IF NOT EXISTS aiinbx_held (
+    email_id TEXT PRIMARY KEY, kind TEXT NOT NULL, rule_id TEXT NOT NULL,
+    estimated_send_at TEXT, recorded_at INTEGER NOT NULL
   )`);
+  /** Every list page by page, up to `maxItems`. */
+  const all = async <T>(path: string) => {
+    const items: T[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: Page<T> = await api<Page<T>>(
+        `${path}&limit=${settings.limits.pageSize}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+      );
+      items.push(...page.data);
+      cursor = page.next_cursor;
+    } while (cursor && items.length < settings.limits.maxItems);
+    return items.slice(0, settings.limits.maxItems);
+  };
+  const inSpace = async () => `space=${encodeURIComponent(await space())}`;
 
-  const findSpace = () =>
-    api<Page<{ id: string }>>(`/spaces?external_id=${encodeURIComponent(settings.spaceKey)}`).then(
+  const findSpace = (key: string) =>
+    api<Page<{ id: string }>>(`/spaces?external_id=${encodeURIComponent(key)}`).then(
       (page) => page.data[0]?.id,
     );
-  /** The business's space, made on first use, with this address assigned to it. */
+  /**
+   * The business's space, made on first use, with this address assigned to it. AI Inbx keeps
+   * `external_id` unique in the workspace (409 `external_id_taken`, docs.aiinbx.com/guides/spaces),
+   * so two mailboxes opening it at once make one space.
+   */
   const openSpace = async () => {
+    const key = settings.spaceKey;
+    if (!key)
+      throw new MailSendError('Not this mailbox: it belongs to no business', 'not_found', 0);
     const id =
-      (await findSpace()) ??
+      (await findSpace(key)) ??
       (
         await post<{ id: string }>('/spaces', {
-          name: settings.spaceKey,
-          external_id: settings.spaceKey,
+          name: key,
+          external_id: key,
         }).catch(async (error) => {
           // Another mailbox of the business made it first.
           if (error instanceof MailSendError && error.code === 'external_id_taken') {
-            const found = await findSpace();
+            const found = await findSpace(key);
             if (found) return { id: found };
           }
           throw error;
@@ -329,7 +361,11 @@ export const aiInbxSending = (
     const assigned = await api<Page<{ space_id: string | null }>>(
       `/addresses?address=${encodeURIComponent(address)}`,
     );
-    if (assigned.data[0]?.space_id !== id) await post('/addresses', { address, space_id: id });
+    const current = assigned.data[0]?.space_id ?? null;
+    // Assign once; an address already in another space is never moved.
+    if (current === null) await post('/addresses', { address, space_id: id });
+    else if (current !== id)
+      throw new MailSendError('Not this mailbox: its address is in another space', 'not_found', 0);
     return id;
   };
   let spacePromise: Promise<string> | undefined;
@@ -346,10 +382,40 @@ export const aiInbxSending = (
     if (!ours(email.from.address) || email.space_id !== (await space()))
       throw new MailSendError('Not this mailbox’s email', 'not_found', 0);
   };
-  const ownRule = async (id: string) => {
+  /** Rules of the business's space: its whole mail (`*`), or one mailbox's (its address). */
+  const reach = (rule: AiInbxRule) => {
+    const [only] = rule.match;
+    if (rule.match.length !== 1 || only!.field !== 'from') return null;
+    if (only!.pattern === '*') return 'business';
+    return addressIn(only!.pattern) === address ? 'mailbox' : null;
+  };
+  /** Per-mailbox pace is the only rule a member keeps for themself; the rest are the business's. */
+  const reachOf = (rule: SendingRuleInput) =>
+    rule.kind === 'limit' && rule.scope === 'from_address' ? 'mailbox' : 'business';
+  const mayChange = (reachOfRule: 'business' | 'mailbox', managesBusiness: boolean) => {
+    if (reachOfRule === 'business' && !managesBusiness)
+      throw new MailSendError(
+        'Only owners and admins change sending for the whole business',
+        'forbidden',
+        0,
+      );
+  };
+  const ownRule = async (id: string, managesBusiness: boolean) => {
     const rule = await api<AiInbxRule>(`/pacing-rules/${encodeURIComponent(id)}`);
-    if (rule.space_id !== (await space()) || rule.builtin)
+    const reached = reach(rule);
+    if (rule.space_id !== (await space()) || rule.builtin || !reached)
       throw new MailSendError('Not this business’s rule', 'not_found', 0);
+    mayChange(reached, managesBusiness);
+  };
+  /** At the plan's rule cap AI Inbx answers 402 `allowance_reached`: say what that means. */
+  const atCap = (error: unknown): never => {
+    if (error instanceof MailSendError && error.code === 'allowance_reached')
+      throw new MailSendError(
+        `Rules refused (402): every one of the ${settings.ruleLimit ?? 'allowed'} pace rules your sending plan allows is in use. Remove a rule, or ask for a larger plan.`,
+        error.code,
+        0,
+      );
+    throw error;
   };
 
   const toRule = (rule: AiInbxRule): SendingRule =>
@@ -357,6 +423,7 @@ export const aiInbxSending = (
       ? {
           id: rule.id,
           kind: 'hours',
+          reach: 'business',
           timezone: rule.schedule.timezone,
           windows: rule.schedule.windows.map((w) => ({
             days: w.days,
@@ -368,6 +435,7 @@ export const aiInbxSending = (
       : {
           id: rule.id,
           kind: 'limit',
+          reach: reach(rule)!,
           scope: rule.limit.scope,
           amount: rule.limit.amount,
           perSeconds: rule.limit.per_seconds,
@@ -403,12 +471,16 @@ export const aiInbxSending = (
     record(email) {
       const held = email.pacing?.held_by;
       if (!held || held.kind === 'ready') return;
+      const now = Date.now();
+      // Nothing waits longer than the 30 days a send can be set ahead, plus a day.
+      storage.exec('DELETE FROM aiinbx_held WHERE recorded_at < ?', now - 31 * 86_400_000);
       storage.exec(
-        'INSERT OR REPLACE INTO aiinbx_pacing VALUES (?, ?, ?, ?)',
+        'INSERT OR REPLACE INTO aiinbx_held VALUES (?, ?, ?, ?, ?)',
         email.id,
         held.kind,
         held.rule_id,
         email.pacing!.estimated_send_at,
+        now,
       );
     },
 
@@ -423,15 +495,15 @@ export const aiInbxSending = (
         }[];
         total: number;
         sampled: number;
-      }>(`/pacing-queue?limit=2000&space=${await space()}`);
+      }>(`/pacing-queue?limit=${settings.limits.queueSample}&${await inSpace()}`);
       const reasons = new Map(
-        [...storage.exec('SELECT * FROM aiinbx_pacing')].map((row) => [String(row.email_id), row]),
+        [...storage.exec('SELECT * FROM aiinbx_held')].map((row) => [String(row.email_id), row]),
       );
       // Whole queue seen: forget the reasons of mail that has gone.
       if (queue.sampled >= queue.total) {
         const still = new Set(queue.data.map((item) => item.email_id));
         for (const id of reasons.keys())
-          if (!still.has(id)) storage.exec('DELETE FROM aiinbx_pacing WHERE email_id = ?', id);
+          if (!still.has(id)) storage.exec('DELETE FROM aiinbx_held WHERE email_id = ?', id);
       }
       return queue.data
         .filter((item) => ours(item.from))
@@ -443,9 +515,13 @@ export const aiInbxSending = (
             subject: item.subject,
             queuedAt: item.queued_at,
             heldBy: reason
-              ? { kind: reason.kind as 'hours' | 'limit', ruleId: String(reason.rule_id) }
+              ? {
+                  kind: reason.kind === 'limit' ? 'limit' : 'hours',
+                  ruleId: String(reason.rule_id),
+                }
               : null,
-            estimatedSendAt: (reason?.estimated_send_at as string | null) ?? null,
+            estimatedSendAt:
+              typeof reason?.estimated_send_at === 'string' ? reason.estimated_send_at : null,
           };
         });
     },
@@ -455,22 +531,19 @@ export const aiInbxSending = (
       const mine = ids.filter((id) => held.has(id));
       if (!mine.length) return [];
       const { data } = await post<{ data: string[] }>('/pacing-queue/release', { email_ids: mine });
-      for (const id of data) storage.exec('DELETE FROM aiinbx_pacing WHERE email_id = ?', id);
+      for (const id of data) storage.exec('DELETE FROM aiinbx_held WHERE email_id = ?', id);
       return data;
     },
 
     async scheduled() {
-      // shortcut: first 100 only; page with next_cursor when a mailbox schedules more.
-      const page = await api<
-        Page<{
-          id: string;
-          from: { address: string };
-          to: string[];
-          subject: string;
-          scheduled_at: string;
-        }>
-      >(`/emails?space=${await space()}&status=scheduled&direction=outbound&limit=100`);
-      return page.data
+      const emails = await all<{
+        id: string;
+        from: { address: string };
+        to: string[];
+        subject: string;
+        scheduled_at: string;
+      }>(`/emails?${await inSpace()}&status=scheduled&direction=outbound`);
+      return emails
         .filter((email) => ours(email.from.address))
         .map((email) => ({
           id: email.id,
@@ -491,15 +564,18 @@ export const aiInbxSending = (
     },
 
     async rules() {
-      const page = await api<Page<AiInbxRule>>(`/pacing-rules?limit=100&space=${await space()}`);
-      return page.data.filter((rule) => !rule.builtin).map(toRule);
+      const rules = await all<AiInbxRule>(`/pacing-rules?${await inSpace()}`);
+      return rules.filter((rule) => !rule.builtin && reach(rule)).map(toRule);
     },
 
-    async saveRule(rule) {
-      const body = { ...fromRule(rule), match: [{ field: 'from', pattern: '*' }] };
+    async saveRule(rule, managesBusiness) {
+      const reached = reachOf(rule);
+      mayChange(reached, managesBusiness);
+      const match = [{ field: 'from', pattern: reached === 'business' ? '*' : address }];
+      const body = { ...fromRule(rule), match };
       if (rule.id) {
-        await ownRule(rule.id);
-        await post(`/pacing-rules/${encodeURIComponent(rule.id)}`, body, 'PATCH');
+        await ownRule(rule.id, managesBusiness);
+        await post(`/pacing-rules/${encodeURIComponent(rule.id)}`, body, 'PATCH').catch(atCap);
       } else
         await post('/pacing-rules', {
           ...body,
@@ -509,20 +585,19 @@ export const aiInbxSending = (
               ? 'Sending hours'
               : `${rule.amount} per ${rule.perSeconds}s by ${rule.scope}`,
           space_id: await space(),
-        });
+        }).catch(atCap);
     },
 
-    async deleteRule(id) {
-      await ownRule(id);
+    async deleteRule(id, managesBusiness) {
+      await ownRule(id, managesBusiness);
       await api(`/pacing-rules/${encodeURIComponent(id)}`, { method: 'DELETE' });
     },
 
     async optOuts() {
-      // shortcut: first 100 only; page with next_cursor for a longer list.
-      const page = await api<
-        Page<{ address: string; reason: OptOut['reason']; created_at: string }>
-      >(`/suppressions?limit=100&space=${await space()}`);
-      return page.data.map((entry) => ({
+      const entries = await all<{ address: string; reason: OptOut['reason']; created_at: string }>(
+        `/suppressions?${await inSpace()}`,
+      );
+      return entries.map((entry) => ({
         address: entry.address,
         reason: entry.reason,
         createdAt: entry.created_at,
@@ -537,8 +612,13 @@ export const aiInbxSending = (
       const attachment = parsed.attachments[Number(attachmentId)];
       // Mail filed before the header existed, or not from AI Inbx, has no prepared text.
       if (!emailId || !attachment) return null;
-      // The stored message is this mailbox's, so the email it names is too.
-      const email = await fetchAiInbxEmail(settings.apiKey, emailId.trim(), fetcher);
+      const email = await api<AiInbxEmail & { space_id: string | null }>(
+        `/emails/${encodeURIComponent(emailId.trim())}`,
+      );
+      // The header is ours, but the key reads every space: check the email is this mailbox's.
+      const people = [email.from.address, ...email.to, ...email.cc].map(addressIn);
+      if (email.space_id !== (await space()) || !people.includes(address))
+        throw new MailSendError('Not this mailbox’s email', 'not_found', 0);
       const sameName = parsed.attachments
         .slice(0, Number(attachmentId))
         .filter((a) => a.filename === attachment.filename).length;
