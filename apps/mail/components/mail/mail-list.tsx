@@ -1131,9 +1131,11 @@ export const MailList = memo(
       <>
         <div
           ref={parentRef}
+          aria-busy={threadsQuery.isPlaceholderData}
           className={cn(
-            'hide-link-indicator flex h-full w-full',
+            'hide-link-indicator flex h-full w-full transition-opacity duration-150 motion-reduce:transition-none',
             getSelectMode() === 'range' && 'select-none',
+            threadsQuery.isPlaceholderData && 'opacity-50',
           )}
         >
           <>

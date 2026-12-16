@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useQuery,
   useMutation,
@@ -52,6 +53,8 @@ export const useThreads = () => {
       staleTime: 60 * 1000 * 1, // 1 minute
       refetchOnMount: true,
       refetchInterval: false, // Updates arrive through mailbox notifications and reconnect/focus catch-up.
+      // Switching category, search or folder keeps the current rows until the new ones arrive.
+      placeholderData: keepPreviousData,
     }),
   );
 
