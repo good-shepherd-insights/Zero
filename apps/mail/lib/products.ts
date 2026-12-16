@@ -1,8 +1,6 @@
-/** Who offers the products below; the logo is a copy of the one on marylandinsights.com. */
+/** Who offers the products below. */
 export const productVendor = {
   name: 'Maryland Insights',
-  logo: '/brand/maryland-insights.svg',
-  url: 'https://marylandinsights.com',
 };
 
 /**

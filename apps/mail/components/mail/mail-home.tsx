@@ -4,8 +4,9 @@ import { productVendor, products } from '@/lib/products';
 import { isMac } from '@/lib/hotkeys/use-hotkey-utils';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
+import { Button } from '@/components/ui/button';
+import { Eye, EyeOff, X } from 'lucide-react';
 import { useStats } from '@/hooks/use-stats';
-import { Eye, EyeOff } from 'lucide-react';
 import { FOLDERS } from '@/lib/utils';
 
 /** The reading pane when no email is open: what needs a reply today, or nothing at all. */
@@ -47,7 +48,7 @@ export function MailHome() {
     : [];
 
   return (
-    <div className="relative flex h-full flex-col text-sm">
+    <div className="@container relative flex h-full flex-col text-sm">
       <button
         type="button"
         onClick={() => update({ homeQuiet: !quiet })}
@@ -122,51 +123,48 @@ export function MailHome() {
             </div>
           </div>
 
-          {!hideProducts && (
-            <div className="text-muted-foreground flex items-center gap-2.5 pb-3.5 pl-4 pr-20 text-xs">
-              <a
-                href={productVendor.url}
-                target="_blank"
-                rel="noreferrer"
-                className="flex h-5 shrink-0 items-center rounded-full bg-white px-1.5"
-              >
-                <img src={productVendor.logo} alt={productVendor.name} className="h-3" />
-              </a>
-              {products.map((product, i) => (
-                <span key={product.name} className="flex items-center gap-2.5">
-                  {i > 0 && <span aria-hidden>·</span>}
-                  <a
-                    href={product.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-1.5 hover:underline"
-                  >
-                    <span
-                      aria-hidden
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px]"
-                      style={{ background: product.tile }}
-                    >
-                      <img src={product.logo} alt="" className="h-[13px] w-4" />
-                    </span>
-                    <span>
-                      <span className="text-foreground/70">{product.name}</span> {product.pitch}
-                    </span>
-                  </a>
-                </span>
-              ))}
-              <span className="flex-1" />
-              <button
-                type="button"
-                onClick={() => update({ hideProducts: true })}
-                aria-label="Hide Maryland Insights products"
-                className="hover:text-foreground h-6 px-1.5"
-              >
-                Hide
-              </button>
-            </div>
-          )}
+          {!hideProducts && <ProductStrip onHide={() => update({ hideProducts: true })} />}
         </>
       )}
+    </div>
+  );
+}
+
+/** The vendor's products along the foot of the reading pane; pitches show once the pane is 784px wide. */
+export function ProductStrip({ onHide }: { onHide: () => void }) {
+  return (
+    <div className="text-muted-foreground flex h-11 shrink-0 items-center gap-5 whitespace-nowrap border-t pl-4 pr-3 text-xs">
+      <span className="text-muted-foreground/80">{productVendor.name}</span>
+      {products.map((product) => (
+        <a
+          key={product.name}
+          href={product.url}
+          target="_blank"
+          rel="noreferrer"
+          className="group flex min-w-0 items-center gap-2"
+        >
+          <span
+            aria-hidden
+            className="flex size-5 shrink-0 items-center justify-center rounded-[5px]"
+            style={{ background: product.tile }}
+          >
+            <img src={product.logo} alt="" className="h-3 w-[15px]" />
+          </span>
+          <span className="text-foreground/70 group-hover:text-foreground">{product.name}</span>
+          <span className="@min-[784px]:inline hidden truncate">{product.pitch}</span>
+        </a>
+      ))}
+      <span className="flex-1" />
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={onHide}
+        aria-label={`Hide ${productVendor.name} products`}
+        title="Hide"
+        className="text-muted-foreground/80 size-7 shrink-0 rounded-[7px] p-0 [&_svg]:size-3.5"
+      >
+        <X />
+      </Button>
     </div>
   );
 }
