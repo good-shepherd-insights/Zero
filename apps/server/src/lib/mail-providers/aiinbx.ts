@@ -69,7 +69,7 @@ const webhook = async (request: Request, env: ZeroEnv) => {
 
 export const aiinbx = {
   id: 'aiinbx' as const,
-  capabilities: cloudflare.capabilities,
+  capabilities: { ...cloudflare.capabilities, sendingSettings: true },
   async open(conn, { db, storage }) {
     const apiKey = workerEnv.AIINBX_API_KEY;
     if (!apiKey) throw new Error('AIINBX_API_KEY is not set');

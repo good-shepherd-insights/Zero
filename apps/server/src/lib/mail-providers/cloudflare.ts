@@ -75,6 +75,7 @@ export const cloudflare = {
     labels: { noun: 'folders', create: false, open: 'filter' },
     reconnect: 'none',
     heldByBusiness: true,
+    sendingSettings: false,
   },
   async open(conn, { db, storage }) {
     const settings = await cloudflareSettingsFor(db, conn, hostedMailboxHooks(conn));

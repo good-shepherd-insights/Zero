@@ -4,6 +4,7 @@ import type { EncryptedSecret } from '../crypto/credentials';
 import type { LabelStorage } from '../mail-label-store';
 import { ParsedMessageSchema } from '../../types';
 import type { CreateDraftData } from '../schemas';
+import type { SendUsage } from '../usage';
 import { z } from 'zod';
 
 export interface IGetThreadResponse {
@@ -260,10 +261,6 @@ export const IGetThreadsResponseSchema = z.object({
   nextPageToken: z.string().nullable(),
 });
 
-export interface SendingStatus {
+export interface SendingStatus extends SendUsage {
   active: boolean;
-  sentToday: number;
-  dailyLimit: number;
-  sentThisMonth: number;
-  monthlyLimit: number;
 }
