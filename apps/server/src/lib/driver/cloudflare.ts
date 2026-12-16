@@ -70,6 +70,8 @@ export interface MailTransport {
     raw: string;
     /** Only for a transport whose provider declares `capabilities.sending.schedule`. */
     scheduledAt?: string;
+    /** When the send was counted against the pool: a later refund must name the same time. */
+    countedAt?: Date;
   }): Promise<{ messageIds: string[]; refused?: number }>;
 }
 
@@ -734,6 +736,7 @@ export class CloudflareMailManager implements MailManager {
           recipients: others,
           raw: crlf(raw),
           scheduledAt: data.scheduledAt,
+          countedAt,
         }));
     } catch (error) {
       // The self copy is filed only after the send, so it never was either.

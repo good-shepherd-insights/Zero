@@ -349,6 +349,9 @@ const outreachApi = (atCap = false) =>
       );
     if (path === '/pacing-queue/release')
       return json({ data: JSON.parse(String(init!.body)).email_ids }, 200);
+    if (path === '/emails/eml_a')
+      return json({ from: { address: 'me@cold.test' }, space_id: 'spc_1' }, 200);
+    if (path === '/emails/eml_a/cancel') return json({}, 200);
     if (path === '/emails/eml_b')
       return json({ from: { address: 'other@cold.test' }, space_id: 'spc_1' }, 200);
     if (path === '/pacing-rules/pace_other')
@@ -376,8 +379,17 @@ describe('aiInbxSending', () => {
     address: 'me@cold.test',
     limits: { queueSample: 2000, pageSize: 100, maxItems: 1000, heldDays: 31 },
   };
-  const open = (fetcher: typeof fetch) =>
-    aiInbxSending(settings, storage(), async () => undefined, fetcher);
+  const host = (readRaw = async (): Promise<Uint8Array | undefined> => undefined) => {
+    const released: [number, number][] = [];
+    return {
+      released,
+      readRaw,
+      release: async (recipients: number, at: Date) =>
+        void released.push([recipients, at.getTime()]),
+    };
+  };
+  const open = (fetcher: typeof fetch, using = host()) =>
+    aiInbxSending(settings, storage(), using, fetcher);
 
   it("lists only this mailbox's held mail, with the reason its send reported", async () => {
     const { fetcher } = outreachApi();
@@ -401,6 +413,22 @@ describe('aiInbxSending', () => {
         estimatedSendAt: '2026-12-16T14:00:00Z',
       },
     ]);
+  });
+
+  it('gives back what a send for later counted when it is canceled', async () => {
+    const { fetcher, calls } = outreachApi();
+    const using = host();
+    const sending = open(fetcher, using);
+    const at = new Date('2026-12-16T10:00:00Z');
+    sending.record(
+      { id: 'eml_a', message_id: 'm', suppressed: [], pacing: null },
+      { recipients: 3, countedAt: at, scheduledAt: '2026-12-20T09:00:00Z' },
+    );
+    await sending.cancel('eml_a');
+    expect(calls.some((c) => c.url.endsWith('/emails/eml_a/cancel'))).toBe(true);
+    expect(using.released).toEqual([[3, at.getTime()]]);
+    await sending.cancel('eml_a');
+    expect(using.released).toHaveLength(1);
   });
 
   it('releases only its own held mail', async () => {
@@ -443,18 +471,16 @@ describe('aiInbxSending', () => {
   it("won't read attachment text of an email this mailbox wasn't on", async () => {
     const { fetcher } = outreachApi();
     const raw = await aiInbxEmailToRaw(received, fetcher);
-    const sending = aiInbxSending(settings, storage(), async () => raw, fetcher);
+    const sending = open(
+      fetcher,
+      host(async () => raw),
+    );
     await expect(sending.attachmentText('m1', '0')).rejects.toThrow(/Not this mailbox/);
   });
 
   it('explains the plan rule cap', async () => {
     const { fetcher } = outreachApi(true);
-    const sending = aiInbxSending(
-      { ...settings, ruleLimit: 100 },
-      storage(),
-      async () => undefined,
-      fetcher,
-    );
+    const sending = aiInbxSending({ ...settings, ruleLimit: 100 }, storage(), host(), fetcher);
     await expect(
       sending.saveRule({ kind: 'limit', scope: 'from_address', amount: 1, perSeconds: 60 }, false),
     ).rejects.toThrow(/every one of the 100 pace rules/);

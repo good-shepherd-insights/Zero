@@ -92,6 +92,9 @@ interface AiInbxSent {
   } | null;
 }
 
+/** What a send counted against the pool, for a refund if it is canceled before it goes. */
+type SentCount = { recipients: number; countedAt?: Date; scheduledAt?: string };
+
 /** The header filed received mail carries, naming its AI Inbx email (for attachment text). */
 export const EMAIL_ID_HEADER = 'X-AIInbx-Email-Id';
 
@@ -141,9 +144,9 @@ const addresses = (list: Address[] | undefined) =>
 export const aiInbxTransport = (
   apiKey: string,
   fetcher: Fetch = fetch,
-  hooks: { before?: () => Promise<unknown>; sent?: (email: AiInbxSent) => void } = {},
+  hooks: { before?: () => Promise<unknown>; sent?: (email: AiInbxSent, send: SentCount) => void } = {},
 ): MailTransport => ({
-  async send({ recipients, raw, scheduledAt }) {
+  async send({ recipients, raw, scheduledAt, countedAt }) {
     await hooks.before?.();
     const email = await parseRawMessage(new TextEncoder().encode(raw));
     const header = (name: string) => email.headers.find((h) => h.key === name)?.value;
@@ -191,7 +194,7 @@ export const aiInbxTransport = (
     ).size;
     if (refused >= asked.size)
       throw new MailSendError('Every recipient is suppressed', 'E_RECIPIENT_SUPPRESSED', 0);
-    hooks.sent?.(response);
+    hooks.sent?.(response, { recipients: recipients.length - refused, countedAt, scheduledAt });
     return { messageIds: [response.message_id], ...(refused && { refused }) };
   },
 });
@@ -300,7 +303,11 @@ const addressIn = (value: string) => (value.match(/<([^>]+)>/)?.[1] ?? value).tr
 export const aiInbxSending = (
   settings: Pick<AiInbxMailboxSettings, 'apiKey' | 'spaceKey' | 'address' | 'ruleLimit' | 'limits'>,
   storage: LabelStorage,
-  readRaw: (messageId: string) => Promise<Uint8Array | undefined>,
+  host: {
+    readRaw: (messageId: string) => Promise<Uint8Array | undefined>;
+    /** Gives back sends counted `at` that will never go (the mailbox's send pool). */
+    release: (recipients: number, at: Date) => Promise<void>;
+  },
   fetcher: Fetch = fetch,
 ) => {
   const api = <T>(path: string, init: RequestInit = {}) =>
@@ -315,6 +322,10 @@ export const aiInbxSending = (
   storage.exec(`CREATE TABLE IF NOT EXISTS aiinbx_held (
     email_id TEXT PRIMARY KEY, kind TEXT NOT NULL, rule_id TEXT NOT NULL,
     estimated_send_at TEXT, recorded_at INTEGER NOT NULL
+  )`);
+  // What each send for later counted against the pool, refunded if it is canceled.
+  storage.exec(`CREATE TABLE IF NOT EXISTS aiinbx_scheduled (
+    email_id TEXT PRIMARY KEY, recipients INTEGER NOT NULL, counted_at INTEGER NOT NULL
   )`);
   /** Every list page by page, up to `maxItems`. */
   const all = async <T>(path: string) => {
@@ -465,11 +476,23 @@ export const aiInbxSending = (
   const sending: OutreachSending & {
     /** Before each send: the mail must leave inside the business's space. */
     space: typeof space;
-    /** After each send: keeps why it is held, which the queue does not say. */
-    record(email: AiInbxSent): void;
+    /** After each send: keeps why it is held (the queue does not say) and what a send for later counted. */
+    record(email: AiInbxSent, send?: SentCount): void;
   } = {
     space,
-    record(email) {
+    record(email, send) {
+      if (send?.scheduledAt && send.countedAt && send.recipients > 0) {
+        storage.exec(
+          'DELETE FROM aiinbx_scheduled WHERE counted_at < ?',
+          Date.now() - settings.limits.heldDays * 86_400_000,
+        );
+        storage.exec(
+          'INSERT OR REPLACE INTO aiinbx_scheduled VALUES (?, ?, ?)',
+          email.id,
+          send.recipients,
+          send.countedAt.getTime(),
+        );
+      }
       const pacing = email.pacing;
       const held = pacing?.held_by;
       if (!pacing || !held || held.kind === 'ready') return;
@@ -565,6 +588,13 @@ export const aiInbxSending = (
     async cancel(id) {
       await ownEmail(id);
       await post(`/emails/${encodeURIComponent(id)}/cancel`, {});
+      const [counted] = storage.exec('SELECT * FROM aiinbx_scheduled WHERE email_id = ?', id);
+      if (!counted) return;
+      storage.exec('DELETE FROM aiinbx_scheduled WHERE email_id = ?', id);
+      // Canceled is final: failing to refund must not report a failed cancel.
+      await host
+        .release(Number(counted.recipients), new Date(Number(counted.counted_at)))
+        .catch((error) => logError('AI Inbx cancel refund', error, undefined, { level: 'warn' }));
     },
 
     async rules() {
@@ -612,7 +642,7 @@ export const aiInbxSending = (
     },
 
     async attachmentText(messageId, attachmentId) {
-      const raw = await readRaw(messageId);
+      const raw = await host.readRaw(messageId);
       if (!raw) return null;
       const parsed = await parseRawMessage(raw);
       const emailId = parsed.headers.find((h) => h.key === EMAIL_ID_HEADER.toLowerCase())?.value;
@@ -664,13 +694,16 @@ export class AiInbxMailManager extends CloudflareMailManager {
           holder
             .sending!.space()
             .catch((error) => logError('AI Inbx space', error, undefined, { level: 'warn' })),
-        sent: (email) => holder.sending!.record(email),
+        sent: (email, send) => holder.sending!.record(email, send),
       }),
       ...deps,
     });
-    this.sending = holder.sending = aiInbxSending(settings, config.storage, async (messageId) => {
-      const message = this.store.message(messageId);
-      return message ? (await this.rawMessages([message])).get(message.key) : undefined;
+    this.sending = holder.sending = aiInbxSending(settings, config.storage, {
+      readRaw: async (messageId) => {
+        const message = this.store.message(messageId);
+        return message ? (await this.rawMessages([message])).get(message.key) : undefined;
+      },
+      release: (recipients, at) => settings.sendPool.release(recipients, at),
     });
   }
 
