@@ -5,7 +5,8 @@ import {
   rowDescription,
 } from '@/components/settings/settings-ui';
 import { Button } from '@/components/ui/button';
-import { Initials, day } from './team-ui';
+import { Initials } from '@/components/settings/people';
+import { day } from './team-ui';
 
 type Held = {
   connectionId: string;

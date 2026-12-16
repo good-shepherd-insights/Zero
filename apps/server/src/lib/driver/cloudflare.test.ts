@@ -43,7 +43,7 @@ const raw = (headers: Record<string, string>, body = 'Hello there') =>
 
 /** An in-memory send pool; lib/usage's Postgres one is tested there. */
 const fakePool = (dailyLimit: number, monthlyLimit: number, sentThisMonth = 0): SendPool => {
-  const usage = { sentToday: 0, dailyLimit, sentThisMonth, monthlyLimit };
+  const usage = { plan: { name: 'Free', price: { amount: 0, currency: 'USD' } }, sentToday: 0, dailyLimit, sentThisMonth, monthlyLimit };
   return {
     reserve: async (n) => {
       if (usage.sentToday + n > dailyLimit) return 'day';
@@ -196,6 +196,7 @@ describe('CloudflareMailManager', () => {
     await expect(driver.create(outgoing())).rejects.toThrow(/Daily sending limit/);
     await expect(driver.sendingStatus()).resolves.toEqual({
       active: true,
+      plan: { name: 'Free', price: { amount: 0, currency: 'USD' } },
       sentToday: 1,
       dailyLimit: 1,
       sentThisMonth: 1,

@@ -3,8 +3,8 @@
  * outside any business is its own pool. A pool's plan sets its limits. Drivers see only the
  * SendPool interface, so a central billing service can own the pool later.
  */
-import { connection, sendUsage } from '../../db/schema';
-import { and, count, eq, exists, gte, lt, sql } from 'drizzle-orm';
+import { connection, sendUsage, sendUsageSender } from '../../db/schema';
+import { and, asc, count, eq, exists, gte, lt, sql } from 'drizzle-orm';
 import type { MailProviderId } from '../mail-providers';
 import { env } from '../../env';
 import { memberBusiness } from '../teams';
@@ -243,10 +243,21 @@ export const postgresSendPool = (
               target: [sendUsage.poolId, sendUsage.day],
               set: { sent: sql`${sendUsage.sent} + ${recipients}` },
             });
+          await tx
+            .insert(sendUsageSender)
+            .values({ poolId: pool, day, mailboxId: mailbox.id, count: recipients })
+            .onConflictDoUpdate({
+              target: [sendUsageSender.poolId, sendUsageSender.day, sendUsageSender.mailboxId],
+              set: { count: sql`${sendUsageSender.count} + ${recipients}` },
+            });
           // Only this month's days count.
+          const monthStart = day.slice(0, 8) + '01';
           await tx
             .delete(sendUsage)
-            .where(and(eq(sendUsage.poolId, pool), lt(sendUsage.day, day.slice(0, 8) + '01')));
+            .where(and(eq(sendUsage.poolId, pool), lt(sendUsage.day, monthStart)));
+          await tx
+            .delete(sendUsageSender)
+            .where(and(eq(sendUsageSender.poolId, pool), lt(sendUsageSender.day, monthStart)));
           // One line per send: the trail of what each pool used.
           console.info('[usage] send counted', {
             pool,
@@ -262,14 +273,27 @@ export const postgresSendPool = (
     },
     release: async (recipients, at) => {
       if (!recipients) return;
-      const pool = await withDb(async (db) => {
-        const pool = await poolOf(db, mailbox);
-        await db
-          .update(sendUsage)
-          .set({ sent: sql`greatest(${sendUsage.sent} - ${recipients}, 0)` })
-          .where(and(eq(sendUsage.poolId, pool), eq(sendUsage.day, dayOf(at))));
-        return pool;
-      });
+      const day = dayOf(at);
+      const pool = await withDb((db) =>
+        db.transaction(async (tx) => {
+          const pool = await poolOf(tx, mailbox);
+          await tx
+            .update(sendUsage)
+            .set({ sent: sql`greatest(${sendUsage.sent} - ${recipients}, 0)` })
+            .where(and(eq(sendUsage.poolId, pool), eq(sendUsage.day, day)));
+          await tx
+            .update(sendUsageSender)
+            .set({ count: sql`greatest(${sendUsageSender.count} - ${recipients}, 0)` })
+            .where(
+              and(
+                eq(sendUsageSender.poolId, pool),
+                eq(sendUsageSender.day, day),
+                eq(sendUsageSender.mailboxId, mailbox.id),
+              ),
+            );
+          return pool;
+        }),
+      );
       console.info('[usage] send refunded', { pool, recipients });
       changed(pool);
     },
@@ -287,4 +311,41 @@ export const postgresSendPool = (
         };
       }),
   };
+};
+
+/**
+ * This month so far for an admin: the pool's plan, what it sent each day (send_usage, the count
+ * limits use), and each sending mailbox's share (send_usage_sender) with its address if it still
+ * exists.
+ */
+export const poolReport = async (
+  db: Pick<DB, 'select'>,
+  pool: PoolId,
+  plan: (holder: PlanHolder) => Plan = planOf,
+) => {
+  const day = today();
+  const monthStart = day.slice(0, 8) + '01';
+  const [days, senders] = await Promise.all([
+    db
+      .select({ day: sendUsage.day, sent: sendUsage.sent })
+      .from(sendUsage)
+      .where(and(eq(sendUsage.poolId, pool), gte(sendUsage.day, monthStart)))
+      .orderBy(asc(sendUsage.day)),
+    db
+      .select({
+        mailboxId: sendUsageSender.mailboxId,
+        email: connection.email,
+        name: connection.name,
+        userId: connection.userId,
+        today: sql<number>`coalesce(sum(case when ${sendUsageSender.day} = ${day} then ${sendUsageSender.count} end), 0)::int`,
+        month: sql<number>`sum(${sendUsageSender.count})::int`,
+      })
+      .from(sendUsageSender)
+      .leftJoin(connection, eq(connection.id, sendUsageSender.mailboxId))
+      .where(and(eq(sendUsageSender.poolId, pool), gte(sendUsageSender.day, monthStart)))
+      .groupBy(sendUsageSender.mailboxId, connection.email, connection.name, connection.userId)
+      .orderBy(sql`sum(${sendUsageSender.count}) desc`),
+  ]);
+  const { name, daily, monthly } = plan(pool);
+  return { day, plan: { name, daily, monthly }, days, senders };
 };

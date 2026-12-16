@@ -235,7 +235,7 @@ describe('AiInbxMailManager', () => {
           address: 'me@cold.test',
           displayName: 'Me',
           readStatus: async () => 'active',
-          sendPool: { reserve: async () => null, release: async () => {}, usage: async () => ({ sentToday: 0, dailyLimit: 10, sentThisMonth: 0, monthlyLimit: 100 }) },
+          sendPool: { reserve: async () => null, release: async () => {}, usage: async () => ({ plan: { name: 'Free', price: { amount: 0, currency: 'USD' } }, sentToday: 0, dailyLimit: 10, sentThisMonth: 0, monthlyLimit: 100 }) },
           searchBackfill: { batch: 25, intervalMs: 0, attempts: 3 },
           apiKey: 'key',
         },

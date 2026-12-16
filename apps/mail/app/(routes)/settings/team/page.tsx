@@ -10,7 +10,8 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { SettingsCard } from '@/components/settings/settings-card';
-import { Initials, Tag, day, type Invite, type Role } from './team-ui';
+import { day, type Invite, type Role } from './team-ui';
+import { Initials, Tag } from '@/components/settings/people';
 import { canRemove, splitAddress } from '@/lib/team';
 import { useTRPC } from '@/providers/query-provider';
 import { HeldMailboxes } from './held-mailboxes';
