@@ -49,6 +49,8 @@ const webhook = async (request: Request, env: ZeroEnv) => {
     findMailboxesByAddress(
       db,
       event.data.delivered_to.map((address) => address.toLowerCase()),
+      // Only this provider's mailboxes: a hosted one elsewhere at the same address gets nothing.
+      aiinbx.id,
     ),
   );
   // Not ours (another product on the same AI Inbx workspace): acknowledge, nothing to file.

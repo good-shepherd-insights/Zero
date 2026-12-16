@@ -60,12 +60,21 @@ export const createCloudflareMailbox = async (
   });
 };
 
-/** Hosted mailboxes among `addresses` (lowercase), for delivery that skips the network. */
-export const findMailboxesByAddress = (db: DB, addresses: string[]) =>
-  db.query.cloudflareMailbox.findMany({
-    where: inArray(cloudflareMailbox.address, addresses),
-    columns: { address: true, connectionId: true },
-  });
+/**
+ * Hosted mailboxes among `addresses` (lowercase), for delivery that skips the network; only
+ * `providerId`'s when given (a provider filing its own inbound mail).
+ */
+export const findMailboxesByAddress = (db: DB, addresses: string[], providerId?: string) =>
+  db
+    .select({ address: cloudflareMailbox.address, connectionId: cloudflareMailbox.connectionId })
+    .from(cloudflareMailbox)
+    .innerJoin(connection, eq(connection.id, cloudflareMailbox.connectionId))
+    .where(
+      and(
+        inArray(cloudflareMailbox.address, addresses),
+        providerId === undefined ? undefined : eq(connection.providerId, providerId),
+      ),
+    );
 
 export const findMailboxByAddress = (db: DB, address: string) =>
   db.query.cloudflareMailbox.findFirst({

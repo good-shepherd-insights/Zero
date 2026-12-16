@@ -57,7 +57,7 @@ describe('AI Inbx inbound webhook', () => {
     findMailboxesByAddress.mockResolvedValue([{ connectionId: 'c1', address: 'me@cold.test' }]);
     const response = await aiinbx.inbound!.webhook!(await signed(received), env);
     expect(response.status).toBe(204);
-    expect(findMailboxesByAddress).toHaveBeenCalledWith({}, ['me@cold.test']);
+    expect(findMailboxesByAddress).toHaveBeenCalledWith({}, ['me@cold.test'], aiinbx.id);
     expect(fetchAiInbxEmail).toHaveBeenCalledWith('key', 'eml_1');
     expect(deliverMail).toHaveBeenCalledWith(new Uint8Array([1]));
   });
