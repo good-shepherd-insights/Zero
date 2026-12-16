@@ -62,7 +62,7 @@ import { m } from '@/paraglide/messages';
 import MailDisplay from './mail-display';
 
 import { ensureThreadOpenStarted, markThreadDataReady } from '@/lib/perf';
-import { Inbox, ChevronUp, ChevronDown } from 'lucide-react';
+import { Inbox } from 'lucide-react';
 import { useAnimations } from '@/hooks/use-animations';
 import { AnimatePresence, motion } from 'motion/react';
 import { useQueryState } from 'nuqs';
@@ -186,6 +186,45 @@ function ThreadActionButton({
     </TooltipProvider>
   );
 }
+/** A square button in the open thread's top bar, labelled by a tooltip. */
+function ThreadBarButton({
+  label,
+  onClick,
+  disabled,
+  pressed,
+  className,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  pressed?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          onClick={onClick}
+          aria-label={label}
+          aria-pressed={pressed}
+          disabled={disabled}
+          className={cn(
+            'hover:bg-muted inline-flex size-7.5 shrink-0 items-center justify-center overflow-hidden rounded-lg disabled:opacity-50',
+            className,
+          )}
+        >
+          {children}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="bg-white dark:bg-[#313131]">
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 const isFullscreen = false;
 export function ThreadDisplay() {
   const isMobile = useIsMobile();
@@ -898,87 +937,27 @@ export function ThreadDisplay() {
           </div>
         ) : (
           <>
-            <div
-              className={cn(
-                'flex shrink-0 items-center px-1 pb-[10px] md:absolute md:top-2 md:left-2 md:z-20 md:flex-col md:gap-1 md:p-0',
-                isMobile && 'bg-panelLight dark:bg-panelDark sticky top-0 z-10 mt-2',
-              )}
-            >
-              <div className="flex flex-1 items-center gap-2 md:flex-none md:flex-col md:gap-1">
-                <TooltipProvider delayDuration={0}>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        onClick={handleClose}
-                        aria-label={m['common.actions.close']()}
-                        className="inline-flex h-7 w-7 items-center justify-center gap-1 overflow-hidden rounded-md hover:bg-white md:hidden dark:hover:bg-[#313131]"
-                      >
-                        <X className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom" className="bg-white dark:bg-[#313131]">
-                      {m['common.actions.close']()}
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-                <ThreadActionButton
-                  icon={X}
-                  label={m['common.actions.close']()}
-                  onClick={handleClose}
-                  className="hidden md:flex"
-                />
-                {/* <ThreadSubject subject={emailData.latest?.subject} /> */}
-                <div className="dark:bg-iconDark/20 relative h-3 w-0.5 rounded-full bg-[#E7E7E7] md:hidden" />{' '}
-                <div className="flex items-center gap-1 md:flex-col">
-                  <TooltipProvider delayDuration={0}>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          onClick={handlePrevious}
-                          aria-label="Previous email"
-                          disabled={currentIndex <= 0}
-                          className="inline-flex h-7 w-7 items-center justify-center gap-1 overflow-hidden rounded-md hover:bg-white md:hidden dark:hover:bg-[#313131]"
-                        >
-                          <ChevronLeft className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom" className="bg-white dark:bg-[#313131]">
-                        Previous email
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                  <ThreadActionButton
-                    icon={ChevronUp}
-                    label="Previous email"
-                    onClick={handlePrevious}
-                    disabled={currentIndex <= 0}
-                    className="hidden md:flex"
-                  />
-                  <TooltipProvider delayDuration={0}>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          onClick={handleNext}
-                          aria-label="Next email"
-                          className="inline-flex h-7 w-7 items-center justify-center gap-1 overflow-hidden rounded-md hover:bg-white md:hidden dark:hover:bg-[#313131]"
-                        >
-                          <ChevronRight className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom" className="bg-white dark:bg-[#313131]">
-                        Next email
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                  <ThreadActionButton
-                    icon={ChevronDown}
-                    label="Next email"
-                    onClick={handleNext}
-                    className="hidden md:flex"
-                  />
-                </div>
-              </div>
-              <div className="flex items-center gap-2 md:flex-col md:gap-1">
+            <TooltipProvider delayDuration={0}>
+              <div
+                className={cn(
+                  'flex h-[52px] shrink-0 items-center gap-2 border-b px-4 dark:border-[#252525]',
+                  isMobile && 'bg-panelLight dark:bg-panelDark sticky top-0 z-10',
+                )}
+              >
+                <ThreadBarButton label={m['common.actions.close']()} onClick={handleClose}>
+                  <X className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
+                </ThreadBarButton>
+                <ThreadBarButton
+                  label="Previous email"
+                  onClick={handlePrevious}
+                  disabled={currentIndex <= 0}
+                >
+                  <ChevronLeft className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
+                </ThreadBarButton>
+                <ThreadBarButton label="Next email" onClick={handleNext}>
+                  <ChevronRight className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
+                </ThreadBarButton>
+                <div className="flex-1" />
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
@@ -986,88 +965,45 @@ export function ThreadDisplay() {
                     setActiveReplyId(emailData?.latest?.id ?? '');
                   }}
                   aria-label={m['common.threadDisplay.replyAll']()}
-                  className="inline-flex h-7 items-center justify-center gap-1 overflow-hidden rounded-lg border bg-white px-1.5 md:w-7 md:px-0 dark:border-none dark:bg-[#313131]"
+                  className="bg-muted inline-flex h-7.5 items-center justify-center gap-1 overflow-hidden rounded-lg px-2.5"
                 >
                   <Reply className="fill-muted-foreground dark:fill-[#9B9B9B]" />
-                  <div className="flex items-center justify-center gap-2.5 pr-1 pl-0.5 md:sr-only">
-                    <div className="justify-start text-sm leading-none whitespace-nowrap text-black dark:text-white">
-                      {m['common.threadDisplay.replyAll']()}
-                    </div>
-                  </div>
+                  <span className="hidden text-sm leading-none whitespace-nowrap sm:inline">
+                    {m['common.threadDisplay.replyAll']()}
+                  </span>
                 </button>
                 <NotesPanel threadId={id} />
-                <TooltipProvider delayDuration={0}>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        onClick={handleToggleStar}
-                        aria-label={
-                          isStarred
-                            ? m['common.threadDisplay.unstar']()
-                            : m['common.threadDisplay.star']()
-                        }
-                        aria-pressed={isStarred}
-                        className="inline-flex h-7 w-7 items-center justify-center gap-1 overflow-hidden rounded-lg bg-white dark:bg-[#313131]"
-                      >
-                        <Star
-                          className={cn(
-                            'mt-[2.4px] ml-[2px] h-5 w-5',
-                            isStarred
-                              ? 'fill-yellow-400 stroke-yellow-400'
-                              : 'fill-transparent stroke-[#9D9D9D] dark:stroke-[#9D9D9D]',
-                          )}
-                        />
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom" className="bg-white dark:bg-[#313131]">
-                      {isStarred
-                        ? m['common.threadDisplay.unstar']()
-                        : m['common.threadDisplay.star']()}
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-
-                <TooltipProvider delayDuration={0}>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button
-                        onClick={() => moveThreadTo('archive')}
-                        aria-label={m['common.threadDisplay.archive']()}
-                        className="inline-flex h-7 w-7 items-center justify-center gap-1 overflow-hidden rounded-lg bg-white dark:bg-[#313131]"
-                      >
-                        <Archive className="fill-iconLight dark:fill-iconDark" />
-                      </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom" className="bg-white dark:bg-[#313131]">
-                      {m['common.threadDisplay.archive']()}
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-
-                {!isInBin && (
-                  <TooltipProvider delayDuration={0}>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          onClick={() => moveThreadTo('bin')}
-                          aria-label={m['common.mail.moveToBin']()}
-                          className="inline-flex h-7 w-7 items-center justify-center gap-1 overflow-hidden rounded-lg border border-[#FCCDD5] bg-[#FDE4E9] dark:border-[#6E2532] dark:bg-[#411D23]"
-                        >
-                          <Trash className="fill-[#F43F5E]" />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent side="bottom" className="bg-white dark:bg-[#313131]">
-                        {m['common.mail.moveToBin']()}
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                )}
-
+                <ThreadBarButton
+                  label={
+                    isStarred
+                      ? m['common.threadDisplay.unstar']()
+                      : m['common.threadDisplay.star']()
+                  }
+                  pressed={isStarred}
+                  onClick={handleToggleStar}
+                  className="bg-muted"
+                >
+                  <Star
+                    className={cn(
+                      'ml-[2px] mt-[2.4px] h-5 w-5',
+                      isStarred
+                        ? 'fill-yellow-400 stroke-yellow-400'
+                        : 'fill-transparent stroke-[#9D9D9D] dark:stroke-[#9D9D9D]',
+                    )}
+                  />
+                </ThreadBarButton>
+                <ThreadBarButton
+                  label={m['common.threadDisplay.archive']()}
+                  onClick={() => moveThreadTo('archive')}
+                  className="bg-muted"
+                >
+                  <Archive className="fill-iconLight dark:fill-iconDark" />
+                </ThreadBarButton>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button
                       aria-label="More actions"
-                      className="inline-flex h-7 w-7 items-center justify-center gap-1 overflow-hidden rounded-lg bg-white focus:ring-0 focus:outline-none dark:bg-[#313131]"
+                      className="bg-muted inline-flex size-7.5 items-center justify-center overflow-hidden rounded-lg focus:ring-0 focus:outline-none"
                     >
                       <ThreeDots className="fill-iconLight dark:fill-iconDark" />
                     </button>
@@ -1119,13 +1055,19 @@ export function ThreadDisplay() {
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
+                {!isInBin && (
+                  <ThreadBarButton
+                    label={m['common.mail.moveToBin']()}
+                    onClick={() => moveThreadTo('bin')}
+                    className="border border-[#FCCDD5] bg-[#FDE4E9] dark:border-[#6E2532] dark:bg-[#411D23]"
+                  >
+                    <Trash className="fill-[#F43F5E]" />
+                  </ThreadBarButton>
+                )}
               </div>
-            </div>
+            </TooltipProvider>
             <div
-              className={cn(
-                'flex min-h-0 flex-1 flex-col md:mx-auto md:w-[calc(100%-112px)] md:max-w-[650px] md:pt-2 lg:max-w-[700px]',
-                isMobile && 'h-full',
-              )}
+              className={cn('flex min-h-0 flex-1 flex-col md:px-7 md:pt-5.5', isMobile && 'h-full')}
             >
               {animationsEnabled ? (
                 <AnimatePresence mode="wait" initial={false}>

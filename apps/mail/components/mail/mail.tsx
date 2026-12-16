@@ -26,7 +26,7 @@ import { MailList } from '@/components/mail/mail-list';
 import { navigationConfig } from '@/config/navigation';
 import { useHotkeysContext } from 'react-hotkeys-hook';
 import { useAiEnabled } from '@/hooks/use-ai-enabled';
-// import SelectAllCheckbox from './select-all-checkbox';
+import SelectAllCheckbox from './select-all-checkbox';
 import { useNavigate, useParams } from 'react-router';
 import { useMail } from '@/components/mail/use-mail';
 import { PricingDialog } from '../ui/pricing-dialog';
@@ -154,9 +154,10 @@ export function MailLayout() {
               >
                 <div className="w-full">
                   {!topBarNavigation && (
-                    <h1 className="-mx-2 -mt-2 mb-3 flex h-[52px] items-center border-b px-4 text-base font-medium dark:border-[#252525]">
-                      {folderTitle}
-                    </h1>
+                    <div className="-mx-2 -mt-2 mb-3 flex h-[52px] items-center gap-2.5 border-b px-4 dark:border-[#252525]">
+                      <h1 className="flex-1 truncate text-base font-medium">{folderTitle}</h1>
+                      <SelectAllCheckbox />
+                    </div>
                   )}
                   <div
                     className={cn(
@@ -167,6 +168,8 @@ export function MailLayout() {
                   >
                     {topBarNavigation && <ZenNavigation />}
                     <ZenCategories
+                      // The sidebar layout puts the category bar under search, across the list's width.
+                      className={cn(!topBarNavigation && 'order-last w-full')}
                       showCategories={
                         mail.bulkSelected.length === 0 &&
                         !!activeConnection?.capabilities &&
@@ -307,7 +310,13 @@ export function MailLayout() {
   );
 }
 
-function ZenCategories({ showCategories }: { showCategories: boolean }) {
+function ZenCategories({
+  showCategories,
+  className,
+}: {
+  showCategories: boolean;
+  className?: string;
+}) {
   const { topBarNavigation } = useMailLayout();
   const categories = useMailCategories();
   const defaultCategoryId = useDefaultCategoryId();
@@ -324,8 +333,17 @@ function ZenCategories({ showCategories }: { showCategories: boolean }) {
 
   if (!topBarNavigation && !showCategories) return null;
 
+  // Without the top bar, the bar spans the list: chosen categories grow and show their name.
+  const expand = !topBarNavigation;
+
   return (
-    <div className="bg-muted flex shrink-0 items-center gap-0.5 rounded-lg p-0.5 md:justify-self-center">
+    <div
+      className={cn(
+        'flex shrink-0 items-center',
+        expand ? 'gap-1.5' : 'bg-muted gap-0.5 rounded-lg p-0.5 md:justify-self-center',
+        className,
+      )}
+    >
       {topBarNavigation && (
         <>
           <ZenComposeButton />
@@ -335,35 +353,50 @@ function ZenCategories({ showCategories }: { showCategories: boolean }) {
       )}
       {topBarNavigation && showCategories && <div className="bg-border mx-1 h-4 w-px" />}
       {showCategories &&
-        categories.map((item) => (
-          <Tooltip key={item.id}>
-            <TooltipTrigger asChild>
-              <button
-                aria-label={item.name}
-                aria-pressed={selectedIds.includes(item.id)}
-                className={cn(
-                  'flex h-7 w-7 items-center justify-center rounded-md',
-                  selectedIds.includes(item.id) && [
-                    categoryColors[item.id] ?? 'bg-[#006FFE]',
-                    '[&_svg]:fill-white',
-                  ],
-                )}
-                onClick={() => {
-                  const next = toggleCategoryId(selectedIds, item.id);
-                  setCategory(serializeCategoryIds(next));
-                  setSearchValue({
-                    value: buildCategorySearchValue(next, categories),
-                    highlight: '',
-                    folder: '',
-                  });
-                }}
-              >
-                {item.icon}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>{item.name}</TooltipContent>
-          </Tooltip>
-        ))}
+        categories.map((item) => {
+          const selected = selectedIds.includes(item.id);
+          return (
+            <Tooltip key={item.id}>
+              <TooltipTrigger asChild>
+                <button
+                  aria-label={item.name}
+                  aria-pressed={selected}
+                  className={cn(
+                    'flex items-center justify-center',
+                    expand
+                      ? 'text-muted-foreground h-[34px] min-w-0 shrink-0 basis-9 rounded-lg transition-[flex-grow,background-color] duration-250 ease-out motion-reduce:transition-none'
+                      : 'h-7 w-7 rounded-md',
+                    expand && (selected ? 'grow text-white' : 'bg-muted grow-0'),
+                    selected && [categoryColors[item.id] ?? 'bg-[#006FFE]', '[&_svg]:fill-white'],
+                  )}
+                  onClick={() => {
+                    const next = toggleCategoryId(selectedIds, item.id);
+                    setCategory(serializeCategoryIds(next));
+                    setSearchValue({
+                      value: buildCategorySearchValue(next, categories),
+                      highlight: '',
+                      folder: '',
+                    });
+                  }}
+                >
+                  {item.icon}
+                  {expand && (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'overflow-hidden text-sm whitespace-nowrap transition-[opacity,max-width,margin] duration-150 motion-reduce:transition-none',
+                        selected ? 'ml-1.5 max-w-40 opacity-100' : 'max-w-0 opacity-0',
+                      )}
+                    >
+                      {item.name}
+                    </span>
+                  )}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>{item.name}</TooltipContent>
+            </Tooltip>
+          );
+        })}
     </div>
   );
 }
