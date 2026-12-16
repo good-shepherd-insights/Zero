@@ -5,7 +5,7 @@
  */
 import { createMimeMessage } from 'mimetext';
 
-export interface WelcomeConfig {
+interface WelcomeConfig {
   /** Sender shown on the welcome message, e.g. `welcome@mail.example.com`. */
   from: string;
   /** Product name used in the message; unset reads "your new mailbox". */

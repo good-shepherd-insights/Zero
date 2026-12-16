@@ -1,5 +1,5 @@
 /** What a client crash report may put in our logs (before logError scrubs it). */
-export interface ClientError {
+interface ClientError {
   message: string;
   /** The page's path only: its query can hold search text. */
   path?: string;

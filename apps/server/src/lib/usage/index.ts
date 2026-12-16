@@ -11,11 +11,11 @@ import { logError } from '../log-error';
 import type { DB } from '../../db';
 import { env } from '../../env';
 
-export type SendLimits = { daily: number; monthly: number };
+type SendLimits = { daily: number; monthly: number };
 
 /** A plan's mailbox allowance for one provider: a count, or no limit. */
 export const UNLIMITED = 'unlimited' as const;
-export type Allowance = number | typeof UNLIMITED;
+type Allowance = number | typeof UNLIMITED;
 
 /**
  * A plan: what it is called and costs a month, recipients per UTC day and calendar month,
@@ -89,7 +89,7 @@ export interface SendPool {
 }
 
 /** Who holds a plan: a send pool, or a user outside any business (for their mailboxes). */
-export type PlanHolder = PoolId | `user:${string}`;
+type PlanHolder = PoolId | `user:${string}`;
 
 /**
  * The plan a pool or user is on.
@@ -152,12 +152,14 @@ export class MailboxLimitError extends Error {
  */
 export const assertMailboxAllowance = async (
   tx: Pick<DB, 'select' | 'execute'>,
-  mailbox: { userId: string; email: string; providerId: MailProviderId },
+  mailbox: { userId: string; email: string; providerId: string },
   plan: (holder: PlanHolder) => Plan = planOf,
 ) => {
   const [business] = await memberBusiness(tx, mailbox);
   const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;
-  const allowed = plan(holder).mailboxes[mailbox.providerId];
+  // Typed by the registry; a provider id no plan names (a removed provider) allows none.
+  const mailboxes: Partial<Record<string, Allowance>> = plan(holder).mailboxes;
+  const allowed = mailboxes[mailbox.providerId] ?? 0;
   if (allowed === UNLIMITED) return;
   await tx.execute(
     sql`select pg_advisory_xact_lock(hashtext(${`mailboxes:${mailbox.providerId}:${holder}`}))`,

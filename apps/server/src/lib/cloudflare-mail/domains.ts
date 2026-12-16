@@ -15,7 +15,7 @@ export interface DnsRecord {
   priority?: number;
 }
 
-export interface DomainStatus {
+interface DomainStatus {
   domain: string;
   state: 'pending' | 'live' | 'failed';
   /** Records the customer must publish (empty when we manage their DNS). */
@@ -37,7 +37,7 @@ export interface DomainSetupProvider {
   begin?(user: { id: string; email: string; name?: string }): Promise<{ setupUrl: string }>;
 }
 
-export interface DomainSetupEnv {
+interface DomainSetupEnv {
   /** connect service (domain setup for all our products): base URL, API key, webhook secret. */
   CONNECT_URL?: string;
   CONNECT_API_KEY?: string;

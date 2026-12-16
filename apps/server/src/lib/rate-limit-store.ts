@@ -5,7 +5,7 @@ type Unit = 'ms' | 's' | 'm' | 'h' | 'd';
 export type Duration = `${number} ${Unit}` | `${number}${Unit}`;
 /** At most `tokens` requests per `window`, per identifier. */
 export type RateLimit = { tokens: number; window: Duration };
-export type LimitResult = { success: boolean; limit: number; remaining: number; reset: number };
+type LimitResult = { success: boolean; limit: number; remaining: number; reset: number };
 
 /** Where hits are counted, per key. */
 export interface RateLimitStore {

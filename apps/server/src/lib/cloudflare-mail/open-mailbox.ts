@@ -1,9 +1,9 @@
 /**
- * Opens a hosted mailbox on a live domain: the record, its route, the user's default mailbox,
- * a first sync and the welcome message. Used by the signup form and by the connect webhook,
- * which opens the mailbox the customer asked for once their domain goes live.
+ * Opens a hosted mailbox: the record, its route, the user's default mailbox, a first sync and the
+ * welcome message. Used by the signup forms and by the connect webhook, which opens the mailbox
+ * the customer asked for once their domain goes live.
  */
-import { createCloudflareMailbox } from './mailboxes';
+import { createHostedMailbox } from './mailboxes';
 import { getZeroAgent, getZeroDB } from '../server-utils';
 import { welcomeConfig, welcomeMessage } from './welcome';
 import { connection } from '../../db/schema';
@@ -13,31 +13,45 @@ import type { DB } from '../../db';
 import { eq } from 'drizzle-orm';
 import { logError } from '../log-error';
 
-export const openMailbox = async (
+type OpenInput = {
+  userId: string;
+  address: string;
+  domain: string;
+  name?: string | null;
+  /** Runs the first sync and welcome after the caller has replied, when it can't wait. */
+  later?: (work: Promise<unknown>) => void;
+};
+
+/**
+ * Any hosted provider's mailbox: the record, the user's default mailbox, a first sync and the
+ * welcome message. `register` routes the address to it, inside the create; a failure undoes it.
+ */
+export const openHostedMailbox = async (
   withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>,
   env: ZeroEnv,
-  input: {
-    userId: string;
-    address: string;
-    domain: string;
-    name?: string | null;
-    /** Runs the first sync and welcome after the caller has replied, when it can't wait. */
-    later?: (work: Promise<unknown>) => void;
+  input: OpenInput & {
+    providerId: string;
+    register?: (db: DB, address: string) => Promise<void>;
   },
-) => {
-  const { userId, address, domain } = input;
-  const { id } = await withDb(async (db) => {
-    const created = await createCloudflareMailbox(db, {
+): Promise<{ id: string; address: string }> => {
+  const { userId, register } = input;
+  const { id, address } = await withDb(async (db) => {
+    const created = await createHostedMailbox(db, {
       userId,
-      address,
-      domain,
+      address: input.address,
+      domain: input.domain,
       name: input.name || null,
+      providerId: input.providerId,
     });
+    if (!register) return created;
     try {
-      await domainSetup(db, env).registerAddress(address);
+      await register(db, created.address);
     } catch (error) {
       // Without a route the mailbox could never receive mail: don't keep it.
-      await db.delete(connection).where(eq(connection.id, created.id));
+      await db
+        .delete(connection)
+        .where(eq(connection.id, created.id))
+        .catch((cleanup) => logError('hosted mailbox cleanup after a failed route', cleanup));
       throw error;
     }
     return created;
@@ -50,6 +64,18 @@ export const openMailbox = async (
   else await work;
   return { id, address };
 };
+
+/** A Cloudflare mailbox, routed by Email Routing on its live domain. */
+export const openMailbox = (
+  withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>,
+  env: ZeroEnv,
+  input: OpenInput,
+) =>
+  openHostedMailbox(withDb, env, {
+    ...input,
+    providerId: 'cloudflare',
+    register: (db, address) => domainSetup(db, env).registerAddress(address),
+  });
 
 /** First sync, so folders exist before mail arrives, then the welcome message. Never throws. */
 const welcomeMailbox = async (env: ZeroEnv, id: string, address: string, name?: string | null) => {

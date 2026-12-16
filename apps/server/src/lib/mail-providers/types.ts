@@ -62,7 +62,7 @@ export interface SendingCapabilities {
 }
 
 /** What a mailbox's Durable Object gives a provider when it opens the mailbox. */
-export interface MailboxHost {
+interface MailboxHost {
   db: DB;
   /** The mailbox's own SQLite, for providers that keep a local index. */
   storage: LabelStorage;

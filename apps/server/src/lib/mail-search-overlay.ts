@@ -33,7 +33,7 @@ const LABEL_TERMS: Record<string, { label: string; present: boolean }> = {
   'in:trash': { label: 'TRASH', present: true },
 };
 
-export type TermMap = Record<string, { label: string; present: boolean } | false>;
+type TermMap = Record<string, { label: string; present: boolean } | false>;
 
 /** Resolves a term from a message's labels; terms outside `terms` are unknown. */
 export const byLabels =

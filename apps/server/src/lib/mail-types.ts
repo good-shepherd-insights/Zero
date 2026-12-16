@@ -8,7 +8,7 @@ import { SEND_PLANS } from './usage';
 
 type PlanKey = keyof typeof SEND_PLANS;
 
-export interface MailType {
+interface MailType {
   id: string;
   label: string;
   blurb: string;

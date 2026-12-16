@@ -15,7 +15,7 @@ export const sendingEventSchema = z.object({
     bounce: z.object({ type: z.string().optional() }).optional(),
   }),
 });
-export type SendingEvent = z.infer<typeof sendingEventSchema>;
+type SendingEvent = z.infer<typeof sendingEventSchema>;
 
 /** The problem code an event counts as, or null when it says nothing about the sender. */
 export const problemCode = (event: SendingEvent) => {

@@ -251,7 +251,7 @@ describe('assertMailboxAllowance', () => {
     ...SEND_PLANS.free,
     mailboxes: { ...SEND_PLANS.free.mailboxes, aiinbx: 2 },
   });
-  // What createCloudflareMailbox does: check, then insert, in one transaction.
+  // What createHostedMailbox does: check, then insert, in one transaction.
   const create = (
     db: DB,
     id: string,

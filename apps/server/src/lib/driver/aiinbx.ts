@@ -30,10 +30,10 @@ import { logError, scrub } from '../log-error';
 import { createMimeMessage } from 'mimetext';
 import type { Address } from 'postal-mime';
 
-export const AIINBX_API = 'https://api.aiinbx.com/api/v2';
+const AIINBX_API = 'https://api.aiinbx.com/api/v2';
 
 /** The record of an AI Inbx mailbox: a hosted mailbox plus the AI Inbx key it sends with. */
-export interface AiInbxMailboxSettings extends CloudflareMailboxSettings {
+interface AiInbxMailboxSettings extends CloudflareMailboxSettings {
   /** A `sending` (or `full`) scope key of the AI Inbx workspace that owns the address. */
   apiKey: string;
   /** Active custom pace rules the AI Inbx plan allows (config), for the message at the cap. */
@@ -96,7 +96,7 @@ interface AiInbxSent {
 type ScheduledCount = { recipients: number; countedAt: Date; scheduledAt: string };
 
 /** The header filed received mail carries, naming its AI Inbx email (for attachment text). */
-export const EMAIL_ID_HEADER = 'X-AIInbx-Email-Id';
+const EMAIL_ID_HEADER = 'X-AIInbx-Email-Id';
 
 type Fetch = typeof fetch;
 

@@ -17,26 +17,26 @@ const MAILBOX_TRANSITIONS = {
   suspended: ['active'],
 } as const satisfies Record<MailboxStatus, readonly MailboxStatus[]>;
 
-export type MailboxTransition<From extends MailboxStatus> =
+type MailboxTransition<From extends MailboxStatus> =
   (typeof MAILBOX_TRANSITIONS)[From][number];
 
 export class MailboxTakenError extends Error {}
 
-export const createCloudflareMailbox = async (
+export const createHostedMailbox = async (
   db: DB,
   input: {
     userId: string;
     address: string;
     domain: string;
     name: string | null;
-    /** The hosted provider the mailbox sends and receives through. */
-    providerId?: 'cloudflare' | 'aiinbx';
+    /** The hosted provider the mailbox sends and receives through, by its registry id. */
+    providerId: string;
   },
 ) => {
-  const providerId = input.providerId ?? 'cloudflare';
+  const { providerId } = input;
   const now = new Date();
   const address = input.address.toLowerCase();
-  return db.transaction(async (tx) => {
+  const created = db.transaction(async (tx) => {
     const taken = await tx.query.cloudflareMailbox.findFirst({
       where: eq(cloudflareMailbox.address, address),
     });
@@ -69,9 +69,19 @@ export const createCloudflareMailbox = async (
       createdAt: now,
       updatedAt: now,
     });
-    return { id };
+    return { id, address };
+  });
+  // Two creates racing past the checks above: the address key refuses the second.
+  return created.catch((error) => {
+    if (isUniqueViolation(error)) throw new MailboxTakenError('This address is already taken');
+    throw error;
   });
 };
+
+/** Postgres unique_violation, raised by the driver directly or wrapped as the cause. */
+const isUniqueViolation = (error: unknown): boolean =>
+  (error as { code?: string })?.code === '23505' ||
+  (error instanceof Error && error.cause !== undefined && isUniqueViolation(error.cause));
 
 /**
  * Hosted mailboxes among `addresses` (lowercase), for delivery that skips the network; only

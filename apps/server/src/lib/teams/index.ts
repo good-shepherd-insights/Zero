@@ -28,6 +28,7 @@ import {
 } from 'drizzle-orm';
 import { createAuthMiddleware, organization } from 'better-auth/plugins';
 import type { MailProvider } from '../mail-providers/types';
+import type { MailProviderId } from '../mail-providers';
 import { APIError } from 'better-auth/api';
 import type { Auth } from '../auth';
 import type { DB } from '../../db';
@@ -248,7 +249,7 @@ export const businessDomains = async (db: Pick<DB, 'select'>, organizationId: st
 export const attachDomain = async (
   auth: Auth,
   db: DB,
-  input: { domain: string; userId: string; mailProvider: string },
+  input: { domain: string; userId: string; mailProvider: MailProviderId },
 ) => {
   const domain = input.domain.toLowerCase();
   if (await findBusiness(db, domain)) return;

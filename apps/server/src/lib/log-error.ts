@@ -52,7 +52,7 @@ export const scrub = (text: string, max = SCRUB_MAX) =>
 /** The id a client can quote to find a request's log line: Cloudflare's ray id. */
 export const requestIdOf = (c?: Context<HonoContext>) => c?.req.header('cf-ray');
 
-export interface LogErrorOptions {
+interface LogErrorOptions {
   /** The route, procedure or URL the error came from; scrubbed. */
   path?: string;
   /** The client build that reported the error. */
