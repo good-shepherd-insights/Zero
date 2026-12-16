@@ -25,6 +25,7 @@ export const hostedCapabilities = {
   pushSubscription: false,
   crossMailboxReplies: true,
   labels: { noun: 'folders', create: false, open: 'filter' },
+  connect: 'hosted',
   reconnect: 'none',
   heldByBusiness: true,
 } satisfies ProviderCapabilities;

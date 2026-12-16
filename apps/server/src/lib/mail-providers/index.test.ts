@@ -15,4 +15,18 @@ describe('mail provider registry', () => {
     expect(() => mailProvider('nope')).toThrow('Mail provider not supported: nope');
     expect(findMailProvider('nope')).toBeUndefined();
   });
+
+  it('offers IMAP only when enabled, and Google only with its login configured', () => {
+    expect(mailProvider('imap').available?.({ IMAP_ENABLED: 'true' } as never)).toBe(true);
+    expect(mailProvider('imap').available?.({} as never)).toBe(false);
+    const google = {
+      GOOGLE_CLIENT_ID: 'id',
+      GOOGLE_CLIENT_SECRET: 'secret',
+      EMAIL_PASSWORD_AUTH: 'true',
+    };
+    expect(mailProvider('google').available?.(google as never)).toBe(true);
+    expect(mailProvider('google').available?.({ EMAIL_PASSWORD_AUTH: 'true' } as never)).toBe(
+      false,
+    );
+  });
 });

@@ -3,7 +3,7 @@
  * lib/usage) and its sending provider; the client gets everything but the provider, so the UI
  * never names one. A new kind is one entry here.
  */
-import type { MailProviderId } from './mail-providers';
+import type { MailProviderId } from './mail-providers/ids';
 import { SEND_PLANS } from './usage';
 
 type PlanKey = keyof typeof SEND_PLANS;

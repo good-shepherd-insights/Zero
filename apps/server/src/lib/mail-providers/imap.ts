@@ -63,9 +63,11 @@ export const imap = {
     pushSubscription: false,
     crossMailboxReplies: true,
     labels: { noun: 'folders', create: true, open: 'filter' },
+    connect: 'server-settings',
     reconnect: 'server-settings',
     heldByBusiness: false,
   },
+  available: (env) => env.IMAP_ENABLED === 'true',
   setup: imapConnectionsRouter,
   async open(conn, { db, storage }) {
     const row = await db.query.connectionImap.findFirst({

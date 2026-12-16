@@ -1,14 +1,21 @@
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
-import { findMailProvider, setupRouters } from '../../lib/mail-providers';
+import { findMailProvider, mailProviders, setupRouters } from '../../lib/mail-providers';
 import { getActiveConnection, getZeroDB } from '../../lib/server-utils';
 import { clearMailboxChatData } from '../../lib/chat-attachments';
 import { isConnectionActive } from '../../lib/connection-status';
 
 import { TRPCError } from '@trpc/server';
+import { env } from '../../env';
 import { z } from 'zod';
 
 export const connectionsRouter = router({
   ...setupRouters,
+  /** The providers this deployment offers for new mailboxes, and how each one connects. */
+  providers: privateProcedure.query(() =>
+    mailProviders
+      .filter((provider) => provider.available?.(env) ?? true)
+      .map((provider) => ({ id: provider.id, connect: provider.capabilities.connect })),
+  ),
   list: privateProcedure
     .use(createRateLimiterMiddleware('get-connections'))
     .query(async ({ ctx }) => {

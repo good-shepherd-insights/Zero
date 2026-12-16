@@ -44,6 +44,8 @@ export const aiInbxMailRouter = router({
         domain: input.domain,
         name: input.name,
         providerId: 'aiinbx',
+        // Outreach mailboxes are for sending; a product greeting would only clutter them.
+        welcome: false,
       }).catch((error) => {
         if (error instanceof MailboxTakenError)
           throw new TRPCError({ code: 'CONFLICT', message: error.message });

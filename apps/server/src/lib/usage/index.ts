@@ -5,7 +5,7 @@
  */
 import { connection, sendUsage, sendUsageSender } from '../../db/schema';
 import { and, asc, count, eq, exists, gte, lt, sql } from 'drizzle-orm';
-import type { MailProviderId } from '../mail-providers';
+import type { MailProviderId } from '../mail-providers/ids';
 import { memberBusiness } from '../teams';
 import { logError } from '../log-error';
 import { envInt } from '../env-values';
@@ -147,14 +147,12 @@ export class MailboxLimitError extends Error {
  */
 export const assertMailboxAllowance = async (
   tx: Pick<DB, 'select' | 'execute'>,
-  mailbox: { userId: string; email: string; providerId: string },
+  mailbox: { userId: string; email: string; providerId: MailProviderId },
   plan: (holder: PlanHolder) => Plan = planOf,
 ) => {
   const [business] = await memberBusiness(tx, mailbox);
   const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;
-  // Typed by the registry; a provider id no plan names (a removed provider) allows none.
-  const mailboxes: Partial<Record<string, Allowance>> = plan(holder).mailboxes;
-  const allowed = mailboxes[mailbox.providerId] ?? 0;
+  const allowed = plan(holder).mailboxes[mailbox.providerId];
   if (allowed === UNLIMITED) return;
   await tx.execute(
     sql`select pg_advisory_xact_lock(hashtext(${`mailboxes:${mailbox.providerId}:${holder}`}))`,

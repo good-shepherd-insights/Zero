@@ -48,10 +48,10 @@ export const AddConnectionDialog = ({
   const { data: imapAvailability } = useQuery(trpc.connections.imap.enabled.queryOptions());
   // Shown unless the server explicitly reports IMAP as disabled (it enforces the flag too).
   const imapEnabled = imapAvailability?.enabled !== false;
-  const { data: mailboxOptions } = useQuery(trpc.connections.cloudflare.options.queryOptions());
-  // OAuth mailboxes (Gmail, Outlook) show only when their login provider is configured.
+  const { data: providers } = useQuery(trpc.connections.providers.queryOptions());
+  // OAuth mailboxes (Gmail, Outlook) show only when the server offers them.
   const oauthProviders = emailProviders.filter((provider) =>
-    mailboxOptions?.oauthProviders.includes(provider.providerId),
+    providers?.some((offered) => offered.id === provider.providerId && offered.connect === 'oauth'),
   );
   const [open, setOpen] = useState(!!initialMode);
   const [mode, setMode] = useState<'providers' | 'imap' | 'cloudflare' | 'mail-type'>(

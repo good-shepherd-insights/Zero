@@ -1,5 +1,5 @@
+import { oauthConfigured, tokenAuth, type MailProvider } from './types';
 import { getGmailQuotaGovernor } from '../gmail-quota-client';
-import { tokenAuth, type MailProvider } from './types';
 import { GoogleMailManager } from '../driver/google';
 
 export const google = {
@@ -11,9 +11,11 @@ export const google = {
     pushSubscription: true,
     crossMailboxReplies: true,
     labels: { noun: 'labels', create: true, open: 'filter' },
+    connect: 'oauth',
     reconnect: 'oauth',
     heldByBusiness: false,
   },
+  available: (env) => oauthConfigured('google', env),
   open: async (conn) => new GoogleMailManager({ auth: tokenAuth(conn) }),
   oauthDriver: (auth) => new GoogleMailManager({ auth }),
   quota: (conn) => getGmailQuotaGovernor().status(conn.email.trim().toLowerCase()),

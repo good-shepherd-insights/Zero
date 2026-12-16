@@ -1,22 +1,26 @@
 /**
  * Every mail provider the app runs, side by side. Adding one is a module implementing
- * `MailProvider` (./types.ts) and one entry in `registered`; no other code names providers.
+ * `MailProvider` (./types.ts), its id in ./ids.ts and one entry in `registered`.
  */
 import type { MailProvider } from './types';
+import type { MailProviderId } from './ids';
 import { cloudflare } from './cloudflare';
 import { microsoft } from './microsoft';
 import { google } from './google';
-import { imap } from './imap';
 import { aiinbx } from './aiinbx';
+import { imap } from './imap';
 
-const registered = [google, microsoft, imap, cloudflare, aiinbx] as const;
+// Keyed by id: a missing, extra or mismatched provider does not compile.
+const byIdTable = { google, microsoft, imap, cloudflare, aiinbx } satisfies {
+  [Id in MailProviderId]: MailProvider & { id: Id };
+};
+const registered = Object.values(byIdTable);
 
 export const mailProviders: readonly MailProvider[] = registered;
 
-type Registered = (typeof registered)[number];
+type Registered = (typeof byIdTable)[MailProviderId];
 
-/** Every registered provider's id: a table keyed by it must name each provider. */
-export type MailProviderId = Registered['id'];
+export type { MailProviderId };
 
 /** Every provider's setup API by id, for `connections.<id>` (see trpc/routes/connections.ts). */
 export const setupRouters = Object.fromEntries(
@@ -27,7 +31,9 @@ export const setupRouters = Object.fromEntries(
     : never;
 };
 
-const byId = new Map(mailProviders.map((provider) => [provider.id, provider]));
+const byId = new Map<string, MailProvider>(
+  mailProviders.map((provider) => [provider.id, provider]),
+);
 
 /** Undefined for an id no provider registered, e.g. a row left by a removed provider. */
 export const findMailProvider = (id: string) => byId.get(id);

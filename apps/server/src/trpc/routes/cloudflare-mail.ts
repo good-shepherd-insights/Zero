@@ -3,7 +3,6 @@
  * DomainSetupProvider) and mailbox creation on a live domain.
  */
 import { connectOrigin, domainList, domainSetup } from '../../lib/cloudflare-mail/domains';
-import { authProviders, isProviderEnabled } from '../../lib/auth-providers';
 import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
 import { openMailbox } from '../../lib/cloudflare-mail/open-mailbox';
 import { domainSchema, localPartSchema } from '../../lib/schemas';
@@ -29,23 +28,12 @@ const visible = (
   };
 };
 
-const enabledOAuthProviders = () => {
-  // The env's text settings: the shape the auth provider helpers read.
-  const vars = Object.fromEntries(
-    Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string'),
-  );
-  return authProviders(vars)
-    .filter((provider) => isProviderEnabled(provider, vars))
-    .map((provider) => provider.id);
-};
-
 export const cloudflareMailRouter = router({
-  /** What the add-mailbox screen can offer: shared domains and enabled OAuth mailboxes. */
+  /** What the add-mailbox screen can offer: shared domains and hosted domain setup. */
   options: privateProcedure.query(() => ({
     sharedDomains: domainList(env.CLOUDFLARE_MAIL_SHARED_DOMAINS),
     // The client checks hosted setup's frame against this; null when hosted setup is off.
     domainSetupOrigin: connectOrigin(env),
-    oauthProviders: enabledOAuthProviders(),
   })),
 
   /** Opens hosted domain setup (when the provider has it); the customer names the domain there. */

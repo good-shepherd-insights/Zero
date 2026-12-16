@@ -1,8 +1,9 @@
 /** Postgres access for Cloudflare-hosted mailboxes (tenant records). */
-import { CLOUDFLARE_TOKEN_MARKER } from '../connection-status';
-import { cloudflareMailbox, connection } from '../../db/schema';
 import type { CloudflareMailboxSettings, HostedMailboxHooks } from '../driver/cloudflare';
 import { and, eq, gte, inArray, sql, type SQL } from 'drizzle-orm';
+import { cloudflareMailbox, connection } from '../../db/schema';
+import { CLOUDFLARE_TOKEN_MARKER } from '../connection-status';
+import type { MailProviderId } from '../mail-providers/ids';
 import { assertMailboxAllowance } from '../usage';
 import type { DB } from '../../db';
 
@@ -17,8 +18,7 @@ const MAILBOX_TRANSITIONS = {
   suspended: ['active'],
 } as const satisfies Record<MailboxStatus, readonly MailboxStatus[]>;
 
-type MailboxTransition<From extends MailboxStatus> =
-  (typeof MAILBOX_TRANSITIONS)[From][number];
+type MailboxTransition<From extends MailboxStatus> = (typeof MAILBOX_TRANSITIONS)[From][number];
 
 export class MailboxTakenError extends Error {}
 
@@ -29,8 +29,8 @@ export const createHostedMailbox = async (
     address: string;
     domain: string;
     name: string | null;
-    /** The hosted provider the mailbox sends and receives through, by its registry id. */
-    providerId: string;
+    /** The hosted provider the mailbox sends and receives through. */
+    providerId: MailProviderId;
   },
 ) => {
   const { providerId } = input;
@@ -80,8 +80,10 @@ export const createHostedMailbox = async (
 
 /** Postgres unique_violation, raised by the driver directly or wrapped as the cause. */
 const isUniqueViolation = (error: unknown): boolean =>
-  (error as { code?: string })?.code === '23505' ||
-  (error instanceof Error && error.cause !== undefined && isUniqueViolation(error.cause));
+  typeof error === 'object' &&
+  error !== null &&
+  (('code' in error && error.code === '23505') ||
+    ('cause' in error && isUniqueViolation(error.cause)));
 
 /**
  * Hosted mailboxes among `addresses` (lowercase), for delivery that skips the network; only
@@ -149,8 +151,7 @@ export const transitionMailbox = async <From extends MailboxStatus>(
   // A `from` typed as the whole union lets any `to` compile, and a value read from the database
   // may be no status at all: this catches what the types can't.
   const allowed: readonly MailboxStatus[] | undefined = MAILBOX_TRANSITIONS[from];
-  if (!allowed?.includes(to))
-    throw new Error(`A mailbox cannot go from ${from} to ${to}`);
+  if (!allowed?.includes(to)) throw new Error(`A mailbox cannot go from ${from} to ${to}`);
   const rows = await db
     .update(cloudflareMailbox)
     .set({ ...options.set, status: to, updatedAt: new Date() })

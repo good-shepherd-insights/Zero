@@ -2,10 +2,12 @@
  * The contract every mail provider implements. A provider is one module exporting a
  * `MailProvider`, listed once in ./index.ts; nothing else in the app names it.
  */
+import { authProviders, isProviderEnabled } from '../auth-providers';
 import type { MailManager, ManagerConfig } from '../driver/types';
 import type { LabelStorage } from '../mail-label-store';
 import type { connection } from '../../db/schema';
 import type { AnyTRPCRouter } from '@trpc/server';
+import type { MailProviderId } from './ids';
 import type { ZeroEnv } from '../../env';
 import type { Auth } from '../auth';
 import type { DB } from '../../db';
@@ -26,6 +28,8 @@ export interface ProviderCapabilities {
   crossMailboxReplies: boolean;
   /** How the sidebar names, creates and opens labels. */
   labels: { noun: 'labels' | 'folders'; create: boolean; open: 'filter' | 'route' };
+  /** How a mailbox is added: OAuth sign-in, the IMAP/SMTP server form, or a hosted address. */
+  connect: 'oauth' | 'server-settings' | 'hosted';
   /** How settings reconnects it: OAuth sign-in, the IMAP/SMTP server form, or not at all. */
   reconnect: 'oauth' | 'server-settings' | 'none';
   /**
@@ -70,7 +74,7 @@ interface MailboxHost {
 
 export interface MailProvider {
   /** The `connection.providerId` value. */
-  id: string;
+  id: MailProviderId;
   capabilities: ProviderCapabilities;
   /** Opens the driver for one connection, loading whatever settings it needs. */
   open(connection: Connection, host: MailboxHost): Promise<MailManager>;
@@ -96,6 +100,8 @@ export interface MailProvider {
   transferMailbox?(input: { connectionId: string; toUserId: string }): Promise<void>;
   /** Lets a suspended mailbox send again with a clean problem count; false if it was not suspended. */
   reactivate?(connectionId: string): Promise<boolean>;
+  /** Whether this deployment offers it for new mailboxes; absent means always. Reads config only. */
+  available?(env: ZeroEnv): boolean;
   /** The provider's setup API (connect, settings), mounted at `connections.<id>`. */
   setup?: AnyTRPCRouter;
   inbound?: {
@@ -125,3 +131,14 @@ export const tokenAuth = (conn: Connection): ManagerConfig['auth'] => ({
   refreshToken: conn.refreshToken!,
   email: conn.email,
 });
+
+/** Whether the login provider `id` is configured, so its mailboxes can be signed in to. */
+export const oauthConfigured = (id: MailProviderId, env: ZeroEnv) => {
+  // The env's text settings: the shape the auth provider helpers read.
+  const vars = Object.fromEntries(
+    Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+  );
+  return authProviders(vars).some(
+    (provider) => provider.id === id && isProviderEnabled(provider, vars),
+  );
+};
