@@ -12,6 +12,14 @@
  *   daily cap; delivery problems are reported through `onDeliveryProblem`.
  */
 import {
+  evaluateSearchQuery,
+  matchSearchTerm,
+  parseSearchQuery,
+  searchQueryTerms,
+  splitSearchTerm,
+  type QueryNode,
+} from '../mail-search-query';
+import {
   attachmentPayload,
   listedAttachments,
   parseRawMessage,
@@ -29,10 +37,10 @@ import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
-import { compileLocalLabelQuery } from '../mail-search-overlay';
 import { sanitizeContext, StandardizedError } from './errors';
 import type { MailCategory } from '../imap/categorize';
 import { messageTags } from '../imap/message-tags';
+import { byLabels } from '../mail-search-overlay';
 import type { CreateDraftData } from '../schemas';
 import { LOCAL_LABEL_TERMS } from './imap';
 import type { SendPool } from '../usage';
@@ -126,6 +134,21 @@ const FOLDERS: Record<SystemFolderLabel, string> = {
   ARCHIVE: 'Archive',
 };
 const UID_VALIDITY = 1;
+/** Threads read from the index per step of a search scan. */
+const SEARCH_BATCH = 200;
+
+/** Operators a hosted-mailbox search cannot answer from its index (logged when ignored). */
+const UNINDEXED_OPERATORS = new Set(['to', 'cc', 'bcc', 'has']);
+
+/** Logs that a search ignored operators: their names only, never values or addresses. */
+const logIgnoredOperators = (node: QueryNode) => {
+  const fields = searchQueryTerms(node).map((term) => splitSearchTerm(term).field ?? '');
+  const operators = [...new Set(fields.filter((field) => UNINDEXED_OPERATORS.has(field)))];
+  if (operators.length)
+    console.warn('[Cloudflare Driver] search ignored operators the index cannot answer', {
+      operators,
+    });
+};
 const encoder = new TextEncoder();
 const crlf = (raw: string) => raw.replace(/\r?\n/g, '\r\n');
 const hasFlag = (flags: string[], flag: string) =>
@@ -409,15 +432,8 @@ export class CloudflareMailManager implements MailManager {
           threads: ids.slice(0, maxResults).map((id) => ({ id, historyId: null })),
           nextPageToken: ids.length > maxResults ? String(offset + maxResults) : null,
         });
-        const local = query.trim() ? compileLocalLabelQuery(query, LOCAL_LABEL_TERMS) : undefined;
-        if (local || labelIds.some(isKeywordLabel))
-          return this.listLocal(local ?? (() => true), labelIds, maxResults, offset);
-        // Free text: subject/sender match over the whole mailbox. Operators are ignored.
-        const text = query
-          .split(/\s+/)
-          .filter((word) => word && !word.includes(':'))
-          .join(' ');
-        if (text) return page(this.store.searchThreads(text, maxResults + 1, offset));
+        if (query.trim() || labelIds.some(isKeywordLabel))
+          return this.search(query, labelIds, maxResults, offset);
         const path =
           this.folderFor(labelIds[0] ?? '') ??
           this.folderFor({ bin: 'TRASH', draft: 'DRAFT', drafts: 'DRAFT' }[folder] ?? folder);
@@ -429,26 +445,58 @@ export class CloudflareMailManager implements MailManager {
     );
   }
 
-  private listLocal(
-    matches: (labels: Set<string>) => boolean,
-    labelIds: string[],
-    maxResults: number,
-    offset: number,
-  ) {
+  /**
+   * Scans the whole mailbox newest first for threads with a message that has every label in
+   * `labelIds` and matches `query` (see mail-search-query). Terms are decided from the index
+   * from the index only, never from stored messages: labels, dates, subject:, and from: and
+   * plain words (subject or sender address). Operators the index cannot answer are ignored,
+   * as the IMAP driver does, and logged by name.
+   */
+  private search(query: string, labelIds: string[], maxResults: number, offset: number) {
+    let node: QueryNode;
+    try {
+      node = parseSearchQuery(query);
+    } catch {
+      // Unbalanced quotes or groups: search the words.
+      node = parseSearchQuery(query.replace(/["(){}]/g, ' '));
+    }
+    let undecided = false;
+    const matches = (message: StoredMessage) => {
+      const labels = new Set(messageTags(this.store, message).tags.map((tag) => tag.id));
+      if (!labelIds.every((label) => labels.has(label))) return false;
+      const byLabel = byLabels(labels, LOCAL_LABEL_TERMS);
+      // Sent and Drafts are not sender-indexed; they are this mailbox's own mail.
+      const own = message.locations.some(
+        (location) => location.folder === FOLDERS.SENT || location.folder === FOLDERS.DRAFT,
+      );
+      const verdict = evaluateSearchQuery(
+        node,
+        (term) =>
+          byLabel(term) ??
+          matchSearchTerm(term, {
+            date: message.date,
+            subject: message.subject,
+            from: message.sender ?? (own ? this.email : ''),
+          }),
+      );
+      if (verdict === null) undecided = true;
+      return verdict !== false;
+    };
     const threads: { id: string; historyId: null }[] = [];
     let scanned = offset;
     for (;;) {
-      const ids = this.store.threadsByDate(200, scanned);
+      const ids = this.store.threadsByDate(SEARCH_BATCH, scanned);
       for (const id of ids) {
         scanned++;
-        const hit = this.store.threadMessages(id).some((message) => {
-          const labels = new Set(messageTags(this.store, message).tags.map((tag) => tag.id));
-          return labelIds.every((label) => labels.has(label)) && matches(labels);
-        });
-        if (hit) threads.push({ id, historyId: null });
+        for (const message of this.store.threadMessages(id))
+          if (matches(message)) {
+            threads.push({ id, historyId: null });
+            break;
+          }
         if (threads.length === maxResults) break;
       }
-      if (threads.length === maxResults || ids.length < 200) {
+      if (threads.length === maxResults || ids.length < SEARCH_BATCH) {
+        if (undecided) logIgnoredOperators(node);
         const more =
           threads.length === maxResults && this.store.threadsByDate(1, scanned).length > 0;
         return { threads, nextPageToken: more ? String(scanned) : null };
