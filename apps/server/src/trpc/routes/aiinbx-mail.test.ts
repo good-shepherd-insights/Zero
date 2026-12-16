@@ -4,7 +4,7 @@ const createCloudflareMailbox = vi.fn(async () => ({ id: 'conn-1' }));
 const updateUser = vi.fn();
 const retryMailboxSync = vi.fn();
 const memberBusiness = vi.fn(async (_db: unknown, _mailbox: unknown) => [{ id: 'biz' }]);
-const check = vi.fn(async (_input: unknown) => ({ data: { allowed: true } }));
+const check = vi.fn(async (_input: unknown) => ({ data: { allowed: true }, error: null }));
 
 vi.mock('../../env', () => ({ env: { AIINBX_MAIL_DOMAINS: 'Cold.test, other.test' } }));
 vi.mock('../../lib/services', () => ({ redis: () => ({}) }));
@@ -64,7 +64,7 @@ describe('connections.aiinbx.createMailbox', () => {
   });
 
   it("refuses a member whose plan allows no more mailboxes", async () => {
-    check.mockResolvedValueOnce({ data: { allowed: false } });
+    check.mockResolvedValueOnce({ data: { allowed: false }, error: null });
     await expect(caller.createMailbox({ localPart: 'sales', domain: 'cold.test' })).rejects.toMatchObject({
       code: 'FORBIDDEN',
       message: 'Connection limit reached',
