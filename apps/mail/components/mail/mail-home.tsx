@@ -9,6 +9,7 @@ import { Eye, EyeOff, X } from 'lucide-react';
 import { UsageMeter } from '@/components/usage/usage-meter';
 import { useStats } from '@/hooks/use-stats';
 import { FOLDERS } from '@/lib/utils';
+import { fitStep, type RowFit } from '@/lib/row-fit';
 import { useLayoutEffect, useRef, useState } from 'react';
 
 /** The reading pane when no email is open: what needs a reply today, or nothing at all. */
@@ -110,34 +111,30 @@ export function MailHome() {
   );
 }
 
-/** Whether a row's content fits without overflowing. The width it needs is measured while
- * `fits` is true (everything shown), so callers can drop optional parts when it is false;
- * a new `content` shows everything again to re-measure. */
-function useFits<T extends HTMLElement>(content: unknown) {
+/** Whether a row's content fits without overflowing; `key` names the content (see fitStep).
+ * Measured before paint and on every resize, so an overflowing row is never drawn. */
+function useFits<T extends HTMLElement>(key: string) {
   const ref = useRef<T>(null);
-  const needed = useRef(0);
-  const [fits, setFits] = useState(true);
-  useLayoutEffect(() => setFits(true), [content]);
+  const [fit, setFit] = useState<RowFit>({ key, fits: true, needed: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const check = () => {
-      if (fits) needed.current = el.scrollWidth;
-      setFits(el.clientWidth >= needed.current);
-    };
-    check(); // before first paint, so an overflowing row is never drawn
+    const check = () => setFit((prev) => fitStep(prev, key, el.clientWidth, el.scrollWidth));
+    check();
     const observer = new ResizeObserver(check);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [fits]);
-  return [ref, fits] as const;
+  }, [key, fit.fits]);
+  return [ref, fit.fits] as const;
 }
 
 /** The vendor's products along the foot of the reading pane. Pitches show only while the whole row
  * fits, whatever the products are; otherwise names only (pitches stay for screen readers).
  * The right padding keeps the Hide button clear of the fixed AI button in the corner. */
 function ProductStrip({ products, onHide }: { products: Product[]; onHide: () => void }) {
-  const [rowRef, fits] = useFits<HTMLDivElement>(products);
+  const [rowRef, fits] = useFits<HTMLDivElement>(
+    products.map((product) => `${product.name} ${product.pitch}`).join('\n'),
+  );
   return (
     <div className="text-muted-foreground flex h-11 shrink-0 items-center gap-5 whitespace-nowrap border-t pl-4 pr-20 text-xs">
       <div ref={rowRef} className="flex min-w-0 flex-1 items-center gap-5 overflow-hidden">

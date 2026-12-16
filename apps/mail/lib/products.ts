@@ -3,11 +3,21 @@ export const productVendor = {
   name: 'Maryland Insights',
 };
 
+/** A product offered on the mail home screen, from any registry. */
+export interface Product {
+  name: string;
+  pitch: string;
+  url: string;
+  logo: string;
+  /** Background behind the logo. */
+  tile: string;
+}
+
 /**
  * Maryland Insights products offered on the mail home screen. Pitches, marks and tile colours
  * follow the Products menu on marylandinsights.com (the products have no separate logo files).
  */
-export const products = [
+export const products: Product[] = [
   {
     name: 'Beacon',
     pitch: 'gets your business recommended by AI',
@@ -23,5 +33,3 @@ export const products = [
     tile: '#FFFFFF',
   },
 ];
-
-export type Product = (typeof products)[number];
