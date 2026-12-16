@@ -25,7 +25,7 @@ const signed = async (body: string, t = Math.floor(Date.now() / 1000), key = sec
     ['sign'],
   );
   const mac = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(`${t}.${body}`));
-  return `t=${t},v1=${[...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+  return `t=${t},v1=${Buffer.from(mac).toString('hex')}`;
 };
 
 /** Fake Cloudflare API: routing on/off and sending subdomains, recording every call. */
@@ -104,11 +104,16 @@ describe('connectWebhook', () => {
         }),
       }),
       update: () => ({
+        // Like the real write: only a row that is not live yet changes.
         set: (v: Partial<Row>) => ({
-          where: async () => {
-            updates.push(v);
-            row = { ...row!, ...v };
-          },
+          where: () => ({
+            returning: async () => {
+              if (row?.state === 'live') return [];
+              updates.push(v);
+              row = { ...row!, ...v };
+              return [{ userId: row.userId }];
+            },
+          }),
         }),
       }),
     };
@@ -116,6 +121,7 @@ describe('connectWebhook', () => {
       withDb: (<T>(run: (d: never) => Promise<T>) => run(db as never)) as never,
       updates,
       row: () => row,
+      setRow: (next: Row) => void (row = next),
     };
   };
   const post = async (body: unknown, header?: string) => {
@@ -150,7 +156,7 @@ describe('connectWebhook', () => {
     expect((await connectWebhook(await post(event), env, withDb, auth)).status).toBe(204);
     expect(calls).toContain('PUT /zones/z1/email/routing/rules/catch_all');
     expect(updates).toEqual([
-      expect.objectContaining({ state: 'live', details: { note: 'kept', zoneId: 'z1' } }),
+      expect.objectContaining({ state: 'live', details: { zoneId: 'z1' } }),
     ]);
   });
 
@@ -198,7 +204,31 @@ describe('connectWebhook', () => {
     });
   });
 
-  it("hands a pending domain to connect's owner, but leaves one another account has live", async () => {
+  it('goes live for the owner even if the claim changes hands during setup', async () => {
+    const db = fakeDb({ userId: 'u1', state: 'pending', details: {} });
+    const cloudflare = fetch;
+    vi.stubGlobal('fetch', (...args: Parameters<typeof fetch>) => {
+      db.setRow({ userId: 'squatter', state: 'pending', details: {} });
+      return cloudflare(...args);
+    });
+    await connectWebhook(await post(event), env, db.withDb, auth);
+    expect(db.row()).toMatchObject({ userId: 'u1', state: 'live' });
+  });
+
+  it('hands nothing over if the domain went live elsewhere during setup', async () => {
+    vi.mocked(attachDomain).mockClear();
+    const db = fakeDb({ userId: 'u1', state: 'pending', details: {} });
+    const cloudflare = fetch;
+    vi.stubGlobal('fetch', (...args: Parameters<typeof fetch>) => {
+      db.setRow({ userId: 'other', state: 'live', details: {} });
+      return cloudflare(...args);
+    });
+    expect((await connectWebhook(await post(event), env, db.withDb, auth)).status).toBe(204);
+    expect(db.row()).toMatchObject({ userId: 'other' });
+    expect(attachDomain).not.toHaveBeenCalled();
+  });
+
+  it("gives connect's owner a pending claim, never a live domain", async () => {
     vi.mocked(openMailbox).mockClear();
     const live = { ...event, session: { ...event.session, reference: 'u1' } };
     const squatted = fakeDb({ userId: 'squatter', state: 'pending', details: {} });
@@ -213,7 +243,7 @@ describe('connectWebhook', () => {
     expect(openMailbox).not.toHaveBeenCalled();
   });
 
-  it('ignores a session without an owner reference, so a pending claim cannot go live', async () => {
+  it('ignores a session with no owner reference', async () => {
     const legacy = fakeDb({ userId: 'squatter', state: 'pending', details: {} });
     const live = { ...event, session: { ...event.session, reference: 'acme.test' } };
     expect((await connectWebhook(await post(live), env, legacy.withDb, auth)).status).toBe(204);

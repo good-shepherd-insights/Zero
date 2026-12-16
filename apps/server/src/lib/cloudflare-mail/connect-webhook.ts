@@ -5,15 +5,15 @@
  * connect retry; each step picks up where a failed attempt stopped.
  */
 import { cloudflareMailbox, cloudflareMailDomain, user } from '../../db/schema';
+import { claimPending, cloudflareApi, normalizeDomain } from './domains';
 import { verifyWebhookSignature } from '../webhook-signature';
-import { cloudflareApi, normalizeDomain } from './domains';
 import { MailboxTakenError } from './mailboxes';
 import { openMailbox } from './open-mailbox';
 import { parseJson } from '../parse-json';
+import { and, eq, ne } from 'drizzle-orm';
 import type { ZeroEnv } from '../../env';
 import { logError } from '../log-error';
 import { attachDomain } from '../teams';
-import { eq, ne } from 'drizzle-orm';
 import type { Auth } from '../auth';
 import type { DB } from '../../db';
 import { z } from 'zod';
@@ -84,16 +84,8 @@ export const connectWebhook = async (
   if (!owner || owner === domain) return new Response(null, { status: 204 });
   // connect hands over a domain only once its zone is in our account: that is the proof, so a
   // pending claim someone else started here goes to connect's owner. A live one stays put.
-  const now = new Date();
   const row = await withDb(async (db) => {
-    await db
-      .insert(cloudflareMailDomain)
-      .values({ domain, userId: owner, state: 'pending', createdAt: now, updatedAt: now })
-      .onConflictDoUpdate({
-        target: cloudflareMailDomain.domain,
-        set: { userId: owner, updatedAt: now },
-        setWhere: ne(cloudflareMailDomain.state, 'live'),
-      });
+    await claimPending(db, domain, owner);
     return db.query.cloudflareMailDomain.findFirst({
       where: eq(cloudflareMailDomain.domain, domain),
     });
@@ -111,22 +103,29 @@ export const connectWebhook = async (
       logError(`cloudflare-mail enabling hosted mail for ${domain}`, error);
       return new Response('Setup failed', { status: 502 });
     }
-    await withDb((db) =>
+    // The owner is set in the same write, and only on a row still pending: a claim taken over
+    // while setup ran (or a domain that went live elsewhere) is not handed to anyone here.
+    const [wentLive] = await withDb((db) =>
       db
         .update(cloudflareMailDomain)
         .set({
+          userId: owner,
           state: 'live',
-          details: { ...(row.details as object), zoneId: event.session.zone!.id },
+          details: { zoneId: event.session.zone!.id },
           updatedAt: new Date(),
         })
-        .where(eq(cloudflareMailDomain.domain, domain)),
+        .where(and(eq(cloudflareMailDomain.domain, domain), ne(cloudflareMailDomain.state, 'live')))
+        .returning({ userId: cloudflareMailDomain.userId }),
     );
+    if (!wentLive) {
+      console.warn('[cloudflare-mail] domain went live for another account', { domain });
+      return new Response(null, { status: 204 });
+    }
   }
   // The domain joins the business its owner runs, or a new one (lib/teams).
-  const ownerId = row.userId;
   try {
     await withDb((db) =>
-      attachDomain(auth, db, { domain, userId: ownerId, mailProvider: 'cloudflare' }),
+      attachDomain(auth, db, { domain, userId: owner, mailProvider: 'cloudflare' }),
     );
   } catch (error) {
     logError(`cloudflare-mail attaching ${domain} to a business`, error);
@@ -134,18 +133,18 @@ export const connectWebhook = async (
   }
   // The owner lands in the inbox, so the first mailbox on the domain is opened here.
   try {
-    const owner = await withDb(async (db) => ({
-      user: await db.query.user.findFirst({ where: eq(user.id, ownerId) }),
+    const account = await withDb(async (db) => ({
+      user: await db.query.user.findFirst({ where: eq(user.id, owner) }),
       has: await db.query.cloudflareMailbox.findFirst({
         where: eq(cloudflareMailbox.domain, domain),
       }),
     }));
-    if (owner.user && !owner.has)
+    if (account.user && !account.has)
       await openMailbox(withDb, env, {
-        userId: owner.user.id,
-        address: `${localPartOf(owner.user.email)}@${domain}`,
+        userId: account.user.id,
+        address: `${localPartOf(account.user.email)}@${domain}`,
         domain,
-        name: owner.user.name,
+        name: account.user.name,
         // connect waits 10 s for this reply; the welcome and first sync finish after it.
         later,
       });

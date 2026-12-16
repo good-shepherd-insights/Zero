@@ -128,6 +128,24 @@ export const domainList = (value: string | undefined) =>
   (value ?? '').split(',').map(normalizeDomain).filter(Boolean);
 
 /**
+ * Gives `userId` the pending claim on `domain`, taking over anyone else's: a pending claim proves
+ * nothing, so it never locks the real owner out. A live domain is never touched. Going live
+ * needs proof (connect's zone, or an operator), and whoever marks a row live must set its
+ * userId in the same write.
+ */
+export const claimPending = (db: Pick<DB, 'insert'>, domain: string, userId: string) => {
+  const now = new Date();
+  return db
+    .insert(cloudflareMailDomain)
+    .values({ domain, userId, state: 'pending', createdAt: now, updatedAt: now })
+    .onConflictDoUpdate({
+      target: cloudflareMailDomain.domain,
+      set: { userId, updatedAt: now },
+      setWhere: ne(cloudflareMailDomain.state, 'live'),
+    });
+};
+
+/**
  * Manual setup: shared domains (operator-provisioned, from config) are live; a customer domain
  * is recorded as pending with the records it needs, and an operator (or a later provider)
  * marks it live after onboarding it to Email Routing and Email Sending.
@@ -179,17 +197,7 @@ export class ManualDomainSetup implements DomainSetupProvider {
     domain = normalizeDomain(domain);
     const existing = await this.status(domain);
     if (existing?.state === 'live' || existing?.ownerId === userId) return existing;
-    // A pending claim proves nothing (going live needs the zone, or an operator), so it never
-    // locks the real owner out: whoever starts setup last holds it.
-    const now = new Date();
-    await this.db
-      .insert(cloudflareMailDomain)
-      .values({ domain, userId, state: 'pending', createdAt: now, updatedAt: now })
-      .onConflictDoUpdate({
-        target: cloudflareMailDomain.domain,
-        set: { userId, updatedAt: now },
-        setWhere: ne(cloudflareMailDomain.state, 'live'),
-      });
+    await claimPending(this.db, domain, userId);
     return (await this.status(domain))!;
   }
 }
