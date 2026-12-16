@@ -121,6 +121,17 @@ const addRoutingRule = async (env: DomainSetupEnv, domain: string, address: stri
   });
 };
 
+/** Cloudflare Email Routing's MX and SPF, relative to the domain ("@"): the one copy. */
+const MAIL_RECORDS: DnsRecord[] = [
+  ...[1, 2, 3].map((n) => ({
+    type: 'MX' as const,
+    name: '@',
+    value: `route${n}.mx.cloudflare.net`,
+    priority: 10 * n,
+  })),
+  { type: 'TXT', name: '@', value: 'v=spf1 include:_spf.mx.cloudflare.net ~all' },
+];
+
 export const normalizeDomain = (domain: string) => domain.trim().toLowerCase().replace(/\.$/, '');
 
 /** A comma-separated domain list from config, normalized, blanks dropped. */
@@ -165,13 +176,7 @@ export class ManualDomainSetup implements DomainSetupProvider {
 
   private requiredRecords(domain: string): DnsRecord[] {
     return [
-      ...[1, 2, 3].map((n) => ({
-        type: 'MX' as const,
-        name: domain,
-        value: `route${n}.mx.cloudflare.net`,
-        priority: 10 * n,
-      })),
-      { type: 'TXT', name: domain, value: 'v=spf1 include:_spf.mx.cloudflare.net ~all' },
+      ...MAIL_RECORDS.map((record) => ({ ...record, name: domain })),
       { type: 'TXT', name: `_dmarc.${domain}`, value: 'v=DMARC1; p=none;' },
     ];
   }
@@ -203,15 +208,15 @@ export class ManualDomainSetup implements DomainSetupProvider {
 }
 
 /**
- * The mail records Cloudflare adds when we turn on mail for a domain (connect-webhook.ts), relative to it ("@" is the
- * domain itself). Sent to connect as `reserved`: it holds a domain whose own MX, SPF or DMARC would clash, before the
- * nameserver switch, and never adds these itself. MX priorities are left out: Email Routing picks its own per zone.
+ * The mail records Cloudflare adds when we turn on mail for a domain (connect-webhook.ts), relative
+ * to it ("@" is the domain itself). Sent to connect as `reserved`: it holds a domain whose own MX,
+ * SPF or DMARC would clash, before the nameserver switch, and never adds these itself. MX
+ * priorities are left out: Email Routing picks its own per zone.
  */
 const RESERVED_RECORDS = [
-  ...[1, 2, 3].map((n) => ({ type: 'MX', name: '@', content: `route${n}.mx.cloudflare.net` })),
-  { type: 'TXT', name: '@', content: 'v=spf1 include:_spf.mx.cloudflare.net ~all' },
-  // The DMARC Email Sending added in our live zones (2026-12-15); not documented as fixed. If it changes, connect holds
-  // returning customers instead of letting a second DMARC through.
+  ...MAIL_RECORDS.map(({ type, name, value }) => ({ type, name, content: value })),
+  // The DMARC Email Sending added in our live zones (2026-12-15); not documented as fixed. If it
+  // changes, connect holds returning customers instead of letting a second DMARC through.
   { type: 'TXT', name: '_dmarc', content: 'v=DMARC1; p=reject;' },
 ];
 
