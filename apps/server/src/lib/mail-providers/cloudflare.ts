@@ -11,6 +11,13 @@ import { withDb } from '../server-utils';
 import { logError } from '../log-error';
 import { env } from '../../env';
 
+declare module './types' {
+  interface ProviderEnv {
+    /** The queue Email Sending's event subscription delivers to, e.g. `zero-mail-sending-events-dev`. */
+    CLOUDFLARE_SENDING_EVENTS_QUEUE?: string;
+  }
+}
+
 /** Email Sending's delivery events (bounces, complaints) for hosted mailboxes. */
 const sendingEvents = async (batch: MessageBatch<unknown>) => {
   // shortcut: events are not deduplicated by payload.eventId; store seen ids if repeats show up.
@@ -46,7 +53,12 @@ export const cloudflare = {
   reactivate: reactivateHosted,
   inbound: {
     email: handleInboundEmail,
-    queue: { names: ['sending-events'], consume: sendingEvents },
+    queue: {
+      get names() {
+        return env.CLOUDFLARE_SENDING_EVENTS_QUEUE ? [env.CLOUDFLARE_SENDING_EVENTS_QUEUE] : [];
+      },
+      consume: sendingEvents,
+    },
     webhook: (request, env, ctx) =>
       connectWebhook(request, env, withDb, ctx.auth, (work) => ctx.waitUntil(work)),
   },

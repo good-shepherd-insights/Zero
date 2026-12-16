@@ -59,8 +59,12 @@
       "observability": { "enabled": true },
       "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "99dd42af0261498f8ac1af2366adcc34" }],
       "vars": {
+        // The cron trigger below that runs the daily send-usage sweep (lib/usage).
+        "USAGE_SWEEP_CRON": "0 4 * * *",
         "NODE_ENV": "development",
         "COOKIE_DOMAIN": "dev-mail.marylandinsights.com",
+        // Email Sending events, consumed by the Cloudflare mail provider.
+        "CLOUDFLARE_SENDING_EVENTS_QUEUE": "zero-mail-sending-events-dev",
         "VITE_PUBLIC_BACKEND_URL": "https://api.dev-mail.marylandinsights.com",
         "VITE_PUBLIC_APP_URL": "https://dev-mail.marylandinsights.com",
         "CONNECT_URL": "https://connect.marylandinsights.com",
@@ -198,6 +202,8 @@
         },
       ],
       "vars": {
+        // The cron trigger below that runs the daily send-usage sweep (lib/usage).
+        "USAGE_SWEEP_CRON": "0 4 * * *",
         "NODE_ENV": "local",
         "COOKIE_DOMAIN": "localhost",
         "VITE_PUBLIC_BACKEND_URL": "http://localhost:8787",
@@ -352,6 +358,8 @@
         },
       ],
       "vars": {
+        // The cron trigger below that runs the daily send-usage sweep (lib/usage).
+        "USAGE_SWEEP_CRON": "0 4 * * *",
         "NODE_ENV": "development",
         "COOKIE_DOMAIN": "0.email",
         "VITE_PUBLIC_BACKEND_URL": "https://sapi.0.email",
@@ -496,6 +504,8 @@
         { "tag": "v9", "new_sqlite_classes": ["GmailQuota"] },
       ],
       "vars": {
+        // The cron trigger below that runs the daily send-usage sweep (lib/usage).
+        "USAGE_SWEEP_CRON": "0 4 * * *",
         "NODE_ENV": "production",
         "COOKIE_DOMAIN": "0.email",
         "VITE_PUBLIC_BACKEND_URL": "https://api.0.email",

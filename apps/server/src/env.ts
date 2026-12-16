@@ -21,6 +21,8 @@ export type ZeroEnv = ProviderEnv & {
   GMAIL_MAILBOX_QUOTA_PER_MINUTE?: string;
   /** Days of send counts kept (lib/usage); at least 31, default 62. */
   SEND_USAGE_RETENTION_DAYS?: string;
+  /** The cron trigger (wrangler.jsonc) that runs the send-usage sweep; the others run the rest. */
+  USAGE_SWEEP_CRON?: string;
   ZERO_DRIVER: DurableObjectNamespace<ZeroDriver & QueryableHandler>;
   ZERO_DB: DurableObjectNamespace<ZeroDB>;
   ZERO_AGENT: DurableObjectNamespace<ZeroAgent>;

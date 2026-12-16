@@ -922,9 +922,6 @@ const app = new Hono<HonoContext>()
       return c.json({ message: 'OK' }, { status: 200 });
     }
   });
-/** The once-a-day trigger in wrangler.jsonc; the every-minute one runs everything else. */
-const DAILY_CRON = '0 4 * * *';
-
 export default class Entry extends WorkerEntrypoint<ZeroEnv> {
   async fetch(request: Request): Promise<Response> {
     // const url = new URL(request.url);
@@ -943,7 +940,7 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
   async queue(batch: MessageBatch<ISubscribeBatch | IThreadBatch>) {
     const consumer = mailProviders
       .map((provider) => provider.inbound?.queue)
-      .find((queue) => queue?.names.some((name) => batch.queue.includes(name)));
+      .find((queue) => queue?.names.includes(batch.queue));
     if (consumer) return consumer.consume(batch);
     switch (true) {
       case batch.queue.includes('subscribe-queue'): {
@@ -992,7 +989,7 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
     }
   }
   async scheduled(controller: ScheduledController) {
-    if (controller.cron === DAILY_CRON) {
+    if (controller.cron === this.env.USAGE_SWEEP_CRON) {
       const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
       // Idempotent: a missed day is caught up by the next run.
       await sweepSendUsage(db)
