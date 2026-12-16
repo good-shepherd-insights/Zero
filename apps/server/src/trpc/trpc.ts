@@ -1,6 +1,10 @@
-import { env } from '../env';
+import {
+  durableObjectStore,
+  durationMs,
+  type RateLimit,
+  type RateLimitStore,
+} from '../lib/rate-limit-store';
 import { getActiveConnection, getZeroDB } from '../lib/server-utils';
-import { Ratelimit, type RatelimitConfig } from '@upstash/ratelimit';
 import type { HonoContext, HonoVariables } from '../ctx';
 import { withServerTiming } from '../lib/server-timing';
 import { getConnInfo } from 'hono/cloudflare-workers';
@@ -8,7 +12,6 @@ import { assertAiEnabled } from '../lib/ai-access';
 import { initTRPC, TRPCError } from '@trpc/server';
 
 import { requestIdOf } from '../lib/log-error';
-import { redis } from '../lib/services';
 import type { Context } from 'hono';
 import superjson from 'superjson';
 
@@ -118,29 +121,47 @@ export const aiDriverProcedure = activeDriverProcedure.use(async ({ ctx, next })
   return next();
 });
 
-export const createRateLimiterMiddleware = (config: {
-  limiter: RatelimitConfig['limiter'];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  generatePrefix: (ctx: TrpcContext, input: any) => string;
-}) =>
-  t.middleware(async ({ next, ctx, input }) => {
-    // No Redis configured (dev): no rate limiting. Set REDIS_URL before launch.
-    if (!env.REDIS_URL) return next();
-    const ratelimiter = new Ratelimit({
-      redis: redis(),
-      limiter: config.limiter,
-      analytics: true,
-      prefix: config.generatePrefix(ctx, input),
-    });
-    const finalIp = getConnInfo(ctx.c).remote.address ?? 'no-ip';
-    const { success, limit, reset, remaining } = await ratelimiter.limit(finalIp);
+/** How long a rate-limit check may take; past it the request is refused. */
+const RATE_LIMIT_TIMEOUT_MS = 2_000;
+// One limit per name: call sites sharing a name share the same counters.
+const rateLimitNames = new Map<string, string>();
+
+/**
+ * Limits one call site: per signed-in user, or per IP without a session. If the store fails or
+ * does not answer in time, the request is refused (never let through unlimited).
+ */
+export const createRateLimiterMiddleware = (
+  config: { name: string; limit: RateLimit },
+  store: RateLimitStore = durableObjectStore,
+) => {
+  const { tokens, window } = config.limit;
+  const signature = `${tokens}|${window}`;
+  const existing = rateLimitNames.get(config.name);
+  if (existing && existing !== signature) {
+    throw new Error(`Rate limit "${config.name}" is already declared with a different limit`);
+  }
+  rateLimitNames.set(config.name, signature);
+  const windowMs = durationMs(window);
+
+  return t.middleware(async ({ next, ctx }) => {
+    const identifier = ctx.sessionUser?.id ?? getConnInfo(ctx.c).remote.address ?? 'no-ip';
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const { success, limit, reset, remaining } = await Promise.race([
+      store.limit(`ratelimit:${config.name}:${identifier}`, tokens, windowMs),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('Rate limit check timed out')),
+          RATE_LIMIT_TIMEOUT_MS,
+        );
+      }),
+    ]).finally(() => clearTimeout(timer));
 
     ctx.c.res.headers.append('X-RateLimit-Limit', limit.toString());
     ctx.c.res.headers.append('X-RateLimit-Remaining', remaining.toString());
     ctx.c.res.headers.append('X-RateLimit-Reset', reset.toString());
 
     if (!success) {
-      console.log(`Rate limit exceeded for IP ${finalIp}.`);
+      console.log(`Rate limit exceeded: ${config.name}`);
       throw new TRPCError({
         code: 'TOO_MANY_REQUESTS',
         message: 'Too many requests. Please try again later.',
@@ -149,3 +170,4 @@ export const createRateLimiterMiddleware = (config: {
 
     return next();
   });
+};

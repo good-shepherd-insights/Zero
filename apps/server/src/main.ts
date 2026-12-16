@@ -47,6 +47,7 @@ import { publicRouter } from './routes/auth';
 import { WorkflowRunner } from './pipelines';
 export { GmailQuota } from './routes/gmail-quota';
 import { findMailProvider, mailProviders } from './lib/mail-providers';
+export { RateLimiter } from './routes/rate-limiter';
 import { chatAttachmentsRouter } from './routes/chat-attachments';
 import { assistantApi, assistantHooks } from './routes/assistant';
 import { clientErrorsOf } from './lib/client-error';

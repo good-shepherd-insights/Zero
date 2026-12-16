@@ -26,6 +26,7 @@
           { "name": "THINKING_MCP", "class_name": "ThinkingMCP" },
           { "name": "WORKFLOW_RUNNER", "class_name": "WorkflowRunner" },
           { "name": "GMAIL_QUOTA", "class_name": "GmailQuota" },
+          { "name": "RATE_LIMITER", "class_name": "RateLimiter" },
         ],
       },
       "queues": {
@@ -55,6 +56,7 @@
             "GmailQuota",
           ],
         },
+        { "tag": "v2", "new_sqlite_classes": ["RateLimiter"] },
       ],
       "observability": { "enabled": true },
       "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "99dd42af0261498f8ac1af2366adcc34" }],
@@ -134,6 +136,7 @@
             "class_name": "WorkflowRunner",
           },
           { "name": "GMAIL_QUOTA", "class_name": "GmailQuota" },
+          { "name": "RATE_LIMITER", "class_name": "RateLimiter" },
         ],
       },
       "queues": {
@@ -186,6 +189,7 @@
           "new_sqlite_classes": ["WorkflowRunner"],
         },
         { "tag": "v8", "new_sqlite_classes": ["GmailQuota"] },
+        { "tag": "v9", "new_sqlite_classes": ["RateLimiter"] },
       ],
 
       "observability": {
@@ -283,6 +287,7 @@
             "class_name": "WorkflowRunner",
           },
           { "name": "GMAIL_QUOTA", "class_name": "GmailQuota" },
+          { "name": "RATE_LIMITER", "class_name": "RateLimiter" },
         ],
       },
       "r2_buckets": [
@@ -346,6 +351,7 @@
           "new_sqlite_classes": ["WorkflowRunner"],
         },
         { "tag": "v9", "new_sqlite_classes": ["GmailQuota"] },
+        { "tag": "v10", "new_sqlite_classes": ["RateLimiter"] },
       ],
       "observability": {
         "enabled": true,
@@ -446,6 +452,7 @@
             "class_name": "WorkflowRunner",
           },
           { "name": "GMAIL_QUOTA", "class_name": "GmailQuota" },
+          { "name": "RATE_LIMITER", "class_name": "RateLimiter" },
         ],
       },
       "queues": {
@@ -502,6 +509,7 @@
           "new_sqlite_classes": ["WorkflowRunner"],
         },
         { "tag": "v9", "new_sqlite_classes": ["GmailQuota"] },
+        { "tag": "v10", "new_sqlite_classes": ["RateLimiter"] },
       ],
       "vars": {
         // The cron trigger below that runs the daily send-usage sweep (lib/usage).

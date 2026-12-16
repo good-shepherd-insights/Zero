@@ -2,7 +2,6 @@ import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router 
 import { getActiveConnection, getZeroDB } from '../../lib/server-utils';
 import { clearMailboxChatData } from '../../lib/chat-attachments';
 import { isConnectionActive } from '../../lib/connection-status';
-import { Ratelimit } from '@upstash/ratelimit';
 import { findMailProvider, setupRouters } from '../../lib/mail-providers';
 
 import { TRPCError } from '@trpc/server';
@@ -13,8 +12,8 @@ export const connectionsRouter = router({
   list: privateProcedure
     .use(
       createRateLimiterMiddleware({
-        limiter: Ratelimit.slidingWindow(120, '1m'),
-        generatePrefix: ({ sessionUser }) => `ratelimit:get-connections-${sessionUser?.id}`,
+        limit: { tokens: 120, window: '1m' },
+        name: 'get-connections',
       }),
     )
     .query(async ({ ctx }) => {

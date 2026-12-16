@@ -9,7 +9,6 @@ import { CredentialCipher } from '../../lib/crypto/credentials';
 import { IMAP_TOKEN_MARKER } from '../../lib/connection-status';
 import { discoverMailSettings } from '../../lib/imap/discovery';
 import { testImapSmtpSettings } from '../../lib/driver/imap';
-import { Ratelimit } from '@upstash/ratelimit';
 import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -84,8 +83,8 @@ const testOrThrow = async (input: z.infer<typeof settingsSchema>) => {
 
 const rateLimited = (name: string, limit: number) =>
   createRateLimiterMiddleware({
-    limiter: Ratelimit.slidingWindow(limit, '10m'),
-    generatePrefix: ({ sessionUser }) => `ratelimit:imap-${name}-${sessionUser?.id}`,
+    limit: { tokens: limit, window: '10m' },
+    name: `imap-${name}`,
   });
 
 export const imapConnectionsRouter = router({

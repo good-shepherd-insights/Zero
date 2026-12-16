@@ -2,6 +2,7 @@ import type { ThinkingMCP, WorkflowRunner, ZeroDB, ZeroMCP } from './main';
 import type { ProviderEnv } from './lib/mail-providers/types';
 import type { ZeroAgent, ZeroDriver } from './routes/agent';
 import type { GmailQuota } from './routes/gmail-quota';
+import type { RateLimiter } from './routes/rate-limiter';
 import { env as _env } from 'cloudflare:workers';
 import type { QueryableHandler } from 'dormroom';
 
@@ -17,6 +18,7 @@ export type ZeroEnv = ProviderEnv & {
   KEIKI_MODEL?: string;
   KEIKI_PHOTON_LINE?: string;
   GMAIL_QUOTA: DurableObjectNamespace<GmailQuota>;
+  RATE_LIMITER: DurableObjectNamespace<RateLimiter>;
   GMAIL_PROJECT_QUOTA_PER_MINUTE?: string;
   GMAIL_MAILBOX_QUOTA_PER_MINUTE?: string;
   /** Days of send counts kept (lib/usage); at least 31, default 62. */

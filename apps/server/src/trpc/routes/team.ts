@@ -22,7 +22,6 @@ import { findMailProvider } from '../../lib/mail-providers';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { localPartSchema } from '../../lib/schemas';
 import { and, eq, inArray, lt } from 'drizzle-orm';
-import { Ratelimit } from '@upstash/ratelimit';
 import { poolReport } from '../../lib/usage';
 import { APIError } from 'better-auth/api';
 import type { Auth } from '../../lib/auth';
@@ -52,8 +51,8 @@ const toTrpc =
   };
 
 const invitePageLimit = createRateLimiterMiddleware({
-  limiter: Ratelimit.slidingWindow(INVITE_PAGE_LIMIT, '1m'),
-  generatePrefix: () => 'ratelimit:team-invite-page',
+  limit: { tokens: INVITE_PAGE_LIMIT, window: '1m' },
+  name: 'team-invite-page',
 });
 
 /**

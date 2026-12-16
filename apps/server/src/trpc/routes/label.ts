@@ -1,14 +1,13 @@
 import { activeDriverProcedure, createRateLimiterMiddleware, router } from '../trpc';
 import { getZeroAgent } from '../../lib/server-utils';
-import { Ratelimit } from '@upstash/ratelimit';
 import { z } from 'zod';
 
 export const labelsRouter = router({
   list: activeDriverProcedure
     .use(
       createRateLimiterMiddleware({
-        generatePrefix: ({ sessionUser }) => `ratelimit:get-labels-${sessionUser?.id}`,
-        limiter: Ratelimit.slidingWindow(120, '1m'),
+        name: 'get-labels',
+        limit: { tokens: 120, window: '1m' },
       }),
     )
     .output(
@@ -34,8 +33,8 @@ export const labelsRouter = router({
   create: activeDriverProcedure
     .use(
       createRateLimiterMiddleware({
-        generatePrefix: ({ sessionUser }) => `ratelimit:labels-post-${sessionUser?.id}`,
-        limiter: Ratelimit.slidingWindow(60, '1m'),
+        name: 'labels-post',
+        limit: { tokens: 60, window: '1m' },
       }),
     )
     .input(
@@ -64,8 +63,8 @@ export const labelsRouter = router({
   update: activeDriverProcedure
     .use(
       createRateLimiterMiddleware({
-        generatePrefix: ({ sessionUser }) => `ratelimit:labels-patch-${sessionUser?.id}`,
-        limiter: Ratelimit.slidingWindow(60, '1m'),
+        name: 'labels-patch',
+        limit: { tokens: 60, window: '1m' },
       }),
     )
     .input(
@@ -90,8 +89,8 @@ export const labelsRouter = router({
   delete: activeDriverProcedure
     .use(
       createRateLimiterMiddleware({
-        generatePrefix: ({ sessionUser }) => `ratelimit:labels-delete-${sessionUser?.id}`,
-        limiter: Ratelimit.slidingWindow(60, '1m'),
+        name: 'labels-delete',
+        limit: { tokens: 60, window: '1m' },
       }),
     )
     .input(z.object({ id: z.string() }))
