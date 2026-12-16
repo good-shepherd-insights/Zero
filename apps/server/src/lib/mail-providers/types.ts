@@ -33,6 +33,11 @@ export interface ProviderCapabilities {
    * for the member's own logins, whose tokens or password must never pass to someone else.
    */
   heldByBusiness: boolean;
+  /**
+   * Sending is managed with the mailbox: a usage card in the sidebar, sends left in the composer
+   * and a Settings › Sending page for its plan.
+   */
+  sendingSettings: boolean;
 }
 
 /** What a mailbox's Durable Object gives a provider when it opens the mailbox. */

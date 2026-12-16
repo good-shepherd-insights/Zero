@@ -13,6 +13,7 @@ export const microsoft = {
     labels: { noun: 'folders', create: false, open: 'route' },
     reconnect: 'oauth',
     heldByBusiness: false,
+    sendingSettings: false,
   },
   open: async (conn) => new OutlookMailManager({ auth: tokenAuth(conn) }),
   oauthDriver: (auth) => new OutlookMailManager({ auth }),

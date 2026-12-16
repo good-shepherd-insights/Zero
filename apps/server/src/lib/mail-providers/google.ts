@@ -13,6 +13,7 @@ export const google = {
     labels: { noun: 'labels', create: true, open: 'filter' },
     reconnect: 'oauth',
     heldByBusiness: false,
+    sendingSettings: false,
   },
   open: async (conn) => new GoogleMailManager({ auth: tokenAuth(conn) }),
   oauthDriver: (auth) => new GoogleMailManager({ auth }),

@@ -13,12 +13,20 @@ import { logError } from '../log-error';
 
 export type SendLimits = { daily: number; monthly: number };
 
-/** A plan: recipients per UTC day and calendar month, and mailboxes it may hold per provider. */
 /** A plan's mailbox allowance for one provider: a count, or no limit. */
 export const UNLIMITED = 'unlimited' as const;
 export type Allowance = number | typeof UNLIMITED;
 
-export type Plan = SendLimits & { mailboxes: Record<MailProviderId, Allowance> };
+/**
+ * A plan: what it is called and costs a month, recipients per UTC day and calendar month,
+ * attachment pages each mailbox may turn into text a month, and mailboxes it may hold per provider.
+ */
+export type Plan = SendLimits & {
+  name: string;
+  price: { amount: number; currency: string };
+  attachmentPages: number;
+  mailboxes: Record<MailProviderId, Allowance>;
+};
 
 /** A count the operator configures, e.g. `AIINBX_OUTREACH_MAILBOXES`; unset or invalid is 0. */
 const configuredCount = (value: string | undefined) => {
@@ -29,8 +37,11 @@ const configuredCount = (value: string | undefined) => {
 /** Each plan's limits; the only source of mailbox allowances. */
 export const SEND_PLANS = {
   free: {
+    name: 'Free',
+    price: { amount: 0, currency: 'USD' },
     daily: 10,
     monthly: 100,
+    attachmentPages: 0,
     mailboxes: {
       google: UNLIMITED,
       microsoft: UNLIMITED,
@@ -40,12 +51,15 @@ export const SEND_PLANS = {
     },
   },
   /**
-   * Cold email: $5 for 1,000 a month, no separate daily cap.
+   * Cold email: $5 a month for 1,000 a month, at most 100 a day.
    * shortcut: mail received should count against the 1,000 too; only sends count so far.
    */
   outreach: {
-    daily: 1000,
+    name: 'Outreach',
+    price: { amount: 5, currency: 'USD' },
+    daily: 100,
     monthly: 1000,
+    attachmentPages: 10,
     get mailboxes() {
       return {
         google: UNLIMITED,
@@ -59,6 +73,7 @@ export const SEND_PLANS = {
 } satisfies Record<string, Plan>;
 
 export interface SendUsage {
+  plan: Pick<Plan, 'name' | 'price'>;
   sentToday: number;
   dailyLimit: number;
   sentThisMonth: number;
@@ -196,7 +211,7 @@ export const postgresSendPool = (
     onChange,
     guard,
   }: {
-    plan?: (pool: PoolId) => SendLimits;
+    plan?: (pool: PoolId) => Plan;
     onChange?: (pool: PoolId) => void;
     guard?: (tx: Pick<DB, 'select'>) => Promise<void>;
   } = {},
@@ -264,6 +279,7 @@ export const postgresSendPool = (
         const sent = await used(db, pool, today());
         const limits = plan(pool);
         return {
+          plan: { name: limits.name, price: limits.price },
           sentToday: sent.today,
           dailyLimit: limits.daily,
           sentThisMonth: sent.month,
