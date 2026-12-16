@@ -12,6 +12,8 @@ import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../../db/schema';
 import type { DB } from '../../db';
 
+vi.mock('../../env', () => ({ env: {} }));
+
 let pg: PGlite;
 let db: DB;
 
