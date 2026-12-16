@@ -7,6 +7,7 @@ import {
   assertMailboxAllowance,
   MailboxLimitError,
   poolMailboxes,
+  poolReport,
   postgresSendPool,
   SEND_PLANS,
   UNLIMITED,
@@ -27,6 +28,7 @@ describe('postgresSendPool', () => {
     await pg.exec(`CREATE TABLE mail0_organization (id text PRIMARY KEY, name text NOT NULL, slug text NOT NULL, logo text, metadata text, created_at timestamp NOT NULL DEFAULT now());
       CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
       CREATE TABLE mail0_send_usage (pool_id text NOT NULL, day text NOT NULL, sent integer NOT NULL, PRIMARY KEY (pool_id, day));
+      CREATE TABLE mail0_send_usage_sender (pool_id text NOT NULL, day text NOT NULL, mailbox_id text NOT NULL, count integer NOT NULL, PRIMARY KEY (pool_id, day, mailbox_id));
       INSERT INTO mail0_organization (id, name, slug) VALUES ('biz', 'acme.test', 'acme.test');
       INSERT INTO mail0_organization_domain VALUES ('acme.test', 'biz', 'cloudflare'), ('acme-two.test', 'biz', 'cloudflare');
       CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL);
@@ -85,6 +87,7 @@ describe('postgresSendPool', () => {
     const pg = new PGlite();
     await pg.exec(`CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
       CREATE TABLE mail0_send_usage (pool_id text NOT NULL, day text NOT NULL, sent integer NOT NULL, PRIMARY KEY (pool_id, day));
+      CREATE TABLE mail0_send_usage_sender (pool_id text NOT NULL, day text NOT NULL, mailbox_id text NOT NULL, count integer NOT NULL, PRIMARY KEY (pool_id, day, mailbox_id));
       CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
       INSERT INTO mail0_organization_domain VALUES ('acme.test', 'biz', 'cloudflare');
       INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'owner');`);
@@ -100,6 +103,63 @@ describe('postgresSendPool', () => {
     expect(heard).toEqual(['mailbox:x', 'business:biz']);
     expect(await ann.usage()).toMatchObject({ sentToday: 1 });
     expect(await stranger.usage()).toMatchObject({ sentToday: 3 });
+    await pg.close();
+  });
+
+  it('attributes each count and refund to the mailbox that sent, in the same transaction', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
+    const pg = new PGlite();
+    await pg.exec(`CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+      CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+      CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, name text);
+      CREATE TABLE mail0_send_usage (pool_id text NOT NULL, day text NOT NULL, sent integer NOT NULL, PRIMARY KEY (pool_id, day));
+      CREATE TABLE mail0_send_usage_sender (pool_id text NOT NULL, day text NOT NULL, mailbox_id text NOT NULL, count integer NOT NULL, PRIMARY KEY (pool_id, day, mailbox_id));
+      INSERT INTO mail0_organization_domain VALUES ('acme.test', 'biz', 'cloudflare');
+      INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'owner'), ('2', 'biz', 'bo', 'member');
+      INSERT INTO mail0_connection VALUES ('a', 'ann', 'ann@acme.test', 'Ann'), ('b', 'bo', 'bo@acme.test', 'Bo');
+      INSERT INTO mail0_send_usage VALUES ('business:biz', '2026-11-30', 7), ('business:biz', '2026-12-01', 1);
+      INSERT INTO mail0_send_usage_sender VALUES ('business:biz', '2026-11-30', 'a', 7), ('business:biz', '2026-12-01', 'gone', 1);`);
+    const db = drizzle(pg, { schema }) as unknown as DB;
+    const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
+    const plan = () => ({ ...SEND_PLANS.free, daily: 5, monthly: 20 });
+    const ann = postgresSendPool(withDb, { id: 'a', email: 'ann@acme.test', userId: 'ann' }, { plan });
+    const bo = postgresSendPool(withDb, { id: 'b', email: 'bo@acme.test', userId: 'bo' }, { plan });
+    const senders = async () =>
+      (await pg.query('SELECT day, mailbox_id, count FROM mail0_send_usage_sender ORDER BY day, mailbox_id')).rows;
+
+    expect(await ann.reserve(2, new Date())).toBeNull();
+    expect(await bo.reserve(1, new Date())).toBeNull();
+    expect(await ann.reserve(1, new Date())).toBeNull();
+    // Refused by the pool's limit: counted nowhere, for no one.
+    expect(await bo.reserve(2, new Date())).toBe('day');
+    // A refund comes off the sender who reserved it.
+    await bo.release(1, new Date());
+    // Last month's rows went with the first count of this month.
+    expect(await senders()).toEqual([
+      { day: '2026-12-01', mailbox_id: 'gone', count: 1 },
+      { day: '2026-12-15', mailbox_id: 'a', count: 3 },
+      { day: '2026-12-15', mailbox_id: 'b', count: 0 },
+    ]);
+    // Limits still read only the pool total.
+    expect(await bo.usage()).toMatchObject({ sentToday: 3, sentThisMonth: 4 });
+
+    const report = await poolReport(db, 'business:biz', plan);
+    expect(report).toEqual({
+      day: '2026-12-15',
+      plan: { label: 'Free', daily: 5, monthly: 20 },
+      days: [
+        { day: '2026-12-01', sent: 1 },
+        { day: '2026-12-15', sent: 3 },
+      ],
+      senders: [
+        { mailboxId: 'a', email: 'ann@acme.test', name: 'Ann', userId: 'ann', today: 3, month: 3 },
+        { mailboxId: 'gone', email: null, name: null, userId: null, today: 0, month: 1 },
+        { mailboxId: 'b', email: 'bo@acme.test', name: 'Bo', userId: 'bo', today: 0, month: 0 },
+      ],
+    });
+    // Another pool's report sees none of it.
+    expect(await poolReport(db, 'business:other', plan)).toMatchObject({ days: [], senders: [] });
     await pg.close();
   });
 });

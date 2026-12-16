@@ -22,6 +22,7 @@ import { connection, handover, invitation, member, organization, user } from '..
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { reactivateMailbox } from '../../lib/cloudflare-mail/mailboxes';
 import { tellPool } from '../../lib/mail-providers/cloudflare';
+import { poolReport } from '../../lib/usage';
 import { findMailProvider } from '../../lib/mail-providers';
 import { localPartSchema } from '../../lib/schemas';
 import { and, eq, inArray, lt } from 'drizzle-orm';
@@ -399,6 +400,27 @@ export const teamRouter = router({
         .cancelInvitation({ headers: ctx.c.req.raw.headers, body: { invitationId: input.id } })
         .catch(toTrpc(ctx.c.var.auth));
     }),
+
+  /** The business's sending this month, by day and by mailbox. Owners and admins only. */
+  usage: privateProcedure
+    .input(z.object({ organizationId: z.string() }))
+    .query(({ ctx, input }) =>
+      withDb(async (db) => {
+        const business = await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
+        const [domains, report] = await Promise.all([
+          businessDomains(db, business.id),
+          poolReport(db, `business:${business.id}`),
+        ]);
+        return {
+          ...report,
+          domains,
+          senders: report.senders.map(({ userId, ...sender }) => ({
+            ...sender,
+            mine: userId === ctx.sessionUser.id,
+          })),
+        };
+      }),
+    ),
 
   /** What the invite page shows. The id is the secret the invite email carries. */
   invitation: publicProcedure

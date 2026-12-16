@@ -388,6 +388,21 @@ export const sendUsage = createTable(
   (t) => [primaryKey({ columns: [t.poolId, t.day] })],
 );
 
+/**
+ * send_usage split by the mailbox (connection id) that sent, for the admin breakdown; never read
+ * for limits. No foreign key: a mailbox's sends still count once it is gone.
+ */
+export const sendUsageSender = createTable(
+  'send_usage_sender',
+  {
+    poolId: text('pool_id').notNull(),
+    day: text('day').notNull(),
+    mailboxId: text('mailbox_id').notNull(),
+    count: integer('count').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.poolId, t.day, t.mailboxId] })],
+);
+
 export const summary = createTable(
   'summary',
   {
