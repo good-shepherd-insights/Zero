@@ -16,7 +16,7 @@ import { openMailbox } from '../cloudflare-mail/open-mailbox';
 import { tokenAuth, type MailProvider } from './types';
 import { getZeroAgent, getZeroSocketAgent, withDb } from '../server-utils';
 import { OutgoingMessageType } from '../../routes/agent/types';
-import { poolMailboxes, postgresSendPool, type PoolId } from '../usage';
+import { poolMailboxes, postgresSendPool, type PoolId, type PoolMailbox } from '../usage';
 import { env } from '../../env';
 import { logError } from '../log-error';
 
@@ -41,7 +41,7 @@ export const tellPool = (pool: PoolId) =>
     )
     .catch((error) => logError('usage notice', error, undefined, { level: 'warn' }));
 
-export const hostedMailboxHooks = (conn: { id: string; email: string }): HostedMailboxHooks => ({
+export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
   readStatus: () => withDb((db) => mailboxStatus(db, conn.id)),
   sendPool: postgresSendPool(withDb, conn, {
     onChange: tellPool,

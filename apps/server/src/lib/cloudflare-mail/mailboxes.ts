@@ -3,6 +3,7 @@ import { CLOUDFLARE_TOKEN_MARKER } from '../connection-status';
 import { cloudflareMailbox, connection } from '../../db/schema';
 import type { CloudflareMailboxSettings, HostedMailboxHooks } from '../driver/cloudflare';
 import { and, eq, gte, inArray, sql, type SQL } from 'drizzle-orm';
+import { assertMailboxAllowance } from '../usage';
 import type { DB } from '../../db';
 
 /** Delivery problems (bounces, complaints, suppressions) before sending is suspended. */
@@ -44,6 +45,7 @@ export const createCloudflareMailbox = async (
       where: and(eq(connection.userId, input.userId), eq(connection.email, address)),
     });
     if (clash) throw new MailboxTakenError('This address is already connected to your account');
+    await assertMailboxAllowance(tx, { userId: input.userId, email: address, providerId });
     const id = crypto.randomUUID();
     await tx.insert(connection).values({
       id,
@@ -71,12 +73,21 @@ export const createCloudflareMailbox = async (
   });
 };
 
-/** Hosted mailboxes among `addresses` (lowercase), for delivery that skips the network. */
-export const findMailboxesByAddress = (db: DB, addresses: string[]) =>
-  db.query.cloudflareMailbox.findMany({
-    where: inArray(cloudflareMailbox.address, addresses),
-    columns: { address: true, connectionId: true },
-  });
+/**
+ * Hosted mailboxes among `addresses` (lowercase), for delivery that skips the network; only
+ * `providerId`'s when given (a provider filing its own inbound mail).
+ */
+export const findMailboxesByAddress = (db: DB, addresses: string[], providerId?: string) =>
+  db
+    .select({ address: cloudflareMailbox.address, connectionId: cloudflareMailbox.connectionId })
+    .from(cloudflareMailbox)
+    .innerJoin(connection, eq(connection.id, cloudflareMailbox.connectionId))
+    .where(
+      and(
+        inArray(cloudflareMailbox.address, addresses),
+        providerId === undefined ? undefined : eq(connection.providerId, providerId),
+      ),
+    );
 
 export const findMailboxByAddress = (db: DB, address: string) =>
   db.query.cloudflareMailbox.findFirst({

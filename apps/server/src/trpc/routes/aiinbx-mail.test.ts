@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const createCloudflareMailbox = vi.fn(async () => ({ id: 'conn-1' }));
 const updateUser = vi.fn();
 const retryMailboxSync = vi.fn();
+const memberBusiness = vi.fn(async (_db: unknown, _mailbox: unknown) => [{ id: 'biz' }]);
 
 vi.mock('../../env', () => ({ env: { AIINBX_MAIL_DOMAINS: 'Cold.test, other.test' } }));
 vi.mock('../../lib/services', () => ({ redis: () => ({}) }));
@@ -12,6 +13,9 @@ vi.mock('../../lib/server-utils', () => ({
   getZeroAgent: async () => ({ retryMailboxSync }),
   withDb: (run: (db: unknown) => unknown) => run('db'),
 }));
+vi.mock('../../lib/teams', () => ({
+  memberBusiness: (db: unknown, mailbox: unknown) => memberBusiness(db, mailbox),
+}));
 vi.mock('../../lib/cloudflare-mail/mailboxes', async (actual) => ({
   ...(await actual<typeof import('../../lib/cloudflare-mail/mailboxes')>()),
   createCloudflareMailbox: (...args: unknown[]) => createCloudflareMailbox(...(args as [])),
@@ -19,6 +23,7 @@ vi.mock('../../lib/cloudflare-mail/mailboxes', async (actual) => ({
 
 const { aiInbxMailRouter } = await import('./aiinbx-mail');
 const { MailboxTakenError } = await import('../../lib/cloudflare-mail/mailboxes');
+const { MailboxLimitError } = await import('../../lib/usage');
 const caller = aiInbxMailRouter.createCaller({ sessionUser: { id: 'user-1' } } as never);
 
 describe('connections.aiinbx.createMailbox', () => {
@@ -34,6 +39,7 @@ describe('connections.aiinbx.createMailbox', () => {
       name: 'Sales',
       providerId: 'aiinbx',
     });
+    expect(memberBusiness).toHaveBeenCalledWith('db', { userId: 'user-1', email: 'sales@cold.test' });
     expect(updateUser).toHaveBeenCalledWith({ defaultConnectionId: 'conn-1' });
     expect(retryMailboxSync).toHaveBeenCalled();
   });
@@ -43,6 +49,21 @@ describe('connections.aiinbx.createMailbox', () => {
       caller.createMailbox({ localPart: 'sales', domain: 'dev-mail.example.com' }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(createCloudflareMailbox).not.toHaveBeenCalled();
+  });
+
+  it("refuses a user who is not a member of the domain's business", async () => {
+    memberBusiness.mockResolvedValueOnce([]);
+    await expect(caller.createMailbox({ localPart: 'sales', domain: 'cold.test' })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(createCloudflareMailbox).not.toHaveBeenCalled();
+  });
+
+  it("refuses an address past the plan's AI Inbx mailbox allowance", async () => {
+    createCloudflareMailbox.mockRejectedValueOnce(new MailboxLimitError());
+    await expect(caller.createMailbox({ localPart: 'sales', domain: 'cold.test' })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
   });
 
   it('reports a taken address as a conflict', async () => {

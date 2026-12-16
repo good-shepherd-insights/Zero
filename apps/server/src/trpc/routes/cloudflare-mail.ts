@@ -9,6 +9,7 @@ import { authProviders, isProviderEnabled } from '../../lib/auth-providers';
 import { privateProcedure, router } from '../trpc';
 import { TRPCError } from '@trpc/server';
 import { withDb } from '../../lib/server-utils';
+import { MailboxLimitError } from '../../lib/usage';
 import { env } from '../../env';
 import { localPartSchema } from '../../lib/schemas';
 import { z } from 'zod';
@@ -102,6 +103,8 @@ export const cloudflareMailRouter = router({
       } catch (error) {
         if (error instanceof MailboxTakenError)
           throw new TRPCError({ code: 'CONFLICT', message: error.message });
+        if (error instanceof MailboxLimitError)
+          throw new TRPCError({ code: 'FORBIDDEN', message: error.message });
         throw error;
       }
     }),

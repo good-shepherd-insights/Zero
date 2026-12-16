@@ -158,6 +158,7 @@ export const imapOAuthApi = new Hono<HonoContext>()
           capabilities: test.imap.capabilities ?? [],
         },
       });
+      if ('refused' in result) return c.redirect(appRedirect({ imapError: 'mailbox_limit' }));
       const userRow = await db.findUser();
       if (!userRow?.defaultConnectionId) await db.updateUser({ defaultConnectionId: result.id });
       try {
