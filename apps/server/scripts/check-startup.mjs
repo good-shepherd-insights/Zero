@@ -32,8 +32,8 @@ export const bannedIn = (sources, names) =>
 if (process.argv[1] === import.meta.filename) {
   // Printed every run so a loosened guard shows in the logs. STARTUP_ENV differs per deploy script by design.
   console.log(`startup guard: env ${wranglerEnv}, budget ${budgetMs} ms, runs ${runs}, banned ${banned.join(', ') || 'none'}`);
-  for (const key of ['STARTUP_BUDGET_MS', 'STARTUP_RUNS', 'STARTUP_BANNED'])
-    if (config[key] !== DEFAULTS[key]) console.warn(`warning: ${key}=${config[key]} overrides the default ${DEFAULTS[key]}`);
+  for (const key of Object.keys(DEFAULTS))
+    if (key !== 'STARTUP_ENV' && config[key] !== DEFAULTS[key]) console.warn(`warning: ${key}=${config[key]} overrides the default ${DEFAULTS[key]}`);
   const dir = mkdtempSync(join(tmpdir(), 'startup-'));
   try {
     // The source map lists every bundled file; ask for it explicitly rather than rely on wrangler.jsonc.
