@@ -2,6 +2,7 @@ import { type inferRouterInputs, type inferRouterOutputs } from '@trpc/server';
 import { cookiePreferencesRouter } from './routes/cookies';
 import { connectionsRouter } from './routes/connections';
 import { categoriesRouter } from './routes/categories';
+import { mailTypesRouter } from './routes/mail-types';
 import { templatesRouter } from './routes/templates';
 import { shortcutRouter } from './routes/shortcut';
 import { settingsRouter } from './routes/settings';
@@ -29,6 +30,7 @@ export const appRouter = router({
   drafts: draftsRouter,
   labels: labelsRouter,
   mail: mailRouter,
+  mailTypes: mailTypesRouter,
   notes: notesRouter,
   sending: sendingRouter,
   shortcut: shortcutRouter,

@@ -6,13 +6,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../ui/dialog';
+import { CloudflareMailboxForm } from './cloudflare-mailbox-form';
 import { IMAP_PRESETS, type ImapPreset } from './imap-presets';
-import { useTRPC } from '@/providers/query-provider';
 import { Building2, Mail, Plus, UserPlus } from 'lucide-react';
+import { MailTypeStep } from '../mail-type/mail-type-step';
+import { useTRPC } from '@/providers/query-provider';
 import { useQuery } from '@tanstack/react-query';
 import { useBilling } from '@/hooks/use-billing';
 import { emailProviders } from '@/lib/constants';
-import { CloudflareMailboxForm } from './cloudflare-mailbox-form';
 import { ImapConnectionForm } from './imap-form';
 import { authClient } from '@/lib/auth-client';
 import { useLocation } from 'react-router';
@@ -34,7 +35,7 @@ export const AddConnectionDialog = ({
   className?: string;
   onOpenChange?: (open: boolean) => void;
   /** Opens straight into this step, e.g. right after sign-up. */
-  initialMode?: 'cloudflare';
+  initialMode?: 'mail-type' | 'cloudflare';
 }) => {
   const { connections, attach } = useBilling();
 
@@ -53,7 +54,9 @@ export const AddConnectionDialog = ({
     mailboxOptions?.oauthProviders.includes(provider.providerId),
   );
   const [open, setOpen] = useState(!!initialMode);
-  const [mode, setMode] = useState<'providers' | 'imap' | 'cloudflare'>(initialMode ?? 'providers');
+  const [mode, setMode] = useState<'providers' | 'imap' | 'cloudflare' | 'mail-type'>(
+    initialMode ?? 'providers',
+  );
   const [preset, setPreset] = useState<ImapPreset | undefined>();
   const presetIcons: Record<string, typeof ICloud> = { icloud: ICloud };
   const openImap = (selected?: ImapPreset) => {
@@ -99,23 +102,29 @@ export const AddConnectionDialog = ({
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent showOverlay={true}>
+      <DialogContent showOverlay={true} className={cn(mode === 'mail-type' && 'max-w-[720px]')}>
         <DialogHeader>
           <DialogTitle>
-            {mode === 'cloudflare'
-              ? 'Create your email address'
-              : mode === 'imap'
-                ? preset
-                  ? m['pages.settings.connections.imap.connectProvider']({ provider: preset.name })
-                  : m['pages.settings.connections.imap.title']()
-                : m['pages.settings.connections.connectEmail']()}
+            {mode === 'mail-type'
+              ? 'What kind of email will you send?'
+              : mode === 'cloudflare'
+                ? 'Create your email address'
+                : mode === 'imap'
+                  ? preset
+                    ? m['pages.settings.connections.imap.connectProvider']({
+                        provider: preset.name,
+                      })
+                    : m['pages.settings.connections.imap.title']()
+                  : m['pages.settings.connections.connectEmail']()}
           </DialogTitle>
           <DialogDescription>
-            {mode === 'cloudflare'
-              ? 'Pick the address people will send mail to.'
-              : mode === 'imap'
-                ? m['pages.settings.connections.imap.description']()
-                : m['pages.settings.connections.connectEmailDescription']()}
+            {mode === 'mail-type'
+              ? 'Pick one or both. Each runs on its own system, so marketing can never hurt the mail your customers rely on.'
+              : mode === 'cloudflare'
+                ? 'Pick the address people will send mail to.'
+                : mode === 'imap'
+                  ? m['pages.settings.connections.imap.description']()
+                  : m['pages.settings.connections.connectEmailDescription']()}
           </DialogDescription>
         </DialogHeader>
         {!canCreateConnection && (
@@ -135,7 +144,10 @@ export const AddConnectionDialog = ({
             </Button>
           </div>
         )}
-        {mode === 'cloudflare' ? (
+        {mode === 'mail-type' ? (
+          // shortcut: outreach has no mailbox step to continue into yet; every pick goes on to the business mailbox.
+          <MailTypeStep onContinue={() => setMode('cloudflare')} />
+        ) : mode === 'cloudflare' ? (
           <CloudflareMailboxForm
             onBack={() => setMode('providers')}
             // The new mailbox is now the default; open its inbox with fresh state.

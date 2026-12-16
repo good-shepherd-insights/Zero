@@ -96,7 +96,7 @@ export default function ConnectionsPage() {
       description={m['pages.settings.connections.description']()}
       action={
         isPro ? (
-          <AddConnectionDialog initialMode={addParam === 'mailbox' ? 'cloudflare' : undefined}>
+          <AddConnectionDialog initialMode={addParam === 'mailbox' ? 'mail-type' : undefined}>
             {addEmailButton()}
           </AddConnectionDialog>
         ) : (
