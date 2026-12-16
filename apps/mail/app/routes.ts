@@ -55,6 +55,7 @@ export default [
         route('/security', '(routes)/settings/security/page.tsx'),
         route('/shortcuts', '(routes)/settings/shortcuts/page.tsx'),
         route('/team', '(routes)/settings/team/page.tsx'),
+        route('/usage', '(routes)/settings/usage/page.tsx'),
         route('/*', '(routes)/settings/[...settings]/page.tsx'),
       ]),
     ),

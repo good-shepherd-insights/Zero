@@ -7,6 +7,7 @@ import type { inferRouterOutputs } from '@trpc/server';
 import { useTRPC } from '@/providers/query-provider';
 import type { AppRouter } from '@zero/server/trpc';
 import { useQuery } from '@tanstack/react-query';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
 
@@ -84,7 +85,11 @@ export default function UsagePage() {
   const trpc = useTRPC();
   const { data: team } = useQuery(trpc.team.get.queryOptions());
   const isAdmin = team?.myRole === 'owner' || team?.myRole === 'admin';
-  const { data: report } = useQuery({
+  const {
+    data: report,
+    isError,
+    refetch,
+  } = useQuery({
     ...trpc.team.usage.queryOptions({ organizationId: team?.id ?? '' }),
     enabled: !!team && isAdmin,
   });
@@ -98,6 +103,20 @@ export default function UsagePage() {
           team
             ? 'Only owners and admins see the team’s sending. Your own limits are on Home.'
             : 'Usage is for businesses on your own domain. Your own limits are on Home.'
+        }
+      >
+        {null}
+      </SettingsCard>
+    );
+  if (isError)
+    return (
+      <SettingsCard
+        title="Usage"
+        description="Usage couldn’t load."
+        action={
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>
+            Try again
+          </Button>
         }
       >
         {null}

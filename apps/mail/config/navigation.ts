@@ -18,7 +18,7 @@ import {
   LockIcon,
   Clock,
 } from '@/components/icons/icons';
-import { MessageSquareIcon } from 'lucide-react';
+import { ChartColumn, MessageSquareIcon } from 'lucide-react';
 import { m } from '@/paraglide/messages';
 
 export interface NavItem {
@@ -173,6 +173,11 @@ export const navigationConfig: Record<string, NavConfig> = {
             title: 'Team',
             url: '/settings/team',
             icon: GroupPeople,
+          },
+          {
+            title: 'Usage',
+            url: '/settings/usage',
+            icon: ChartColumn,
           },
           {
             title: m['navigation.settings.privacy'](),
