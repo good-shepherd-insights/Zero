@@ -184,10 +184,9 @@ export const teamRouter = router({
         role: m.role,
         name: m.user.name,
         email: m.user.email,
-        you: m.userId === ctx.sessionUser.id,
       })),
       invites: pending.map((i) => ({ ...i, ...ours.find((o) => o.id === i.id) })),
-      // Removed members' mailboxes the caller holds; `released` once the address can be invited again.
+      // Removed members' mailboxes; `released` once their address can be invited again.
       handedOver:
         myRole === 'member'
           ? []
@@ -203,12 +202,7 @@ export const teamRouter = router({
                   })
                   .from(handover)
                   .innerJoin(connection, eq(connection.id, handover.connectionId))
-                  .where(
-                    and(
-                      eq(handover.organizationId, business.id),
-                      eq(connection.userId, ctx.sessionUser.id),
-                    ),
-                  )
+                  .where(eq(handover.organizationId, business.id))
               ).map(({ removedUserId, ...held }) => ({ ...held, released: !removedUserId })),
             ),
     };
