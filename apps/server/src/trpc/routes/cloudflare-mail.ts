@@ -2,16 +2,16 @@
  * Signup for mailboxes hosted on Cloudflare: domain setup (through the pluggable
  * DomainSetupProvider) and mailbox creation on a live domain.
  */
-import { domainSetup, normalizeDomain } from '../../lib/cloudflare-mail/domains';
-import { authProviders, isProviderEnabled } from '../../lib/auth-providers';
 import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
 import { openMailbox } from '../../lib/cloudflare-mail/open-mailbox';
-import { localPartSchema } from '../../lib/schemas';
-import { MailboxLimitError } from '../../lib/usage';
+import { domainSetup, normalizeDomain } from '../../lib/cloudflare-mail/domains';
+import { authProviders, isProviderEnabled } from '../../lib/auth-providers';
 import { privateProcedure, router } from '../trpc';
-import { withDb } from '../../lib/server-utils';
 import { TRPCError } from '@trpc/server';
+import { withDb } from '../../lib/server-utils';
+import { MailboxLimitError } from '../../lib/usage';
 import { env } from '../../env';
+import { localPartSchema } from '../../lib/schemas';
 import { z } from 'zod';
 
 const domainSchema = z
@@ -35,36 +35,29 @@ const visible = (
   };
 };
 
+const stringVars = () => Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string'));
+
 export const cloudflareMailRouter = router({
   /** What the add-mailbox screen can offer: shared domains and enabled OAuth mailboxes. */
-  options: privateProcedure.query(() => {
-    // The env's text settings: the shape the auth provider helpers read.
-    const stringVars = Object.fromEntries(
-      Object.entries(env).filter(
-        (entry): entry is [string, string] => typeof entry[1] === 'string',
-      ),
-    );
-    return {
-      sharedDomains: (env.CLOUDFLARE_MAIL_SHARED_DOMAINS ?? '')
-        .split(',')
-        .map(normalizeDomain)
-        .filter(Boolean),
-      hostedDomainSetup: !!(env.CONNECT_URL && env.CONNECT_API_KEY),
-      oauthProviders: authProviders(stringVars)
-        .filter((provider) => isProviderEnabled(provider, stringVars))
-        .map((provider) => provider.id),
-    };
-  }),
+  options: privateProcedure.query(() => ({
+    sharedDomains: (env.CLOUDFLARE_MAIL_SHARED_DOMAINS ?? '')
+      .split(',')
+      .map(normalizeDomain)
+      .filter(Boolean),
+    // The client checks hosted setup's frame against this; null when hosted setup is off.
+    domainSetupOrigin:
+      env.CONNECT_URL && env.CONNECT_API_KEY && URL.canParse(env.CONNECT_URL) ? new URL(env.CONNECT_URL).origin : null,
+    oauthProviders: authProviders(stringVars())
+      .filter((provider) => isProviderEnabled(provider, stringVars()))
+      .map((provider) => provider.id),
+  })),
 
   /** Opens hosted domain setup (when the provider has it); the customer names the domain there. */
   connectDomain: privateProcedure.mutation(({ ctx }) =>
     withDb(async (db) => {
       const setup = domainSetup(db, env);
       if (!setup.begin)
-        throw new TRPCError({
-          code: 'PRECONDITION_FAILED',
-          message: 'Domain setup is not available',
-        });
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Domain setup is not available' });
       const { id, email, name } = ctx.sessionUser;
       return setup.begin({ id, email, name });
     }),
@@ -103,10 +96,7 @@ export const cloudflareMailRouter = router({
         visible(await domainSetup(db, env).status(input.domain), userId),
       );
       if (status?.state !== 'live')
-        throw new TRPCError({
-          code: 'PRECONDITION_FAILED',
-          message: 'This domain is not set up yet',
-        });
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'This domain is not set up yet' });
       try {
         return await openMailbox(withDb, env, {
           userId,

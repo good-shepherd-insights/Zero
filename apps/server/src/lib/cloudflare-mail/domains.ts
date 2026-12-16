@@ -64,24 +64,21 @@ export const errorCodesOf = (body: unknown): number[] => {
 
 const codesText = (body: unknown) => errorCodesOf(body).join(', ') || 'none';
 
-const apiBody = z.object({ success: z.boolean(), result: z.unknown() });
+const apiBody = z.object({ success: z.literal(true), result: z.unknown() });
 
 /** One Cloudflare v4 API call; `result` is checked against `schema`. Errors carry codes only. */
-export const cloudflareApi = async <T>(
-  token: string,
-  path: string,
-  schema: z.ZodType<T>,
-  init?: RequestInit,
-): Promise<T> => {
+export const cloudflareApi = async <T>(token: string, path: string, schema: z.ZodType<T>, init?: RequestInit) => {
   const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    signal: init?.signal ?? AbortSignal.timeout(10_000),
   });
-  const raw: unknown = await response.json();
-  const body = apiBody.safeParse(raw);
-  if (!body.success || !body.data.success)
-    throw new Error(`Cloudflare API ${path} failed: codes ${codesText(raw)}`);
-  return schema.parse(body.data.result);
+  const body: unknown = await response.json().catch(() => null);
+  const ok = apiBody.safeParse(body);
+  if (!response.ok || !ok.success) throw new Error(`Cloudflare API ${path} failed: codes ${codesText(body)}`);
+  const result = schema.safeParse(ok.data.result);
+  if (!result.success) throw new Error(`Cloudflare API ${path}: unexpected result`);
+  return result.data;
 };
 
 /**
@@ -187,10 +184,8 @@ export class ConnectDomainSetup extends ManualDomainSetup {
   async begin(user: { id: string; email: string; name?: string }) {
     const response = await fetch(`${this.env.CONNECT_URL}/v1/sessions`, {
       method: 'POST',
-      headers: {
-        authorization: `Bearer ${this.env.CONNECT_API_KEY}`,
-        'content-type': 'application/json',
-      },
+      headers: { authorization: `Bearer ${this.env.CONNECT_API_KEY}`, 'content-type': 'application/json' },
+      signal: AbortSignal.timeout(10_000),
       // No domain: the customer starts on connect's first screen and types it there.
       body: JSON.stringify({
         // The webhook opens the mailbox before connect says done, so the inbox already has it.
@@ -204,16 +199,15 @@ export class ConnectDomainSetup extends ManualDomainSetup {
       const body: unknown = await response.json().catch(() => null);
       throw new Error(`connect: HTTP ${response.status}, codes ${codesText(body)}`);
     }
-    return { setupUrl: z.object({ url: z.string().url() }).parse(await response.json()).url };
+    const session = z.object({ url: z.string().url() }).safeParse(await response.json().catch(() => null));
+    if (!session.success) throw new Error('connect: unexpected session reply');
+    return { setupUrl: session.data.url };
   }
 }
 
 /** Picks the domain setup provider from config. New providers register here. */
 export const domainSetup = (db: DB, env: DomainSetupEnv): DomainSetupProvider => {
-  const shared = (env.CLOUDFLARE_MAIL_SHARED_DOMAINS ?? '')
-    .split(',')
-    .map(normalizeDomain)
-    .filter(Boolean);
+  const shared = (env.CLOUDFLARE_MAIL_SHARED_DOMAINS ?? '').split(',').map(normalizeDomain).filter(Boolean);
   return env.CONNECT_URL && env.CONNECT_API_KEY
     ? new ConnectDomainSetup(db, env, shared)
     : new ManualDomainSetup(db, env, shared);

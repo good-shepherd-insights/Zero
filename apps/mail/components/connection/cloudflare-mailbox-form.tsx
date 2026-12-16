@@ -32,7 +32,7 @@ export function CloudflareMailboxForm({
   const createMailbox = useMutation(trpc.connections.cloudflare.createMailbox.mutationOptions());
   const connectDomain = useMutation(trpc.connections.cloudflare.connectDomain.mutationOptions());
   const [setupUrl, setSetupUrl] = useState<string | null>(null);
-  const hosted = !!options?.hostedDomainSetup;
+  const hosted = !!options?.domainSetupOrigin;
   const noSharedDomains = !!options && options.sharedDomains.length === 0;
   const usingOwnDomain = !hosted && (ownDomain || noSharedDomains);
   const chosenDomain = usingOwnDomain ? domain : (options?.sharedDomains[0] ?? '');

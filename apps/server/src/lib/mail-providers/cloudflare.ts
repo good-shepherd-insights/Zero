@@ -59,7 +59,7 @@ export const cloudflare = {
       },
       consume: sendingEvents,
     },
-    webhook: (request, _env, ctx) =>
+    webhook: (request, ctx) =>
       connectWebhook(request, env, withDb, ctx.auth, (work) => ctx.waitUntil(work)),
   },
   setup: cloudflareMailRouter,
