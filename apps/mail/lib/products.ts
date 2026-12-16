@@ -23,3 +23,5 @@ export const products = [
     tile: '#FFFFFF',
   },
 ];
+
+export type Product = (typeof products)[number];

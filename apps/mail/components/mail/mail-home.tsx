@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UserSettings } from '@zero/server/schemas';
-import { productVendor, products } from '@/lib/products';
+import { productVendor, products, type Product } from '@/lib/products';
 import { isMac } from '@/lib/hotkeys/use-hotkey-utils';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
@@ -103,7 +103,7 @@ export function MailHome() {
             </div>
           </div>
 
-          {!hideProducts && <ProductStrip onHide={() => update({ hideProducts: true })} />}
+          {!hideProducts && <ProductStrip products={products} onHide={() => update({ hideProducts: true })} />}
         </>
       )}
     </div>
@@ -111,11 +111,13 @@ export function MailHome() {
 }
 
 /** Whether a row's content fits without overflowing. The width it needs is measured while
- * `fits` is true (everything shown), so callers can drop optional parts when it is false. */
-function useFits<T extends HTMLElement>() {
+ * `fits` is true (everything shown), so callers can drop optional parts when it is false;
+ * a new `content` shows everything again to re-measure. */
+function useFits<T extends HTMLElement>(content: unknown) {
   const ref = useRef<T>(null);
   const needed = useRef(0);
   const [fits, setFits] = useState(true);
+  useLayoutEffect(() => setFits(true), [content]);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -134,8 +136,8 @@ function useFits<T extends HTMLElement>() {
 /** The vendor's products along the foot of the reading pane. Pitches show only while the whole row
  * fits, whatever the products are; otherwise names only (pitches stay for screen readers).
  * The right padding keeps the Hide button clear of the fixed AI button in the corner. */
-function ProductStrip({ onHide }: { onHide: () => void }) {
-  const [rowRef, fits] = useFits<HTMLDivElement>();
+function ProductStrip({ products, onHide }: { products: Product[]; onHide: () => void }) {
+  const [rowRef, fits] = useFits<HTMLDivElement>(products);
   return (
     <div className="text-muted-foreground flex h-11 shrink-0 items-center gap-5 whitespace-nowrap border-t pl-4 pr-20 text-xs">
       <div ref={rowRef} className="flex min-w-0 flex-1 items-center gap-5 overflow-hidden">
