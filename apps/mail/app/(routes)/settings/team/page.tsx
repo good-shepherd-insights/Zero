@@ -184,7 +184,7 @@ export default function TeamPage() {
           <SettingsGroup>
             {team.invites.map((pending) => {
               const { sendTo } = pending;
-              const [localPart = '', domain] = pending.email.split('@');
+              const [localPart, domain] = pending.email.split('@');
               const expired = new Date(pending.expiresAt) < new Date();
               return (
                 <div key={pending.id} className={rowClass}>
