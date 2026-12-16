@@ -54,10 +54,9 @@ import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
 import { sanitizeContext, StandardizedError } from './errors';
 import type { MailCategory } from '../imap/categorize';
 import { emailAddresses } from '../imap/categorize';
-import { messageTags } from '../imap/message-tags';
+import { hasFlag, LOCAL_LABEL_TERMS, messageTags } from '../imap/message-tags';
 import { byLabels } from '../mail-search-overlay';
 import type { CreateDraftData } from '../schemas';
-import { LOCAL_LABEL_TERMS } from './imap';
 import type { SendPool } from '../usage';
 import { logError, scrub } from '../log-error';
 
@@ -159,8 +158,6 @@ const operatorOf = (term: string) => splitSearchTerm(term).field ?? 'text';
 
 const encoder = new TextEncoder();
 const crlf = (raw: string) => raw.replace(/\r?\n/g, '\r\n');
-const hasFlag = (flags: string[], flag: string) =>
-  flags.some((value) => value.toLowerCase() === flag.toLowerCase());
 
 /** The header block of a raw message (everything before the first blank line). */
 const headerBlock = (raw: Uint8Array) => {

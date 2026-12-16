@@ -52,7 +52,7 @@ import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types
 import { HEADER_FIELDS, ImapSyncEngine, defaultSyncOptions } from '../imap/sync';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
 import { type MailCategory } from '../imap/categorize';
-import { messageTags } from '../imap/message-tags';
+import { hasFlag, LOCAL_LABEL_TERMS, messageTags } from '../imap/message-tags';
 import { compileLocalLabelQuery } from '../mail-search-overlay';
 import { sanitizeContext, StandardizedError } from './errors';
 import { CredentialCipher } from '../crypto/credentials';
@@ -78,47 +78,12 @@ export const REAUTH_REQUIRED = 'invalid_grant';
 
 const IDLE_CLOSE_MS = 20_000;
 
-/** Query terms answered exactly from the local index (labels = folders + flags). */
-export const LOCAL_LABEL_TERMS = {
-  'is:unread': { label: 'UNREAD', present: true },
-  'is:read': { label: 'UNREAD', present: false },
-  'is:starred': { label: 'STARRED', present: true },
-  'is:unstarred': { label: 'STARRED', present: false },
-  'is:important': { label: 'IMPORTANT', present: true },
-  'is:sent': { label: 'SENT', present: true },
-  'in:sent': { label: 'SENT', present: true },
-  'is:draft': { label: 'DRAFT', present: true },
-  'in:draft': { label: 'DRAFT', present: true },
-  'in:drafts': { label: 'DRAFT', present: true },
-  'is:inbox': { label: 'INBOX', present: true },
-  'in:inbox': { label: 'INBOX', present: true },
-  'in:spam': { label: 'SPAM', present: true },
-  'is:spam': { label: 'SPAM', present: true },
-  'in:trash': { label: 'TRASH', present: true },
-  'in:bin': { label: 'TRASH', present: true },
-  'in:archive': { label: 'ARCHIVE', present: true },
-  // Inbox categories (see ../imap/categorize.ts).
-  'is:personal': { label: 'CATEGORY_PERSONAL', present: true },
-  'is:promotions': { label: 'CATEGORY_PROMOTIONS', present: true },
-  'is:updates': { label: 'CATEGORY_UPDATES', present: true },
-  'category:primary': { label: 'CATEGORY_PERSONAL', present: true },
-  'category:personal': { label: 'CATEGORY_PERSONAL', present: true },
-  'category:promotions': { label: 'CATEGORY_PROMOTIONS', present: true },
-  'category:updates': { label: 'CATEGORY_UPDATES', present: true },
-  'category:social': { label: 'CATEGORY_SOCIAL', present: true },
-  'category:forums': { label: 'CATEGORY_FORUMS', present: true },
-  // Self-addressed mail is deduplicated into INBOX, so `is:sent to:me` adds nothing.
-  'to:me': false,
-} as const;
 const MAX_CACHED_MESSAGE_BYTES = 25 * 1024 * 1024;
 
 const encoder = new TextEncoder();
 
 /** RFC 5322 requires CRLF; mimetext emits bare LF, which strict IMAP servers reject on APPEND. */
 const toCrlf = (raw: string) => encoder.encode(raw.replace(/\r?\n/g, '\r\n'));
-
-const hasFlag = (flags: string[], flag: string) =>
-  flags.some((value) => value.toLowerCase() === flag.toLowerCase());
 
 const defaultDeps = async (): Promise<ImapDriverDeps> => {
   const [{ env }, { cloudflareSocketFactory }] = await Promise.all([
