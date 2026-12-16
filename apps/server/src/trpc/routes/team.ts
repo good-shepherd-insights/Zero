@@ -114,6 +114,12 @@ const findAdminBusiness = async (db: DB, organizationId: string, userId: string)
   return { ...business, callerRole: me.role };
 };
 
+/** Making, changing or removing an admin is the owner's alone: admins manage members only. */
+const ownerOnly = (business: { callerRole: string }) => {
+  if (business.callerRole !== 'owner')
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the owner can change an admin' });
+};
+
 /** How long Better Auth's verification links work when not configured (its own default). */
 const VERIFY_LINK_DEFAULT_SECONDS = 3600;
 
@@ -319,8 +325,7 @@ export const teamRouter = router({
         findAdminBusiness(db, input.organizationId, ctx.sessionUser.id),
       );
       // Admins remove members; only the owner removes an admin and takes their mailboxes.
-      if (target.role !== 'member' && business.callerRole !== 'owner')
-        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the owner can remove an admin' });
+      if (target.role !== 'member') ownerOnly(business);
       const address = await withDb(
         async (db) => (await db.query.user.findFirst({ where: eq(user.id, target.userId) }))?.email,
       );
@@ -432,6 +437,10 @@ export const teamRouter = router({
     .mutation(async ({ ctx, input }) => {
       const target = await findMember(input.organizationId, input.memberId);
       if (target.role === 'owner') throw new TRPCError({ code: 'FORBIDDEN' });
+      if (target.role !== 'member' || input.role !== 'member')
+        ownerOnly(
+          await withDb((db) => findAdminBusiness(db, input.organizationId, ctx.sessionUser.id)),
+        );
       await ctx.c.var.auth.api
         .updateMemberRole({ headers: ctx.c.req.raw.headers, body: input })
         .catch(toTrpc(ctx.c.var.auth));
@@ -493,7 +502,8 @@ export const teamRouter = router({
       z.object({
         id: z.string().min(1).max(64),
         name: z.string().trim().min(1).max(200),
-        password: z.string().min(8).max(128),
+        // Left out when signed in as the address's own account.
+        password: z.string().min(8).max(128).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -518,10 +528,19 @@ export const teamRouter = router({
       const { stray } = row;
       if (stray && !(await withDb((db) => releaseStray(db, stray.id, linkSeconds))))
         throw registered;
+      // Signed in as the address's own account (e.g. Google only): that is the proof; no password.
+      const session = !!ctx.sessionUser && ctx.sessionUser.id === row.account?.id;
+      const password = () => {
+        if (!input.password)
+          throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sign in, or choose a password' });
+        return input.password;
+      };
       // An account that already exists only signs in below: a password is set only on the one
       // made here, since whoever holds the link may not own the address's account.
-      let userId = row.account?.id;
-      if (!userId) {
+      let userId: string;
+      if (row.account) userId = row.account.id;
+      else {
+        const chosen = password(); // before anything is made
         const made = await auth.internalAdapter
           .createUser({ email: invite.email, name: input.name, emailVerified: true })
           // Someone signed up with the address since it was checked: the email is unique.
@@ -537,7 +556,7 @@ export const teamRouter = router({
             userId,
             providerId: 'credential',
             accountId: userId,
-            password: await auth.password.hash(input.password),
+            password: await auth.password.hash(chosen),
           })
           // Without its password the account could never sign in: don't keep it.
           .catch(async (error: unknown) => {
@@ -545,23 +564,26 @@ export const teamRouter = router({
             throw error;
           });
       }
-      const signedIn = await ctx.c.var.auth.api.signInEmail({
-        body: { email: invite.email, password: input.password },
-        asResponse: true,
-      });
-      if (!signedIn.ok)
-        throw new TRPCError({
-          code: 'UNAUTHORIZED',
-          message: 'This address already has an account: use its password',
+      let headers = ctx.c.req.raw.headers;
+      let cookies: string[] = [];
+      if (!session) {
+        const signedIn = await ctx.c.var.auth.api.signInEmail({
+          body: { email: invite.email, password: password() },
+          asResponse: true,
         });
-      const cookies = signedIn.headers.getSetCookie();
+        if (!signedIn.ok)
+          throw new TRPCError({
+            code: 'UNAUTHORIZED',
+            message: 'This address already has an account: sign in to it, or use its password',
+          });
+        cookies = signedIn.headers.getSetCookie();
+        headers = new Headers({ cookie: cookies.map((c: string) => c.split(';')[0]).join('; ') });
+      }
 
       if (invite.status === 'pending')
         await ctx.c.var.auth.api
           .acceptInvitation({
-            headers: new Headers({
-              cookie: cookies.map((c: string) => c.split(';')[0]).join('; '),
-            }),
+            headers,
             body: { invitationId: invite.id },
           })
           .catch(toTrpc(ctx.c.var.auth));

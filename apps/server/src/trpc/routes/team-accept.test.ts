@@ -37,9 +37,12 @@ const auth = {
   $ERROR_CODES: {},
 };
 const { teamRouter } = await import('./team');
-const accept = () =>
+const acceptInvitation = vi.fn(async () => ({}));
+auth.api = { signInEmail, acceptInvitation } as never;
+const accept = (sessionUser?: { id: string }, password: string | null = 'a-password') =>
   teamRouter
     .createCaller({
+      sessionUser,
       c: {
         var: { auth },
         req: { raw: new Request('http://app.test'), header: () => '203.0.113.1' },
@@ -48,7 +51,7 @@ const accept = () =>
         header: vi.fn(),
       },
     } as never)
-    .accept({ id: 'inv', name: 'New', password: 'a-password' });
+    .accept({ id: 'inv', name: 'New', password: password ?? undefined });
 
 const migrations = join(__dirname, '../../db/migrations');
 beforeAll(async () => {
@@ -83,5 +86,20 @@ describe('team.accept', () => {
     expect(signInEmail).toHaveBeenCalledWith(
       expect.objectContaining({ body: { email: 'new@acme.test', password: 'a-password' } }),
     );
+  });
+
+  it("accepts without a password when signed in as the address's own account", async () => {
+    // Past the accept it opens the mailbox, which this test doesn't wire: the accept is what counts.
+    await accept({ id: 'old' }, null).catch(() => {});
+    expect(signInEmail).not.toHaveBeenCalled();
+    expect(acceptInvitation).toHaveBeenCalledWith(
+      expect.objectContaining({ body: { invitationId: 'inv' } }),
+    );
+  });
+
+  it('asks for a password before making anything, when not signed in', async () => {
+    await pg.exec("DELETE FROM mail0_user WHERE id = 'old'");
+    await expect(accept(undefined, null)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    expect(internalAdapter.createUser).not.toHaveBeenCalled();
   });
 });
