@@ -5,10 +5,12 @@ import { cloudflareMailbox, connection } from '../../db/schema';
 import { CLOUDFLARE_TOKEN_MARKER } from '../connection-status';
 import type { MailProviderId } from '../mail-providers/ids';
 import { assertMailboxAllowance } from '../usage';
+import { envInt } from '../env-values';
 import type { DB } from '../../db';
+import { env } from '../../env';
 
 /** Delivery problems (bounces, complaints, suppressions) before sending is suspended. */
-export const SUSPEND_AFTER_PROBLEMS = 5;
+export const suspendAfterProblems = () => envInt(env.HOSTED_SUSPEND_AFTER_PROBLEMS, 5);
 
 export type MailboxStatus = (typeof cloudflareMailbox.$inferSelect)['status'];
 
@@ -179,10 +181,11 @@ export const recordDeliveryProblem = async (db: DB, connectionId: string, code: 
     })
     .where(eq(cloudflareMailbox.connectionId, connectionId))
     .returning({ problems: cloudflareMailbox.deliveryProblems });
-  if (!row || row.problems < SUSPEND_AFTER_PROBLEMS) return false;
+  const limit = suspendAfterProblems();
+  if (!row || row.problems < limit) return false;
   // Re-checks the count: a reactivation since the increment reset it and must stand.
   const suspended = await transitionMailbox(db, connectionId, 'active', 'suspended', {
-    when: gte(cloudflareMailbox.deliveryProblems, SUSPEND_AFTER_PROBLEMS),
+    when: gte(cloudflareMailbox.deliveryProblems, limit),
   });
   if (suspended) console.warn('[cloudflare-mail] sending suspended', { connectionId, code });
   return suspended;

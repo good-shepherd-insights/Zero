@@ -5,11 +5,11 @@
 import { cloudflareSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/mailboxes';
 import { aiInbxEmailToRaw, AiInbxMailManager, fetchAiInbxEmail } from '../driver/aiinbx';
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted } from './hosted';
+import { RATE_LIMIT_SCOPES, tokenAuth, type MailProvider } from './types';
 import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
 import { verifyWebhookSignature } from '../webhook-signature';
 import { domainList } from '../cloudflare-mail/domains';
 import { getZeroAgent, withDb } from '../server-utils';
-import { tokenAuth, type MailProvider } from './types';
 import { parseJson } from '../parse-json';
 import { memberBusiness } from '../teams';
 import { envInt } from '../env-values';
@@ -98,7 +98,7 @@ export const aiinbx = {
       queue: true,
       schedule: { maxDays: 30 },
       sendingHours: true,
-      rateLimits: { scopes: ['rule', 'from_address', 'from_domain', 'to_address', 'to_domain'] },
+      rateLimits: { scopes: [...RATE_LIMIT_SCOPES] },
       attachmentText: true,
       suppressions: true,
       warmup: false,

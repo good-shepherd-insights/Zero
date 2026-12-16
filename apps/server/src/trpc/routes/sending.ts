@@ -3,7 +3,7 @@
  * text. Each procedure runs only when the mailbox's provider declares that capability
  * (`capabilities.sending`); the provider does the work (MailManager.sending).
  */
-import type { SendingCapabilities } from '../../lib/mail-providers/types';
+import { RATE_LIMIT_SCOPES, type SendingCapabilities } from '../../lib/mail-providers/types';
 import { getZeroAgent, withDb } from '../../lib/server-utils';
 import { findMailProvider } from '../../lib/mail-providers';
 import { activeDriverProcedure, router } from '../trpc';
@@ -11,7 +11,6 @@ import { memberBusiness } from '../../lib/teams';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
-const scopes = ['rule', 'from_address', 'from_domain', 'to_address', 'to_domain'] as const;
 const minute = z.number().int().min(0).max(1440);
 
 const ruleSchema = z.discriminatedUnion('kind', [
@@ -34,7 +33,7 @@ const ruleSchema = z.discriminatedUnion('kind', [
   z.object({
     id: z.string().optional(),
     kind: z.literal('limit'),
-    scope: z.enum(scopes),
+    scope: z.enum(RATE_LIMIT_SCOPES),
     amount: z.number().int().min(1).max(1_000_000),
     perSeconds: z.number().int().min(1).max(2_678_400),
   }),

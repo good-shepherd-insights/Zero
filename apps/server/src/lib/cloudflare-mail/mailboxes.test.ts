@@ -2,7 +2,7 @@ import {
   mailboxStatus,
   reactivateMailbox,
   recordDeliveryProblem,
-  SUSPEND_AFTER_PROBLEMS,
+  suspendAfterProblems,
   transitionMailbox,
   type MailboxStatus,
 } from './mailboxes';
@@ -44,7 +44,7 @@ afterAll(() => pg.close());
 
 describe('mailbox status', () => {
   it('suspends at the threshold, and reactivation clears the count so it is not re-suspended', async () => {
-    for (let i = 1; i < SUSPEND_AFTER_PROBLEMS; i++)
+    for (let i = 1; i < suspendAfterProblems(); i++)
       await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE');
     expect(await mailboxStatus(db, 'c1')).toBe('active');
     await recordDeliveryProblem(db, 'c1', 'E_COMPLAINT');

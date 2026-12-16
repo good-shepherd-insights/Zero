@@ -49,7 +49,14 @@ export interface ProviderCapabilities {
 }
 
 /** Where a pace limit counts sends: the whole rule, or per sender or recipient address or domain. */
-export type RateLimitScope = 'rule' | 'from_address' | 'from_domain' | 'to_address' | 'to_domain';
+export const RATE_LIMIT_SCOPES = [
+  'rule',
+  'from_address',
+  'from_domain',
+  'to_address',
+  'to_domain',
+] as const;
+export type RateLimitScope = (typeof RATE_LIMIT_SCOPES)[number];
 
 export interface SendingCapabilities {
   /** Mail held by sending hours or pace waits in a queue the member can see and send now. */

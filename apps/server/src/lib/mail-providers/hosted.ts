@@ -32,6 +32,8 @@ export const hostedCapabilities = {
 
 declare module './types' {
   interface ProviderEnv {
+    /** Delivery problems (bounces, complaints) before a hosted mailbox stops sending (default 5). */
+    HOSTED_SUSPEND_AFTER_PROBLEMS?: string;
     /** Hosted mailboxes' search-field backfill: messages read per pass (default 25). */
     HOSTED_SEARCH_BACKFILL_BATCH?: string;
     /** Least milliseconds between its passes (default 3000). */
