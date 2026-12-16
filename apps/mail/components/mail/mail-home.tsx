@@ -55,7 +55,7 @@ export function MailHome() {
         aria-label={quiet ? 'Show the summary' : 'Quiet this screen'}
         aria-pressed={quiet}
         title={quiet ? 'Show the summary' : 'Quiet this screen'}
-        className="text-muted-foreground hover:text-foreground absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-lg"
+        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2"
       >
         {quiet ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
       </button>
@@ -96,10 +96,10 @@ export function MailHome() {
                       aria-valuemin={0}
                       aria-valuemax={meter.limit}
                       aria-valuenow={meter.used}
-                      className="bg-muted mt-2 h-1 rounded-sm dark:bg-[#262626]"
+                      className="bg-muted mt-2 h-1 rounded-sm"
                     >
                       <div
-                        className="h-1 rounded-sm bg-[#006FFE]"
+                        className="bg-skyBlue h-1 rounded-sm"
                         style={{ width: `${Math.min(100, (meter.used / meter.limit) * 100)}%` }}
                       />
                     </div>
@@ -109,13 +109,11 @@ export function MailHome() {
             )}
             <div className="text-muted-foreground mt-7 flex gap-[18px]">
               <span className="flex items-center gap-2">
-                <kbd className="bg-muted rounded-md px-1.5 py-0.5 text-xs dark:bg-[#262626] dark:text-[#929292]">
-                  C
-                </kbd>
+                <kbd className="bg-muted rounded-md px-1.5 py-0.5 text-xs">C</kbd>
                 New email
               </span>
               <span className="flex items-center gap-2">
-                <kbd className="bg-muted rounded-md px-1.5 py-0.5 text-xs dark:bg-[#262626] dark:text-[#929292]">
+                <kbd className="bg-muted rounded-md px-1.5 py-0.5 text-xs">
                   {isMac ? '⌘K' : 'Ctrl K'}
                 </kbd>
                 Search
@@ -130,19 +128,20 @@ export function MailHome() {
   );
 }
 
-/** The vendor's products along the foot of the reading pane; pitches show once the pane is 784px wide. */
-export function ProductStrip({ onHide }: { onHide: () => void }) {
+/** The vendor's products along the foot of the reading pane; pitches show once the pane is 784px wide.
+ * The right padding keeps the Hide button clear of the fixed AI button in the corner. */
+function ProductStrip({ onHide }: { onHide: () => void }) {
   return (
-    <div className="text-muted-foreground flex h-11 shrink-0 items-center gap-5 whitespace-nowrap border-t pl-4 pr-3 text-xs">
+    <div className="text-muted-foreground flex h-11 shrink-0 items-center gap-5 whitespace-nowrap border-t pl-4 pr-20 text-xs">
       <div className="flex min-w-0 flex-1 items-center gap-5 overflow-hidden">
-        <span className="text-muted-foreground/80 min-w-0 truncate">{productVendor.name}</span>
+        <span className="min-w-0 shrink-[4] truncate">{productVendor.name}</span>
         {products.map((product) => (
           <a
             key={product.name}
             href={product.url}
             target="_blank"
             rel="noreferrer"
-            className="group flex min-w-0 items-center gap-2"
+            className="focus-visible:ring-ring group flex min-w-0 items-center gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset"
           >
             <span
               aria-hidden
@@ -155,6 +154,7 @@ export function ProductStrip({ onHide }: { onHide: () => void }) {
               {product.name}
             </span>
             <span className="@min-[784px]:inline hidden min-w-0 truncate">{product.pitch}</span>
+            <span className="sr-only"> (opens in new tab)</span>
           </a>
         ))}
       </div>
@@ -164,7 +164,7 @@ export function ProductStrip({ onHide }: { onHide: () => void }) {
         onClick={onHide}
         aria-label={`Hide ${productVendor.name} products`}
         title="Hide"
-        className="text-muted-foreground/80 size-7 shrink-0 rounded-md p-0 [&_svg]:size-3.5"
+        className="text-muted-foreground size-7 shrink-0 rounded-md p-0 [&_svg]:size-3.5"
       >
         <X />
       </Button>
