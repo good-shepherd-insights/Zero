@@ -165,7 +165,7 @@ export default function TeamPage() {
                       {pending.sendTo && (
                         <Button
                           variant="ghost"
-                          className={subtleButton}
+                          className={ghostButton}
                           onClick={() =>
                             send({
                               localPart: pending.email.split('@')[0]!,
@@ -181,7 +181,7 @@ export default function TeamPage() {
                       )}
                       <Button
                         variant="ghost"
-                        className={subtleButton}
+                        className={ghostButton}
                         onClick={() =>
                           run(cancelInvite({ id: pending.id }), 'Invite canceled')
                         }
