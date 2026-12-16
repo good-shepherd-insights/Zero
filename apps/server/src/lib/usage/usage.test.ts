@@ -3,7 +3,17 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../db/schema';
 import type { DB } from '../../db';
-import { poolMailboxes, postgresSendPool, type PoolId } from '.';
+import {
+  assertMailboxAllowance,
+  MailboxLimitError,
+  poolMailboxes,
+  postgresSendPool,
+  SEND_PLANS,
+  type PoolId,
+} from '.';
+import { sql } from 'drizzle-orm';
+
+vi.mock('../../env', () => ({ env: { AIINBX_OUTREACH_MAILBOXES: '3' } }));
 
 describe('postgresSendPool', () => {
   afterEach(() => vi.useRealTimers());
@@ -88,6 +98,54 @@ describe('postgresSendPool', () => {
     expect(heard).toEqual(['mailbox:x', 'business:biz']);
     expect(await ann.usage()).toMatchObject({ sentToday: 1 });
     expect(await stranger.usage()).toMatchObject({ sentToday: 3 });
+    await pg.close();
+  });
+});
+
+describe('assertMailboxAllowance', () => {
+  const setup = async () => {
+    const pg = new PGlite();
+    await pg.exec(`CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+      CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+      CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, provider_id text NOT NULL);
+      INSERT INTO mail0_organization_domain VALUES ('cold.test', 'biz', 'aiinbx');
+      INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'owner'), ('2', 'biz', 'bo', 'member');
+      INSERT INTO mail0_connection VALUES ('a1', 'ann', 'one@cold.test', 'aiinbx'), ('a2', 'ann', 'ann@cold.test', 'cloudflare'), ('x1', 'stranger', 'old@cold.test', 'aiinbx');`);
+    return { pg, db: drizzle(pg, { schema }) as unknown as DB };
+  };
+  const twoAiInbx = () => ({ ...SEND_PLANS.free, mailboxes: { ...SEND_PLANS.free.mailboxes, aiinbx: 2 } });
+  // What createCloudflareMailbox does: check, then insert, in one transaction.
+  const create = (db: DB, id: string, userId: string, email: string, plan = twoAiInbx) =>
+    db.transaction(async (tx) => {
+      await assertMailboxAllowance(tx, { userId, email, providerId: 'aiinbx' }, plan);
+      await tx.execute(sql`INSERT INTO mail0_connection VALUES (${id}, ${userId}, ${email}, 'aiinbx')`);
+    });
+
+  it('lets only one of two parallel creates take the business\'s last place', async () => {
+    const { pg, db } = await setup();
+    // The business holds one of two (ann's); the stranger's mailbox on its domain isn't its.
+    const results = await Promise.allSettled([
+      create(db, 'n1', 'ann', 'two@cold.test'),
+      create(db, 'n2', 'bo', 'bo@cold.test'),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const [refused] = results.filter((r) => r.status === 'rejected');
+    expect((refused as PromiseRejectedResult).reason).toBeInstanceOf(MailboxLimitError);
+    expect((await pg.query("SELECT id FROM mail0_connection WHERE id LIKE 'n%'")).rows).toHaveLength(1);
+    await pg.close();
+  });
+
+  it("counts a user's own mailboxes outside any business, and follows the plan", async () => {
+    const { pg, db } = await setup();
+    const oneAiInbx = () => ({ ...SEND_PLANS.free, mailboxes: { ...SEND_PLANS.free.mailboxes, aiinbx: 1 } });
+    await create(db, 's1', 'solo', 'me@solo.test', oneAiInbx);
+    await expect(create(db, 's2', 'solo', 'you@solo.test', oneAiInbx)).rejects.toBeInstanceOf(MailboxLimitError);
+    // The free plan holds no AI Inbx mailbox and any number of hosted ones; outreach as configured.
+    await expect(create(db, 'f1', 'free', 'me@free.test', () => SEND_PLANS.free)).rejects.toBeInstanceOf(MailboxLimitError);
+    await db.transaction((tx) =>
+      assertMailboxAllowance(tx, { userId: 'free', email: 'me@free.test', providerId: 'cloudflare' }),
+    );
+    expect(SEND_PLANS.outreach.mailboxes.aiinbx).toBe(3);
     await pg.close();
   });
 });

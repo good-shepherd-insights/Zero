@@ -6,6 +6,7 @@ import { openMailbox } from './open-mailbox';
 
 vi.mock('./open-mailbox', () => ({ openMailbox: vi.fn(async () => ({ id: 'c1', address: '' })) }));
 vi.mock('../teams', () => ({ attachDomain: vi.fn(async () => {}) }));
+vi.mock('../../env', () => ({ env: {} }));
 
 const secret = 'whsec_test';
 const auth = {} as never;

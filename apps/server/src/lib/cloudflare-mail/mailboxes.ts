@@ -3,6 +3,7 @@ import { CLOUDFLARE_TOKEN_MARKER } from '../connection-status';
 import { cloudflareMailbox, connection } from '../../db/schema';
 import type { CloudflareMailboxSettings } from '../driver/cloudflare';
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { assertMailboxAllowance } from '../usage';
 import type { DB } from '../../db';
 
 /** Delivery problems (bounces, complaints, suppressions) before sending is suspended. */
@@ -33,6 +34,7 @@ export const createCloudflareMailbox = async (
       where: and(eq(connection.userId, input.userId), eq(connection.email, address)),
     });
     if (clash) throw new MailboxTakenError('This address is already connected to your account');
+    await assertMailboxAllowance(tx, { userId: input.userId, email: address, providerId });
     const id = crypto.randomUUID();
     await tx.insert(connection).values({
       id,

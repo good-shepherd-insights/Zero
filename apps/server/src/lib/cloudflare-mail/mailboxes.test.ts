@@ -1,9 +1,11 @@
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as schema from '../../db/schema';
 import type { DB } from '../../db';
 import { findMailboxesByAddress } from './mailboxes';
+
+vi.mock('../../env', () => ({ env: {} }));
 
 describe('findMailboxesByAddress', () => {
   it("finds every hosted mailbox, or only one provider's", async () => {

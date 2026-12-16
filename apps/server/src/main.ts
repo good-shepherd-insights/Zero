@@ -30,6 +30,7 @@ import { authorizeAgentRequest } from './lib/agent-socket-auth';
 import { oAuthDiscoveryMetadata } from 'better-auth/plugins';
 import { IMAP_TOKEN_MARKER } from './lib/connection-status';
 import { eq, and, desc, asc, inArray } from 'drizzle-orm';
+import { assertMailboxAllowance, MailboxLimitError } from './lib/usage';
 import { ThinkingMCP } from './lib/sequential-thinking';
 import { handleAuthRequest } from './lib/auth-recovery';
 import { withServerTiming } from './lib/server-timing';
@@ -509,7 +510,11 @@ class ZeroDB extends DurableObject<ZeroEnv> {
    * Creates or updates an IMAP connection and its settings in one transaction. Reconnecting an
    * existing address (same user + email) replaces the settings and restores the tokens.
    */
-  async upsertImapConnection(userId: string, input: ImapConnectionInput) {
+  /** Refused (not thrown: a custom error doesn't survive RPC) past the plan's imap allowance. */
+  async upsertImapConnection(
+    userId: string,
+    input: ImapConnectionInput,
+  ): Promise<{ id: string; created: boolean } | { refused: string }> {
     const now = new Date();
     return await this.db.transaction(async (tx) => {
       const existing = await tx.query.connection.findFirst({
@@ -530,6 +535,12 @@ class ZeroDB extends DurableObject<ZeroEnv> {
           .set({ ...tokens, name: input.name, updatedAt: now })
           .where(eq(connection.id, id));
       } else {
+        try {
+          await assertMailboxAllowance(tx, { userId, email: input.email, providerId: 'imap' });
+        } catch (error) {
+          if (error instanceof MailboxLimitError) return { refused: error.message };
+          throw error;
+        }
         await tx.insert(connection).values({
           id,
           userId,

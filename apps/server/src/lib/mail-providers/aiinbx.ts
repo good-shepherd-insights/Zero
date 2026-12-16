@@ -23,6 +23,8 @@ declare module './types' {
     AIINBX_WEBHOOK_SECRET?: string;
     /** Comma-separated AI Inbx domains AI Inbx mailboxes can be created on. */
     AIINBX_MAIL_DOMAINS?: string;
+    /** AI Inbx mailboxes the outreach plan allows (lib/usage); unset or invalid: none. */
+    AIINBX_OUTREACH_MAILBOXES?: string;
   }
 }
 

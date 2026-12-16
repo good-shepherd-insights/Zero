@@ -4,16 +4,48 @@
  * SendPool interface, so a central billing service can own the pool later.
  */
 import { connection, sendUsage } from '../../db/schema';
-import { and, eq, exists, gte, lt, sql } from 'drizzle-orm';
+import { and, count, eq, exists, gte, lt, sql } from 'drizzle-orm';
+import type { MailProviderId } from '../mail-providers';
+import { env } from '../../env';
 import { memberBusiness } from '../teams';
 import type { DB } from '../../db';
 
-/** Recipients a pool may send to per UTC day and per UTC calendar month, by plan. */
-export const SEND_PLANS = {
-  free: { daily: 10, monthly: 100 },
-} as const;
-
 export type SendLimits = { daily: number; monthly: number };
+
+/** A plan: recipients per UTC day and calendar month, and mailboxes it may hold per provider. */
+export type Plan = SendLimits & { mailboxes: Record<MailProviderId, number> };
+
+/** A count the operator configures, e.g. `AIINBX_OUTREACH_MAILBOXES`; unset or invalid is 0. */
+const configuredCount = (value: string | undefined) => {
+  const count = Number(value ?? 0);
+  return Number.isInteger(count) && count >= 0 ? count : 0;
+};
+
+/** Each plan's limits; the only source of mailbox allowances (Infinity: no limit). */
+export const SEND_PLANS = {
+  free: {
+    daily: 10,
+    monthly: 100,
+    mailboxes: { google: Infinity, microsoft: Infinity, imap: Infinity, cloudflare: Infinity, aiinbx: 0 },
+  },
+  /**
+   * Cold email: $5 for 1,000 a month, no separate daily cap.
+   * shortcut: mail received should count against the 1,000 too; only sends count so far.
+   */
+  outreach: {
+    daily: 1000,
+    monthly: 1000,
+    get mailboxes() {
+      return {
+        google: Infinity,
+        microsoft: Infinity,
+        imap: Infinity,
+        cloudflare: Infinity,
+        aiinbx: configuredCount(env.AIINBX_OUTREACH_MAILBOXES),
+      };
+    },
+  },
+} satisfies Record<string, Plan>;
 
 export interface SendUsage {
   sentToday: number;
@@ -30,11 +62,15 @@ export interface SendPool {
   usage(): Promise<SendUsage>;
 }
 
+/** Who holds a plan: a send pool, or a user outside any business (for their mailboxes). */
+export type PlanHolder = PoolId | `user:${string}`;
+
 /**
- * The plan a pool is on.
- * shortcut: every pool is on the free plan until plans exist; then this looks the pool's up.
+ * The plan a pool or user is on.
+ * shortcut: every holder is on the free plan until billing assigns plans; then this looks the
+ * holder's up. Until then no one may hold an AI Inbx mailbox (free allows none).
  */
-const planOf = (_pool: PoolId): SendLimits => SEND_PLANS.free;
+const planOf = (_holder: PlanHolder): Plan => SEND_PLANS.free;
 
 type WithDb = <T>(run: (db: DB) => Promise<T>) => Promise<T>;
 
@@ -74,6 +110,51 @@ export const poolMailboxes = async (db: Pick<DB, 'select'>, pool: PoolId) => {
       ),
     );
   return rows.map((r) => r.id);
+};
+
+export class MailboxLimitError extends Error {
+  constructor() {
+    super('Your plan allows no more mailboxes of this kind');
+  }
+}
+
+/**
+ * Refuses another `providerId` mailbox at `email` for `userId` once their plan's allowance is
+ * used: counted across the business when they are a member of the domain's business, else across
+ * their own mailboxes. Call inside the transaction that inserts the mailbox: the lock it takes is
+ * held until that commits, so two creates can't both take the last place.
+ */
+export const assertMailboxAllowance = async (
+  tx: Pick<DB, 'select' | 'execute'>,
+  mailbox: { userId: string; email: string; providerId: MailProviderId },
+  plan: (holder: PlanHolder) => Plan = planOf,
+) => {
+  const [business] = await memberBusiness(tx, mailbox);
+  const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;
+  const allowed = plan(holder).mailboxes[mailbox.providerId];
+  if (allowed === Infinity) return;
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`mailboxes:${mailbox.providerId}:${holder}`}))`,
+  );
+  const [held] = await tx
+    .select({ count: count() })
+    .from(connection)
+    .where(
+      and(
+        eq(connection.providerId, mailbox.providerId),
+        business
+          ? exists(
+              memberBusiness(tx, {
+                userId: connection.userId,
+                email: connection.email,
+                organizationId: business.id,
+              }),
+            )
+          : eq(connection.userId, mailbox.userId),
+      ),
+    );
+  if ((held?.count ?? 0) >= allowed)
+    throw new MailboxLimitError();
 };
 
 const used = async (db: Pick<DB, 'select'>, pool: string, day: string) => {

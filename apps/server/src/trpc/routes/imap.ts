@@ -3,12 +3,7 @@
  * reconnect a connection, and read back non-secret settings.
  */
 import { cloudflareSocketFactory } from '../../lib/mail-transport/cloudflare-socket';
-import {
-  assertConnectionAllowed,
-  createRateLimiterMiddleware,
-  privateProcedure,
-  router,
-} from '../trpc';
+import { createRateLimiterMiddleware, privateProcedure, router } from '../trpc';
 import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
 import { CredentialCipher } from '../../lib/crypto/credentials';
 import { IMAP_TOKEN_MARKER } from '../../lib/connection-status';
@@ -147,8 +142,6 @@ export const imapConnectionsRouter = router({
           message: 'This address is already connected with another provider',
         });
 
-      if (!existing) await assertConnectionAllowed(ctx);
-
       const capabilities = await testOrThrow(input);
       const id = existing?.id ?? crypto.randomUUID();
       const secret = await cipher().encrypt(input.password, id);
@@ -176,6 +169,7 @@ export const imapConnectionsRouter = router({
         },
       });
 
+      if ('refused' in result) throw new TRPCError({ code: 'FORBIDDEN', message: result.refused });
       const user = await db.findUser();
       if (!user?.defaultConnectionId) await db.updateUser({ defaultConnectionId: result.id });
 

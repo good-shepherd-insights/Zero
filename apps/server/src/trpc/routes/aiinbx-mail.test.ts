@@ -4,7 +4,6 @@ const createCloudflareMailbox = vi.fn(async () => ({ id: 'conn-1' }));
 const updateUser = vi.fn();
 const retryMailboxSync = vi.fn();
 const memberBusiness = vi.fn(async (_db: unknown, _mailbox: unknown) => [{ id: 'biz' }]);
-const check = vi.fn(async (_input: unknown) => ({ data: { allowed: true }, error: null }));
 
 vi.mock('../../env', () => ({ env: { AIINBX_MAIL_DOMAINS: 'Cold.test, other.test' } }));
 vi.mock('../../lib/services', () => ({ redis: () => ({}) }));
@@ -24,10 +23,8 @@ vi.mock('../../lib/cloudflare-mail/mailboxes', async (actual) => ({
 
 const { aiInbxMailRouter } = await import('./aiinbx-mail');
 const { MailboxTakenError } = await import('../../lib/cloudflare-mail/mailboxes');
-const caller = aiInbxMailRouter.createCaller({
-  sessionUser: { id: 'user-1' },
-  c: { var: { autumn: { check } } },
-} as never);
+const { MailboxLimitError } = await import('../../lib/usage');
+const caller = aiInbxMailRouter.createCaller({ sessionUser: { id: 'user-1' } } as never);
 
 describe('connections.aiinbx.createMailbox', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -43,7 +40,6 @@ describe('connections.aiinbx.createMailbox', () => {
       providerId: 'aiinbx',
     });
     expect(memberBusiness).toHaveBeenCalledWith('db', { userId: 'user-1', email: 'sales@cold.test' });
-    expect(check).toHaveBeenCalledWith({ customer_id: 'user-1', feature_id: 'connections' });
     expect(updateUser).toHaveBeenCalledWith({ defaultConnectionId: 'conn-1' });
     expect(retryMailboxSync).toHaveBeenCalled();
   });
@@ -63,13 +59,11 @@ describe('connections.aiinbx.createMailbox', () => {
     expect(createCloudflareMailbox).not.toHaveBeenCalled();
   });
 
-  it("refuses a member whose plan allows no more mailboxes", async () => {
-    check.mockResolvedValueOnce({ data: { allowed: false }, error: null });
+  it("refuses an address past the plan's AI Inbx mailbox allowance", async () => {
+    createCloudflareMailbox.mockRejectedValueOnce(new MailboxLimitError());
     await expect(caller.createMailbox({ localPart: 'sales', domain: 'cold.test' })).rejects.toMatchObject({
       code: 'FORBIDDEN',
-      message: 'Connection limit reached',
     });
-    expect(createCloudflareMailbox).not.toHaveBeenCalled();
   });
 
   it('reports a taken address as a conflict', async () => {

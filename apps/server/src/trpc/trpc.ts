@@ -7,7 +7,7 @@ import { getConnInfo } from 'hono/cloudflare-workers';
 import { assertAiEnabled } from '../lib/ai-access';
 import { initTRPC, TRPCError } from '@trpc/server';
 
-import { logError, requestIdOf } from '../lib/log-error';
+import { requestIdOf } from '../lib/log-error';
 import { redis } from '../lib/services';
 import type { Context } from 'hono';
 import superjson from 'superjson';
@@ -117,32 +117,6 @@ export const aiDriverProcedure = activeDriverProcedure.use(async ({ ctx, next })
   await assertAiEnabled(ctx.sessionUser.id);
   return next();
 });
-
-/**
- * Refuses a new mailbox unless the user's plan allows one more (billing's `connections`
- * feature). Without an answer from billing (not configured, or it failed) nothing is added.
- */
-export const assertConnectionAllowed = async (ctx: {
-  c: Context<HonoContext>;
-  sessionUser: { id: string };
-}) => {
-  const unavailable = () =>
-    new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Billing is unavailable; try again later' });
-  const autumn = ctx.c.var.autumn;
-  if (!autumn) throw unavailable();
-  const check = await autumn
-    .check({ customer_id: ctx.sessionUser.id, feature_id: 'connections' })
-    .catch((error: unknown) => ({
-      data: null,
-      error: error instanceof Error ? error : new Error(String(error)),
-    }));
-  if (check.error) {
-    logError('assertConnectionAllowed', check.error, ctx.c);
-    throw unavailable();
-  }
-  if (!check.data.allowed)
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'Connection limit reached' });
-};
 
 export const createRateLimiterMiddleware = (config: {
   limiter: RatelimitConfig['limiter'];
