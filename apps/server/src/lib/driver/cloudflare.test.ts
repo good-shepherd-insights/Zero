@@ -104,6 +104,8 @@ const setup = (
           local.push(...hosted);
           return hosted;
         },
+        localRecipients: async (recipients) =>
+          recipients.filter((recipient) => recipient.endsWith('@biz.test')),
         searchBackfill: { batch: 25, intervalMs: 0, attempts: 3, ...options.searchBackfill },
       },
     },
@@ -241,6 +243,25 @@ describe('CloudflareMailManager', () => {
       outgoing({ to: [{ email: 'colleague@biz.test' }, { email: 'friend@else.test' }] }),
     );
     expect(local).toEqual(['colleague@biz.test']);
+    expect(sent.map((input) => input.recipients)).toEqual([['friend@else.test']]);
+  });
+
+  it('refuses a send for later to self or hosted mailboxes, which would get it now', async () => {
+    const { driver, sent, local } = setup();
+    for (const email of ['colleague@biz.test', 'me@biz.test'])
+      await expect(
+        driver.create(
+          outgoing({
+            to: [{ email }, { email: 'friend@else.test' }],
+            scheduledAt: '2030-01-01T09:00:00Z',
+          }),
+        ),
+      ).rejects.toThrow('Scheduled mail can only go to outside addresses');
+    expect(local).toEqual([]);
+    expect(sent).toEqual([]);
+    await driver.create(
+      outgoing({ to: [{ email: 'friend@else.test' }], scheduledAt: '2030-01-01T09:00:00Z' }),
+    );
     expect(sent.map((input) => input.recipients)).toEqual([['friend@else.test']]);
   });
 

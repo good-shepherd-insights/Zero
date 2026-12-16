@@ -63,6 +63,16 @@ export const tellPool = (pool: PoolId) =>
     )
     .catch((error) => logError('usage notice', error, undefined, { level: 'warn' }));
 
+/** The hosted mailboxes among `recipients`, each with the recipient as it was written. */
+const hostedAmong = async (recipients: string[]) => {
+  const byAddress = new Map(recipients.map((recipient) => [recipient.toLowerCase(), recipient]));
+  const mailboxes = await withDb((db) => findMailboxesByAddress(db, [...byAddress.keys()]));
+  return mailboxes.map(({ connectionId, address }) => ({
+    connectionId,
+    recipient: byAddress.get(address)!,
+  }));
+};
+
 /**
  * The hooks a hosted mailbox (this provider, or any that reuses the hosted engine) runs with:
  * sends count against its business's pool (lib/usage), delivery problems count against it,
@@ -86,15 +96,16 @@ export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
       tellPool(`mailbox:${conn.id}`);
   },
   deliverLocally: async (recipients, raw) => {
-    const byAddress = new Map(recipients.map((recipient) => [recipient.toLowerCase(), recipient]));
-    const mailboxes = await withDb((db) => findMailboxesByAddress(db, [...byAddress.keys()]));
+    const mailboxes = await hostedAmong(recipients);
     await Promise.all(
       mailboxes.map(async ({ connectionId }) =>
         (await getZeroAgent(connectionId)).deliverMail(raw),
       ),
     );
-    return mailboxes.map(({ address }) => byAddress.get(address)!);
+    return mailboxes.map(({ recipient }) => recipient);
   },
+  localRecipients: async (recipients) =>
+    (await hostedAmong(recipients)).map(({ recipient }) => recipient),
 });
 
 /** Lifts a hosted mailbox's suspension; its open clients refresh their send status. */

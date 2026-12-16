@@ -105,6 +105,8 @@ export interface CloudflareMailboxSettings {
    * Email Routing drops Email Sending mail addressed to its own routed addresses.
    */
   deliverLocally?: (recipients: string[], raw: Uint8Array) => Promise<string[]>;
+  /** Which of `recipients` deliverLocally would take, without delivering. */
+  localRecipients?: (recipients: string[]) => Promise<string[]>;
   searchBackfill: SearchBackfillLimits;
 }
 
@@ -121,7 +123,7 @@ export interface SearchBackfillLimits {
 /** What a hosted mailbox's provider supplies the driver: everything but the record itself. */
 export type HostedMailboxHooks = Pick<
   CloudflareMailboxSettings,
-  'readStatus' | 'onDeliveryProblem' | 'deliverLocally' | 'sendPool' | 'searchBackfill'
+  'readStatus' | 'onDeliveryProblem' | 'deliverLocally' | 'localRecipients' | 'sendPool' | 'searchBackfill'
 >;
 
 /** Refuses a send from a mailbox that is suspended, or whose record is gone (fails closed). */
@@ -698,14 +700,23 @@ export class CloudflareMailManager implements MailManager {
       { defaultFrom: from, messageId: this.messageIdFor() },
     );
     if (!recipients.length) throw new MailSendError('No recipients', 'E_VALIDATION_ERROR');
-    const deps = await this.depsPromise;
-    const countedAt = new Date();
-    await this.reserveSends(recipients.length, countedAt);
     // Email Routing drops mail sent to its own addresses: self and hosted mailboxes get it here.
     const self = addressOf(this.email).toLowerCase();
     const selfCopies = recipients.filter((recipient) => recipient.toLowerCase() === self).length;
     const toSelf = selfCopies > 0;
     const notSelf = recipients.filter((recipient) => recipient.toLowerCase() !== self);
+    // Self and hosted copies are handed over at once, so a send for later can't include them.
+    if (
+      data.scheduledAt &&
+      (toSelf || (await this.settings.localRecipients?.(notSelf))?.length)
+    )
+      throw new MailSendError(
+        'Scheduled mail can only go to outside addresses',
+        'E_VALIDATION_ERROR',
+      );
+    const deps = await this.depsPromise;
+    const countedAt = new Date();
+    await this.reserveSends(recipients.length, countedAt);
     // Before the outside send, so a failure here sends nothing anywhere.
     const local = new Set(
       (notSelf.length &&
