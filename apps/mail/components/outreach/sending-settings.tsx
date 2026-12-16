@@ -8,7 +8,6 @@ import {
   subtleButton,
 } from '@/components/settings/settings-ui';
 import {
-  act,
   clock,
   days as dayNames,
   errorText,
@@ -24,11 +23,12 @@ import { useTRPC } from '@/providers/query-provider';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { Window } from '@/lib/outreach/hours';
 import { Button } from '@/components/ui/button';
+import { SendingUsage } from './sending-usage';
 import { Input } from '@/components/ui/input';
-import { SendingUsage } from './sending-nav';
 import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
+import { act } from './act';
 
 const JITTER = 15;
 const minutes = (value: string) => {

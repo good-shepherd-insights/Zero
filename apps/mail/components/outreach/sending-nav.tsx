@@ -1,11 +1,11 @@
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 import { useSidebar } from '@/components/context/sidebar-context';
 import { useActiveConnection } from '@/hooks/use-connections';
-import { UsageMeter } from '@/components/usage/usage-meter';
 import { useTRPC } from '@/providers/query-provider';
 import { CalendarClock, Clock } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router';
+import { SendingUsage } from './sending-usage';
 import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 
@@ -98,30 +98,5 @@ export function SendingNav() {
         )}
       </SidebarMenuItem>
     </SidebarMenu>
-  );
-}
-
-/** This month's and today's sends against the plan's limits. */
-export function SendingUsage({
-  usage,
-}: {
-  usage: { sentThisMonth: number; monthlyLimit: number; sentToday: number; dailyLimit: number };
-}) {
-  const month = new Date().toLocaleDateString(undefined, { month: 'long' });
-  return (
-    <>
-      <UsageMeter
-        label={month}
-        aria={m['sending.sentIn']({ month })}
-        used={usage.sentThisMonth}
-        limit={usage.monthlyLimit}
-      />
-      <UsageMeter
-        label={m['sending.today']()}
-        aria={m['sending.sentToday']()}
-        used={usage.sentToday}
-        limit={usage.dailyLimit}
-      />
-    </>
   );
 }

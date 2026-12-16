@@ -1,11 +1,12 @@
-import { act, errorText, limitText, localInput, when } from '@/lib/outreach/rules';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { errorText, limitText, localInput, when } from '@/lib/outreach/rules';
 import { useSendingCapabilities } from './sending-nav';
 import { useTRPC } from '@/providers/query-provider';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { m } from '@/paraglide/messages';
 import { useState } from 'react';
+import { act } from './act';
 
 /** Waiting to send (held by hours or pace) or Scheduled: rows of mail that hasn't gone yet. */
 export function SendingFolder({ view }: { view: 'waiting' | 'scheduled' }) {

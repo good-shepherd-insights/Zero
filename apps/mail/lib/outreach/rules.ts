@@ -1,6 +1,5 @@
 /** Words and helpers shared by the Sending folders, the composer note and Settings › Sending. */
 import { m } from '@/paraglide/messages';
-import { toast } from 'sonner';
 
 export type Scope = 'rule' | 'from_address' | 'from_domain' | 'to_address' | 'to_domain';
 
@@ -63,7 +62,3 @@ export const localInput = (ms: number) =>
 
 export const errorText = (error: unknown) =>
   error instanceof Error ? error.message : m['sending.error']();
-
-/** Runs a change and toasts how it went. */
-export const act = (work: Promise<unknown>, done: string) =>
-  work.then(() => toast.success(done)).catch((error) => toast.error(errorText(error)));
