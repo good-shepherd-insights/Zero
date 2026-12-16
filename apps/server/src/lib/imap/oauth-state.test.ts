@@ -58,4 +58,15 @@ describe('oauthStateStore', () => {
     );
     expect(rows.rows.map((r) => r.identifier)).toEqual(['email-verification', 'imap-oauth:new']);
   });
+
+  it('treats a row that is not a valid sign-in as missing, and removes it', async () => {
+    const bad = ['not json', '{}', JSON.stringify({ ...pending, provider: 'yahoo' }), JSON.stringify({ ...pending, verifier: 7 })];
+    for (const [i, value] of bad.entries())
+      await pg.query(
+        "INSERT INTO mail0_verification (id, identifier, value, expires_at) VALUES ($1, $2, $3, '2026-12-15T12:30:00')",
+        [`bad${i}`, `imap-oauth:bad${i}`, value],
+      );
+    for (const i of bad.keys()) expect(await store.take(`bad${i}`)).toBeNull();
+    expect((await pg.query('SELECT 1 FROM mail0_verification')).rows).toHaveLength(0);
+  });
 });

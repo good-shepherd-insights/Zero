@@ -6,14 +6,29 @@
 import { and, eq, like, lte } from 'drizzle-orm';
 import { verification } from '../../db/schema';
 import type { withDb } from '../server-utils';
-import type { ImapOAuthProvider } from './oauth';
+import { OAUTH_PROVIDERS, type ImapOAuthProvider } from './oauth';
+import { z } from 'zod';
 
-export interface PendingOAuthState {
-  userId: string;
-  provider: ImapOAuthProvider;
-  verifier: string;
-  loginHint?: string;
-}
+const pendingSchema = z.object({
+  userId: z.string().min(1),
+  provider: z.custom<ImapOAuthProvider>(
+    (value) => typeof value === 'string' && Object.hasOwn(OAUTH_PROVIDERS, value),
+  ),
+  verifier: z.string().min(1),
+  loginHint: z.string().optional(),
+});
+
+export type PendingOAuthState = z.infer<typeof pendingSchema>;
+
+/** The stored row's sign-in, or null when it isn't one (corrupt or from another shape). */
+const parsePending = (value: string): PendingOAuthState | null => {
+  try {
+    const parsed = pendingSchema.safeParse(JSON.parse(value));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+};
 
 const PREFIX = 'imap-oauth:';
 
@@ -35,7 +50,7 @@ export const oauthStateStore = (run: typeof withDb) => ({
       });
     }),
 
-  /** The state's pending sign-in, once: null when unknown, already taken or expired. */
+  /** The state's pending sign-in, once: null when unknown, already taken, expired or invalid. */
   take: (state: string) =>
     run(async (db): Promise<PendingOAuthState | null> => {
       const [row] = await db
@@ -43,6 +58,6 @@ export const oauthStateStore = (run: typeof withDb) => ({
         .where(eq(verification.identifier, PREFIX + state))
         .returning({ value: verification.value, expiresAt: verification.expiresAt });
       if (!row || row.expiresAt <= new Date()) return null;
-      return JSON.parse(row.value) as PendingOAuthState;
+      return parsePending(row.value);
     }),
 });
