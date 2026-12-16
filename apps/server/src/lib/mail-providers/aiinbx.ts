@@ -81,6 +81,8 @@ export const aiinbx = {
       storage,
     });
   },
+  // Same hosted mailbox record as Cloudflare's, so the same suspension.
+  reactivate: cloudflare.reactivate,
   inbound: { webhook },
   setup: aiInbxMailRouter,
 } satisfies MailProvider;

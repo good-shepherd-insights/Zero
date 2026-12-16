@@ -5,6 +5,7 @@ import {
   poolReport,
   postgresSendPool,
   SEND_PLANS,
+  sweepSendUsage,
   UNLIMITED,
   type Plan,
   type PoolId,
@@ -204,6 +205,34 @@ describe('postgresSendPool', () => {
     // Another pool's report sees none of it.
     expect(await poolReport(db, 'business:other', plan)).toMatchObject({ days: [], senders: [] });
     await pg.close();
+  });
+});
+
+describe('sweepSendUsage', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('deletes counts past the retention for every pool, never inside 31 days', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
+    const pg = new PGlite();
+    await pg.exec(`CREATE TABLE mail0_send_usage (pool_id text NOT NULL, day text NOT NULL, sent integer NOT NULL, PRIMARY KEY (pool_id, day));
+      CREATE TABLE mail0_send_usage_sender (pool_id text NOT NULL, day text NOT NULL, mailbox_id text NOT NULL, count integer NOT NULL, PRIMARY KEY (pool_id, day, mailbox_id));
+      INSERT INTO mail0_send_usage VALUES ('business:a', '2026-09-01', 1), ('mailbox:b', '2026-11-01', 1), ('mailbox:b', '2026-11-20', 1);
+      INSERT INTO mail0_send_usage_sender VALUES ('business:a', '2026-09-01', 'm', 1), ('business:a', '2026-11-20', 'm', 1);`);
+    const db = drizzle(pg, { schema }) as unknown as DB;
+    const days = async () => [
+      ...(
+        await pg.query<{ day: string }>('SELECT day FROM mail0_send_usage ORDER BY day')
+      ).rows.map((r) => r.day),
+      ...(
+        await pg.query<{ day: string }>('SELECT day FROM mail0_send_usage_sender ORDER BY day')
+      ).rows.map((r) => 's' + r.day),
+    ];
+
+    await sweepSendUsage(db); // default 62 days: before 2026-10-14
+    expect(await days()).toEqual(['2026-11-01', '2026-11-20', 's2026-11-20']);
+    await sweepSendUsage(db, '1'); // floored to 31 days: before 2026-11-14
+    expect(await days()).toEqual(['2026-11-20', 's2026-11-20']);
   });
 });
 

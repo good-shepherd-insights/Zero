@@ -24,7 +24,8 @@ export const Initials = ({ name, pending }: { name: string; pending?: boolean })
   </Avatar>
 );
 
-export const Tag = ({ children }: { children: React.ReactNode }) => (
+/** A small label beside a name, such as Owner or You. */
+export const RoleTag = ({ children }: { children: React.ReactNode }) => (
   <Badge
     variant="secondary"
     className="text-muted-foreground hover:bg-secondary rounded-md px-1.5 py-0.5 text-[11px] font-medium"

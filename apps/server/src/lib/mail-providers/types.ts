@@ -73,11 +73,15 @@ export interface MailProvider {
    * Must be idempotent: a failure rolls the move back and a retry calls it again.
    */
   transferMailbox?(input: { connectionId: string; toUserId: string }): Promise<void>;
+  /** Lets a suspended mailbox send again with a clean problem count; false if it was not suspended. */
+  reactivate?(connectionId: string): Promise<boolean>;
   /** The provider's setup API (connect, settings), mounted at `connections.<id>`. */
   setup?: AnyTRPCRouter;
   inbound?: {
     /** Email Routing delivery. Returns false when the recipient is not this provider's. */
     email?(message: ForwardableEmailMessage, env: ZeroEnv): Promise<boolean>;
+    /** A queue batch. Returns false when the queue is not this provider's. */
+    queue?(batch: MessageBatch<unknown>): Promise<boolean>;
     /** Served at POST /inbound/:providerId. Checks its own signature; `ctx` runs work after the reply. */
     webhook?(
       request: Request,

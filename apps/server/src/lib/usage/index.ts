@@ -196,6 +196,30 @@ const used = async (db: Pick<DB, 'select'>, pool: string, day: string) => {
 const dayOf = (at: Date) => at.toISOString().slice(0, 10);
 const today = () => dayOf(new Date());
 
+/** Send counts are kept this many days by default; `SEND_USAGE_RETENTION_DAYS` overrides it. */
+const RETENTION_DAYS = 62;
+
+/**
+ * Deletes send counts older than the retention, for every pool, including pools that stopped
+ * sending. Never less than 31 days, since limits and the usage report read the whole month.
+ */
+export const sweepSendUsage = async (
+  db: Pick<DB, 'delete'>,
+  days = env.SEND_USAGE_RETENTION_DAYS,
+) => {
+  const keep = Math.max(configuredCount(days) || RETENTION_DAYS, 31);
+  const cutoff = dayOf(new Date(Date.now() - keep * 86_400_000));
+  const [usage, senders] = await Promise.all([
+    db.delete(sendUsage).where(lt(sendUsage.day, cutoff)).returning({ day: sendUsage.day }),
+    db
+      .delete(sendUsageSender)
+      .where(lt(sendUsageSender.day, cutoff))
+      .returning({ day: sendUsageSender.day }),
+  ]);
+  if (usage.length || senders.length)
+    console.info('[usage] swept', { cutoff, usage: usage.length, senders: senders.length });
+};
+
 /**
  * The Postgres pool for `mailbox`. Reserving takes a lock on the pool for its transaction, so
  * mailboxes of one business sending at once can't pass its limit together. `onChange` hears of

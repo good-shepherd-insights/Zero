@@ -15,8 +15,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { SettingsCard } from '@/components/settings/settings-card';
+import { Initials, RoleTag } from '@/components/settings/people';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Initials, Tag } from '@/components/settings/people';
 import { day, type Invite, type Role } from './team-ui';
 import { useTRPC } from '@/providers/query-provider';
 import { canRemove, splitAddress } from '@/lib/team';
@@ -116,8 +116,10 @@ export default function TeamPage() {
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className={cn(rowTitle, 'flex items-center gap-2')}>
                 <span className="truncate">{person.name}</span>
-                {person.email.toLowerCase() === session?.user.email.toLowerCase() && <Tag>You</Tag>}
-                {person.role === 'owner' && <Tag>Owner</Tag>}
+                {person.email.toLowerCase() === session?.user.email.toLowerCase() && (
+                  <RoleTag>You</RoleTag>
+                )}
+                {person.role === 'owner' && <RoleTag>Owner</RoleTag>}
               </div>
               <p className={cn(rowDescription, 'truncate')}>{person.email}</p>
             </div>

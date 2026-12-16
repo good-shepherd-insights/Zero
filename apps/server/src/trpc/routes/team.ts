@@ -11,14 +11,13 @@ import {
   holdMailboxes,
   INVITE_PAGE_LIMIT,
   inviteOpen,
+  memberBusiness,
   releaseStray,
   takeOverMailbox,
 } from '../../lib/teams';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
 import { connection, handover, invitation, member, organization, user } from '../../db/schema';
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
-import { reactivateMailbox } from '../../lib/cloudflare-mail/mailboxes';
-import { tellPool } from '../../lib/mail-providers/cloudflare';
 import { findMailProvider } from '../../lib/mail-providers';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { localPartSchema } from '../../lib/schemas';
@@ -207,7 +206,13 @@ export const teamRouter = router({
                   })
                   .from(handover)
                   .innerJoin(connection, eq(connection.id, handover.connectionId))
-                  .where(eq(handover.organizationId, business.id))
+                  // Only the mailboxes the caller holds: each admin releases their own.
+                  .where(
+                    and(
+                      eq(handover.organizationId, business.id),
+                      eq(connection.userId, ctx.sessionUser.id),
+                    ),
+                  )
               ).map(({ removedUserId, ...held }) => ({ ...held, released: !removedUserId })),
             ),
     };
@@ -402,17 +407,16 @@ export const teamRouter = router({
         const mailbox = await db.query.connection.findFirst({
           where: eq(connection.id, input.connectionId),
         });
-        // The business is the mailbox's own (by its domain), never one the caller names.
-        const at = mailbox && (await findBusiness(db, mailbox.email.split('@')[1] ?? ''));
-        if (!at) throw new TRPCError({ code: 'FORBIDDEN' });
-        await findAdminBusiness(db, at.business.id, ctx.sessionUser.id);
-        const domains = await businessDomains(db, at.business.id);
-        if (!businessMailboxes([mailbox], domains, findMailProvider).length)
+        // The business is the one its holder belongs to by its domain, never one the caller names.
+        if (!mailbox) throw new TRPCError({ code: 'FORBIDDEN' });
+        const [business] = await memberBusiness(db, mailbox);
+        if (!business) throw new TRPCError({ code: 'FORBIDDEN' });
+        await findAdminBusiness(db, business.id, ctx.sessionUser.id);
+        const domains = await businessDomains(db, business.id);
+        const reactivate = findMailProvider(mailbox.providerId)?.reactivate;
+        if (!reactivate || !businessMailboxes([mailbox], domains, findMailProvider).length)
           throw new TRPCError({ code: 'FORBIDDEN' });
-        const reactivated = await reactivateMailbox(db, input.connectionId);
-        // Its holder's send meter shows the change (`mailbox:<id>` tells that mailbox only).
-        if (reactivated) tellPool(`mailbox:${input.connectionId}`);
-        return reactivated;
+        return reactivate(input.connectionId);
       }),
     ),
 

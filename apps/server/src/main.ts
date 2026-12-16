@@ -21,12 +21,12 @@ import {
   gmailSubscriptionConnection,
   verifyGmailPushToken,
 } from './lib/gmail-push';
+import { assertMailboxAllowance, MailboxLimitError, sweepSendUsage } from './lib/usage';
 import { getServiceAccount } from './lib/factories/google-subscription.factory';
 import { WorkerEntrypoint, DurableObject, RpcTarget } from 'cloudflare:workers';
 import { EProviders, type ISubscribeBatch, type IThreadBatch } from './types';
 import { getZeroClient, getZeroDB, getZeroAgent } from './lib/server-utils';
 import { AI_DISABLED_MESSAGE, isAiEnabledForUser } from './lib/ai-access';
-import { assertMailboxAllowance, MailboxLimitError } from './lib/usage';
 import { authorizeAgentRequest } from './lib/agent-socket-auth';
 import { oAuthDiscoveryMetadata } from 'better-auth/plugins';
 import { IMAP_TOKEN_MARKER } from './lib/connection-status';
@@ -46,11 +46,9 @@ import { ZeroMCP } from './routes/agent/mcp';
 import { publicRouter } from './routes/auth';
 import { WorkflowRunner } from './pipelines';
 export { GmailQuota } from './routes/gmail-quota';
-import { handleSendingEvent, type SendingEvent } from './lib/cloudflare-mail/events';
 import { findMailProvider, mailProviders } from './lib/mail-providers';
 import { chatAttachmentsRouter } from './routes/chat-attachments';
 import { assistantApi, assistantHooks } from './routes/assistant';
-import { tellPool } from './lib/mail-providers/cloudflare';
 import { clientErrorsOf } from './lib/client-error';
 import { imapOAuthApi } from './routes/imap-oauth';
 import { autumnApi } from './routes/autumn';
@@ -939,26 +937,9 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
       if (await provider.inbound?.email?.(message, this.env)) return;
     message.setReject('No such mailbox');
   }
-  async queue(batch: MessageBatch<ISubscribeBatch | IThreadBatch | SendingEvent>) {
+  async queue(batch: MessageBatch<ISubscribeBatch | IThreadBatch>) {
+    for (const provider of mailProviders) if (await provider.inbound?.queue?.(batch)) return;
     switch (true) {
-      // shortcut: events are not deduplicated by payload.eventId; store seen ids if repeats show up.
-      case batch.queue.includes('sending-events'): {
-        const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
-        try {
-          for (const msg of batch.messages as Message<SendingEvent>[]) {
-            try {
-              // Its open clients refresh their send status, as on a usage change.
-              await handleSendingEvent(db, msg.body, (id) => tellPool(`mailbox:${id}`));
-            } catch (error) {
-              logError('sending-events', error);
-              msg.retry();
-            }
-          }
-        } finally {
-          await conn.end();
-        }
-        return;
-      }
       case batch.queue.includes('subscribe-queue'): {
         console.log('batch', batch);
         await Promise.all(
@@ -1007,6 +988,9 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
   async scheduled() {
     console.log('[SCHEDULED] Checking for expired subscriptions...');
     const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
+    // Hourly is plenty for a retention measured in days.
+    if (new Date().getUTCMinutes() === 0)
+      await sweepSendUsage(db).catch((error) => logError('usage sweep', error));
     const allAccounts = await db.query.connection.findMany({
       where: (fields, { isNotNull, and }) =>
         and(isNotNull(fields.accessToken), isNotNull(fields.refreshToken)),

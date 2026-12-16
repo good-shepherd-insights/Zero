@@ -19,6 +19,8 @@ export type ZeroEnv = ProviderEnv & {
   GMAIL_QUOTA: DurableObjectNamespace<GmailQuota>;
   GMAIL_PROJECT_QUOTA_PER_MINUTE?: string;
   GMAIL_MAILBOX_QUOTA_PER_MINUTE?: string;
+  /** Days of send counts kept (lib/usage); at least 31, default 62. */
+  SEND_USAGE_RETENTION_DAYS?: string;
   ZERO_DRIVER: DurableObjectNamespace<ZeroDriver & QueryableHandler>;
   ZERO_DB: DurableObjectNamespace<ZeroDB>;
   ZERO_AGENT: DurableObjectNamespace<ZeroAgent>;

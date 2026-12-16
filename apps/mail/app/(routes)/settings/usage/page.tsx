@@ -1,6 +1,6 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SettingsCard } from '@/components/settings/settings-card';
-import { Initials, Tag } from '@/components/settings/people';
+import { Initials, RoleTag } from '@/components/settings/people';
 import { surface } from '@/components/settings/settings-ui';
 import { UsageMeter } from '@/components/usage/usage-meter';
 import type { inferRouterOutputs } from '@trpc/server';
@@ -46,7 +46,7 @@ const byMailbox = (report: Report): Row[] =>
     title: s.email ? (
       <>
         {s.name || s.email}
-        {s.mine && <Tag>You</Tag>}
+        {s.mine && <RoleTag>You</RoleTag>}
       </>
     ) : (
       'Removed mailbox'

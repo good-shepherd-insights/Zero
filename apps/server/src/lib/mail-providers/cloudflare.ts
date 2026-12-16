@@ -2,6 +2,7 @@ import {
   cloudflareSettingsFor,
   findMailboxesByAddress,
   mailboxStatus,
+  reactivateMailbox,
   recordDeliveryProblem,
 } from '../cloudflare-mail/mailboxes';
 import {
@@ -10,6 +11,7 @@ import {
   type HostedMailboxHooks,
 } from '../driver/cloudflare';
 import { poolMailboxes, postgresSendPool, type PoolId, type PoolMailbox } from '../usage';
+import { handleSendingEvent, type SendingEvent } from '../cloudflare-mail/events';
 import { getZeroAgent, getZeroSocketAgent, withDb } from '../server-utils';
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
 import { connectWebhook } from '../cloudflare-mail/connect-webhook';
@@ -89,6 +91,29 @@ export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
   },
 });
 
+/** Lifts a hosted mailbox's suspension; its open clients refresh their send status. */
+export const reactivateHosted = async (connectionId: string) => {
+  const reactivated = await withDb((db) => reactivateMailbox(db, connectionId));
+  if (reactivated) tellPool(`mailbox:${connectionId}`);
+  return reactivated;
+};
+
+/** Email Sending's delivery events (bounces, complaints) for hosted mailboxes. */
+const sendingEvents = async (batch: MessageBatch<unknown>) => {
+  if (!batch.queue.includes('sending-events')) return false;
+  // shortcut: events are not deduplicated by payload.eventId; store seen ids if repeats show up.
+  for (const msg of batch.messages as readonly Message<SendingEvent>[]) {
+    try {
+      // Its open clients refresh their send status, as on a usage change.
+      await withDb((db) => handleSendingEvent(db, msg.body, (id) => tellPool(`mailbox:${id}`)));
+    } catch (error) {
+      logError('sending-events', error);
+      msg.retry();
+    }
+  }
+  return true;
+};
+
 export const cloudflare = {
   id: 'cloudflare' as const,
   capabilities: {
@@ -108,8 +133,10 @@ export const cloudflare = {
     return new CloudflareMailManager({ auth: tokenAuth(conn), settings, storage });
   },
   openMailbox: (input) => openMailbox(withDb, env, input),
+  reactivate: reactivateHosted,
   inbound: {
     email: handleInboundEmail,
+    queue: sendingEvents,
     webhook: (request, env, ctx) =>
       connectWebhook(request, env, withDb, ctx.auth, (work) => ctx.waitUntil(work)),
   },
