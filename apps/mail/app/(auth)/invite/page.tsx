@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useParams } from 'react-router';
 import { useState } from 'react';
+import { INBOX_PATH } from '@/lib/constants';
 
 /** /invite/:id — someone invited to a business picks a password and lands in their inbox. */
 export default function InvitePage() {
@@ -43,7 +44,7 @@ export default function InvitePage() {
                 accept.mutate(
                   { id, name: name ?? invite.name ?? '', password },
                   // A full load, so the app starts with the new session.
-                  { onSuccess: () => window.location.assign('/mail/inbox') },
+                  { onSuccess: () => window.location.assign(INBOX_PATH) },
                 );
               }}
             >

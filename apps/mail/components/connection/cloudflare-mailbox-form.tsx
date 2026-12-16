@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 import { useTRPC } from '@/providers/query-provider';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { INBOX_PATH } from '@/lib/constants';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { toast } from 'sonner';
@@ -32,6 +33,8 @@ export function CloudflareMailboxForm({
   const createMailbox = useMutation(trpc.connections.cloudflare.createMailbox.mutationOptions());
   const connectDomain = useMutation(trpc.connections.cloudflare.connectDomain.mutationOptions());
   const [setupUrl, setSetupUrl] = useState<string | null>(null);
+  // Stable, so the overlay's message listener is bound once per URL.
+  const closeSetup = useCallback(() => setSetupUrl(null), []);
   const hosted = !!options?.domainSetupOrigin;
   const noSharedDomains = !!options && options.sharedDomains.length === 0;
   const usingOwnDomain = !hosted && (ownDomain || noSharedDomains);
@@ -134,7 +137,7 @@ export function CloudflareMailboxForm({
           </ul>
         </div>
       )}
-      {setupUrl && <DomainSetupOverlay url={setupUrl} onClose={() => setSetupUrl(null)} />}
+      {setupUrl && <DomainSetupOverlay url={setupUrl} onClose={closeSetup} />}
       <div className="flex justify-between gap-2">
         {onBack && (
           <Button type="button" variant="ghost" onClick={onBack}>
@@ -159,7 +162,7 @@ function DomainSetupOverlay({ url, onClose }: { url: string; onClose: () => void
     const origin = new URL(url).origin;
     const listen = (event: MessageEvent) => {
       if (event.origin !== origin || event.data?.source !== 'connect') return;
-      if (event.data.type === 'done') window.location.assign('/mail/inbox');
+      if (event.data.type === 'done') window.location.assign(INBOX_PATH);
       else onClose();
     };
     window.addEventListener('message', listen);

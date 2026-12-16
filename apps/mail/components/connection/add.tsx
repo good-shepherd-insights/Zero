@@ -13,7 +13,7 @@ import { MailTypeStep } from '../mail-type/mail-type-step';
 import { useTRPC } from '@/providers/query-provider';
 import { useQuery } from '@tanstack/react-query';
 import { useBilling } from '@/hooks/use-billing';
-import { emailProviders } from '@/lib/constants';
+import { emailProviders, INBOX_PATH } from '@/lib/constants';
 import { ImapConnectionForm } from './imap-form';
 import { authClient } from '@/lib/auth-client';
 import { useLocation } from 'react-router';
@@ -151,7 +151,7 @@ export const AddConnectionDialog = ({
           <CloudflareMailboxForm
             onBack={() => setMode('providers')}
             // The new mailbox is now the default; open its inbox with fresh state.
-            onDone={() => window.location.assign('/mail/inbox')}
+            onDone={() => window.location.assign(INBOX_PATH)}
           />
         ) : mode === 'imap' ? (
           <ImapConnectionForm
