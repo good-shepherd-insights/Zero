@@ -81,6 +81,9 @@ export const logError = (
     message: scrub(error.message),
     code: (error as { code?: unknown }).code,
     cause: error.cause instanceof Error ? scrub(error.cause.message) : undefined,
+    // A provider's own code (e.g. not_found) on the cause, as it arrived, across RPC included.
+    causeCode:
+      error.cause instanceof Object && 'code' in error.cause ? error.cause.code : undefined,
     user: c?.var.sessionUser?.id.slice(0, 8),
   });
   return requestId;
