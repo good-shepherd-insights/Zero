@@ -54,11 +54,31 @@ describe('scrub', () => {
 describe('logError', () => {
   it('scrubs the message and the path', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    logError('client-error', new Error('send to bob@x.org failed'), undefined, '/mail?token=abc&to=bob@x.org');
+    logError('client-error', new Error('send to bob@x.org failed'), undefined, {
+      path: '/mail?token=abc&to=bob@x.org',
+      release: 'v1.2.3',
+    });
     expect(spy).toHaveBeenCalledWith(
       'Error in client-error handler',
-      expect.objectContaining({ message: 'send to [email] failed', path: '/mail?token=[token]&to=[email]' }),
+      expect.objectContaining({
+        message: 'send to [email] failed',
+        path: '/mail?token=[token]&to=[email]',
+        release: 'v1.2.3',
+      }),
     );
     spy.mockRestore();
+  });
+
+  it('logs at warn level when asked', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    logError('usage notice', 'failed for ann@x.org', undefined, { level: 'warn' });
+    expect(warn).toHaveBeenCalledWith(
+      'Error in usage notice handler',
+      expect.objectContaining({ message: 'failed for [email]' }),
+    );
+    expect(error).not.toHaveBeenCalled();
+    warn.mockRestore();
+    error.mockRestore();
   });
 });

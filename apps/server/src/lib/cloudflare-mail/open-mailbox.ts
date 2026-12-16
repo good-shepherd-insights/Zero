@@ -57,7 +57,7 @@ const welcomeMailbox = async (env: ZeroEnv, id: string, address: string, name?: 
     // Opens the mailbox once so its folders exist before the first message arrives.
     await (await getZeroAgent(id)).retryMailboxSync();
   } catch (error) {
-    logError('cloudflare-mail mailbox warm-up', error);
+    logError('cloudflare-mail mailbox warm-up', error, undefined, { level: 'warn' });
   }
   const welcome = welcomeConfig(env);
   if (welcome) {
@@ -66,7 +66,7 @@ const welcomeMailbox = async (env: ZeroEnv, id: string, address: string, name?: 
       await (await getZeroAgent(id)).deliverMail(raw);
     } catch (error) {
       // The mailbox works without it; don't fail creation over a greeting.
-      logError('cloudflare-mail welcome message', error);
+      logError('cloudflare-mail welcome message', error, undefined, { level: 'warn' });
     }
   }
 };

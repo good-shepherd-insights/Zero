@@ -34,7 +34,7 @@ const tellPool = (pool: PoolId) =>
         ),
       ),
     )
-    .catch((error) => logError('usage notice', error));
+    .catch((error) => logError('usage notice', error, undefined, { level: 'warn' }));
 
 export const hostedMailboxHooks = (conn: {
   id: string;

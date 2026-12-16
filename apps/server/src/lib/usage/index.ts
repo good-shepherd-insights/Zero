@@ -112,7 +112,7 @@ export const postgresSendPool = (
     try {
       onChange?.(pool);
     } catch (error) {
-      logError('usage onChange', error);
+      logError('usage onChange', error, undefined, { level: 'warn' });
     }
   };
   return {

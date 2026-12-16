@@ -729,7 +729,7 @@ const api = new Hono<HonoContext>()
         return { c, sessionUser: c.var['sessionUser'] };
       },
       allowMethodOverride: true,
-      onError: ({ error, path, ctx }) => void logError('tRPC', error, ctx?.c, path),
+      onError: ({ error, path, ctx }) => void logError('tRPC', error, ctx?.c, { path }),
     }),
   )
   .onError(async (err, c) => {
@@ -858,7 +858,10 @@ const app = new Hono<HonoContext>()
         try {
           const event = JSON.parse(line);
           for (const v of (event.exception?.values ?? []) as { type?: string; value?: string }[])
-            logError('client-error', `${v.type}: ${v.value}`, c, event.request?.url);
+            logError('client-error', `${v.type}: ${v.value}`, c, {
+              path: event.request?.url,
+              release: event.release,
+            });
         } catch {
           // not an event item
         }

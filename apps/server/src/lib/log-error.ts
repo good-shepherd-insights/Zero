@@ -34,16 +34,31 @@ export const scrub = (text: string) =>
 /** The id a client can quote to find a request's log line: Cloudflare's ray id. */
 export const requestIdOf = (c?: Context<HonoContext>) => c?.req.header('cf-ray');
 
+export interface LogErrorOptions {
+  /** The route, procedure or URL the error came from; scrubbed. */
+  path?: string;
+  /** The client build that reported the error. */
+  release?: string;
+  /** `warn` for failures the caller recovers from. */
+  level?: 'error' | 'warn';
+}
+
 /**
  * Logs an error without its data (which can hold tokens or mail), scrubbed, and returns the
  * request id a client can quote (none off Cloudflare).
  */
-export const logError = (where: string, err: unknown, c?: Context<HonoContext>, path?: string) => {
+export const logError = (
+  where: string,
+  err: unknown,
+  c?: Context<HonoContext>,
+  { path, release, level = 'error' }: LogErrorOptions = {},
+) => {
   const requestId = requestIdOf(c);
   const error = err instanceof Error ? err : new Error(String(err));
-  console.error(`Error in ${scrub(where)} handler`, {
+  console[level](`Error in ${scrub(where)} handler`, {
     requestId,
     path: path && scrub(path),
+    release,
     name: error.name,
     message: scrub(error.message),
     code: (error as { code?: unknown }).code,

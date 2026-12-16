@@ -53,7 +53,7 @@ export const aiInbxMailRouter = router({
         // Opens the mailbox once so its folders exist before the first message arrives.
         await (await getZeroAgent(id)).retryMailboxSync();
       } catch (error) {
-        logError('aiInbxMail.createMailbox warm-up', error, ctx.c);
+        logError('aiInbxMail.createMailbox warm-up', error, ctx.c, { level: 'warn' });
       }
       return { id, address };
     }),
