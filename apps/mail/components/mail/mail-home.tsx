@@ -148,7 +148,7 @@ function ProductStrip({ onHide }: { onHide: () => void }) {
               className="flex size-5 shrink-0 items-center justify-center rounded-sm"
               style={{ background: product.tile }}
             >
-              <img src={product.logo} alt="" className="h-3 w-[15px]" />
+              <img src={product.logo} alt="" className="h-3 w-auto" />
             </span>
             <span className="text-foreground/70 group-hover:text-foreground truncate">
               {product.name}
