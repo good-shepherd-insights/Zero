@@ -27,6 +27,7 @@ export const cloudflareEmailTransport = (env: { SEND_EMAIL?: SendEmail }): MailT
           `Sending to an address at ${recipient.split('@').pop()} failed: ${scrub(error instanceof Error ? error.message : String(error))}`,
           code,
           sent,
+          messageIds,
         );
       }
     }

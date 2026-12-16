@@ -390,6 +390,8 @@ export class MailSendError extends Error {
     public code: string,
     /** Recipients sent to before it failed, when the transport knows. */
     public delivered?: number,
+    /** Message-IDs the provider gave the recipients it did reach. */
+    public messageIds: string[] = [],
   ) {
     super(message);
   }

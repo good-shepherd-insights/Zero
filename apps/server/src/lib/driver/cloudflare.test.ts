@@ -305,13 +305,27 @@ describe('CloudflareMailManager', () => {
   it('gives back only the recipients a failed send never reached, and the self copy', async () => {
     const transport = {
       send: vi.fn(async () => {
-        throw new MailSendError('second failed', 'E_DELIVERY_FAILED', 1);
+        throw new MailSendError('second failed', 'E_DELIVERY_FAILED', 1, ['cf-a@else.test']);
       }),
     };
     const { driver } = setup({ transport });
     const to = [{ email: 'a@else.test' }, { email: 'b@else.test' }, { email: 'me@biz.test' }];
-    await expect(driver.create(outgoing({ to }))).rejects.toThrow('second failed');
+    await expect(driver.create(outgoing({ to }))).rejects.toThrow(/Sent to 1 of 2 .*second failed/);
     await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 1 });
+    // The one who got it is on record, so a retry can leave them out; no self copy was filed.
+    expect((await driver.list({ folder: 'sent' })).threads).toHaveLength(1);
+    expect((await driver.list({ folder: 'inbox' })).threads).toHaveLength(0);
+  });
+
+  it('files no Sent copy when a send reached no one', async () => {
+    const transport = {
+      send: vi.fn(async () => {
+        throw new MailSendError('refused', 'E_DELIVERY_FAILED', 0);
+      }),
+    };
+    const { driver } = setup({ transport, local: false });
+    await expect(driver.create(outgoing())).rejects.toThrow(/^refused$/);
+    expect((await driver.list({ folder: 'sent' })).threads).toHaveLength(0);
   });
 
   it('gives back every self copy when a send fails', async () => {

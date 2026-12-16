@@ -750,7 +750,16 @@ export class CloudflareMailManager implements MailManager {
               level: 'warn',
             }),
           );
-      throw error;
+      const reached = (error instanceof MailSendError ? (error.delivered ?? 0) : 0) + local.size;
+      if (!reached) throw error;
+      // Some recipients have it: file the Sent copy (no self copy, it was refunded) and say who
+      // got it, so a retry doesn't send it to them twice.
+      await this.fileSent(raw, error instanceof MailSendError ? error.messageIds : [], false, data);
+      throw new MailSendError(
+        `Sent to ${reached} of ${notSelf.length} recipients, then failed; it is in Sent. Resend only to those missing. ${error instanceof Error ? error.message : ''}`,
+        error instanceof MailSendError ? error.code : 'E_DELIVERY_FAILED',
+        reached,
+      );
     }
     // Refused recipients (e.g. suppressed) were never sent to.
     if (refused)
@@ -759,6 +768,11 @@ export class CloudflareMailManager implements MailManager {
         .catch((reason) =>
           logError('Cloudflare Driver refund', reason, undefined, { level: 'warn' }),
         );
+    return this.fileSent(raw, delivered, toSelf, data);
+  }
+
+  /** Files the sender's copy; failing to file it must not report a send failure. */
+  private fileSent(raw: string, delivered: string[], toSelf: boolean, data: IOutgoingMessage) {
     // Recipients see the provider's Message-ID; file our copy under it so replies thread.
     const ids = delivered.map((id) => `<${id.replace(/^<|>$/g, '')}>`);
     const split = raw.search(/\r?\n\r?\n/);
@@ -766,7 +780,6 @@ export class CloudflareMailManager implements MailManager {
       ? raw.slice(0, split).replace(/^Message-ID:.*$/im, `Message-ID: ${ids[0]}`) + raw.slice(split)
       : raw;
     const bytes = encoder.encode(crlf(filed));
-    // Delivered; failing to file the Sent copy must not report a send failure.
     return this.file(bytes, FOLDERS.SENT, ['\\Seen']).then(
       async ({ key, threadId }) => {
         // Read already, as the sender wrote it.
