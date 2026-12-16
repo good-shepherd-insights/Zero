@@ -28,6 +28,7 @@ import type { IGetThreadResponse, MailManager, ManagerConfig, ParsedDraft } from
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
+import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
 import { compileLocalLabelQuery } from '../mail-search-overlay';
 import { sanitizeContext, StandardizedError } from './errors';
 import type { MailCategory } from '../imap/categorize';
@@ -77,7 +78,8 @@ export interface CloudflareMailboxSettings {
   connectionId: string;
   address: string;
   displayName?: string | null;
-  status: 'active' | 'suspended';
+  /** The mailbox's status now (null: no record), read each time, never cached. */
+  readStatus: () => Promise<MailboxStatus | null>;
   /** Where this mailbox's sends are counted and capped (lib/usage). */
   sendPool: SendPool;
   /** A send failed for a reason that counts against the sender (bounce, complaint, ...). */
@@ -88,6 +90,20 @@ export interface CloudflareMailboxSettings {
    */
   deliverLocally?: (recipients: string[], raw: Uint8Array) => Promise<string[]>;
 }
+
+/** What a hosted mailbox's provider supplies the driver: everything but the record itself. */
+export type HostedMailboxHooks = Pick<
+  CloudflareMailboxSettings,
+  'readStatus' | 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'
+>;
+
+/** Refuses a send from a mailbox that is suspended, or whose record is gone (fails closed). */
+export const assertSendable = (status: MailboxStatus | null) => {
+  if (status === null)
+    throw new MailSendError('This mailbox no longer exists', 'E_MAILBOX_MISSING');
+  if (status !== 'active')
+    throw new MailSendError('Sending is suspended for this mailbox', 'E_MAILBOX_SUSPENDED');
+};
 
 export interface CloudflareDriverDeps {
   blobs: BlobStore;
@@ -497,7 +513,11 @@ export class CloudflareMailManager implements MailManager {
   // ---------------------------------------------------------------- sending
 
   async sendingStatus() {
-    return { active: this.settings.status === 'active', ...(await this.settings.sendPool.usage()) };
+    const [status, usage] = await Promise.all([
+      this.settings.readStatus(),
+      this.settings.sendPool.usage(),
+    ]);
+    return { active: status === 'active', ...usage };
   }
 
   /** Counts `recipients` against the mailbox's pool; throws when a limit would be passed. */
@@ -531,8 +551,7 @@ export class CloudflareMailManager implements MailManager {
   }
 
   private async sendRaw(data: IOutgoingMessage) {
-    if (this.settings.status !== 'active')
-      throw new MailSendError('Sending is suspended for this mailbox', 'E_MAILBOX_SUSPENDED');
+    // Suspension is checked by the send pool, in the transaction that counts the send.
     // Hosted mailboxes send only as themselves.
     const from = this.settings.displayName
       ? `"${this.settings.displayName.replace(/"/g, '')}" <${this.email}>`

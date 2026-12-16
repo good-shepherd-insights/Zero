@@ -1,5 +1,11 @@
 import type { SendPool } from '../usage';
-import { CloudflareMailManager, MailSendError, type MailTransport } from './cloudflare';
+import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
+import {
+  assertSendable,
+  CloudflareMailManager,
+  MailSendError,
+  type MailTransport,
+} from './cloudflare';
 import type { LabelStorage } from '../mail-label-store';
 import type { IOutgoingMessage } from '../../types';
 import { describe, expect, it, vi } from 'vitest';
@@ -53,6 +59,14 @@ const fakePool = (dailyLimit: number, monthlyLimit: number, sentThisMonth = 0): 
   };
 };
 
+const guarded = (status: () => MailboxStatus | null, pool: SendPool): SendPool => ({
+  ...pool,
+  reserve: async (recipients, at) => {
+    assertSendable(status());
+    return pool.reserve(recipients, at);
+  },
+});
+
 const setup = (
   options: { limit?: number; monthly?: number; sentThisMonth?: number; transport?: MailTransport } = {},
 ) => {
@@ -60,6 +74,8 @@ const setup = (
   const sent: { from: string; recipients: string[]; raw: string }[] = [];
   const problems: string[] = [];
   const local: string[] = [];
+  // The mailbox record's status; tests change it under a driver that is already built.
+  const mailbox: { status: MailboxStatus | null } = { status: 'active' };
   const driver = new CloudflareMailManager(
     {
       auth: { userId: 'u', accessToken: '', refreshToken: '', email: 'me@biz.test' },
@@ -68,8 +84,12 @@ const setup = (
         connectionId: 'c1',
         address: 'me@biz.test',
         displayName: 'Me',
-        status: 'active',
-        sendPool: fakePool(options.limit ?? 10, options.monthly ?? 100, options.sentThisMonth),
+        readStatus: async () => mailbox.status,
+        // Refuses as the hosted pool's guard does (mail-providers/cloudflare.ts).
+        sendPool: guarded(
+          () => mailbox.status,
+          fakePool(options.limit ?? 10, options.monthly ?? 100, options.sentThisMonth),
+        ),
         onDeliveryProblem: async (code) => void problems.push(code),
         deliverLocally: async (recipients) => {
           const hosted = recipients.filter((recipient) => recipient.endsWith('@biz.test'));
@@ -92,7 +112,7 @@ const setup = (
       },
     },
   );
-  return { driver, blobs, sent, problems, local };
+  return { driver, blobs, sent, problems, local, mailbox };
 };
 
 const outgoing = (overrides: Partial<IOutgoingMessage> = {}): IOutgoingMessage => ({
@@ -167,6 +187,21 @@ describe('CloudflareMailManager', () => {
       sentThisMonth: 1,
       monthlyLimit: 100,
     });
+  });
+
+  it('reads the mailbox status fresh, and sends nothing the pool refuses', async () => {
+    const { driver, sent, mailbox } = setup();
+    mailbox.status = 'suspended';
+    await expect(driver.create(outgoing())).rejects.toThrow(/Sending is suspended/);
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ active: false });
+    mailbox.status = 'active';
+    await driver.create(outgoing());
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ active: true });
+    // A mailbox whose record is gone sends nothing.
+    mailbox.status = null;
+    await expect(driver.create(outgoing())).rejects.toThrow(/no longer exists/);
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ active: false });
+    expect(sent).toHaveLength(1);
   });
 
   it('refuses a send past the monthly cap', async () => {

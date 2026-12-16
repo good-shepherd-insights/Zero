@@ -20,6 +20,8 @@ import type { DB } from '../../db';
 import type { Auth } from '../../lib/auth';
 import { connection, handover, invitation, member, organization, user } from '../../db/schema';
 import { inviteEmail } from '../../lib/teams/invite-email';
+import { reactivateMailbox } from '../../lib/cloudflare-mail/mailboxes';
+import { tellPool } from '../../lib/mail-providers/cloudflare';
 import { findMailProvider } from '../../lib/mail-providers';
 import { localPartSchema } from '../../lib/schemas';
 import { and, eq, inArray, lt } from 'drizzle-orm';
@@ -349,6 +351,32 @@ export const teamRouter = router({
           });
       });
     }),
+
+  /**
+   * Lets a suspended hosted mailbox send again, with a clean problem count. Only an admin of the
+   * business that holds the mailbox may: its holder can't lift its own suspension. False when it
+   * was not suspended.
+   */
+  reactivateMailbox: privateProcedure
+    .input(z.object({ connectionId: z.string() }))
+    .mutation(({ ctx, input }) =>
+      withDb(async (db) => {
+        const mailbox = await db.query.connection.findFirst({
+          where: eq(connection.id, input.connectionId),
+        });
+        // The business is the mailbox's own (by its domain), never one the caller names.
+        const at = mailbox && (await findBusiness(db, mailbox.email.split('@')[1] ?? ''));
+        if (!at) throw new TRPCError({ code: 'FORBIDDEN' });
+        await findAdminBusiness(db, at.business.id, ctx.sessionUser.id);
+        const domains = await businessDomains(db, at.business.id);
+        if (!businessMailboxes([mailbox], domains, findMailProvider).length)
+          throw new TRPCError({ code: 'FORBIDDEN' });
+        const reactivated = await reactivateMailbox(db, input.connectionId);
+        // Its holder's send meter shows the change (`mailbox:<id>` tells that mailbox only).
+        if (reactivated) tellPool(`mailbox:${input.connectionId}`);
+        return reactivated;
+      }),
+    ),
 
   /** Makes a member an admin or back. The plugin checks the caller may (never the owner). */
   updateRole: privateProcedure

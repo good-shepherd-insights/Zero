@@ -97,7 +97,8 @@ const today = () => dayOf(new Date());
 /**
  * The Postgres pool for `mailbox`. Reserving takes a lock on the pool for its transaction, so
  * mailboxes of one business sending at once can't pass its limit together. `onChange` hears of
- * each count or refund, after it is saved.
+ * each count or refund, after it is saved. `guard` runs inside the reserving transaction, before
+ * anything is counted, and refuses the send by throwing; what it reads is as of that transaction.
  */
 export const postgresSendPool = (
   withDb: WithDb,
@@ -105,7 +106,12 @@ export const postgresSendPool = (
   {
     plan = planOf,
     onChange,
-  }: { plan?: (pool: PoolId) => SendLimits; onChange?: (pool: PoolId) => void } = {},
+    guard,
+  }: {
+    plan?: (pool: PoolId) => SendLimits;
+    onChange?: (pool: PoolId) => void;
+    guard?: (tx: Pick<DB, 'select'>) => Promise<void>;
+  } = {},
 ): SendPool => {
   // Told after the change is saved; a listener that throws must not fail the send.
   const changed = (pool: PoolId) => {
@@ -122,6 +128,7 @@ export const postgresSendPool = (
         db.transaction(async (tx) => {
           const pool = await poolOf(tx, mailbox);
           await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${pool}))`);
+          await guard?.(tx);
           const sent = await used(tx, pool, day);
           const limits = plan(pool);
           if (sent.today + recipients > limits.daily) return 'day' as const;
