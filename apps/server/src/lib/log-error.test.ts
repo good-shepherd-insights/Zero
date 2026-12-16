@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { scrub } from './log-error';
+import { describe, expect, it, vi } from 'vitest';
+import { logError, scrub } from './log-error';
 
 describe('scrub', () => {
   it('hides addresses and secrets', () => {
@@ -20,6 +20,16 @@ describe('scrub', () => {
     );
   });
 
+  it('hides URL tokens, signatures and addresses', () => {
+    expect(
+      scrub(
+        'https://app.example.com/cb?token=t1&code=c2&api_key=k3&X-Amz-Signature=ab12&sig=s4&X-Amz-Credential=AKIA1&page=2&to=ann%40x.org',
+      ),
+    ).toBe(
+      'https://app.example.com/cb?token=[token]&code=[token]&api_key=[token]&X-Amz-Signature=[token]&sig=[token]&X-Amz-Credential=[token]&page=2&to=[email]',
+    );
+  });
+
   it('keeps ids and plain text', () => {
     expect(scrub('reconnecting_to_server_after_timeout skipping_message_without_body')).toBe(
       'reconnecting_to_server_after_timeout skipping_message_without_body',
@@ -30,5 +40,17 @@ describe('scrub', () => {
       'connection 66327344-3e35-4b17-859e-a681a316b075 failed',
     );
     expect(scrub('Daily sending limit reached')).toBe('Daily sending limit reached');
+  });
+});
+
+describe('logError', () => {
+  it('scrubs the message and the path', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    logError('client-error', new Error('send to bob@x.org failed'), undefined, '/mail?token=abc&to=bob@x.org');
+    expect(spy).toHaveBeenCalledWith(
+      'Error in client-error handler',
+      expect.objectContaining({ message: 'send to [email] failed', path: '/mail?token=[token]&to=[email]' }),
+    );
+    spy.mockRestore();
   });
 });

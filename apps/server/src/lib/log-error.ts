@@ -1,15 +1,16 @@
 import type { HonoContext } from '../ctx';
 import type { Context } from 'hono';
 
-const EMAIL = /[^\s<>"'()@:,]+(?:@|%40)[a-z0-9-]+(?:\.[^\s<>"'()@,]+)*/gi;
-// Auth header values; `token=` and JSON `"token": "…"` values; and long key-like runs (base64
-// secrets). JWTs and keys with a known prefix are PREFIXED_KEY's.
+// The local part stops at URL separators, so an address in a query string takes only itself.
+const EMAIL = /[^\s<>"'()@:,/?&=]+(?:@|%40)[a-z0-9-]+(?:\.[^\s<>"'()@,]+)*/gi;
+// Auth header values; `token=` (and URL signature) and JSON `"token": "…"` values; and long
+// key-like runs (base64 secrets). JWTs and keys with a known prefix are PREFIXED_KEY's.
 // UUIDs are ids, not secrets, and stay.
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const TOKEN = new RegExp(
   [
     '(?:bearer|basic):?\\s+[^\\s"\',]+',
-    '(?<=(?:token|key|secret|password|code)=)[^&\\s"\',]+',
+    '(?<=(?:token|key|secret|password|code|sig|signature|credential)=)[^&\\s"\',]+',
     '(?<="(?:\\w*(?:token|key|secret|password))"\\s*:\\s*")[^"]+',
     // With a digit, so long snake_case words stay.
     `\\b(?!${UUID}\\b)(?=[A-Za-z_\\-+/=]*\\d)[A-Za-z0-9_\\-+/=]{32,}`,
@@ -35,7 +36,7 @@ export const logError = (where: string, err: unknown, c?: Context<HonoContext>, 
   const error = err instanceof Error ? err : new Error(String(err));
   console.error(`Error in ${scrub(where)} handler`, {
     requestId,
-    path,
+    path: path && scrub(path),
     name: error.name,
     message: scrub(error.message),
     code: (error as { code?: unknown }).code,
