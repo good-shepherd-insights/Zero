@@ -334,8 +334,8 @@ export const aiInbxSending = (
 ) => {
   const call = (path: string, init: RequestInit = {}) =>
     respond(settings.apiKey, path, init, fetcher);
-  const api = async <T>(path: string, init: RequestInit = {}) =>
-    (await call(path, init)).json() as Promise<T>;
+  const api = <T>(path: string, init: RequestInit = {}) =>
+    request<T>(settings.apiKey, path, init, fetcher);
   const post = <T>(path: string, body: unknown, method = 'POST') =>
     api<T>(path, { method, body: JSON.stringify(body) });
   const address = addressIn(settings.address);
