@@ -1,5 +1,6 @@
 import {
   SettingsGroup,
+  destructiveButton,
   field,
   primaryButton,
   rowClass,
@@ -69,7 +70,14 @@ export default function TeamPage() {
   const { mutateAsync: invite } = useMutation(trpc.team.invite.mutationOptions());
   const { mutateAsync: updateRole } = useMutation(trpc.team.updateRole.mutationOptions());
   const { mutateAsync: cancelInvite } = useMutation(trpc.team.cancelInvite.mutationOptions());
+  const { mutateAsync: remove } = useMutation(trpc.team.remove.mutationOptions());
+  const { mutateAsync: release } = useMutation(trpc.team.release.mutationOptions());
   const [open, setOpen] = useState(false);
+  // A released address the invite dialog opens on; null for a blank invite.
+  const [preset, setPreset] = useState<{ localPart: string; domain: string } | null>(null);
+  const [removing, setRemoving] = useState<{ id: string; name: string; email: string } | null>(
+    null,
+  );
 
   if (team === undefined) return null;
   if (!team)
@@ -107,10 +115,15 @@ export default function TeamPage() {
       action={
         isAdmin && (
           <InviteDialog
+            key={preset ? `${preset.localPart}@${preset.domain}` : 'new'}
             business={team.name}
-            domain={team.domain}
+            domain={preset?.domain ?? team.domain}
+            localPart={preset?.localPart}
             open={open}
-            onOpenChange={setOpen}
+            onOpenChange={(next) => {
+              setOpen(next);
+              if (!next) setPreset(null);
+            }}
             onSend={(input) => send(input).then((sent) => sent && setOpen(false))}
           />
         )
@@ -124,6 +137,7 @@ export default function TeamPage() {
               <div className={cn(rowTitle, 'flex items-center gap-2')}>
                 <span className="truncate">{person.name}</span>
                 {person.role === 'owner' && <Tag>Owner</Tag>}
+                {person.you && <Tag>You</Tag>}
               </div>
               <p className={cn(rowDescription, 'truncate')}>{person.email}</p>
             </div>
@@ -158,6 +172,11 @@ export default function TeamPage() {
                   {person.role === 'admin' ? 'Admin' : 'Member'}
                 </span>
               )
+            )}
+            {isAdmin && person.role !== 'owner' && !person.you && (
+              <Button variant="ghost" className={subtleButton} onClick={() => setRemoving(person)}>
+                Remove
+              </Button>
             )}
           </div>
         ))}
@@ -217,11 +236,99 @@ export default function TeamPage() {
         </div>
       )}
 
+      {team.handedOver.length > 0 && (
+        <div className="space-y-2">
+          <h2 className="text-muted-foreground pl-0.5 text-[13px] font-normal">
+            Mailboxes you hold
+          </h2>
+          <SettingsGroup>
+            {team.handedOver.map((held) => (
+              <div key={held.connectionId} className={rowClass}>
+                <Avatar name={held.name || held.address} />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className={cn(rowTitle, 'truncate')}>{held.address}</div>
+                  <p className={rowDescription}>
+                    {held.released
+                      ? 'Released. Invite someone to this address and they take the mailbox over, mail included.'
+                      : `${held.name || 'Its owner'} was removed on ${day(held.since)}. The mail is yours to read in your mailboxes.`}
+                  </p>
+                </div>
+                {held.released ? (
+                  <Button
+                    variant="ghost"
+                    className={subtleButton}
+                    onClick={() => {
+                      const [localPart = '', domain = team.domain] = held.address.split('@');
+                      setPreset({ localPart, domain });
+                      setOpen(true);
+                    }}
+                  >
+                    Invite
+                  </Button>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    className={subtleButton}
+                    onClick={() =>
+                      run(
+                        release({ organizationId: team.id, connectionId: held.connectionId }),
+                        `${held.address} is free to invite`,
+                      )
+                    }
+                  >
+                    Release address
+                  </Button>
+                )}
+              </div>
+            ))}
+          </SettingsGroup>
+          <p className={rowDescription}>
+            Releasing frees the address for a new invite. The removed person can no longer sign in
+            with it. Mail stays with the mailbox.
+          </p>
+        </div>
+      )}
+
       <p className={rowDescription}>
         {isAdmin
-          ? 'Admins can invite people and change roles.'
+          ? 'Admins can invite people, change roles, and remove anyone but the owner and themselves.'
           : 'Ask an admin to invite someone or change a role.'}
       </p>
+
+      <Dialog open={!!removing} onOpenChange={(next) => !next && setRemoving(null)}>
+        <DialogContent showOverlay className="rounded-2xl sm:max-w-[440px]">
+          <DialogHeader>
+            <DialogTitle className="text-[15px]">Remove {removing?.name}?</DialogTitle>
+            <DialogDescription className="text-[13px] leading-normal">
+              {removing?.name.split(' ')[0]} is signed out and leaves {team.name}. Their mailbox,{' '}
+              {removing?.email}, moves to you with all its mail. Nothing is deleted.
+            </DialogDescription>
+          </DialogHeader>
+          <p className={rowDescription}>
+            You'll find it under Mailboxes you hold. Release the address there when you want to give
+            it to someone new.
+          </p>
+          <div className="flex justify-end gap-2 pt-1">
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" className={subtleButton}>
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button
+              className={destructiveButton}
+              onClick={() =>
+                removing &&
+                run(
+                  remove({ organizationId: team.id, memberId: removing.id }),
+                  `${removing.name} was removed`,
+                ).then((done) => done && setRemoving(null))
+              }
+            >
+              Remove {removing?.name.split(' ')[0]}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </SettingsCard>
   );
 }
@@ -235,18 +342,21 @@ const Tag = ({ children }: { children: React.ReactNode }) => (
 function InviteDialog({
   business,
   domain,
+  localPart = '',
   open,
   onOpenChange,
   onSend,
 }: {
   business: string;
   domain: string;
+  localPart?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSend: (input: Invite) => Promise<unknown>;
 }) {
   const [input, setInput] = useState<Invite>({
-    localPart: '',
+    localPart,
+    domain,
     name: '',
     sendTo: '',
     role: 'member',
