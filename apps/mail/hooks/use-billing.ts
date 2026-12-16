@@ -1,4 +1,5 @@
 import { useAutumn, useCustomer } from 'autumn-js/react';
+import { clientEnv } from '@/lib/client-env';
 import { signOut } from '@/lib/auth-client';
 import { useEffect, useMemo } from 'react';
 
@@ -62,8 +63,6 @@ const PRO_PLANS = ['pro-example', 'pro_annual', 'team', 'enterprise'] as const;
 
 /** Local dev users are treated as paid: Pro with unlimited features. */
 const IS_LOCAL_DEV = import.meta.env.DEV;
-/** Deployments without a billing backend (Autumn) set VITE_PUBLIC_BILLING_ENABLED=false. */
-const BILLING_ENABLED = import.meta.env.VITE_PUBLIC_BILLING_ENABLED !== 'false';
 
 const UNLIMITED_FEATURE: FeatureState = {
   ...DEFAULT_FEATURES.chatMessages,
@@ -82,11 +81,11 @@ export const useBilling = () => {
   const { attach, track, openBillingPortal } = useAutumn();
 
   useEffect(() => {
-    if (error && BILLING_ENABLED) signOut();
+    if (error && clientEnv.billingEnabled) signOut();
   }, [error]);
 
   const { isPro, ...customerFeatures } = useMemo(() => {
-    if (IS_LOCAL_DEV || !BILLING_ENABLED) return { isPro: true, ...LOCAL_DEV_FEATURES };
+    if (IS_LOCAL_DEV || !clientEnv.billingEnabled) return { isPro: true, ...LOCAL_DEV_FEATURES };
 
     const isPro =
       customer?.products && Array.isArray(customer.products)
@@ -146,7 +145,7 @@ export const useBilling = () => {
 
   return {
     // Without billing there is nothing to wait for (the customer request just fails).
-    isLoading: BILLING_ENABLED && isLoading,
+    isLoading: clientEnv.billingEnabled && isLoading,
     customer,
     refetch,
     attach,
