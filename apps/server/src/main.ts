@@ -872,7 +872,7 @@ const app = new Hono<HonoContext>()
 
       return c.json({}, { status: 200 });
     } catch (e) {
-      console.error('error tunneling to sentry', e);
+      logError('sentry tunnel', e, c);
       return c.json({ error: 'error tunneling to sentry' }, { status: 500 });
     }
   })
