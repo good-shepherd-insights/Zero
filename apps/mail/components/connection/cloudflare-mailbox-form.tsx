@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
-import { useTRPC } from '@/providers/query-provider';
 import { useCallback, useEffect, useState } from 'react';
+import { useTRPC } from '@/providers/query-provider';
 import { INBOX_PATH } from '@/lib/constants';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -102,7 +102,11 @@ export function CloudflareMailboxForm({
           disabled={connectDomain.isPending}
           onClick={async () => {
             try {
-              setSetupUrl((await connectDomain.mutateAsync()).setupUrl);
+              const url = new URL((await connectDomain.mutateAsync()).setupUrl);
+              // Only the configured setup site may be framed.
+              if (url.protocol !== 'https:' || url.origin !== options?.domainSetupOrigin)
+                throw new Error('Domain setup returned an unexpected address');
+              setSetupUrl(url.href);
             } catch (error) {
               toast.error(error instanceof Error ? error.message : 'Could not start domain setup');
             }
@@ -110,18 +114,20 @@ export function CloudflareMailboxForm({
         >
           Connect my own domain
         </button>
-      ) : !noSharedDomains && (
-        <button
-          type="button"
-          className="text-muted-foreground self-start text-xs underline"
-          onClick={() => {
-            setOwnDomain(!ownDomain);
-            setDomain('');
-            setRecords(null);
-          }}
-        >
-          {ownDomain ? 'Use a free address instead' : 'Use my own domain'}
-        </button>
+      ) : (
+        !noSharedDomains && (
+          <button
+            type="button"
+            className="text-muted-foreground self-start text-xs underline"
+            onClick={() => {
+              setOwnDomain(!ownDomain);
+              setDomain('');
+              setRecords(null);
+            }}
+          >
+            {ownDomain ? 'Use a free address instead' : 'Use my own domain'}
+          </button>
+        )
       )}
       {records && (
         <div className="rounded-md border p-3 text-sm">
@@ -175,7 +181,12 @@ function DomainSetupOverlay({ url, onClose }: { url: string; onClose: () => void
         className="h-[100dvh] max-w-none overflow-hidden rounded-none border-0 p-0 sm:h-[680px] sm:max-w-[480px] sm:rounded-[28px]"
       >
         <DialogTitle className="sr-only">Connect your domain</DialogTitle>
-        <iframe src={url} title="Connect your domain" className="h-full w-full border-0" allow="clipboard-write" />
+        <iframe
+          src={url}
+          title="Connect your domain"
+          className="h-full w-full border-0"
+          allow="clipboard-write"
+        />
       </DialogContent>
     </Dialog>
   );
