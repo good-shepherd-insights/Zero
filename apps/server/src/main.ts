@@ -54,6 +54,7 @@ import { autumnApi } from './routes/autumn';
 import { env, type ZeroEnv } from './env';
 import type { HonoContext } from './ctx';
 import { logError } from './lib/log-error';
+import { clientErrorsOf } from './lib/client-error';
 import { createDb, type DB } from './db';
 import { createAuth } from './lib/auth';
 import { aiRouter } from './routes/ai';
@@ -729,7 +730,7 @@ const api = new Hono<HonoContext>()
         return { c, sessionUser: c.var['sessionUser'] };
       },
       allowMethodOverride: true,
-      onError: ({ error, path, ctx }) => void logError('tRPC', error, ctx?.c, path),
+      onError: ({ error, path, ctx }) => void logError('tRPC', error, ctx?.c, { path }),
     }),
   )
   .onError(async (err, c) => {
@@ -855,18 +856,8 @@ const app = new Hono<HonoContext>()
       // Keep our own record of client crashes: the Sentry project is not ours to read.
       for (const line of envelope.split('\n')) {
         if (!line.includes('"exception"')) continue;
-        try {
-          const event = JSON.parse(line);
-          console.error('[client-error]', {
-            errors: event.exception?.values?.map(
-              (v: { type?: string; value?: string }) => `${v.type}: ${v.value}`,
-            ),
-            url: event.request?.url,
-            release: event.release,
-          });
-        } catch {
-          // not an event item
-        }
+        for (const { message, path, release } of clientErrorsOf(line))
+          logError('client-error', message, c, { path, release });
       }
 
       const upstream_sentry_url = `https://${SENTRY_HOST}/api/${project_id}/envelope/`;
@@ -877,7 +868,7 @@ const app = new Hono<HonoContext>()
 
       return c.json({}, { status: 200 });
     } catch (e) {
-      console.error('error tunneling to sentry', e);
+      logError('sentry tunnel', e, c);
       return c.json({ error: 'error tunneling to sentry' }, { status: 500 });
     }
   })
@@ -946,7 +937,7 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
             try {
               await handleSendingEvent(db, msg.body);
             } catch (error) {
-              console.error('[sending-events] failed', String(error));
+              logError('sending-events', error);
               msg.retry();
             }
           }

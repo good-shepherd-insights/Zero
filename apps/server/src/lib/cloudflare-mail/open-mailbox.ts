@@ -11,6 +11,7 @@ import { domainSetup } from './domains';
 import type { ZeroEnv } from '../../env';
 import type { DB } from '../../db';
 import { eq } from 'drizzle-orm';
+import { logError } from '../log-error';
 
 export const openMailbox = async (
   withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>,
@@ -56,7 +57,7 @@ const welcomeMailbox = async (env: ZeroEnv, id: string, address: string, name?: 
     // Opens the mailbox once so its folders exist before the first message arrives.
     await (await getZeroAgent(id)).retryMailboxSync();
   } catch (error) {
-    console.warn('[cloudflare-mail] mailbox warm-up failed', String(error));
+    logError('cloudflare-mail mailbox warm-up', error, undefined, { level: 'warn' });
   }
   const welcome = welcomeConfig(env);
   if (welcome) {
@@ -65,7 +66,7 @@ const welcomeMailbox = async (env: ZeroEnv, id: string, address: string, name?: 
       await (await getZeroAgent(id)).deliverMail(raw);
     } catch (error) {
       // The mailbox works without it; don't fail creation over a greeting.
-      console.warn('[cloudflare-mail] welcome message failed', String(error));
+      logError('cloudflare-mail welcome message', error, undefined, { level: 'warn' });
     }
   }
 };

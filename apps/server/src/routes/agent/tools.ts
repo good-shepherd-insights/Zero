@@ -1,4 +1,4 @@
-import { scrub } from '../../lib/log-error';
+import { logError, scrub } from '../../lib/log-error';
 import { getShortThreadSummary, shortSummaryDepsFromEnv } from '../../lib/thread-short-summary';
 import { getCurrentDateContext, searchAssistantSystemPrompt } from '../../lib/prompts';
 import { mailProvider } from '../../lib/mail-providers';
@@ -363,7 +363,7 @@ const sendEmail = (connectionId: string) =>
 
         return { success: true };
       } catch (error) {
-        console.error('Error sending email:', error);
+        logError('sendEmail tool', error);
         throw new Error(
           'Failed to send email: ' + scrub(error instanceof Error ? error.message : String(error)),
         );

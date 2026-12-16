@@ -178,6 +178,13 @@ describe('aiInbxEmailToRaw', () => {
     // The signed URL is fetched without the API key.
     expect(calls[0]!.init).toBeUndefined();
   });
+
+  it('fails a download by attachment number, never its filename', async () => {
+    const { fetcher } = fakeFetch(() => new Response('', { status: 403 }));
+    await expect(aiInbxEmailToRaw(received, fetcher)).rejects.toThrow(
+      /^Attachment 0 download: HTTP 403$/,
+    );
+  });
 });
 
 describe('verifyAiInbxSignature', () => {

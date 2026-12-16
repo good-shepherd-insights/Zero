@@ -53,7 +53,6 @@ aiRouter.post('/do/:action', async (c) => {
   try {
     const action = c.req.param('action') as keyof ToolsReturnType;
     const body = await c.req.json();
-    console.log('[DEBUG] action', action, body);
 
     // Get all tools for this connection
     const toolset: ToolsReturnType = await tools(connection.id, action === Tools.InboxRag);

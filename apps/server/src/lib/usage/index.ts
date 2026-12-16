@@ -7,6 +7,7 @@ import { connection, member, organizationDomain, sendUsage } from '../../db/sche
 import { and, eq, gte, lt, sql } from 'drizzle-orm';
 import { findBusiness } from '../teams';
 import type { DB } from '../../db';
+import { logError } from '../log-error';
 
 /** Recipients a pool may send to per UTC day and per UTC calendar month, by plan. */
 export const SEND_PLANS = {
@@ -111,7 +112,7 @@ export const postgresSendPool = (
     try {
       onChange?.(pool);
     } catch (error) {
-      console.warn('[usage] onChange failed', String(error));
+      logError('usage onChange', error, undefined, { level: 'warn' });
     }
   };
   return {

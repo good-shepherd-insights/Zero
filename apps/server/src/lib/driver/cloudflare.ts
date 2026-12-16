@@ -35,7 +35,7 @@ import { messageTags } from '../imap/message-tags';
 import type { CreateDraftData } from '../schemas';
 import { LOCAL_LABEL_TERMS } from './imap';
 import type { SendPool } from '../usage';
-import { scrub } from '../log-error';
+import { logError, scrub } from '../log-error';
 
 export interface BlobStore {
   get(key: string): Promise<Uint8Array | null>;
@@ -571,12 +571,16 @@ export class CloudflareMailManager implements MailManager {
       // The self copy is filed only after the send, so it never was either.
       await this.settings.sendPool
         .release(unsentOf(error, others.length) + selfCopies, countedAt)
-        .catch((reason) => console.warn('[Cloudflare Driver] refund failed', String(reason)));
+        .catch((reason) =>
+          logError('Cloudflare Driver refund', reason, undefined, { level: 'warn' }),
+        );
       if (error instanceof MailSendError && SENDER_PROBLEM_CODES.has(error.code))
         await this.settings
           .onDeliveryProblem?.(error.code)
           .catch((reason) =>
-            console.warn('[Cloudflare Driver] failed to record delivery problem', String(reason)),
+            logError('Cloudflare Driver delivery problem record', reason, undefined, {
+              level: 'warn',
+            }),
           );
       throw error;
     }
@@ -584,7 +588,9 @@ export class CloudflareMailManager implements MailManager {
     if (refused)
       await this.settings.sendPool
         .release(refused, countedAt)
-        .catch((reason) => console.warn('[Cloudflare Driver] refund failed', String(reason)));
+        .catch((reason) =>
+          logError('Cloudflare Driver refund', reason, undefined, { level: 'warn' }),
+        );
     // Recipients see the provider's Message-ID; file our copy under it so replies thread.
     const ids = delivered.map((id) => `<${id.replace(/^<|>$/g, '')}>`);
     const split = raw.search(/\r?\n\r?\n/);
@@ -598,7 +604,7 @@ export class CloudflareMailManager implements MailManager {
         // Read already, as the sender wrote it.
         if (toSelf)
           await this.file(bytes, FOLDERS.INBOX, ['\\Seen']).catch((error) =>
-            console.warn('[Cloudflare Driver] Failed to file the copy sent to self', String(error)),
+            logError('Cloudflare Driver self copy filing', error, undefined, { level: 'warn' }),
           );
         // Other recipients got other ids: record them as aliases of this message.
         this.store.addReferences(
@@ -608,7 +614,7 @@ export class CloudflareMailManager implements MailManager {
         return { id: key, threadId };
       },
       (error) => {
-        console.warn('[Cloudflare Driver] Failed to save sent copy', String(error));
+        logError('Cloudflare Driver sent copy filing', error, undefined, { level: 'warn' });
         return { id: null, threadId: data.threadId ?? null };
       },
     );

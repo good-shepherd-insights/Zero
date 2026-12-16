@@ -13,6 +13,7 @@ import type { Auth } from '../auth';
 import type { ZeroEnv } from '../../env';
 import type { DB } from '../../db';
 import { eq } from 'drizzle-orm';
+import { logError } from '../log-error';
 
 export interface ConnectEvent {
   type: 'domain.live' | 'domain.stalled' | 'domain.expired';
@@ -147,7 +148,7 @@ export const connectWebhook = async (
     try {
       await enableHostedMail(env, event.session.zone.id, domain);
     } catch (error) {
-      console.error('[cloudflare-mail] enabling hosted mail failed', { domain, error: String(error) });
+      logError(`cloudflare-mail enabling hosted mail for ${domain}`, error);
       return new Response('Setup failed', { status: 502 });
     }
     await withDb((db) =>
@@ -166,7 +167,7 @@ export const connectWebhook = async (
   try {
     await withDb((db) => attachDomain(auth, db, { domain, userId: ownerId, mailProvider: 'cloudflare' }));
   } catch (error) {
-    console.error('[cloudflare-mail] attaching the domain to a business failed', { domain, error: String(error) });
+    logError(`cloudflare-mail attaching ${domain} to a business`, error);
     return new Response('Business failed', { status: 502 });
   }
   // The owner lands in the inbox, so the first mailbox on the domain is opened here.
@@ -186,7 +187,7 @@ export const connectWebhook = async (
       });
   } catch (error) {
     if (!(error instanceof MailboxTakenError)) {
-      console.error('[cloudflare-mail] opening the mailbox failed', { domain, error: String(error) });
+      logError(`cloudflare-mail opening the mailbox on ${domain}`, error);
       return new Response('Mailbox failed', { status: 502 });
     }
   }
