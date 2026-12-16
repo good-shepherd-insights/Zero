@@ -345,6 +345,18 @@ export const aiInbxSending = (
     email_id TEXT PRIMARY KEY, recipients INTEGER NOT NULL, counted_at INTEGER NOT NULL,
     scheduled_at INTEGER NOT NULL
   )`);
+  // Tables from before scheduled_at: their rows keep the old purge, counted_at + heldDays.
+  if (
+    ![...storage.exec('PRAGMA table_info(aiinbx_scheduled)')].some(
+      (column) => column.name === 'scheduled_at',
+    )
+  ) {
+    storage.exec('ALTER TABLE aiinbx_scheduled ADD COLUMN scheduled_at INTEGER NOT NULL DEFAULT 0');
+    storage.exec(
+      'UPDATE aiinbx_scheduled SET scheduled_at = counted_at + ?',
+      settings.limits.heldDays * 86_400_000,
+    );
+  }
   /** Every list page by page, up to `maxItems`. */
   const all = async <T>(path: string) => {
     const items: T[] = [];
@@ -603,6 +615,11 @@ export const aiInbxSending = (
     async reschedule(id, at) {
       await ownEmail(id);
       await post(`/emails/${encodeURIComponent(id)}`, { scheduled_at: at }, 'PATCH');
+      storage.exec(
+        'UPDATE aiinbx_scheduled SET scheduled_at = ? WHERE email_id = ?',
+        Date.parse(at),
+        id,
+      );
     },
 
     async cancel(id) {

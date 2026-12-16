@@ -457,6 +457,44 @@ describe('aiInbxSending', () => {
     expect(using.released).toEqual([[2, countedAt.getTime()]]);
   });
 
+  it('adds scheduled_at to a table made before it, keeping its rows refundable', async () => {
+    const { fetcher } = outreachApi();
+    const store = storage();
+    const countedAt = Date.now() - 86_400_000;
+    store.exec(`CREATE TABLE aiinbx_scheduled (
+      email_id TEXT PRIMARY KEY, recipients INTEGER NOT NULL, counted_at INTEGER NOT NULL
+    )`);
+    store.exec('INSERT INTO aiinbx_scheduled VALUES (?, ?, ?)', 'eml_a', 4, countedAt);
+    const using = host();
+    const sending = aiInbxSending(settings, store, using, fetcher);
+    aiInbxSending(settings, store, using, fetcher); // opening again changes nothing
+    sending.record(
+      { id: 'eml_c', message_id: 'm2', suppressed: [], pacing: null },
+      { recipients: 1, countedAt: new Date(), scheduledAt: '2030-01-01T09:00:00Z' },
+    );
+    await sending.cancel('eml_a');
+    expect(using.released).toEqual([[4, countedAt]]);
+  });
+
+  it('keeps a rescheduled send refundable until its new time', async () => {
+    const { fetcher } = outreachApi();
+    const using = host();
+    const sending = open(fetcher, using);
+    const countedAt = new Date();
+    sending.record(
+      { id: 'eml_a', message_id: 'm', suppressed: [], pacing: null },
+      { recipients: 2, countedAt, scheduledAt: new Date(Date.now() - 1000).toISOString() },
+    );
+    await sending.reschedule('eml_a', new Date(Date.now() + 86_400_000).toISOString());
+    // A later send for later purges what is due, which eml_a no longer is.
+    sending.record(
+      { id: 'eml_c', message_id: 'm2', suppressed: [], pacing: null },
+      { recipients: 1, countedAt, scheduledAt: '2030-01-01T09:00:00Z' },
+    );
+    await sending.cancel('eml_a');
+    expect(using.released).toEqual([[2, countedAt.getTime()]]);
+  });
+
   it('removes the Sent copy of a canceled send', async () => {
     const { fetcher } = outreachApi();
     const using = host();
