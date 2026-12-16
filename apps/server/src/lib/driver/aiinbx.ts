@@ -221,10 +221,10 @@ export const aiInbxTransport = (
 export const fetchAiInbxEmail = (apiKey: string, emailId: string, fetcher: Fetch = fetch) =>
   request<AiInbxEmail>(apiKey, `/emails/${encodeURIComponent(emailId)}`, {}, fetcher);
 
-/** Rebuilds a received AI Inbx email as RFC 5322, for `deliver()`. */
 /**
- * `hosts`: where attachment links may point, each an exact host or a `.suffix`; any other link
- * is refused, since the fetch runs inside our worker.
+ * Rebuilds a received AI Inbx email as RFC 5322, for `deliver()`. `hosts`: where attachment
+ * links may point, each an exact host or a `.suffix`; any other link is refused, since the
+ * fetch runs inside our worker.
  */
 export const aiInbxEmailToRaw = async (
   email: AiInbxEmail,
@@ -258,7 +258,8 @@ export const aiInbxEmailToRaw = async (
       console.warn('[aiinbx] attachment host not in AIINBX_ATTACHMENT_HOSTS', { host });
       throw new Error(`Attachment ${index} download: link not allowed`);
     }
-    const response = await fetcher(url.href, { redirect: 'error' });
+    // 'manual' (our compatibility date predates 'error'): a redirect is not ok, so it is refused.
+    const response = await fetcher(url.href, { redirect: 'manual' });
     if (!response.ok) throw new Error(`Attachment ${index} download: HTTP ${response.status}`);
     message.addAttachment({
       filename: attachment.filename,

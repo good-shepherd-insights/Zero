@@ -180,7 +180,7 @@ const received: AiInbxEmail = {
 const hosts = ['files.test'];
 
 describe('aiInbxEmailToRaw', () => {
-  it('refuses an attachment link that is not https', async () => {
+  it('refuses an attachment link that is malformed, not https or on a host not allowed', async () => {
     const { fetcher } = fakeFetch(() => new Response('PDFBYTES'));
     for (const link of ['http://files.test/deck', 'https://evil.test/deck', 'not a url']) {
       const attachment = { ...received.attachments[0]!, download_url: link };
@@ -202,7 +202,7 @@ describe('aiInbxEmailToRaw', () => {
     expect(email.attachments).toHaveLength(1);
     expect(new TextDecoder().decode(email.attachments[0]!.content as ArrayBuffer)).toBe('PDFBYTES');
     // The signed URL is fetched without the API key.
-    expect(calls[0]!.init).toEqual({ redirect: 'error' });
+    expect(calls[0]!.init).toEqual({ redirect: 'manual' });
   });
 
   it('fails a download by attachment number, never its filename', async () => {
