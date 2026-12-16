@@ -9,7 +9,7 @@
     "dev": {
       "name": "zero-server-dev",
       "routes": [{ "pattern": "api.dev-mail.marylandinsights.com", "custom_domain": true }],
-      "triggers": { "crons": ["*/1 * * * *"] },
+      "triggers": { "crons": ["*/1 * * * *", "0 4 * * *"] },
       "ai": { "binding": "AI" },
       "vectorize": [
         { "binding": "VECTORIZE", "index_name": "zero-mail-threads-dev" },
@@ -188,7 +188,7 @@
         "enabled": true,
       },
       "triggers": {
-        "crons": ["*/1 * * * *"],
+        "crons": ["*/1 * * * *", "0 4 * * *"],
       },
       "hyperdrive": [
         {
@@ -232,7 +232,7 @@
     },
     "staging": {
       "triggers": {
-        "crons": ["*/1 * * * *"],
+        "crons": ["*/1 * * * *", "0 4 * * *"],
       },
       "ai": {
         "binding": "AI",
@@ -380,7 +380,7 @@
     "production": {
       "routes": [{ "pattern": "api.0.email", "custom_domain": true }],
       "triggers": {
-        "crons": ["*/1 * * * *"],
+        "crons": ["*/1 * * * *", "0 4 * * *"],
       },
       "r2_buckets": [
         {

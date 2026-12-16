@@ -16,7 +16,7 @@ vi.mock('../server-utils', () => ({
   withDb: <T>(run: (db: DB) => Promise<T>) => run(db),
 }));
 
-const { hostedMailboxHooks } = await import('./cloudflare');
+const { hostedMailboxHooks } = await import('./hosted');
 const hooks = hostedMailboxHooks({ id: 'c1', email: 'me@solo.test', userId: 'u1' });
 const at = new Date();
 const counted = async () =>

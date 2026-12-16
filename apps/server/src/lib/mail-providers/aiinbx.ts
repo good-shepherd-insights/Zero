@@ -9,8 +9,8 @@ import {
   verifyAiInbxSignature,
 } from '../driver/aiinbx';
 import { cloudflareSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/mailboxes';
+import { hostedCapabilities, hostedMailboxHooks, reactivateHosted } from './hosted';
 import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
-import { cloudflare, hostedMailboxHooks } from './cloudflare';
 import { env as workerEnv, type ZeroEnv } from '../../env';
 import { getZeroAgent, withDb } from '../server-utils';
 import { tokenAuth, type MailProvider } from './types';
@@ -69,7 +69,7 @@ const webhook = async (request: Request, env: ZeroEnv) => {
 
 export const aiinbx = {
   id: 'aiinbx' as const,
-  capabilities: { ...cloudflare.capabilities, sendingSettings: true },
+  capabilities: { ...hostedCapabilities, sendingSettings: true },
   async open(conn, { db, storage }) {
     const apiKey = workerEnv.AIINBX_API_KEY;
     if (!apiKey) throw new Error('AIINBX_API_KEY is not set');
@@ -81,8 +81,7 @@ export const aiinbx = {
       storage,
     });
   },
-  // Same hosted mailbox record as Cloudflare's, so the same suspension.
-  reactivate: cloudflare.reactivate,
+  reactivate: reactivateHosted,
   inbound: { webhook },
   setup: aiInbxMailRouter,
 } satisfies MailProvider;

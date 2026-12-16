@@ -80,8 +80,8 @@ export interface MailProvider {
   inbound?: {
     /** Email Routing delivery. Returns false when the recipient is not this provider's. */
     email?(message: ForwardableEmailMessage, env: ZeroEnv): Promise<boolean>;
-    /** A queue batch. Returns false when the queue is not this provider's. */
-    queue?(batch: MessageBatch<unknown>): Promise<boolean>;
+    /** Queues it consumes: a batch goes here when its queue's name contains one of `names`. */
+    queue?: { names: string[]; consume(batch: MessageBatch<unknown>): Promise<void> };
     /** Served at POST /inbound/:providerId. Checks its own signature; `ctx` runs work after the reply. */
     webhook?(
       request: Request,

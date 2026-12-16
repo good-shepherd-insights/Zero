@@ -922,6 +922,9 @@ const app = new Hono<HonoContext>()
       return c.json({ message: 'OK' }, { status: 200 });
     }
   });
+/** The once-a-day trigger in wrangler.jsonc; the every-minute one runs everything else. */
+const DAILY_CRON = '0 4 * * *';
+
 export default class Entry extends WorkerEntrypoint<ZeroEnv> {
   async fetch(request: Request): Promise<Response> {
     // const url = new URL(request.url);
@@ -938,7 +941,10 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
     message.setReject('No such mailbox');
   }
   async queue(batch: MessageBatch<ISubscribeBatch | IThreadBatch>) {
-    for (const provider of mailProviders) if (await provider.inbound?.queue?.(batch)) return;
+    const consumer = mailProviders
+      .map((provider) => provider.inbound?.queue)
+      .find((queue) => queue?.names.some((name) => batch.queue.includes(name)));
+    if (consumer) return consumer.consume(batch);
     switch (true) {
       case batch.queue.includes('subscribe-queue'): {
         console.log('batch', batch);
@@ -985,11 +991,17 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
       }
     }
   }
-  async scheduled() {
+  async scheduled(controller: ScheduledController) {
+    if (controller.cron === DAILY_CRON) {
+      const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
+      // Idempotent: a missed day is caught up by the next run.
+      await sweepSendUsage(db)
+        .catch((error) => logError('usage sweep', error))
+        .finally(() => conn.end());
+      return;
+    }
     console.log('[SCHEDULED] Checking for expired subscriptions...');
     const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
-    // Every run: the deletes are idempotent and cheap, so a late or skipped run loses nothing.
-    await sweepSendUsage(db).catch((error) => logError('usage sweep', error));
     const allAccounts = await db.query.connection.findMany({
       where: (fields, { isNotNull, and }) =>
         and(isNotNull(fields.accessToken), isNotNull(fields.refreshToken)),
