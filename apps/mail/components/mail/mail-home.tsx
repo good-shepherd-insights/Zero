@@ -134,34 +134,37 @@ export function MailHome() {
 export function ProductStrip({ onHide }: { onHide: () => void }) {
   return (
     <div className="text-muted-foreground flex h-11 shrink-0 items-center gap-5 whitespace-nowrap border-t pl-4 pr-3 text-xs">
-      <span className="text-muted-foreground/80">{productVendor.name}</span>
-      {products.map((product) => (
-        <a
-          key={product.name}
-          href={product.url}
-          target="_blank"
-          rel="noreferrer"
-          className="group flex min-w-0 items-center gap-2"
-        >
-          <span
-            aria-hidden
-            className="flex size-5 shrink-0 items-center justify-center rounded-[5px]"
-            style={{ background: product.tile }}
+      <div className="flex min-w-0 flex-1 items-center gap-5 overflow-hidden">
+        <span className="text-muted-foreground/80 min-w-0 truncate">{productVendor.name}</span>
+        {products.map((product) => (
+          <a
+            key={product.name}
+            href={product.url}
+            target="_blank"
+            rel="noreferrer"
+            className="group flex min-w-0 items-center gap-2"
           >
-            <img src={product.logo} alt="" className="h-3 w-[15px]" />
-          </span>
-          <span className="text-foreground/70 group-hover:text-foreground">{product.name}</span>
-          <span className="@min-[784px]:inline hidden truncate">{product.pitch}</span>
-        </a>
-      ))}
-      <span className="flex-1" />
+            <span
+              aria-hidden
+              className="flex size-5 shrink-0 items-center justify-center rounded-sm"
+              style={{ background: product.tile }}
+            >
+              <img src={product.logo} alt="" className="h-3 w-[15px]" />
+            </span>
+            <span className="text-foreground/70 group-hover:text-foreground truncate">
+              {product.name}
+            </span>
+            <span className="@min-[784px]:inline hidden min-w-0 truncate">{product.pitch}</span>
+          </a>
+        ))}
+      </div>
       <Button
         type="button"
         variant="ghost"
         onClick={onHide}
         aria-label={`Hide ${productVendor.name} products`}
         title="Hide"
-        className="text-muted-foreground/80 size-7 shrink-0 rounded-[7px] p-0 [&_svg]:size-3.5"
+        className="text-muted-foreground/80 size-7 shrink-0 rounded-md p-0 [&_svg]:size-3.5"
       >
         <X />
       </Button>
