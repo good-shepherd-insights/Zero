@@ -317,6 +317,21 @@ describe('CloudflareMailManager', () => {
     expect((await driver.list({ folder: 'inbox' })).threads).toHaveLength(0);
   });
 
+  it('files a partial send that reached only hosted mailboxes under its own Message-ID', async () => {
+    const transport = {
+      send: vi.fn(async () => {
+        throw new MailSendError('outside failed', 'E_DELIVERY_FAILED', 0);
+      }),
+    };
+    const { driver, blobs } = setup({ transport });
+    const to = [{ email: 'colleague@biz.test' }, { email: 'a@else.test' }];
+    await expect(driver.create(outgoing({ to }))).rejects.toThrow(/Sent to 1 of 2/);
+    expect((await driver.list({ folder: 'sent' })).threads).toHaveLength(1);
+    const filed = new TextDecoder().decode([...blobs.values()][0]);
+    expect(filed).toMatch(/^Message-ID: <[^>\s]+@[^>\s]+>$/im);
+    expect(filed).not.toContain('undefined');
+  });
+
   it('files no Sent copy when a send reached no one', async () => {
     const transport = {
       send: vi.fn(async () => {
