@@ -4,9 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "wrangler dev --show-interactive-dev-session=false --env local",
-    "deploy": "wrangler deploy --env production",
-    "deploy:staging": "wrangler deploy --env staging",
-    "deploy:dev": "wrangler deploy --env dev",
+    "deploy": "STARTUP_ENV=production node scripts/check-startup.mjs && wrangler deploy --env production",
+    "deploy:staging": "STARTUP_ENV=staging node scripts/check-startup.mjs && wrangler deploy --env staging",
+    "deploy:dev": "node scripts/check-startup.mjs && wrangler deploy --env dev",
+    "check:startup": "node scripts/check-startup.mjs",
     "types": "wrangler types --env local",
     "lint": "eslint .",
     "db:generate": "drizzle-kit generate",
