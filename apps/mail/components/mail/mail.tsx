@@ -154,7 +154,7 @@ export function MailLayout() {
               >
                 <div className="w-full">
                   {!topBarNavigation && (
-                    <div className="-mx-2 -mt-2 mb-3 flex h-[52px] items-center gap-2.5 border-b px-4 dark:border-[#252525]">
+                    <div className="-mx-2 -mt-2 mb-3.5 flex h-[52px] items-center gap-2.5 border-b px-4">
                       <h1 className="flex-1 truncate text-base font-medium">{folderTitle}</h1>
                       <SelectAllCheckbox />
                     </div>
@@ -163,7 +163,10 @@ export function MailLayout() {
                     className={cn(
                       'flex flex-wrap items-center justify-between gap-2 pb-2',
                       // The three-column bar centers the minimal layout's controls; without them, search takes the row.
-                      topBarNavigation && 'md:grid md:grid-cols-[1fr_auto_1fr]',
+                      topBarNavigation
+                        ? 'md:grid md:grid-cols-[1fr_auto_1fr]'
+                        : // The sidebar layout's search and category bar sit 16px in from the list edges.
+                          'gap-2.5 px-2',
                     )}
                   >
                     {topBarNavigation && <ZenNavigation />}
@@ -187,7 +190,8 @@ export function MailLayout() {
                         <Button
                           variant="outline"
                           className={cn(
-                            'text-muted-foreground relative flex h-8 w-full items-center justify-start overflow-hidden rounded-lg border bg-white pl-2 text-left text-sm font-normal shadow-none ring-0 select-none focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-none dark:bg-[#141414]',
+                            'text-muted-foreground relative flex w-full items-center justify-start overflow-hidden rounded-lg border bg-white pl-2 text-left text-sm font-normal shadow-none ring-0 select-none focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-none dark:bg-[#141414]',
+                            topBarNavigation ? 'h-8' : 'h-9',
                           )}
                           onClick={() => setIsCommandPaletteOpen('true')}
                         >

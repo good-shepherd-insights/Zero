@@ -157,7 +157,7 @@ function ThreadBarButton({
           aria-pressed={pressed}
           disabled={disabled}
           className={cn(
-            'hover:bg-muted inline-flex size-7.5 shrink-0 items-center justify-center overflow-hidden rounded-lg disabled:opacity-50',
+            'hover:bg-muted inline-flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-lg disabled:opacity-50',
             className,
           )}
         >
@@ -888,7 +888,7 @@ export function ThreadDisplay() {
             <>
               <div
                 className={cn(
-                  'flex h-[52px] shrink-0 items-center gap-2 border-b px-4 dark:border-[#252525]',
+                  'flex h-[52px] shrink-0 items-center gap-2 border-b px-4',
                   isMobile && 'bg-panelLight dark:bg-panelDark sticky top-0 z-10',
                 )}
               >
@@ -929,7 +929,7 @@ export function ThreadDisplay() {
                   }
                   pressed={isStarred}
                   onClick={handleToggleStar}
-                  className="bg-muted"
+                  className="bg-muted size-7.5"
                 >
                   <Star
                     className={cn(
@@ -943,7 +943,7 @@ export function ThreadDisplay() {
                 <ThreadBarButton
                   label={m['common.threadDisplay.archive']()}
                   onClick={() => moveThreadTo('archive')}
-                  className="bg-muted"
+                  className="bg-muted size-7.5"
                 >
                   <Archive className="fill-iconLight dark:fill-iconDark" />
                 </ThreadBarButton>
@@ -1007,7 +1007,7 @@ export function ThreadDisplay() {
                   <ThreadBarButton
                     label={m['common.mail.moveToBin']()}
                     onClick={() => moveThreadTo('bin')}
-                    className="border border-[#FCCDD5] bg-[#FDE4E9] dark:border-[#6E2532] dark:bg-[#411D23]"
+                    className="size-7.5 border border-[#FCCDD5] bg-[#FDE4E9] dark:border-[#6E2532] dark:bg-[#411D23]"
                   >
                     <Trash className="fill-[#F43F5E]" />
                   </ThreadBarButton>
