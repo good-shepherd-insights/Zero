@@ -132,11 +132,11 @@ const respond = async (
   );
 };
 
-/** Statuses AI Inbx answers before sending anything. */
 /** A call whose success carries a JSON body. */
 const request = async <T>(apiKey: string, path: string, init: RequestInit, fetcher: Fetch) =>
   (await respond(apiKey, path, init, fetcher)).json() as Promise<T>;
 
+/** Statuses AI Inbx answers before sending anything. */
 const REFUSED_STATUSES = new Set([400, 401, 402, 403, 413, 422, 429]);
 
 const addresses = (list: Address[] | undefined) =>
@@ -332,8 +332,10 @@ export const aiInbxSending = (
   },
   fetcher: Fetch = fetch,
 ) => {
-  const api = <T>(path: string, init: RequestInit = {}) =>
-    request<T>(settings.apiKey, path, init, fetcher);
+  const call = (path: string, init: RequestInit = {}) =>
+    respond(settings.apiKey, path, init, fetcher);
+  const api = async <T>(path: string, init: RequestInit = {}) =>
+    (await call(path, init)).json() as Promise<T>;
   const post = <T>(path: string, body: unknown, method = 'POST') =>
     api<T>(path, { method, body: JSON.stringify(body) });
   const address = addressIn(settings.address);
@@ -671,12 +673,7 @@ export const aiInbxSending = (
     async deleteRule(id, managesBusiness) {
       await ownRule(id, managesBusiness);
       // DELETE answers 204 with no body.
-      await respond(
-        settings.apiKey,
-        `/pacing-rules/${encodeURIComponent(id)}`,
-        { method: 'DELETE' },
-        fetcher,
-      );
+      await call(`/pacing-rules/${encodeURIComponent(id)}`, { method: 'DELETE' });
     },
 
     async optOuts() {
