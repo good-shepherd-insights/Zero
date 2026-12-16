@@ -258,7 +258,7 @@ export const aiInbxEmailToRaw = async (
           ? 'host-not-allowed'
           : null;
     if (refused || !url) {
-      // A refused host names the one to add to AIINBX_ATTACHMENT_HOSTS (AI Inbx retries the webhook).
+      // A refused host is the one to add to AIINBX_ATTACHMENT_HOSTS; AI Inbx retries.
       logError('aiinbx attachment link refused', `${refused} host=${host}`, undefined, {
         level: 'warn',
       });
