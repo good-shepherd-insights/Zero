@@ -1,8 +1,3 @@
-import { PGlite } from '@electric-sql/pglite';
-import { drizzle } from 'drizzle-orm/pglite';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as schema from '../../db/schema';
-import type { DB } from '../../db';
 import {
   assertMailboxAllowance,
   MailboxLimitError,
@@ -14,6 +9,11 @@ import {
   type Plan,
   type PoolId,
 } from '.';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import * as schema from '../../db/schema';
+import type { DB } from '../../db';
 import { sql } from 'drizzle-orm';
 
 vi.mock('../../env', () => ({ env: { AIINBX_OUTREACH_MAILBOXES: '3' } }));
@@ -40,24 +40,44 @@ describe('postgresSendPool', () => {
     const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
     const limits = { ...SEND_PLANS.free, daily: 4, monthly: 10 };
     // Two people's mailboxes on two of the business's domains, and one outside any business.
-    const ann = postgresSendPool(withDb, { id: 'a', email: 'ann@acme.test', userId: 'ann' }, { plan: () => limits });
-    const bo = postgresSendPool(withDb, { id: 'b', email: 'bo@Acme-Two.test', userId: 'bo' }, { plan: () => limits });
-    const solo = postgresSendPool(withDb, { id: 's', email: 'me@solo.test', userId: 'me' }, { plan: () => limits });
+    const ann = postgresSendPool(
+      withDb,
+      { id: 'a', email: 'ann@acme.test', userId: 'ann' },
+      { plan: () => limits },
+    );
+    const bo = postgresSendPool(
+      withDb,
+      { id: 'b', email: 'bo@Acme-Two.test', userId: 'bo' },
+      { plan: () => limits },
+    );
+    const solo = postgresSendPool(
+      withDb,
+      { id: 's', email: 'me@solo.test', userId: 'me' },
+      { plan: () => limits },
+    );
 
     expect(await ann.reserve(2, new Date())).toBeNull();
     expect(await bo.reserve(2, new Date())).toBeNull();
     expect(await ann.reserve(1, new Date())).toBe('day');
     expect(await solo.reserve(4, new Date())).toBeNull();
     // Last month's days don't count, and are dropped.
-    expect(await bo.usage()).toEqual({ plan: { name: 'Free', price: { amount: 0, currency: 'USD' } }, sentToday: 4, dailyLimit: 4, sentThisMonth: 9, monthlyLimit: 10 });
+    expect(await bo.usage()).toEqual({
+      plan: { name: 'Free', price: { amount: 0, currency: 'USD' } },
+      sentToday: 4,
+      dailyLimit: 4,
+      sentThisMonth: 9,
+      monthlyLimit: 10,
+    });
     vi.setSystemTime(new Date('2026-12-16T12:00:00Z'));
     expect(await ann.reserve(2, new Date())).toBe('month');
     expect(await ann.reserve(1, new Date())).toBeNull();
-    expect((await pg.query("SELECT day FROM mail0_send_usage WHERE pool_id = 'business:biz' ORDER BY day")).rows).toEqual([
-      { day: '2026-12-01' },
-      { day: '2026-12-15' },
-      { day: '2026-12-16' },
-    ]);
+    expect(
+      (
+        await pg.query(
+          "SELECT day FROM mail0_send_usage WHERE pool_id = 'business:biz' ORDER BY day",
+        )
+      ).rows,
+    ).toEqual([{ day: '2026-12-01' }, { day: '2026-12-15' }, { day: '2026-12-16' }]);
     expect(await solo.usage()).toMatchObject({ sentToday: 0, sentThisMonth: 4 });
     // A send that never went out gives its recipients back, on the day it was counted.
     await ann.release(1, new Date('2026-12-15T23:00:00Z'));
@@ -70,13 +90,17 @@ describe('postgresSendPool', () => {
     await expect(poolMailboxes(db, 'team:x' as PoolId)).rejects.toThrow('Not a pool id');
     // Each count and refund is reported, and a listener that throws doesn't fail the send.
     const heard: string[] = [];
-    const told = postgresSendPool(withDb, { id: 's', email: 'me@solo.test', userId: 'me' }, {
-      plan: () => limits,
-      onChange: (pool) => {
-        heard.push(pool);
-        throw new Error('listener broke');
+    const told = postgresSendPool(
+      withDb,
+      { id: 's', email: 'me@solo.test', userId: 'me' },
+      {
+        plan: () => limits,
+        onChange: (pool) => {
+          heard.push(pool);
+          throw new Error('listener broke');
+        },
       },
-    });
+    );
     expect(await told.reserve(1, new Date())).toBeNull();
     await told.release(1, new Date());
     expect(heard).toEqual(['mailbox:s', 'mailbox:s']);
@@ -94,9 +118,20 @@ describe('postgresSendPool', () => {
     const db = drizzle(pg, { schema }) as unknown as DB;
     const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
     const heard: string[] = [];
-    const listen = { plan: () => ({ ...SEND_PLANS.free, daily: 4, monthly: 10 }), onChange: (pool: string) => heard.push(pool) };
-    const stranger = postgresSendPool(withDb, { id: 'x', email: 'old@Acme.test', userId: 'stranger' }, listen);
-    const ann = postgresSendPool(withDb, { id: 'a', email: 'ann@acme.test', userId: 'ann' }, listen);
+    const listen = {
+      plan: () => ({ ...SEND_PLANS.free, daily: 4, monthly: 10 }),
+      onChange: (pool: string) => heard.push(pool),
+    };
+    const stranger = postgresSendPool(
+      withDb,
+      { id: 'x', email: 'old@Acme.test', userId: 'stranger' },
+      listen,
+    );
+    const ann = postgresSendPool(
+      withDb,
+      { id: 'a', email: 'ann@acme.test', userId: 'ann' },
+      listen,
+    );
 
     expect(await stranger.reserve(3, new Date())).toBeNull();
     expect(await ann.reserve(1, new Date())).toBeNull();
@@ -123,10 +158,18 @@ describe('postgresSendPool', () => {
     const db = drizzle(pg, { schema }) as unknown as DB;
     const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
     const plan = () => ({ ...SEND_PLANS.free, daily: 5, monthly: 20 });
-    const ann = postgresSendPool(withDb, { id: 'a', email: 'ann@acme.test', userId: 'ann' }, { plan });
+    const ann = postgresSendPool(
+      withDb,
+      { id: 'a', email: 'ann@acme.test', userId: 'ann' },
+      { plan },
+    );
     const bo = postgresSendPool(withDb, { id: 'b', email: 'bo@acme.test', userId: 'bo' }, { plan });
     const senders = async () =>
-      (await pg.query('SELECT day, mailbox_id, count FROM mail0_send_usage_sender ORDER BY day, mailbox_id')).rows;
+      (
+        await pg.query(
+          'SELECT day, mailbox_id, count FROM mail0_send_usage_sender ORDER BY day, mailbox_id',
+        )
+      ).rows;
 
     expect(await ann.reserve(2, new Date())).toBeNull();
     expect(await bo.reserve(1, new Date())).toBeNull();
@@ -175,15 +218,26 @@ describe('assertMailboxAllowance', () => {
       INSERT INTO mail0_connection VALUES ('a1', 'ann', 'one@cold.test', 'aiinbx'), ('a2', 'ann', 'ann@cold.test', 'cloudflare'), ('x1', 'stranger', 'old@cold.test', 'aiinbx');`);
     return { pg, db: drizzle(pg, { schema }) as unknown as DB };
   };
-  const twoAiInbx = () => ({ ...SEND_PLANS.free, mailboxes: { ...SEND_PLANS.free.mailboxes, aiinbx: 2 } });
+  const twoAiInbx = () => ({
+    ...SEND_PLANS.free,
+    mailboxes: { ...SEND_PLANS.free.mailboxes, aiinbx: 2 },
+  });
   // What createCloudflareMailbox does: check, then insert, in one transaction.
-  const create = (db: DB, id: string, userId: string, email: string, plan: () => Plan = twoAiInbx) =>
+  const create = (
+    db: DB,
+    id: string,
+    userId: string,
+    email: string,
+    plan: () => Plan = twoAiInbx,
+  ) =>
     db.transaction(async (tx) => {
       await assertMailboxAllowance(tx, { userId, email, providerId: 'aiinbx' }, plan);
-      await tx.execute(sql`INSERT INTO mail0_connection VALUES (${id}, ${userId}, ${email}, 'aiinbx')`);
+      await tx.execute(
+        sql`INSERT INTO mail0_connection VALUES (${id}, ${userId}, ${email}, 'aiinbx')`,
+      );
     });
 
-  it('lets only one of two parallel creates take the business\'s last place', async () => {
+  it("lets only one of two parallel creates take the business's last place", async () => {
     const { pg, db } = await setup();
     // The business holds one of two (ann's); the stranger's mailbox on its domain isn't its.
     const results = await Promise.allSettled([
@@ -193,23 +247,39 @@ describe('assertMailboxAllowance', () => {
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     const [refused] = results.filter((r) => r.status === 'rejected');
     expect((refused as PromiseRejectedResult).reason).toBeInstanceOf(MailboxLimitError);
-    expect((await pg.query("SELECT id FROM mail0_connection WHERE id LIKE 'n%'")).rows).toHaveLength(1);
+    expect(
+      (await pg.query("SELECT id FROM mail0_connection WHERE id LIKE 'n%'")).rows,
+    ).toHaveLength(1);
     await pg.close();
   });
 
   it("counts a user's own mailboxes outside any business, and follows the plan", async () => {
     const { pg, db } = await setup();
-    const oneAiInbx = () => ({ ...SEND_PLANS.free, mailboxes: { ...SEND_PLANS.free.mailboxes, aiinbx: 1 } });
+    const oneAiInbx = () => ({
+      ...SEND_PLANS.free,
+      mailboxes: { ...SEND_PLANS.free.mailboxes, aiinbx: 1 },
+    });
     await create(db, 's1', 'solo', 'me@solo.test', oneAiInbx);
-    await expect(create(db, 's2', 'solo', 'you@solo.test', oneAiInbx)).rejects.toBeInstanceOf(MailboxLimitError);
+    await expect(create(db, 's2', 'solo', 'you@solo.test', oneAiInbx)).rejects.toBeInstanceOf(
+      MailboxLimitError,
+    );
     // The free plan holds no AI Inbx mailbox and any number of hosted ones; outreach as configured.
-    await expect(create(db, 'f1', 'free', 'me@free.test', () => SEND_PLANS.free)).rejects.toBeInstanceOf(MailboxLimitError);
+    await expect(
+      create(db, 'f1', 'free', 'me@free.test', () => SEND_PLANS.free),
+    ).rejects.toBeInstanceOf(MailboxLimitError);
     expect(SEND_PLANS.free.mailboxes.cloudflare).toBe(UNLIMITED);
     await db.transaction((tx) =>
-      assertMailboxAllowance(tx, { userId: 'free', email: 'me@free.test', providerId: 'cloudflare' }),
+      assertMailboxAllowance(tx, {
+        userId: 'free',
+        email: 'me@free.test',
+        providerId: 'cloudflare',
+      }),
     );
     // Unlimited takes neither a count nor a lock: one holding none still creates.
-    const unlimited = () => ({ ...SEND_PLANS.free, mailboxes: { ...SEND_PLANS.free.mailboxes, aiinbx: UNLIMITED } });
+    const unlimited = () => ({
+      ...SEND_PLANS.free,
+      mailboxes: { ...SEND_PLANS.free.mailboxes, aiinbx: UNLIMITED },
+    });
     await create(db, 'u1', 'solo', 'more@solo.test', unlimited);
     await create(db, 'u2', 'solo', 'most@solo.test', unlimited);
     expect(SEND_PLANS.outreach.mailboxes.aiinbx).toBe(3);

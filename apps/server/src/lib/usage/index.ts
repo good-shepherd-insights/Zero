@@ -6,10 +6,10 @@
 import { connection, sendUsage, sendUsageSender } from '../../db/schema';
 import { and, asc, count, eq, exists, gte, lt, sql } from 'drizzle-orm';
 import type { MailProviderId } from '../mail-providers';
-import { env } from '../../env';
 import { memberBusiness } from '../teams';
-import type { DB } from '../../db';
 import { logError } from '../log-error';
+import type { DB } from '../../db';
+import { env } from '../../env';
 
 export type SendLimits = { daily: number; monthly: number };
 
@@ -179,8 +179,7 @@ export const assertMailboxAllowance = async (
           : eq(connection.userId, mailbox.userId),
       ),
     );
-  if ((held?.count ?? 0) >= allowed)
-    throw new MailboxLimitError();
+  if ((held?.count ?? 0) >= allowed) throw new MailboxLimitError();
 };
 
 const used = async (db: Pick<DB, 'select'>, pool: string, day: string) => {

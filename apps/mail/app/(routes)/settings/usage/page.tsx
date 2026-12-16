@@ -1,17 +1,24 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SettingsCard } from '@/components/settings/settings-card';
-import { UsageMeter } from '@/components/usage/usage-meter';
 import { Initials, Tag } from '@/components/settings/people';
 import { surface } from '@/components/settings/settings-ui';
+import { UsageMeter } from '@/components/usage/usage-meter';
+import type { inferRouterOutputs } from '@trpc/server';
 import { useTRPC } from '@/providers/query-provider';
 import type { AppRouter } from '@zero/server/trpc';
-import type { inferRouterOutputs } from '@trpc/server';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 import { cn } from '@/lib/utils';
+import { useState } from 'react';
 
 type Report = inferRouterOutputs<AppRouter>['team']['usage'];
-type Row = { key: string; title: React.ReactNode; detail: string; avatar?: string; today: number; month: number };
+type Row = {
+  key: string;
+  title: React.ReactNode;
+  detail: string;
+  avatar?: string;
+  today: number;
+  month: number;
+};
 
 /** Pool days are UTC calendar days, so dates are read and shown in UTC unless a local time is asked for. */
 const utc = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d));
@@ -155,7 +162,10 @@ export default function UsagePage() {
       <Tabs defaultValue="mailbox" className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <span className="text-muted-foreground pl-0.5 text-[13px]">Who sent what</span>
-          <TabsList aria-label="Break down by" className="h-8 rounded-lg border bg-transparent p-0.5 dark:border-[#252525]">
+          <TabsList
+            aria-label="Break down by"
+            className="h-8 rounded-lg border bg-transparent p-0.5 dark:border-[#252525]"
+          >
             {(['mailbox', 'domain'] as const).map((value) => (
               <TabsTrigger
                 key={value}
@@ -168,10 +178,24 @@ export default function UsagePage() {
           </TabsList>
         </div>
         <TabsContent value="mailbox" className="mt-0">
-          <SenderTable heading="Mailbox" rows={byMailbox(report)} business={team.name} month={cal.month} sentToday={sentToday} sentThisMonth={sentThisMonth} />
+          <SenderTable
+            heading="Mailbox"
+            rows={byMailbox(report)}
+            business={team.name}
+            month={cal.month}
+            sentToday={sentToday}
+            sentThisMonth={sentThisMonth}
+          />
         </TabsContent>
         <TabsContent value="domain" className="mt-0">
-          <SenderTable heading="Domain" rows={byDomain(report)} business={team.name} month={cal.month} sentToday={sentToday} sentThisMonth={sentThisMonth} />
+          <SenderTable
+            heading="Domain"
+            rows={byDomain(report)}
+            business={team.name}
+            month={cal.month}
+            sentToday={sentToday}
+            sentThisMonth={sentThisMonth}
+          />
         </TabsContent>
       </Tabs>
 
@@ -197,7 +221,8 @@ function DailyChart({
   const { daily } = report.plan;
   const top = Math.max(daily, ...sent.values());
   const busiest = [...sent].sort(([, a], [, b]) => b - a)[0];
-  const date = (day: number) => shortDate(utc(cal.first.getUTCFullYear(), cal.first.getUTCMonth(), day));
+  const date = (day: number) =>
+    shortDate(utc(cal.first.getUTCFullYear(), cal.first.getUTCMonth(), day));
   const tip = (day: number) =>
     `${date(day)}: ${day > cal.today ? 'to come' : `${sent.get(day) ?? 0} sent`}`;
 
@@ -212,7 +237,7 @@ function DailyChart({
     >
       <span
         aria-hidden="true"
-        className="text-muted-foreground absolute right-0 -top-2.5 text-[11px]"
+        className="text-muted-foreground absolute -top-2.5 right-0 text-[11px]"
       >
         {hovered ? tip(hovered) : `Daily limit ${daily}`}
       </span>
@@ -281,12 +306,21 @@ function SenderTable({
   const num = 'px-4 py-2.5 text-right tabular-nums';
   return (
     <div className={cn(surface, 'overflow-x-auto')}>
-      <table className="w-full min-w-[480px] text-[13px]" aria-label={`Emails sent by ${heading.toLowerCase()}`}>
+      <table
+        className="w-full min-w-[480px] text-[13px]"
+        aria-label={`Emails sent by ${heading.toLowerCase()}`}
+      >
         <thead className="text-muted-foreground text-xs">
           <tr className="border-b dark:border-[#252525]">
-            <th scope="col" className="w-[52%] px-4 py-2 text-left font-normal">{heading}</th>
-            <th scope="col" className="w-[12%] px-4 py-2 text-right font-normal">Today</th>
-            <th scope="col" className="w-[14%] px-4 py-2 text-right font-normal">{month}</th>
+            <th scope="col" className="w-[52%] px-4 py-2 text-left font-normal">
+              {heading}
+            </th>
+            <th scope="col" className="w-[12%] px-4 py-2 text-right font-normal">
+              Today
+            </th>
+            <th scope="col" className="w-[14%] px-4 py-2 text-right font-normal">
+              {month}
+            </th>
             <th scope="col" className="w-[22%] px-4 py-2">
               <span className="sr-only">Share of {month}</span>
             </th>
@@ -307,7 +341,9 @@ function SenderTable({
                   {row.avatar && <Initials name={row.avatar} />}
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 truncate">{row.title}</div>
-                    <div className="text-muted-foreground mt-0.5 truncate text-xs">{row.detail}</div>
+                    <div className="text-muted-foreground mt-0.5 truncate text-xs">
+                      {row.detail}
+                    </div>
                   </div>
                 </div>
               </th>
@@ -326,7 +362,9 @@ function SenderTable({
         </tbody>
         <tfoot>
           <tr className="border-t dark:border-[#2E2E2E]">
-            <th scope="row" className="px-4 py-2.5 text-left font-medium">All of {business}</th>
+            <th scope="row" className="px-4 py-2.5 text-left font-medium">
+              All of {business}
+            </th>
             <td className={num}>{sentToday}</td>
             <td className={num}>{sentThisMonth}</td>
             <td />

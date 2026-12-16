@@ -9,16 +9,16 @@ import {
   CloudflareMailManager,
   type HostedMailboxHooks,
 } from '../driver/cloudflare';
+import { poolMailboxes, postgresSendPool, type PoolId, type PoolMailbox } from '../usage';
+import { getZeroAgent, getZeroSocketAgent, withDb } from '../server-utils';
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
-import { handleInboundEmail } from '../cloudflare-mail/inbound';
 import { connectWebhook } from '../cloudflare-mail/connect-webhook';
+import { handleInboundEmail } from '../cloudflare-mail/inbound';
+import { OutgoingMessageType } from '../../routes/agent/types';
 import { openMailbox } from '../cloudflare-mail/open-mailbox';
 import { tokenAuth, type MailProvider } from './types';
-import { getZeroAgent, getZeroSocketAgent, withDb } from '../server-utils';
-import { OutgoingMessageType } from '../../routes/agent/types';
-import { poolMailboxes, postgresSendPool, type PoolId, type PoolMailbox } from '../usage';
-import { env } from '../../env';
 import { logError } from '../log-error';
+import { env } from '../../env';
 
 declare module './types' {
   interface ProviderEnv {
@@ -47,7 +47,9 @@ export const tellPool = (pool: PoolId) =>
     .then((ids) =>
       Promise.allSettled(
         ids.map(async (id) =>
-          (await getZeroSocketAgent(id)).broadcastChatMessage({ type: OutgoingMessageType.Mail_Usage }),
+          (await getZeroSocketAgent(id)).broadcastChatMessage({
+            type: OutgoingMessageType.Mail_Usage,
+          }),
         ),
       ),
     )
@@ -72,7 +74,8 @@ export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
   }),
   onDeliveryProblem: async (code) => {
     // A suspension concerns only this mailbox: `mailbox:<id>` tells it alone, in a business or not.
-    if (await withDb((db) => recordDeliveryProblem(db, conn.id, code))) tellPool(`mailbox:${conn.id}`);
+    if (await withDb((db) => recordDeliveryProblem(db, conn.id, code)))
+      tellPool(`mailbox:${conn.id}`);
   },
   deliverLocally: async (recipients, raw) => {
     const byAddress = new Map(recipients.map((recipient) => [recipient.toLowerCase(), recipient]));

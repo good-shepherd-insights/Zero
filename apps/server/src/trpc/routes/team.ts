@@ -15,20 +15,20 @@ import {
   takeOverMailbox,
 } from '../../lib/teams';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
-import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
-import type { DB } from '../../db';
-import type { Auth } from '../../lib/auth';
 import { connection, handover, invitation, member, organization, user } from '../../db/schema';
-import { inviteEmail } from '../../lib/teams/invite-email';
+import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
 import { reactivateMailbox } from '../../lib/cloudflare-mail/mailboxes';
 import { tellPool } from '../../lib/mail-providers/cloudflare';
-import { poolReport } from '../../lib/usage';
 import { findMailProvider } from '../../lib/mail-providers';
+import { inviteEmail } from '../../lib/teams/invite-email';
 import { localPartSchema } from '../../lib/schemas';
 import { and, eq, inArray, lt } from 'drizzle-orm';
 import { Ratelimit } from '@upstash/ratelimit';
+import { poolReport } from '../../lib/usage';
 import { APIError } from 'better-auth/api';
+import type { Auth } from '../../lib/auth';
 import { TRPCError } from '@trpc/server';
+import type { DB } from '../../db';
 import { env } from '../../env';
 import { z } from 'zod';
 
@@ -41,9 +41,15 @@ const toTrpc =
   (error: unknown): never => {
     if (!(error instanceof APIError)) throw error;
     const code =
-      error.status === 'FORBIDDEN' || error.status === 'UNAUTHORIZED' ? error.status : 'BAD_REQUEST';
+      error.status === 'FORBIDDEN' || error.status === 'UNAUTHORIZED'
+        ? error.status
+        : 'BAD_REQUEST';
     const known = Object.values<string>(auth.$ERROR_CODES).includes(error.message);
-    throw new TRPCError({ code, message: known ? error.message : 'That did not work', cause: error });
+    throw new TRPCError({
+      code,
+      message: known ? error.message : 'That did not work',
+      cause: error,
+    });
   };
 
 const invitePageLimit = createRateLimiterMiddleware({
@@ -93,7 +99,13 @@ const findInvite = (id: string, auth: Auth) =>
     const at = await findBusiness(db, domain);
     if (at?.business.id !== row.business.id) return undefined;
     const held = await onAddress(db, row.invite.email, await verifiedSignIn(auth));
-    return { ...row, ...held, domain, mailProvider: at.mailProvider, open: inviteOpen(row.invite, held) };
+    return {
+      ...row,
+      ...held,
+      domain,
+      mailProvider: at.mailProvider,
+      open: inviteOpen(row.invite, held),
+    };
   });
 
 /** The business, if `userId` is its owner or an admin; FORBIDDEN otherwise. */
@@ -159,7 +171,12 @@ export const teamRouter = router({
           db
             .select({ id: invitation.id, sendTo: invitation.sendTo, name: invitation.name })
             .from(invitation)
-            .where(inArray(invitation.id, pending.map((i) => i.id))),
+            .where(
+              inArray(
+                invitation.id,
+                pending.map((i) => i.id),
+              ),
+            ),
         )
       : [];
     return {
@@ -214,21 +231,29 @@ export const teamRouter = router({
         const business = await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
         const at = await findBusiness(db, input.domain);
         if (at?.business.id !== business.id)
-          throw new TRPCError({ code: 'BAD_REQUEST', message: "That domain isn't this business's" });
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: "That domain isn't this business's",
+          });
         const address = `${input.localPart}@${input.domain}`;
         const taken = await onAddress(db, address, await verifiedSignIn(ctx.c.var.auth));
-        if (taken.account || taken.mailbox) throw new TRPCError({ code: 'CONFLICT', message: 'This address is already taken' });
+        if (taken.account || taken.mailbox)
+          throw new TRPCError({ code: 'CONFLICT', message: 'This address is already taken' });
         // The inviter's own mailbox on this domain, hosted by the domain's provider.
         const from = (
           await db.query.connection.findMany({ where: eq(connection.userId, ctx.sessionUser.id) })
         ).find(
           (c) =>
-            c.email.toLowerCase().split('@')[1] === input.domain && c.providerId === at.mailProvider,
+            c.email.toLowerCase().split('@')[1] === input.domain &&
+            c.providerId === at.mailProvider,
         );
         return { business, address, from };
       });
       if (input.sendTo === address)
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Send the invite to an address they use today' });
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'Send the invite to an address they use today',
+        });
       if (!from)
         throw new TRPCError({
           code: 'PRECONDITION_FAILED',
@@ -262,7 +287,9 @@ export const teamRouter = router({
             ),
         ]),
       );
-      await (await getZeroAgent(from.id)).create(
+      await (
+        await getZeroAgent(from.id)
+      ).create(
         inviteEmail({
           to: input.sendTo,
           name: input.name,
@@ -312,7 +339,15 @@ export const teamRouter = router({
           await db
             .update(user)
             .set({ defaultConnectionId: null })
-            .where(and(eq(user.id, target.userId), inArray(user.defaultConnectionId, theirs.map((c) => c.id))));
+            .where(
+              and(
+                eq(user.id, target.userId),
+                inArray(
+                  user.defaultConnectionId,
+                  theirs.map((c) => c.id),
+                ),
+              ),
+            );
         // Their invite can't reopen once the mailbox is gone.
         if (address)
           await db
@@ -384,7 +419,11 @@ export const teamRouter = router({
   /** Makes a member an admin or back. The plugin checks the caller may (never the owner). */
   updateRole: privateProcedure
     .input(
-      z.object({ organizationId: z.string(), memberId: z.string(), role: z.enum(['member', 'admin']) }),
+      z.object({
+        organizationId: z.string(),
+        memberId: z.string(),
+        role: z.enum(['member', 'admin']),
+      }),
     )
     .mutation(async ({ ctx, input }) => {
       const target = await findMember(input.organizationId, input.memberId);
@@ -404,25 +443,23 @@ export const teamRouter = router({
     }),
 
   /** The business's sending this month, by day and by mailbox. Owners and admins only. */
-  usage: privateProcedure
-    .input(z.object({ organizationId: z.string() }))
-    .query(({ ctx, input }) =>
-      withDb(async (db) => {
-        const business = await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
-        const [domains, report] = await Promise.all([
-          businessDomains(db, business.id),
-          poolReport(db, `business:${business.id}`),
-        ]);
-        return {
-          ...report,
-          domains,
-          senders: report.senders.map(({ userId, ...sender }) => ({
-            ...sender,
-            mine: userId === ctx.sessionUser.id,
-          })),
-        };
-      }),
-    ),
+  usage: privateProcedure.input(z.object({ organizationId: z.string() })).query(({ ctx, input }) =>
+    withDb(async (db) => {
+      const business = await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
+      const [domains, report] = await Promise.all([
+        businessDomains(db, business.id),
+        poolReport(db, `business:${business.id}`),
+      ]);
+      return {
+        ...report,
+        domains,
+        senders: report.senders.map(({ userId, ...sender }) => ({
+          ...sender,
+          mine: userId === ctx.sessionUser.id,
+        })),
+      };
+    }),
+  ),
 
   /** What the invite page shows. The id is the secret the invite email carries. */
   invitation: publicProcedure
@@ -457,7 +494,10 @@ export const teamRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const row = await findInvite(input.id, ctx.c.var.auth);
-      const gone = new TRPCError({ code: 'NOT_FOUND', message: 'This invite has expired or was canceled' });
+      const gone = new TRPCError({
+        code: 'NOT_FOUND',
+        message: 'This invite has expired or was canceled',
+      });
       if (!row?.open) throw gone;
       const { invite, business, domain } = row;
       const provider = findMailProvider(row.mailProvider);
@@ -472,7 +512,8 @@ export const teamRouter = router({
       });
       const linkSeconds = auth.options.emailVerification?.expiresIn ?? VERIFY_LINK_DEFAULT_SECONDS;
       const { stray } = row;
-      if (stray && !(await withDb((db) => releaseStray(db, stray.id, linkSeconds)))) throw registered;
+      if (stray && !(await withDb((db) => releaseStray(db, stray.id, linkSeconds))))
+        throw registered;
       const userId =
         row.account?.id ??
         (
@@ -487,7 +528,11 @@ export const teamRouter = router({
             })
         ).id;
       // A retry after the user was made but not its password finishes that too.
-      if (!(await auth.internalAdapter.findAccounts(userId)).some((a) => a.providerId === 'credential'))
+      if (
+        !(await auth.internalAdapter.findAccounts(userId)).some(
+          (a) => a.providerId === 'credential',
+        )
+      )
         await auth.internalAdapter.linkAccount({
           userId,
           providerId: 'credential',
@@ -499,13 +544,18 @@ export const teamRouter = router({
         asResponse: true,
       });
       if (!signedIn.ok)
-        throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Use the password you chose when you first joined' });
+        throw new TRPCError({
+          code: 'UNAUTHORIZED',
+          message: 'Use the password you chose when you first joined',
+        });
       const cookies = signedIn.headers.getSetCookie();
 
       if (invite.status === 'pending')
         await ctx.c.var.auth.api
           .acceptInvitation({
-            headers: new Headers({ cookie: cookies.map((c: string) => c.split(';')[0]).join('; ') }),
+            headers: new Headers({
+              cookie: cookies.map((c: string) => c.split(';')[0]).join('; '),
+            }),
             body: { invitationId: invite.id },
           })
           .catch(toTrpc(ctx.c.var.auth));

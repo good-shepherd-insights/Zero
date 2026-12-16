@@ -1,8 +1,8 @@
 import type { ThinkingMCP, WorkflowRunner, ZeroDB, ZeroMCP } from './main';
+import type { ProviderEnv } from './lib/mail-providers/types';
 import type { ZeroAgent, ZeroDriver } from './routes/agent';
 import type { GmailQuota } from './routes/gmail-quota';
 import { env as _env } from 'cloudflare:workers';
-import type { ProviderEnv } from './lib/mail-providers/types';
 import type { QueryableHandler } from 'dormroom';
 
 export type ZeroEnv = ProviderEnv & {

@@ -7,21 +7,27 @@ import {
   selectTrigger,
   subtleButton,
 } from '@/components/settings/settings-ui';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { SettingsCard } from '@/components/settings/settings-card';
-import { day, type Invite, type Role } from './team-ui';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Initials, Tag } from '@/components/settings/people';
-import { canRemove, splitAddress } from '@/lib/team';
+import { day, type Invite, type Role } from './team-ui';
 import { useTRPC } from '@/providers/query-provider';
+import { canRemove, splitAddress } from '@/lib/team';
 import { HeldMailboxes } from './held-mailboxes';
-import { InviteDialog } from './invite-dialog';
-import { RemoveDialog } from './remove-dialog';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
+import { RemoveDialog } from './remove-dialog';
+import { InviteDialog } from './invite-dialog';
 import { Plus } from 'lucide-react';
-import { useState } from 'react';
 import { cn } from '@/lib/utils';
+import { useState } from 'react';
 import { toast } from 'sonner';
 
 export default function TeamPage() {
@@ -35,7 +41,9 @@ export default function TeamPage() {
   const { data: session } = useSession();
   // What the invite dialog opens with; null while it is closed.
   const [inviting, setInviting] = useState<Partial<Invite> | null>(null);
-  const [removing, setRemoving] = useState<{ id: string; name: string; email: string } | null>(null);
+  const [removing, setRemoving] = useState<{ id: string; name: string; email: string } | null>(
+    null,
+  );
 
   if (team === undefined) return null;
   if (!team)
@@ -61,7 +69,10 @@ export default function TeamPage() {
         return false;
       });
   const send = (input: Invite) =>
-    run(invite({ organizationId: team.id, domain: team.domain, ...input }), `Invite sent to ${input.sendTo}`);
+    run(
+      invite({ organizationId: team.id, domain: team.domain, ...input }),
+      `Invite sent to ${input.sendTo}`,
+    );
 
   return (
     <SettingsCard
@@ -69,7 +80,11 @@ export default function TeamPage() {
       description={`Everyone at ${team.name} with an address on ${team.domain}.`}
       action={
         isAdmin && (
-          <Button variant="ghost" className={cn(subtleButton, 'gap-1.5')} onClick={() => setInviting({})}>
+          <Button
+            variant="ghost"
+            className={cn(subtleButton, 'gap-1.5')}
+            onClick={() => setInviting({})}
+          >
             <Plus className="size-3.5" />
             Invite
           </Button>
@@ -111,12 +126,19 @@ export default function TeamPage() {
                 value={person.role}
                 onValueChange={(role) =>
                   run(
-                    updateRole({ organizationId: team.id, memberId: person.id, role: role as Role }),
+                    updateRole({
+                      organizationId: team.id,
+                      memberId: person.id,
+                      role: role as Role,
+                    }),
                     `${person.name} is now ${role === 'admin' ? 'an admin' : 'a member'}`,
                   )
                 }
               >
-                <SelectTrigger className={cn(selectTrigger, 'md:w-[120px]')} aria-label="Change role">
+                <SelectTrigger
+                  className={cn(selectTrigger, 'md:w-[120px]')}
+                  aria-label="Change role"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -126,13 +148,18 @@ export default function TeamPage() {
               </Select>
             ) : (
               person.role !== 'owner' && (
-                <span className={rowDescription}>{person.role === 'admin' ? 'Admin' : 'Member'}</span>
+                <span className={rowDescription}>
+                  {person.role === 'admin' ? 'Admin' : 'Member'}
+                </span>
               )
             )}
             {isAdmin && (
               <Button
                 variant="ghost"
-                className={cn(ghostButton, !canRemove(team.myRole, person, session?.user.email) && 'invisible')}
+                className={cn(
+                  ghostButton,
+                  !canRemove(team.myRole, person, session?.user.email) && 'invisible',
+                )}
                 onClick={() => setRemoving(person)}
               >
                 Remove
@@ -183,9 +210,7 @@ export default function TeamPage() {
                       <Button
                         variant="ghost"
                         className={ghostButton}
-                        onClick={() =>
-                          run(cancelInvite({ id: pending.id }), 'Invite canceled')
-                        }
+                        onClick={() => run(cancelInvite({ id: pending.id }), 'Invite canceled')}
                       >
                         Cancel
                       </Button>
