@@ -177,18 +177,22 @@ const received: AiInbxEmail = {
   ],
 };
 
+const hosts = ['files.test'];
+
 describe('aiInbxEmailToRaw', () => {
   it('refuses an attachment link that is not https', async () => {
     const { fetcher } = fakeFetch(() => new Response('PDFBYTES'));
-    const plain = { ...received.attachments[0]!, download_url: 'http://files.test/deck' };
-    await expect(aiInbxEmailToRaw({ ...received, attachments: [plain] }, fetcher)).rejects.toThrow(
-      'not https',
-    );
+    for (const link of ['http://files.test/deck', 'https://evil.test/deck', 'not a url']) {
+      const attachment = { ...received.attachments[0]!, download_url: link };
+      await expect(
+        aiInbxEmailToRaw({ ...received, attachments: [attachment] }, hosts, fetcher),
+      ).rejects.toThrow('link not allowed');
+    }
   });
 
   it('rebuilds a received email as MIME, attachments included', async () => {
     const { fetcher, calls } = fakeFetch(() => new Response('PDFBYTES'));
-    const email = await parseRawMessage(await aiInbxEmailToRaw(received, fetcher));
+    const email = await parseRawMessage(await aiInbxEmailToRaw(received, hosts, fetcher));
     expect(email.messageId).toBe('<reply-1@prospect.test>');
     expect(email.inReplyTo).toBe('<aiinbx-1@cold.test>');
     expect(email.from).toMatchObject({ name: 'Lead', address: 'lead@prospect.test' });
@@ -198,12 +202,12 @@ describe('aiInbxEmailToRaw', () => {
     expect(email.attachments).toHaveLength(1);
     expect(new TextDecoder().decode(email.attachments[0]!.content as ArrayBuffer)).toBe('PDFBYTES');
     // The signed URL is fetched without the API key.
-    expect(calls[0]!.init).toBeUndefined();
+    expect(calls[0]!.init).toEqual({ redirect: 'error' });
   });
 
   it('fails a download by attachment number, never its filename', async () => {
     const { fetcher } = fakeFetch(() => new Response('', { status: 403 }));
-    await expect(aiInbxEmailToRaw(received, fetcher)).rejects.toThrow(
+    await expect(aiInbxEmailToRaw(received, hosts, fetcher)).rejects.toThrow(
       /^Attachment 0 download: HTTP 403$/,
     );
   });
@@ -263,7 +267,7 @@ describe('AiInbxMailManager', () => {
     expect(calls[0]!.body.from).toEqual({ name: 'Me', address: 'me@cold.test' });
 
     const reply = await driver.deliver(
-      await aiInbxEmailToRaw({ ...received, attachments: [] }, fetcher),
+      await aiInbxEmailToRaw({ ...received, attachments: [] }, hosts, fetcher),
     );
     expect(reply.threadId).toBe((sent as { threadId?: string }).threadId);
     expect((await driver.get(reply.threadId)).messages).toHaveLength(2);
@@ -543,7 +547,7 @@ describe('aiInbxSending', () => {
 
   it("won't read attachment text of an email this mailbox wasn't on", async () => {
     const { fetcher } = outreachApi();
-    const raw = await aiInbxEmailToRaw(received, fetcher);
+    const raw = await aiInbxEmailToRaw(received, hosts, fetcher);
     const sending = open(
       fetcher,
       host(async () => raw),

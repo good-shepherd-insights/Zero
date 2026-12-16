@@ -7,6 +7,7 @@ import { aiInbxEmailToRaw, AiInbxMailManager, fetchAiInbxEmail } from '../driver
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted } from './hosted';
 import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
 import { verifyWebhookSignature } from '../webhook-signature';
+import { domainList } from '../cloudflare-mail/domains';
 import { getZeroAgent, withDb } from '../server-utils';
 import { tokenAuth, type MailProvider } from './types';
 import { parseJson } from '../parse-json';
@@ -21,6 +22,8 @@ declare module './types' {
     AIINBX_API_KEY?: string;
     /** Signing secret (`whsec_…`) of the AI Inbx webhook endpoint posting to /inbound/aiinbx. */
     AIINBX_WEBHOOK_SECRET?: string;
+    /** Hosts AI Inbx attachment links may point to (comma-separated; `.suffix` for a family). */
+    AIINBX_ATTACHMENT_HOSTS?: string;
     /** Comma-separated AI Inbx domains AI Inbx mailboxes can be created on. */
     AIINBX_MAIL_DOMAINS?: string;
     /** AI Inbx mailboxes the outreach plan allows (lib/usage); unset or invalid: none. */
@@ -75,6 +78,7 @@ const webhook = async (request: Request) => {
   if (!mailboxes.length) return new Response(null, { status: 204 });
   const raw = await aiInbxEmailToRaw(
     await fetchAiInbxEmail(env.AIINBX_API_KEY, received.data.email_id),
+    domainList(env.AIINBX_ATTACHMENT_HOSTS),
   );
   // Filing is idempotent, so a retried delivery after a partial failure files nothing twice.
   await Promise.all(

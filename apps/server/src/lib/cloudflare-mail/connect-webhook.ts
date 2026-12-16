@@ -115,7 +115,7 @@ export const connectWebhook = async (
           updatedAt: new Date(),
         })
         .where(and(eq(cloudflareMailDomain.domain, domain), ne(cloudflareMailDomain.state, 'live')))
-        .returning({ userId: cloudflareMailDomain.userId }),
+        .returning({ domain: cloudflareMailDomain.domain }),
     );
     if (!wentLive) {
       console.warn('[cloudflare-mail] domain went live for another account', { domain });

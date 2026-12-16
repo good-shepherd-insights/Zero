@@ -222,7 +222,15 @@ export const fetchAiInbxEmail = (apiKey: string, emailId: string, fetcher: Fetch
   request<AiInbxEmail>(apiKey, `/emails/${encodeURIComponent(emailId)}`, {}, fetcher);
 
 /** Rebuilds a received AI Inbx email as RFC 5322, for `deliver()`. */
-export const aiInbxEmailToRaw = async (email: AiInbxEmail, fetcher: Fetch = fetch) => {
+/**
+ * `hosts`: where attachment links may point, each an exact host or a `.suffix`; any other link
+ * is refused, since the fetch runs inside our worker.
+ */
+export const aiInbxEmailToRaw = async (
+  email: AiInbxEmail,
+  hosts: string[],
+  fetcher: Fetch = fetch,
+) => {
   const message = createMimeMessage();
   message.setSender({ name: email.from.name ?? undefined, addr: email.from.address });
   if (email.to.length) message.setTo(email.to);
@@ -240,10 +248,14 @@ export const aiInbxEmailToRaw = async (email: AiInbxEmail, fetcher: Fetch = fetc
   for (const [index, attachment] of email.attachments.entries()) {
     // Signed storage URL: it refuses an Authorization header, so the key is not sent.
     if (!attachment.download_url) continue;
-    // shortcut: https only; pin AI Inbx's storage host once it is known (not in their OpenAPI).
-    if (new URL(attachment.download_url).protocol !== 'https:')
-      throw new Error(`Attachment ${index} download: not https`);
-    const response = await fetcher(attachment.download_url);
+    const url = URL.canParse(attachment.download_url) ? new URL(attachment.download_url) : null;
+    const host = url?.hostname ?? '';
+    if (
+      url?.protocol !== 'https:' ||
+      !hosts.some((h) => (h.startsWith('.') ? host.endsWith(h) : host === h))
+    )
+      throw new Error(`Attachment ${index} download: link not allowed`);
+    const response = await fetcher(url.href, { redirect: 'error' });
     if (!response.ok) throw new Error(`Attachment ${index} download: HTTP ${response.status}`);
     message.addAttachment({
       filename: attachment.filename,

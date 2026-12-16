@@ -111,7 +111,7 @@ describe('connectWebhook', () => {
               if (row?.state === 'live') return [];
               updates.push(v);
               row = { ...row!, ...v };
-              return [{ userId: row.userId }];
+              return [{ domain: row.domain }];
             },
           }),
         }),
