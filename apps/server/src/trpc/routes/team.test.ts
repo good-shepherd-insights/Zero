@@ -44,11 +44,6 @@ beforeEach(() =>
 afterAll(() => pg.close());
 
 describe('team.reactivateMailbox', () => {
-  it("lets the mailbox's holder reactivate it", async () => {
-    expect(await as('bo').reactivateMailbox({ connectionId: 'bo-box' })).toBe(true);
-    expect(await status()).toEqual({ status: 'active', delivery_problems: 0 });
-  });
-
   it('lets an admin of the business that holds it reactivate it', async () => {
     expect(await as('ann').reactivateMailbox({ connectionId: 'bo-box' })).toBe(true);
     expect(await status()).toEqual({ status: 'active', delivery_problems: 0 });
@@ -57,6 +52,13 @@ describe('team.reactivateMailbox', () => {
   it("refuses an admin of another business: only the mailbox's own business counts", async () => {
     // dee owns `other` (else.test); bo's mailbox is on acme.test, held by `biz`.
     await expect(as('dee').reactivateMailbox({ connectionId: 'bo-box' })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(await status()).toEqual({ status: 'suspended', delivery_problems: 6 });
+  });
+
+  it('refuses the holder: a suspended sender cannot lift its own suspension', async () => {
+    await expect(as('bo').reactivateMailbox({ connectionId: 'bo-box' })).rejects.toMatchObject({
       code: 'FORBIDDEN',
     });
     expect(await status()).toEqual({ status: 'suspended', delivery_problems: 6 });
@@ -77,7 +79,7 @@ describe('team.reactivateMailbox', () => {
 
   it('returns false and changes nothing when the mailbox is not suspended', async () => {
     await pg.exec("UPDATE mail0_cloudflare_mailbox SET status = 'active', delivery_problems = 2");
-    expect(await as('bo').reactivateMailbox({ connectionId: 'bo-box' })).toBe(false);
+    expect(await as('ann').reactivateMailbox({ connectionId: 'bo-box' })).toBe(false);
     expect(await status()).toEqual({ status: 'active', delivery_problems: 2 });
   });
 });

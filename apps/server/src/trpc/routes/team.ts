@@ -352,8 +352,9 @@ export const teamRouter = router({
     }),
 
   /**
-   * Lets a suspended hosted mailbox send again, with a clean problem count. Its holder may, and
-   * so may an admin of the business that holds it. False when it was not suspended.
+   * Lets a suspended hosted mailbox send again, with a clean problem count. Only an admin of the
+   * business that holds the mailbox may: its holder can't lift its own suspension. False when it
+   * was not suspended.
    */
   reactivateMailbox: privateProcedure
     .input(z.object({ connectionId: z.string() }))
@@ -362,14 +363,13 @@ export const teamRouter = router({
         const mailbox = await db.query.connection.findFirst({
           where: eq(connection.id, input.connectionId),
         });
-        if (mailbox?.userId !== ctx.sessionUser.id) {
-          const at = mailbox && (await findBusiness(db, mailbox.email.split('@')[1] ?? ''));
-          if (!at) throw new TRPCError({ code: 'FORBIDDEN' });
-          await findAdminBusiness(db, at.business.id, ctx.sessionUser.id);
-          const domains = await businessDomains(db, at.business.id);
-          if (!businessMailboxes([mailbox], domains, findMailProvider).length)
-            throw new TRPCError({ code: 'FORBIDDEN' });
-        }
+        // The business is the mailbox's own (by its domain), never one the caller names.
+        const at = mailbox && (await findBusiness(db, mailbox.email.split('@')[1] ?? ''));
+        if (!at) throw new TRPCError({ code: 'FORBIDDEN' });
+        await findAdminBusiness(db, at.business.id, ctx.sessionUser.id);
+        const domains = await businessDomains(db, at.business.id);
+        if (!businessMailboxes([mailbox], domains, findMailProvider).length)
+          throw new TRPCError({ code: 'FORBIDDEN' });
         return reactivateMailbox(db, input.connectionId);
       }),
     ),
