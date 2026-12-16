@@ -127,6 +127,24 @@ export function parseSearchQuery(query: string): QueryNode {
   return node;
 }
 
+/**
+ * Like parseSearchQuery, but never throws: malformed input (unbalanced quotes or groups, a
+ * dangling OR / NOT) is searched as its plain words, without operators, groups or negation.
+ */
+export function parseSearchQueryLenient(query: string): QueryNode {
+  try {
+    return parseSearchQuery(query);
+  } catch {
+    const nodes = query
+      .replace(/["(){}]/g, ' ')
+      .split(/\s+/)
+      .map((word) => word.replace(/^-+/, ''))
+      .filter((word) => word && word !== 'AND' && word !== 'OR' && word !== 'NOT')
+      .map((value): QueryNode => ({ kind: 'term', value }));
+    return nodes.length === 1 ? nodes[0]! : { kind: 'and', nodes };
+  }
+}
+
 /** Three-valued evaluation; `resolve` decides each term (null = unknown). */
 export function evaluateSearchQuery(node: QueryNode, resolve: (term: string) => Tri): Tri {
   switch (node.kind) {

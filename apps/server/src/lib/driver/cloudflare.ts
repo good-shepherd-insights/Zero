@@ -14,7 +14,7 @@
 import {
   evaluateSearchQuery,
   matchSearchTerm,
-  parseSearchQuery,
+  parseSearchQueryLenient,
   searchQueryTerms,
   splitSearchTerm,
   type QueryNode,
@@ -453,13 +453,7 @@ export class CloudflareMailManager implements MailManager {
    * as the IMAP driver does, and logged by name.
    */
   private search(query: string, labelIds: string[], maxResults: number, offset: number) {
-    let node: QueryNode;
-    try {
-      node = parseSearchQuery(query);
-    } catch {
-      // Unbalanced quotes or groups: search the words.
-      node = parseSearchQuery(query.replace(/["(){}]/g, ' '));
-    }
+    const node = parseSearchQueryLenient(query);
     let undecided = false;
     const matches = (message: StoredMessage) => {
       const labels = new Set(messageTags(this.store, message).tags.map((tag) => tag.id));

@@ -2,6 +2,7 @@ import {
   evaluateSearchQuery,
   matchSearchTerm,
   parseSearchQuery,
+  parseSearchQueryLenient,
   splitSearchTerm,
   type SearchableMessage,
 } from './mail-search-query';
@@ -54,6 +55,33 @@ describe('parseSearchQuery', () => {
   it('rejects malformed input', () => {
     expect(() => parseSearchQuery('"open')).toThrow();
     expect(() => parseSearchQuery('(a b')).toThrow();
+  });
+});
+
+describe('parseSearchQueryLenient', () => {
+  const term = (value: string) => ({ kind: 'term', value });
+  const words = (...values: string[]) => ({ kind: 'and', nodes: values.map(term) });
+
+  it.each([
+    ['foo OR', term('foo')],
+    ['NOT', words()],
+    ['a OR OR b', words('a', 'b')],
+    ['a AND', term('a')],
+    ['-', term('-')],
+    ['- -', words('-', '-')],
+    ['', words()],
+    ['   ', words()],
+    ['"open quote', words('open', 'quote')],
+    ['(a b', words('a', 'b')],
+    ['{a -b', words('a', 'b')],
+    ['subject:(x y', words('subject:', 'x', 'y')],
+  ])('searches %j as plain words', (query, expected) => {
+    expect(parseSearchQueryLenient(query)).toEqual(expected);
+  });
+
+  it('parses well-formed input like parseSearchQuery', () => {
+    const query = 'from:"Ann Lee" -is:read (a OR b)';
+    expect(parseSearchQueryLenient(query)).toEqual(parseSearchQuery(query));
   });
 });
 
