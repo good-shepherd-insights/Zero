@@ -78,7 +78,7 @@ export interface CloudflareMailboxSettings {
   connectionId: string;
   address: string;
   displayName?: string | null;
-  /** The mailbox's status now (null: no record), read on every send, never cached. */
+  /** The mailbox's status now (null: no record), read each time, never cached. */
   readStatus: () => Promise<MailboxStatus | null>;
   /** Where this mailbox's sends are counted and capped (lib/usage). */
   sendPool: SendPool;
@@ -90,6 +90,20 @@ export interface CloudflareMailboxSettings {
    */
   deliverLocally?: (recipients: string[], raw: Uint8Array) => Promise<string[]>;
 }
+
+/** What a hosted mailbox's provider supplies the driver: everything but the record itself. */
+export type HostedMailboxHooks = Pick<
+  CloudflareMailboxSettings,
+  'readStatus' | 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'
+>;
+
+/** Refuses a send from a mailbox that is suspended, or whose record is gone (fails closed). */
+export const assertSendable = (status: MailboxStatus | null) => {
+  if (status === null)
+    throw new MailSendError('This mailbox no longer exists', 'E_MAILBOX_MISSING');
+  if (status !== 'active')
+    throw new MailSendError('Sending is suspended for this mailbox', 'E_MAILBOX_SUSPENDED');
+};
 
 export interface CloudflareDriverDeps {
   blobs: BlobStore;
@@ -499,10 +513,11 @@ export class CloudflareMailManager implements MailManager {
   // ---------------------------------------------------------------- sending
 
   async sendingStatus() {
-    return {
-      active: (await this.settings.readStatus()) === 'active',
-      ...(await this.settings.sendPool.usage()),
-    };
+    const [status, usage] = await Promise.all([
+      this.settings.readStatus(),
+      this.settings.sendPool.usage(),
+    ]);
+    return { active: status === 'active', ...usage };
   }
 
   /** Counts `recipients` against the mailbox's pool; throws when a limit would be passed. */
@@ -536,8 +551,7 @@ export class CloudflareMailManager implements MailManager {
   }
 
   private async sendRaw(data: IOutgoingMessage) {
-    if ((await this.settings.readStatus()) !== 'active')
-      throw new MailSendError('Sending is suspended for this mailbox', 'E_MAILBOX_SUSPENDED');
+    // Suspension is checked by the send pool, in the transaction that counts the send.
     // Hosted mailboxes send only as themselves.
     const from = this.settings.displayName
       ? `"${this.settings.displayName.replace(/"/g, '')}" <${this.email}>`

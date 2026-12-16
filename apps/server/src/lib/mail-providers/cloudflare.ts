@@ -4,7 +4,11 @@ import {
   mailboxStatus,
   recordDeliveryProblem,
 } from '../cloudflare-mail/mailboxes';
-import { CloudflareMailManager, type CloudflareMailboxSettings } from '../driver/cloudflare';
+import {
+  assertSendable,
+  CloudflareMailManager,
+  type HostedMailboxHooks,
+} from '../driver/cloudflare';
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
 import { handleInboundEmail } from '../cloudflare-mail/inbound';
 import { connectWebhook } from '../cloudflare-mail/connect-webhook';
@@ -36,15 +40,13 @@ const tellPool = (pool: PoolId) =>
     )
     .catch((error) => console.warn('[usage] notice failed', String(error)));
 
-export const hostedMailboxHooks = (conn: {
-  id: string;
-  email: string;
-}): Pick<
-  CloudflareMailboxSettings,
-  'readStatus' | 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'
-> => ({
+export const hostedMailboxHooks = (conn: { id: string; email: string }): HostedMailboxHooks => ({
   readStatus: () => withDb((db) => mailboxStatus(db, conn.id)),
-  sendPool: postgresSendPool(withDb, conn, { onChange: tellPool }),
+  sendPool: postgresSendPool(withDb, conn, {
+    onChange: tellPool,
+    // In the transaction that counts the send: no send is counted once a suspension commits.
+    guard: async (tx) => assertSendable(await mailboxStatus(tx, conn.id)),
+  }),
   onDeliveryProblem: (code) => withDb((db) => recordDeliveryProblem(db, conn.id, code)),
   deliverLocally: async (recipients, raw) => {
     const byAddress = new Map(recipients.map((recipient) => [recipient.toLowerCase(), recipient]));

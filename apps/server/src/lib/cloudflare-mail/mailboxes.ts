@@ -1,7 +1,7 @@
 /** Postgres access for Cloudflare-hosted mailboxes (tenant records). */
 import { CLOUDFLARE_TOKEN_MARKER } from '../connection-status';
 import { cloudflareMailbox, connection } from '../../db/schema';
-import type { CloudflareMailboxSettings } from '../driver/cloudflare';
+import type { CloudflareMailboxSettings, HostedMailboxHooks } from '../driver/cloudflare';
 import { and, eq, gte, inArray, sql, type SQL } from 'drizzle-orm';
 import type { DB } from '../../db';
 
@@ -87,10 +87,7 @@ export const findMailboxByAddress = (db: DB, address: string) =>
 export const cloudflareSettingsFor = async (
   db: DB,
   conn: typeof connection.$inferSelect,
-  hooks: Pick<
-    CloudflareMailboxSettings,
-    'readStatus' | 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'
-  >,
+  hooks: HostedMailboxHooks,
 ): Promise<CloudflareMailboxSettings | null> => {
   const row = await db.query.cloudflareMailbox.findFirst({
     where: eq(cloudflareMailbox.connectionId, conn.id),
@@ -104,12 +101,16 @@ export const cloudflareSettingsFor = async (
   };
 };
 
-/** The mailbox's status now, or null when it has no mailbox record. */
-export const mailboxStatus = async (db: DB, connectionId: string) => {
-  const row = await db.query.cloudflareMailbox.findFirst({
-    where: eq(cloudflareMailbox.connectionId, connectionId),
-    columns: { status: true },
-  });
+/**
+ * The mailbox's status now, or null when it has no mailbox record. Read FOR SHARE: inside a
+ * transaction the row stays locked until it ends, so a suspension waits for that transaction.
+ */
+export const mailboxStatus = async (db: Pick<DB, 'select'>, connectionId: string) => {
+  const [row] = await db
+    .select({ status: cloudflareMailbox.status })
+    .from(cloudflareMailbox)
+    .where(eq(cloudflareMailbox.connectionId, connectionId))
+    .for('share');
   return row?.status ?? null;
 };
 

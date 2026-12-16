@@ -1,6 +1,11 @@
 import type { SendPool } from '../usage';
 import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
-import { CloudflareMailManager, MailSendError, type MailTransport } from './cloudflare';
+import {
+  assertSendable,
+  CloudflareMailManager,
+  MailSendError,
+  type MailTransport,
+} from './cloudflare';
 import type { LabelStorage } from '../mail-label-store';
 import type { IOutgoingMessage } from '../../types';
 import { describe, expect, it, vi } from 'vitest';
@@ -54,6 +59,14 @@ const fakePool = (dailyLimit: number, monthlyLimit: number, sentThisMonth = 0): 
   };
 };
 
+const guarded = (status: () => MailboxStatus | null, pool: SendPool): SendPool => ({
+  ...pool,
+  reserve: async (recipients, at) => {
+    assertSendable(status());
+    return pool.reserve(recipients, at);
+  },
+});
+
 const setup = (
   options: { limit?: number; monthly?: number; sentThisMonth?: number; transport?: MailTransport } = {},
 ) => {
@@ -72,7 +85,11 @@ const setup = (
         address: 'me@biz.test',
         displayName: 'Me',
         readStatus: async () => mailbox.status,
-        sendPool: fakePool(options.limit ?? 10, options.monthly ?? 100, options.sentThisMonth),
+        // Refuses as the hosted pool's guard does (mail-providers/cloudflare.ts).
+        sendPool: guarded(
+          () => mailbox.status,
+          fakePool(options.limit ?? 10, options.monthly ?? 100, options.sentThisMonth),
+        ),
         onDeliveryProblem: async (code) => void problems.push(code),
         deliverLocally: async (recipients) => {
           const hosted = recipients.filter((recipient) => recipient.endsWith('@biz.test'));
@@ -172,7 +189,7 @@ describe('CloudflareMailManager', () => {
     });
   });
 
-  it('reads the mailbox status at each send, not when the driver was built', async () => {
+  it('reads the mailbox status fresh, and sends nothing the pool refuses', async () => {
     const { driver, sent, mailbox } = setup();
     mailbox.status = 'suspended';
     await expect(driver.create(outgoing())).rejects.toThrow(/Sending is suspended/);
@@ -182,7 +199,8 @@ describe('CloudflareMailManager', () => {
     await expect(driver.sendingStatus()).resolves.toMatchObject({ active: true });
     // A mailbox whose record is gone sends nothing.
     mailbox.status = null;
-    await expect(driver.create(outgoing())).rejects.toThrow(/Sending is suspended/);
+    await expect(driver.create(outgoing())).rejects.toThrow(/no longer exists/);
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ active: false });
     expect(sent).toHaveLength(1);
   });
 
