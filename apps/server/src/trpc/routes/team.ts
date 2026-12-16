@@ -20,6 +20,7 @@ import type { DB } from '../../db';
 import type { Auth } from '../../lib/auth';
 import { connection, handover, invitation, member, organization, user } from '../../db/schema';
 import { inviteEmail } from '../../lib/teams/invite-email';
+import { reactivateMailbox } from '../../lib/cloudflare-mail/mailboxes';
 import { findMailProvider } from '../../lib/mail-providers';
 import { localPartSchema } from '../../lib/schemas';
 import { and, eq, inArray, lt } from 'drizzle-orm';
@@ -349,6 +350,29 @@ export const teamRouter = router({
           });
       });
     }),
+
+  /**
+   * Lets a suspended hosted mailbox send again, with a clean problem count. Its holder may, and
+   * so may an admin of the business that holds it. False when it was not suspended.
+   */
+  reactivateMailbox: privateProcedure
+    .input(z.object({ connectionId: z.string() }))
+    .mutation(({ ctx, input }) =>
+      withDb(async (db) => {
+        const mailbox = await db.query.connection.findFirst({
+          where: eq(connection.id, input.connectionId),
+        });
+        if (mailbox?.userId !== ctx.sessionUser.id) {
+          const at = mailbox && (await findBusiness(db, mailbox.email.split('@')[1] ?? ''));
+          if (!at) throw new TRPCError({ code: 'FORBIDDEN' });
+          await findAdminBusiness(db, at.business.id, ctx.sessionUser.id);
+          const domains = await businessDomains(db, at.business.id);
+          if (!businessMailboxes([mailbox], domains, findMailProvider).length)
+            throw new TRPCError({ code: 'FORBIDDEN' });
+        }
+        return reactivateMailbox(db, input.connectionId);
+      }),
+    ),
 
   /** Makes a member an admin or back. The plugin checks the caller may (never the owner). */
   updateRole: privateProcedure
