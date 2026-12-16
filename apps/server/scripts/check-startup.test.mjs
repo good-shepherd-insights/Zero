@@ -1,17 +1,5 @@
-import { bannedIn, busyMs, reportedStartupMs } from './check-startup.mjs';
+import { bannedIn, reportedStartupMs } from './check-startup.mjs';
 import { expect, it } from 'vitest';
-
-it('counts only non-idle samples as busy CPU', () => {
-  const profile = {
-    nodes: [
-      { id: 1, callFrame: { functionName: '(idle)' } },
-      { id: 2, callFrame: { functionName: 'init' } },
-    ],
-    samples: [1, 2, 2],
-    timeDeltas: [5000, 1000, 2000],
-  };
-  expect(busyMs(profile)).toBe(3);
-});
 
 it('finds a banned package by its node_modules path, pnpm layout included', () => {
   const sources = [
@@ -22,6 +10,8 @@ it('finds a banned package by its node_modules path, pnpm layout included', () =
 });
 
 it('reads the startup time wrangler reports, and fails loudly when it is missing', () => {
-  expect(reportedStartupMs('Total Upload: 10 KiB\nWorker Startup Time: 170 ms\n')).toBe(170);
-  expect(() => reportedStartupMs('Uploaded zero-server-dev')).toThrow(/did not report/);
+  expect(reportedStartupMs('Total Upload: 10 KiB\nWorker Startup Time: 17.5 ms\n')).toBe(17.5);
+  expect(() => reportedStartupMs('Uploaded zero-server-dev')).toThrow(
+    /no Worker Startup Time:\nUploaded zero-server-dev/,
+  );
 });
