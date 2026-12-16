@@ -9,7 +9,7 @@
  */
 import {
   parseSearchDate,
-  parseSearchQuery,
+  parseSearchQueryLenient,
   relativeSearchDate,
   splitSearchTerm,
   type QueryNode,
@@ -124,13 +124,7 @@ const nodeCriteria = (node: QueryNode, out: { folder?: string }): CommandArg[] |
 };
 
 export const translateSearch = (query: string): TranslatedSearch => {
-  let node: QueryNode;
-  try {
-    node = parseSearchQuery(query);
-  } catch {
-    // Malformed (unbalanced quotes or groups, a dangling OR): search the words.
-    node = parseSearchQuery(query.replace(/["(){}]/g, ' ').replace(/\b(?:AND|OR|NOT)\b/g, ' '));
-  }
+  const node = parseSearchQueryLenient(query);
   const out: { folder?: string } = {};
   const criteria = nodeCriteria(node, out) ?? [];
   return {

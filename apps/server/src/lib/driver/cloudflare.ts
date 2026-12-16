@@ -14,7 +14,7 @@
 import {
   evaluateSearchQuery,
   matchSearchTerm,
-  parseSearchQuery,
+  parseSearchQueryLenient,
   searchQueryTerms,
   splitSearchTerm,
   type QueryNode,
@@ -494,13 +494,7 @@ export class CloudflareMailManager implements MailManager {
    * backfill is complete) are ignored, as the IMAP driver does; the latter are logged by name.
    */
   private search(query: string, labelIds: string[], maxResults: number, offset: number) {
-    let node: QueryNode;
-    try {
-      node = parseSearchQuery(query);
-    } catch {
-      // Unbalanced quotes or groups: search the words.
-      node = parseSearchQuery(query.replace(/["(){}]/g, ' '));
-    }
+    const node = parseSearchQueryLenient(query);
     // Until every message has search fields, answering from some would be partial: ignore them.
     const searchIndexed = this.store.searchBackfill().complete;
     let undecided = false;
