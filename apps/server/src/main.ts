@@ -30,6 +30,7 @@ import { authorizeAgentRequest } from './lib/agent-socket-auth';
 import { oAuthDiscoveryMetadata } from 'better-auth/plugins';
 import { IMAP_TOKEN_MARKER } from './lib/connection-status';
 import { eq, and, desc, asc, inArray } from 'drizzle-orm';
+import { assertMailboxAllowance, MailboxLimitError } from './lib/usage';
 import { ThinkingMCP } from './lib/sequential-thinking';
 import { handleAuthRequest } from './lib/auth-recovery';
 import { withServerTiming } from './lib/server-timing';
@@ -50,10 +51,12 @@ import { assistantApi, assistantHooks } from './routes/assistant';
 import { imapOAuthApi } from './routes/imap-oauth';
 import { handleSendingEvent, type SendingEvent } from './lib/cloudflare-mail/events';
 import { findMailProvider, mailProviders } from './lib/mail-providers';
+import { tellPool } from './lib/mail-providers/cloudflare';
 import { autumnApi } from './routes/autumn';
 import { env, type ZeroEnv } from './env';
 import type { HonoContext } from './ctx';
 import { logError } from './lib/log-error';
+import { clientErrorsOf } from './lib/client-error';
 import { createDb, type DB } from './db';
 import { createAuth } from './lib/auth';
 import { aiRouter } from './routes/ai';
@@ -509,7 +512,11 @@ class ZeroDB extends DurableObject<ZeroEnv> {
    * Creates or updates an IMAP connection and its settings in one transaction. Reconnecting an
    * existing address (same user + email) replaces the settings and restores the tokens.
    */
-  async upsertImapConnection(userId: string, input: ImapConnectionInput) {
+  /** Refused (not thrown: a custom error doesn't survive RPC) past the plan's imap allowance. */
+  async upsertImapConnection(
+    userId: string,
+    input: ImapConnectionInput,
+  ): Promise<{ id: string; created: boolean } | { refused: string }> {
     const now = new Date();
     return await this.db.transaction(async (tx) => {
       const existing = await tx.query.connection.findFirst({
@@ -530,6 +537,12 @@ class ZeroDB extends DurableObject<ZeroEnv> {
           .set({ ...tokens, name: input.name, updatedAt: now })
           .where(eq(connection.id, id));
       } else {
+        try {
+          await assertMailboxAllowance(tx, { userId, email: input.email, providerId: 'imap' });
+        } catch (error) {
+          if (error instanceof MailboxLimitError) return { refused: error.message };
+          throw error;
+        }
         await tx.insert(connection).values({
           id,
           userId,
@@ -729,7 +742,7 @@ const api = new Hono<HonoContext>()
         return { c, sessionUser: c.var['sessionUser'] };
       },
       allowMethodOverride: true,
-      onError: ({ error, path, ctx }) => void logError('tRPC', error, ctx?.c, path),
+      onError: ({ error, path, ctx }) => void logError('tRPC', error, ctx?.c, { path }),
     }),
   )
   .onError(async (err, c) => {
@@ -855,18 +868,8 @@ const app = new Hono<HonoContext>()
       // Keep our own record of client crashes: the Sentry project is not ours to read.
       for (const line of envelope.split('\n')) {
         if (!line.includes('"exception"')) continue;
-        try {
-          const event = JSON.parse(line);
-          console.error('[client-error]', {
-            errors: event.exception?.values?.map(
-              (v: { type?: string; value?: string }) => `${v.type}: ${v.value}`,
-            ),
-            url: event.request?.url,
-            release: event.release,
-          });
-        } catch {
-          // not an event item
-        }
+        for (const { message, path, release } of clientErrorsOf(line))
+          logError('client-error', message, c, { path, release });
       }
 
       const upstream_sentry_url = `https://${SENTRY_HOST}/api/${project_id}/envelope/`;
@@ -877,7 +880,7 @@ const app = new Hono<HonoContext>()
 
       return c.json({}, { status: 200 });
     } catch (e) {
-      console.error('error tunneling to sentry', e);
+      logError('sentry tunnel', e, c);
       return c.json({ error: 'error tunneling to sentry' }, { status: 500 });
     }
   })
@@ -944,9 +947,10 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
         try {
           for (const msg of batch.messages as Message<SendingEvent>[]) {
             try {
-              await handleSendingEvent(db, msg.body);
+              // Its open clients refresh their send status, as on a usage change.
+              await handleSendingEvent(db, msg.body, (id) => tellPool(`mailbox:${id}`));
             } catch (error) {
-              console.error('[sending-events] failed', String(error));
+              logError('sending-events', error);
               msg.retry();
             }
           }

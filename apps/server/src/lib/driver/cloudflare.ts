@@ -12,6 +12,14 @@
  *   daily cap; delivery problems are reported through `onDeliveryProblem`.
  */
 import {
+  evaluateSearchQuery,
+  matchSearchTerm,
+  parseSearchQueryLenient,
+  searchQueryTerms,
+  splitSearchTerm,
+  type QueryNode,
+} from '../mail-search-query';
+import {
   attachmentPayload,
   listedAttachments,
   parseRawMessage,
@@ -28,14 +36,15 @@ import type { IGetThreadResponse, MailManager, ManagerConfig, ParsedDraft } from
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
-import { compileLocalLabelQuery } from '../mail-search-overlay';
+import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
 import { sanitizeContext, StandardizedError } from './errors';
 import type { MailCategory } from '../imap/categorize';
 import { messageTags } from '../imap/message-tags';
+import { byLabels } from '../mail-search-overlay';
 import type { CreateDraftData } from '../schemas';
 import { LOCAL_LABEL_TERMS } from './imap';
 import type { SendPool } from '../usage';
-import { scrub } from '../log-error';
+import { logError, scrub } from '../log-error';
 
 export interface BlobStore {
   get(key: string): Promise<Uint8Array | null>;
@@ -77,7 +86,8 @@ export interface CloudflareMailboxSettings {
   connectionId: string;
   address: string;
   displayName?: string | null;
-  status: 'active' | 'suspended';
+  /** The mailbox's status now (null: no record), read each time, never cached. */
+  readStatus: () => Promise<MailboxStatus | null>;
   /** Where this mailbox's sends are counted and capped (lib/usage). */
   sendPool: SendPool;
   /** A send failed for a reason that counts against the sender (bounce, complaint, ...). */
@@ -88,6 +98,20 @@ export interface CloudflareMailboxSettings {
    */
   deliverLocally?: (recipients: string[], raw: Uint8Array) => Promise<string[]>;
 }
+
+/** What a hosted mailbox's provider supplies the driver: everything but the record itself. */
+export type HostedMailboxHooks = Pick<
+  CloudflareMailboxSettings,
+  'readStatus' | 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'
+>;
+
+/** Refuses a send from a mailbox that is suspended, or whose record is gone (fails closed). */
+export const assertSendable = (status: MailboxStatus | null) => {
+  if (status === null)
+    throw new MailSendError('This mailbox no longer exists', 'E_MAILBOX_MISSING');
+  if (status !== 'active')
+    throw new MailSendError('Sending is suspended for this mailbox', 'E_MAILBOX_SUSPENDED');
+};
 
 export interface CloudflareDriverDeps {
   blobs: BlobStore;
@@ -110,6 +134,21 @@ const FOLDERS: Record<SystemFolderLabel, string> = {
   ARCHIVE: 'Archive',
 };
 const UID_VALIDITY = 1;
+/** Threads read from the index per step of a search scan. */
+const SEARCH_BATCH = 200;
+
+/** Operators a hosted-mailbox search cannot answer from its index (logged when ignored). */
+const UNINDEXED_OPERATORS = new Set(['to', 'cc', 'bcc', 'has']);
+
+/** Logs that a search ignored operators: their names only, never values or addresses. */
+const logIgnoredOperators = (node: QueryNode) => {
+  const fields = searchQueryTerms(node).map((term) => splitSearchTerm(term).field ?? '');
+  const operators = [...new Set(fields.filter((field) => UNINDEXED_OPERATORS.has(field)))];
+  if (operators.length)
+    console.warn('[Cloudflare Driver] search ignored operators the index cannot answer', {
+      operators,
+    });
+};
 const encoder = new TextEncoder();
 const crlf = (raw: string) => raw.replace(/\r?\n/g, '\r\n');
 const hasFlag = (flags: string[], flag: string) =>
@@ -393,15 +432,8 @@ export class CloudflareMailManager implements MailManager {
           threads: ids.slice(0, maxResults).map((id) => ({ id, historyId: null })),
           nextPageToken: ids.length > maxResults ? String(offset + maxResults) : null,
         });
-        const local = query.trim() ? compileLocalLabelQuery(query, LOCAL_LABEL_TERMS) : undefined;
-        if (local || labelIds.some(isKeywordLabel))
-          return this.listLocal(local ?? (() => true), labelIds, maxResults, offset);
-        // Free text: subject/sender match over the whole mailbox. Operators are ignored.
-        const text = query
-          .split(/\s+/)
-          .filter((word) => word && !word.includes(':'))
-          .join(' ');
-        if (text) return page(this.store.searchThreads(text, maxResults + 1, offset));
+        if (query.trim() || labelIds.some(isKeywordLabel))
+          return this.search(query, labelIds, maxResults, offset);
         const path =
           this.folderFor(labelIds[0] ?? '') ??
           this.folderFor({ bin: 'TRASH', draft: 'DRAFT', drafts: 'DRAFT' }[folder] ?? folder);
@@ -413,26 +445,52 @@ export class CloudflareMailManager implements MailManager {
     );
   }
 
-  private listLocal(
-    matches: (labels: Set<string>) => boolean,
-    labelIds: string[],
-    maxResults: number,
-    offset: number,
-  ) {
+  /**
+   * Scans the whole mailbox newest first for threads with a message that has every label in
+   * `labelIds` and matches `query` (see mail-search-query). Terms are decided from the index
+   * from the index only, never from stored messages: labels, dates, subject:, and from: and
+   * plain words (subject or sender address). Operators the index cannot answer are ignored,
+   * as the IMAP driver does, and logged by name.
+   */
+  private search(query: string, labelIds: string[], maxResults: number, offset: number) {
+    const node = parseSearchQueryLenient(query);
+    let undecided = false;
+    const matches = (message: StoredMessage) => {
+      const labels = new Set(messageTags(this.store, message).tags.map((tag) => tag.id));
+      if (!labelIds.every((label) => labels.has(label))) return false;
+      const byLabel = byLabels(labels, LOCAL_LABEL_TERMS);
+      // Sent and Drafts are not sender-indexed; they are this mailbox's own mail.
+      const own = message.locations.some(
+        (location) => location.folder === FOLDERS.SENT || location.folder === FOLDERS.DRAFT,
+      );
+      const verdict = evaluateSearchQuery(
+        node,
+        (term) =>
+          byLabel(term) ??
+          matchSearchTerm(term, {
+            date: message.date,
+            subject: message.subject,
+            from: message.sender ?? (own ? this.email : ''),
+          }),
+      );
+      if (verdict === null) undecided = true;
+      return verdict !== false;
+    };
     const threads: { id: string; historyId: null }[] = [];
     let scanned = offset;
     for (;;) {
-      const ids = this.store.threadsByDate(200, scanned);
+      const ids = this.store.threadsByDate(SEARCH_BATCH, scanned);
       for (const id of ids) {
         scanned++;
-        const hit = this.store.threadMessages(id).some((message) => {
-          const labels = new Set(messageTags(this.store, message).tags.map((tag) => tag.id));
-          return labelIds.every((label) => labels.has(label)) && matches(labels);
-        });
-        if (hit) threads.push({ id, historyId: null });
+        for (const message of this.store.threadMessages(id))
+          if (matches(message)) {
+            threads.push({ id, historyId: null });
+            break;
+          }
         if (threads.length === maxResults) break;
       }
-      if (threads.length === maxResults || ids.length < 200) {
+      if (threads.length === maxResults || ids.length < SEARCH_BATCH) {
+        if (undecided) logIgnoredOperators(node);
         const more =
           threads.length === maxResults && this.store.threadsByDate(1, scanned).length > 0;
         return { threads, nextPageToken: more ? String(scanned) : null };
@@ -497,7 +555,11 @@ export class CloudflareMailManager implements MailManager {
   // ---------------------------------------------------------------- sending
 
   async sendingStatus() {
-    return { active: this.settings.status === 'active', ...(await this.settings.sendPool.usage()) };
+    const [status, usage] = await Promise.all([
+      this.settings.readStatus(),
+      this.settings.sendPool.usage(),
+    ]);
+    return { active: status === 'active', ...usage };
   }
 
   /** Counts `recipients` against the mailbox's pool; throws when a limit would be passed. */
@@ -531,8 +593,7 @@ export class CloudflareMailManager implements MailManager {
   }
 
   private async sendRaw(data: IOutgoingMessage) {
-    if (this.settings.status !== 'active')
-      throw new MailSendError('Sending is suspended for this mailbox', 'E_MAILBOX_SUSPENDED');
+    // Suspension is checked by the send pool, in the transaction that counts the send.
     // Hosted mailboxes send only as themselves.
     const from = this.settings.displayName
       ? `"${this.settings.displayName.replace(/"/g, '')}" <${this.email}>`
@@ -571,12 +632,16 @@ export class CloudflareMailManager implements MailManager {
       // The self copy is filed only after the send, so it never was either.
       await this.settings.sendPool
         .release(unsentOf(error, others.length) + selfCopies, countedAt)
-        .catch((reason) => console.warn('[Cloudflare Driver] refund failed', String(reason)));
+        .catch((reason) =>
+          logError('Cloudflare Driver refund', reason, undefined, { level: 'warn' }),
+        );
       if (error instanceof MailSendError && SENDER_PROBLEM_CODES.has(error.code))
         await this.settings
           .onDeliveryProblem?.(error.code)
           .catch((reason) =>
-            console.warn('[Cloudflare Driver] failed to record delivery problem', String(reason)),
+            logError('Cloudflare Driver delivery problem record', reason, undefined, {
+              level: 'warn',
+            }),
           );
       throw error;
     }
@@ -584,7 +649,9 @@ export class CloudflareMailManager implements MailManager {
     if (refused)
       await this.settings.sendPool
         .release(refused, countedAt)
-        .catch((reason) => console.warn('[Cloudflare Driver] refund failed', String(reason)));
+        .catch((reason) =>
+          logError('Cloudflare Driver refund', reason, undefined, { level: 'warn' }),
+        );
     // Recipients see the provider's Message-ID; file our copy under it so replies thread.
     const ids = delivered.map((id) => `<${id.replace(/^<|>$/g, '')}>`);
     const split = raw.search(/\r?\n\r?\n/);
@@ -598,7 +665,7 @@ export class CloudflareMailManager implements MailManager {
         // Read already, as the sender wrote it.
         if (toSelf)
           await this.file(bytes, FOLDERS.INBOX, ['\\Seen']).catch((error) =>
-            console.warn('[Cloudflare Driver] Failed to file the copy sent to self', String(error)),
+            logError('Cloudflare Driver self copy filing', error, undefined, { level: 'warn' }),
           );
         // Other recipients got other ids: record them as aliases of this message.
         this.store.addReferences(
@@ -608,7 +675,7 @@ export class CloudflareMailManager implements MailManager {
         return { id: key, threadId };
       },
       (error) => {
-        console.warn('[Cloudflare Driver] Failed to save sent copy', String(error));
+        logError('Cloudflare Driver sent copy filing', error, undefined, { level: 'warn' });
         return { id: null, threadId: data.threadId ?? null };
       },
     );

@@ -23,6 +23,8 @@ declare module './types' {
     AIINBX_WEBHOOK_SECRET?: string;
     /** Comma-separated AI Inbx domains AI Inbx mailboxes can be created on. */
     AIINBX_MAIL_DOMAINS?: string;
+    /** AI Inbx mailboxes the outreach plan allows (lib/usage); unset or invalid: none. */
+    AIINBX_OUTREACH_MAILBOXES?: string;
   }
 }
 
@@ -49,6 +51,8 @@ const webhook = async (request: Request, env: ZeroEnv) => {
     findMailboxesByAddress(
       db,
       event.data.delivered_to.map((address) => address.toLowerCase()),
+      // Only this provider's mailboxes: a hosted one elsewhere at the same address gets nothing.
+      aiinbx.id,
     ),
   );
   // Not ours (another product on the same AI Inbx workspace): acknowledge, nothing to file.

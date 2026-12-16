@@ -3,17 +3,60 @@
  * outside any business is its own pool. A pool's plan sets its limits. Drivers see only the
  * SendPool interface, so a central billing service can own the pool later.
  */
-import { connection, member, organizationDomain, sendUsage } from '../../db/schema';
-import { and, eq, gte, lt, sql } from 'drizzle-orm';
-import { findBusiness } from '../teams';
+import { connection, sendUsage } from '../../db/schema';
+import { and, count, eq, exists, gte, lt, sql } from 'drizzle-orm';
+import type { MailProviderId } from '../mail-providers';
+import { env } from '../../env';
+import { memberBusiness } from '../teams';
 import type { DB } from '../../db';
-
-/** Recipients a pool may send to per UTC day and per UTC calendar month, by plan. */
-export const SEND_PLANS = {
-  free: { daily: 10, monthly: 100 },
-} as const;
+import { logError } from '../log-error';
 
 export type SendLimits = { daily: number; monthly: number };
+
+/** A plan: recipients per UTC day and calendar month, and mailboxes it may hold per provider. */
+/** A plan's mailbox allowance for one provider: a count, or no limit. */
+export const UNLIMITED = 'unlimited' as const;
+export type Allowance = number | typeof UNLIMITED;
+
+export type Plan = SendLimits & { mailboxes: Record<MailProviderId, Allowance> };
+
+/** A count the operator configures, e.g. `AIINBX_OUTREACH_MAILBOXES`; unset or invalid is 0. */
+const configuredCount = (value: string | undefined) => {
+  const count = Number(value ?? 0);
+  return Number.isInteger(count) && count >= 0 ? count : 0;
+};
+
+/** Each plan's limits; the only source of mailbox allowances. */
+export const SEND_PLANS = {
+  free: {
+    daily: 10,
+    monthly: 100,
+    mailboxes: {
+      google: UNLIMITED,
+      microsoft: UNLIMITED,
+      imap: UNLIMITED,
+      cloudflare: UNLIMITED,
+      aiinbx: 0,
+    },
+  },
+  /**
+   * Cold email: $5 for 1,000 a month, no separate daily cap.
+   * shortcut: mail received should count against the 1,000 too; only sends count so far.
+   */
+  outreach: {
+    daily: 1000,
+    monthly: 1000,
+    get mailboxes() {
+      return {
+        google: UNLIMITED,
+        microsoft: UNLIMITED,
+        imap: UNLIMITED,
+        cloudflare: UNLIMITED,
+        aiinbx: configuredCount(env.AIINBX_OUTREACH_MAILBOXES),
+      };
+    },
+  },
+} satisfies Record<string, Plan>;
 
 export interface SendUsage {
   sentToday: number;
@@ -30,11 +73,15 @@ export interface SendPool {
   usage(): Promise<SendUsage>;
 }
 
+/** Who holds a plan: a send pool, or a user outside any business (for their mailboxes). */
+export type PlanHolder = PoolId | `user:${string}`;
+
 /**
- * The plan a pool is on.
- * shortcut: every pool is on the free plan until plans exist; then this looks the pool's up.
+ * The plan a pool or user is on.
+ * shortcut: every holder is on the free plan until billing assigns plans; then this looks the
+ * holder's up. Until then no one may hold an AI Inbx mailbox (free allows none).
  */
-const planOf = (_pool: PoolId): SendLimits => SEND_PLANS.free;
+const planOf = (_holder: PlanHolder): Plan => SEND_PLANS.free;
 
 type WithDb = <T>(run: (db: DB) => Promise<T>) => Promise<T>;
 
@@ -48,13 +95,13 @@ const parsePool = (pool: PoolId) => {
   return { kind, id: pool.slice(at + 1) } as const;
 };
 
-/** The pool a mailbox sends from: its business's, or its own. */
-const poolOf = async (
-  db: Pick<DB, 'select'>,
-  mailbox: { id: string; email: string },
-): Promise<PoolId> => {
-  const found = await findBusiness(db, mailbox.email.split('@')[1] ?? '');
-  return found ? `business:${found.business.id}` : `mailbox:${mailbox.id}`;
+/** A mailbox as the pools see it: whose it is decides whether its domain's business pays. */
+export type PoolMailbox = { id: string; email: string; userId: string };
+
+/** The pool a mailbox sends from: its business's if its owner is a member, else its own. */
+const poolOf = async (db: Pick<DB, 'select'>, mailbox: PoolMailbox): Promise<PoolId> => {
+  const [business] = await memberBusiness(db, mailbox);
+  return business ? `business:${business.id}` : `mailbox:${mailbox.id}`;
 };
 
 /** The mailboxes drawing from `pool`: the one, or its business's members' on its domains. */
@@ -64,19 +111,61 @@ export const poolMailboxes = async (db: Pick<DB, 'select'>, pool: PoolId) => {
   const rows = await db
     .select({ id: connection.id })
     .from(connection)
-    .innerJoin(
-      organizationDomain,
-      eq(organizationDomain.domain, sql`lower(split_part(${connection.email}, '@', 2))`),
-    )
-    .innerJoin(
-      member,
-      and(
-        eq(member.userId, connection.userId),
-        eq(member.organizationId, organizationDomain.organizationId),
+    .where(
+      exists(
+        memberBusiness(db, {
+          userId: connection.userId,
+          email: connection.email,
+          organizationId: id,
+        }),
       ),
-    )
-    .where(eq(organizationDomain.organizationId, id));
+    );
   return rows.map((r) => r.id);
+};
+
+export class MailboxLimitError extends Error {
+  constructor() {
+    super('Your plan allows no more mailboxes of this kind');
+  }
+}
+
+/**
+ * Refuses another `providerId` mailbox at `email` for `userId` once their plan's allowance is
+ * used: counted across the business when they are a member of the domain's business, else across
+ * their own mailboxes. Call inside the transaction that inserts the mailbox: the lock it takes is
+ * held until that commits, so two creates can't both take the last place.
+ */
+export const assertMailboxAllowance = async (
+  tx: Pick<DB, 'select' | 'execute'>,
+  mailbox: { userId: string; email: string; providerId: MailProviderId },
+  plan: (holder: PlanHolder) => Plan = planOf,
+) => {
+  const [business] = await memberBusiness(tx, mailbox);
+  const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;
+  const allowed = plan(holder).mailboxes[mailbox.providerId];
+  if (allowed === UNLIMITED) return;
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`mailboxes:${mailbox.providerId}:${holder}`}))`,
+  );
+  const [held] = await tx
+    .select({ count: count() })
+    .from(connection)
+    .where(
+      and(
+        eq(connection.providerId, mailbox.providerId),
+        business
+          ? exists(
+              memberBusiness(tx, {
+                userId: connection.userId,
+                email: connection.email,
+                organizationId: business.id,
+              }),
+            )
+          : eq(connection.userId, mailbox.userId),
+      ),
+    );
+  if ((held?.count ?? 0) >= allowed)
+    throw new MailboxLimitError();
 };
 
 const used = async (db: Pick<DB, 'select'>, pool: string, day: string) => {
@@ -96,22 +185,28 @@ const today = () => dayOf(new Date());
 /**
  * The Postgres pool for `mailbox`. Reserving takes a lock on the pool for its transaction, so
  * mailboxes of one business sending at once can't pass its limit together. `onChange` hears of
- * each count or refund, after it is saved.
+ * each count or refund, after it is saved. `guard` runs inside the reserving transaction, before
+ * anything is counted, and refuses the send by throwing; what it reads is as of that transaction.
  */
 export const postgresSendPool = (
   withDb: WithDb,
-  mailbox: { id: string; email: string },
+  mailbox: PoolMailbox,
   {
     plan = planOf,
     onChange,
-  }: { plan?: (pool: PoolId) => SendLimits; onChange?: (pool: PoolId) => void } = {},
+    guard,
+  }: {
+    plan?: (pool: PoolId) => SendLimits;
+    onChange?: (pool: PoolId) => void;
+    guard?: (tx: Pick<DB, 'select'>) => Promise<void>;
+  } = {},
 ): SendPool => {
   // Told after the change is saved; a listener that throws must not fail the send.
   const changed = (pool: PoolId) => {
     try {
       onChange?.(pool);
     } catch (error) {
-      console.warn('[usage] onChange failed', String(error));
+      logError('usage onChange', error, undefined, { level: 'warn' });
     }
   };
   return {
@@ -121,6 +216,7 @@ export const postgresSendPool = (
         db.transaction(async (tx) => {
           const pool = await poolOf(tx, mailbox);
           await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${pool}))`);
+          await guard?.(tx);
           const sent = await used(tx, pool, day);
           const limits = plan(pool);
           if (sent.today + recipients > limits.daily) return 'day' as const;

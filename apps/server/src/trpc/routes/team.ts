@@ -20,6 +20,8 @@ import type { DB } from '../../db';
 import type { Auth } from '../../lib/auth';
 import { connection, handover, invitation, member, organization, user } from '../../db/schema';
 import { inviteEmail } from '../../lib/teams/invite-email';
+import { reactivateMailbox } from '../../lib/cloudflare-mail/mailboxes';
+import { tellPool } from '../../lib/mail-providers/cloudflare';
 import { findMailProvider } from '../../lib/mail-providers';
 import { localPartSchema } from '../../lib/schemas';
 import { and, eq, inArray, lt } from 'drizzle-orm';
@@ -39,7 +41,7 @@ const toTrpc =
     if (!(error instanceof APIError)) throw error;
     const code =
       error.status === 'FORBIDDEN' || error.status === 'UNAUTHORIZED' ? error.status : 'BAD_REQUEST';
-    const known = (Object.values(auth.$ERROR_CODES) as string[]).includes(error.message);
+    const known = Object.values<string>(auth.$ERROR_CODES).includes(error.message);
     throw new TRPCError({ code, message: known ? error.message : 'That did not work', cause: error });
   };
 
@@ -134,7 +136,7 @@ export const teamRouter = router({
     const at = domain && (await withDb((db) => findBusiness(db, domain)));
     if (!at) return null;
     // The plugin returns it only to members.
-    const business = (await ctx.c.var.auth.api
+    const business: FullBusiness | null = await ctx.c.var.auth.api
       .getFullOrganization({
         headers: ctx.c.req.raw.headers,
         query: { organizationId: at.business.id },
@@ -142,9 +144,11 @@ export const teamRouter = router({
       .catch((error: unknown) => {
         if (error instanceof APIError) return null;
         throw error;
-      })) as FullBusiness | null;
+      });
     if (!business) return null;
-    const myRole = business.members.find((m) => m.userId === ctx.sessionUser.id)!.role;
+    const me = business.members.find((m) => m.userId === ctx.sessionUser.id);
+    if (!me) throw new TRPCError({ code: 'FORBIDDEN' });
+    const myRole = me.role;
     // The invite id is the link's secret, so only those who can invite see invites.
     const pending =
       myRole === 'member' ? [] : business.invitations.filter((i) => i.status === 'pending');
@@ -350,6 +354,32 @@ export const teamRouter = router({
       });
     }),
 
+  /**
+   * Lets a suspended hosted mailbox send again, with a clean problem count. Only an admin of the
+   * business that holds the mailbox may: its holder can't lift its own suspension. False when it
+   * was not suspended.
+   */
+  reactivateMailbox: privateProcedure
+    .input(z.object({ connectionId: z.string() }))
+    .mutation(({ ctx, input }) =>
+      withDb(async (db) => {
+        const mailbox = await db.query.connection.findFirst({
+          where: eq(connection.id, input.connectionId),
+        });
+        // The business is the mailbox's own (by its domain), never one the caller names.
+        const at = mailbox && (await findBusiness(db, mailbox.email.split('@')[1] ?? ''));
+        if (!at) throw new TRPCError({ code: 'FORBIDDEN' });
+        await findAdminBusiness(db, at.business.id, ctx.sessionUser.id);
+        const domains = await businessDomains(db, at.business.id);
+        if (!businessMailboxes([mailbox], domains, findMailProvider).length)
+          throw new TRPCError({ code: 'FORBIDDEN' });
+        const reactivated = await reactivateMailbox(db, input.connectionId);
+        // Its holder's send meter shows the change (`mailbox:<id>` tells that mailbox only).
+        if (reactivated) tellPool(`mailbox:${input.connectionId}`);
+        return reactivated;
+      }),
+    ),
+
   /** Makes a member an admin or back. The plugin checks the caller may (never the owner). */
   updateRole: privateProcedure
     .input(
@@ -449,7 +479,6 @@ export const teamRouter = router({
       if (!signedIn.ok)
         throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Use the password you chose when you first joined' });
       const cookies = signedIn.headers.getSetCookie();
-      const { user: joined } = (await signedIn.json()) as { user: { id: string } };
 
       if (invite.status === 'pending')
         await ctx.c.var.auth.api
@@ -462,12 +491,12 @@ export const teamRouter = router({
         // The plugin marks an invite accepted before it adds the member, outside a transaction.
         const joinedAlready = await withDb((db) =>
           db.query.member.findFirst({
-            where: and(eq(member.organizationId, business.id), eq(member.userId, joined.id)),
+            where: and(eq(member.organizationId, business.id), eq(member.userId, userId)),
           }),
         );
         if (!joinedAlready)
           await ctx.c.var.auth.api.addMember({
-            body: { organizationId: business.id, userId: joined.id, role: invite.role ?? 'member' },
+            body: { organizationId: business.id, userId, role: invite.role ?? 'member' },
           });
       }
       const claim = row.handover;
@@ -476,19 +505,19 @@ export const teamRouter = router({
           takeOverMailbox(db, provider, {
             connectionId: claim.connectionId,
             organizationId: business.id,
-            toUserId: joined.id,
+            toUserId: userId,
           }),
         );
         // Lost the claim: fine if the winner was this same account (a retried accept).
         const mine = await withDb((db) =>
           db.query.connection.findFirst({
-            where: and(eq(connection.id, claim.connectionId), eq(connection.userId, joined.id)),
+            where: and(eq(connection.id, claim.connectionId), eq(connection.userId, userId)),
           }),
         );
         if (!taken && !mine) throw gone;
       } else
         await provider.openMailbox({
-          userId: joined.id,
+          userId,
           address: invite.email,
           domain,
           name: input.name,

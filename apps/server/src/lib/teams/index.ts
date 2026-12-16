@@ -19,7 +19,7 @@ import type { MailProvider } from '../mail-providers/types';
 import { APIError } from 'better-auth/api';
 import type { Auth } from '../auth';
 import type { DB } from '../../db';
-import { and, eq, inArray, isNull, lt, ne, notExists, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, ne, notExists, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 
 /** How long an invite link works. */
 const INVITE_DAYS = 7;
@@ -169,6 +169,34 @@ export const findBusiness = async (db: Pick<DB, 'select'>, domain: string) => {
     .where(eq(organizationDomain.domain, domain.toLowerCase()));
   return found;
 };
+
+/**
+ * The business that owns `email`'s domain, only if `userId` is one of its members: the one rule
+ * for whether a mailbox belongs to a business. Each value may be SQL, to test an outer query's
+ * row (e.g. a connection's `userId` and `email`); `organizationId` narrows to one business.
+ */
+export const memberBusiness = (
+  db: Pick<DB, 'select'>,
+  mailbox: { userId: string | SQLWrapper; email: string | SQLWrapper; organizationId?: string },
+) =>
+  db
+    .select({ id: organizationDomain.organizationId })
+    .from(organizationDomain)
+    .innerJoin(
+      member,
+      and(
+        eq(member.organizationId, organizationDomain.organizationId),
+        eq(member.userId, mailbox.userId),
+      ),
+    )
+    .where(
+      and(
+        eq(organizationDomain.domain, sql`lower(split_part(${mailbox.email}, '@', 2))`),
+        mailbox.organizationId === undefined
+          ? undefined
+          : eq(organizationDomain.organizationId, mailbox.organizationId),
+      ),
+    );
 
 /**
  * Of a member's mailboxes, the ones the business keeps when they leave: on its domains, from a

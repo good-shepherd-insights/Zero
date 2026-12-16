@@ -1,12 +1,24 @@
 /** Postgres access for Cloudflare-hosted mailboxes (tenant records). */
 import { CLOUDFLARE_TOKEN_MARKER } from '../connection-status';
 import { cloudflareMailbox, connection } from '../../db/schema';
-import type { CloudflareMailboxSettings } from '../driver/cloudflare';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { CloudflareMailboxSettings, HostedMailboxHooks } from '../driver/cloudflare';
+import { and, eq, gte, inArray, sql, type SQL } from 'drizzle-orm';
+import { assertMailboxAllowance } from '../usage';
 import type { DB } from '../../db';
 
 /** Delivery problems (bounces, complaints, suppressions) before sending is suspended. */
 export const SUSPEND_AFTER_PROBLEMS = 5;
+
+export type MailboxStatus = (typeof cloudflareMailbox.$inferSelect)['status'];
+
+/** Each mailbox status and the statuses it may move to; nothing else is a legal transition. */
+const MAILBOX_TRANSITIONS = {
+  active: ['suspended'],
+  suspended: ['active'],
+} as const satisfies Record<MailboxStatus, readonly MailboxStatus[]>;
+
+export type MailboxTransition<From extends MailboxStatus> =
+  (typeof MAILBOX_TRANSITIONS)[From][number];
 
 export class MailboxTakenError extends Error {}
 
@@ -33,6 +45,7 @@ export const createCloudflareMailbox = async (
       where: and(eq(connection.userId, input.userId), eq(connection.email, address)),
     });
     if (clash) throw new MailboxTakenError('This address is already connected to your account');
+    await assertMailboxAllowance(tx, { userId: input.userId, email: address, providerId });
     const id = crypto.randomUUID();
     await tx.insert(connection).values({
       id,
@@ -60,12 +73,21 @@ export const createCloudflareMailbox = async (
   });
 };
 
-/** Hosted mailboxes among `addresses` (lowercase), for delivery that skips the network. */
-export const findMailboxesByAddress = (db: DB, addresses: string[]) =>
-  db.query.cloudflareMailbox.findMany({
-    where: inArray(cloudflareMailbox.address, addresses),
-    columns: { address: true, connectionId: true },
-  });
+/**
+ * Hosted mailboxes among `addresses` (lowercase), for delivery that skips the network; only
+ * `providerId`'s when given (a provider filing its own inbound mail).
+ */
+export const findMailboxesByAddress = (db: DB, addresses: string[], providerId?: string) =>
+  db
+    .select({ address: cloudflareMailbox.address, connectionId: cloudflareMailbox.connectionId })
+    .from(cloudflareMailbox)
+    .innerJoin(connection, eq(connection.id, cloudflareMailbox.connectionId))
+    .where(
+      and(
+        inArray(cloudflareMailbox.address, addresses),
+        providerId === undefined ? undefined : eq(connection.providerId, providerId),
+      ),
+    );
 
 export const findMailboxByAddress = (db: DB, address: string) =>
   db.query.cloudflareMailbox.findFirst({
@@ -76,7 +98,7 @@ export const findMailboxByAddress = (db: DB, address: string) =>
 export const cloudflareSettingsFor = async (
   db: DB,
   conn: typeof connection.$inferSelect,
-  hooks: Pick<CloudflareMailboxSettings, 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'>,
+  hooks: HostedMailboxHooks,
 ): Promise<CloudflareMailboxSettings | null> => {
   const row = await db.query.cloudflareMailbox.findFirst({
     where: eq(cloudflareMailbox.connectionId, conn.id),
@@ -86,12 +108,57 @@ export const cloudflareSettingsFor = async (
     connectionId: conn.id,
     address: row.address,
     displayName: conn.name,
-    status: row.status,
     ...hooks,
   };
 };
 
-/** Counts a delivery problem; suspends sending once the mailbox reaches the threshold. */
+/**
+ * The mailbox's status now, or null when it has no mailbox record. Read FOR SHARE: inside a
+ * transaction the row stays locked until it ends, so a suspension waits for that transaction.
+ */
+export const mailboxStatus = async (db: Pick<DB, 'select'>, connectionId: string) => {
+  const [row] = await db
+    .select({ status: cloudflareMailbox.status })
+    .from(cloudflareMailbox)
+    .where(eq(cloudflareMailbox.connectionId, connectionId))
+    .for('share');
+  return row?.status ?? null;
+};
+
+/**
+ * Moves a mailbox from `from` to `to` in one statement that only matches while it is still
+ * `from` (and `when`, if given). Returns false, changing nothing, when it no longer was.
+ */
+export const transitionMailbox = async <From extends MailboxStatus>(
+  db: DB,
+  connectionId: string,
+  from: From,
+  to: MailboxTransition<From>,
+  options: { when?: SQL; set?: { deliveryProblems?: number } } = {},
+) => {
+  // A `from` typed as the whole union lets any `to` compile, and a value read from the database
+  // may be no status at all: this catches what the types can't.
+  const allowed: readonly MailboxStatus[] | undefined = MAILBOX_TRANSITIONS[from];
+  if (!allowed?.includes(to))
+    throw new Error(`A mailbox cannot go from ${from} to ${to}`);
+  const rows = await db
+    .update(cloudflareMailbox)
+    .set({ ...options.set, status: to, updatedAt: new Date() })
+    .where(
+      and(
+        eq(cloudflareMailbox.connectionId, connectionId),
+        eq(cloudflareMailbox.status, from),
+        options.when,
+      ),
+    )
+    .returning({ connectionId: cloudflareMailbox.connectionId });
+  return rows.length > 0;
+};
+
+/**
+ * Counts a delivery problem; suspends sending once the mailbox reaches the threshold. True when
+ * this problem suspended it.
+ */
 export const recordDeliveryProblem = async (db: DB, connectionId: string, code: string) => {
   const [row] = await db
     .update(cloudflareMailbox)
@@ -101,11 +168,18 @@ export const recordDeliveryProblem = async (db: DB, connectionId: string, code: 
     })
     .where(eq(cloudflareMailbox.connectionId, connectionId))
     .returning({ problems: cloudflareMailbox.deliveryProblems });
-  if (row && row.problems >= SUSPEND_AFTER_PROBLEMS) {
-    await db
-      .update(cloudflareMailbox)
-      .set({ status: 'suspended', updatedAt: new Date() })
-      .where(eq(cloudflareMailbox.connectionId, connectionId));
-    console.warn('[cloudflare-mail] sending suspended', { connectionId, code });
-  }
+  if (!row || row.problems < SUSPEND_AFTER_PROBLEMS) return false;
+  // Re-checks the count: a reactivation since the increment reset it and must stand.
+  const suspended = await transitionMailbox(db, connectionId, 'active', 'suspended', {
+    when: gte(cloudflareMailbox.deliveryProblems, SUSPEND_AFTER_PROBLEMS),
+  });
+  if (suspended) console.warn('[cloudflare-mail] sending suspended', { connectionId, code });
+  return suspended;
 };
+
+/**
+ * Lets a suspended mailbox send again with a clean problem count. Returns false, changing
+ * nothing, when the mailbox was not suspended (already reactivated, or never suspended).
+ */
+export const reactivateMailbox = (db: DB, connectionId: string) =>
+  transitionMailbox(db, connectionId, 'suspended', 'active', { set: { deliveryProblems: 0 } });

@@ -20,11 +20,17 @@ export const problemCode = (event: SendingEvent) => {
   return null;
 };
 
-export const handleSendingEvent = async (db: DB, event: SendingEvent) => {
+/** `onSuspended` hears of a mailbox this event suspended. */
+export const handleSendingEvent = async (
+  db: DB,
+  event: SendingEvent,
+  onSuspended: (connectionId: string) => void,
+) => {
   const code = problemCode(event);
   if (!code || !event.payload.sender) return;
   const mailbox = await findMailboxByAddress(db, addressOf(event.payload.sender));
   if (!mailbox) return;
-  await recordDeliveryProblem(db, mailbox.connectionId, code);
+  if (await recordDeliveryProblem(db, mailbox.connectionId, code))
+    onSuspended(mailbox.connectionId);
   console.log('[cloudflare-mail] delivery problem', { connectionId: mailbox.connectionId, code });
 };

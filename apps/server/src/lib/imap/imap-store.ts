@@ -66,6 +66,8 @@ export interface StoredMessage {
   threadId: string;
   date: number;
   subject: string;
+  /** From address, indexed for received mail only (null in Sent and Drafts). */
+  sender: string | null;
   /** Header-based category; null for messages indexed before categorization existed. */
   category: MailCategory | null;
   /** AI/user override for the whole thread, which wins over `category`. */
@@ -767,7 +769,7 @@ export class ImapIndexStore {
 
   threadMessages(threadId: string): StoredMessage[] {
     const messages = this.rows(
-      `SELECT m.key, m.message_id, m.thread_id, m.date, m.subject, m.category,
+      `SELECT m.key, m.message_id, m.thread_id, m.date, m.subject, m.sender, m.category,
         c.category AS thread_category FROM imap_messages m
         LEFT JOIN imap_thread_category c ON c.thread_id = m.thread_id WHERE m.thread_id = ? ORDER BY m.date, m.rowid`,
       threadId,
@@ -777,7 +779,7 @@ export class ImapIndexStore {
 
   message(key: string): StoredMessage | null {
     const row = this.rows(
-      `SELECT m.key, m.message_id, m.thread_id, m.date, m.subject, m.category,
+      `SELECT m.key, m.message_id, m.thread_id, m.date, m.subject, m.sender, m.category,
         c.category AS thread_category FROM imap_messages m
         LEFT JOIN imap_thread_category c ON c.thread_id = m.thread_id WHERE m.key = ?`,
       key,
@@ -801,6 +803,7 @@ export class ImapIndexStore {
       threadId: String(row.thread_id),
       date: Number(row.date),
       subject: String(row.subject),
+      sender: row.sender == null ? null : String(row.sender),
       category: isMailCategory(row.category) ? row.category : null,
       threadCategory: isMailCategory(row.thread_category) ? row.thread_category : null,
       locations,
@@ -869,20 +872,6 @@ export class ImapIndexStore {
       total: Number(row.total),
       unseen: Number(row.unseen),
     }));
-  }
-
-  /** Threads whose subject or sender contains `text`, newest first (local full-index search). */
-  searchThreads(text: string, limit: number, offset: number): string[] {
-    const pattern = `%${text.toLowerCase().replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-    return this.rows(
-      `SELECT thread_id, MAX(date) AS latest FROM imap_messages
-       WHERE lower(subject) LIKE ? ESCAPE '\\' OR lower(coalesce(sender, '')) LIKE ? ESCAPE '\\'
-       GROUP BY thread_id ORDER BY latest DESC LIMIT ? OFFSET ?`,
-      pattern,
-      pattern,
-      limit,
-      offset,
-    ).map((row) => String(row.thread_id));
   }
 
   dirtyThreads(limit: number): string[] {

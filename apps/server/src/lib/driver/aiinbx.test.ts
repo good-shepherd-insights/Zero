@@ -178,6 +178,13 @@ describe('aiInbxEmailToRaw', () => {
     // The signed URL is fetched without the API key.
     expect(calls[0]!.init).toBeUndefined();
   });
+
+  it('fails a download by attachment number, never its filename', async () => {
+    const { fetcher } = fakeFetch(() => new Response('', { status: 403 }));
+    await expect(aiInbxEmailToRaw(received, fetcher)).rejects.toThrow(
+      /^Attachment 0 download: HTTP 403$/,
+    );
+  });
 });
 
 describe('verifyAiInbxSignature', () => {
@@ -227,7 +234,7 @@ describe('AiInbxMailManager', () => {
           connectionId: 'c1',
           address: 'me@cold.test',
           displayName: 'Me',
-          status: 'active',
+          readStatus: async () => 'active',
           sendPool: { reserve: async () => null, release: async () => {}, usage: async () => ({ sentToday: 0, dailyLimit: 10, sentThisMonth: 0, monthlyLimit: 100 }) },
           apiKey: 'key',
         },

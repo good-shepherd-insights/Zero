@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { problemCode } from './events';
+
+vi.mock('../../env', () => ({ env: {} }));
 
 const event = (type: string, bounce?: string) => ({
   type: `cf.email.sending.message.${type}`,

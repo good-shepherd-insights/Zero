@@ -1,5 +1,11 @@
 import type { SendPool } from '../usage';
-import { CloudflareMailManager, MailSendError, type MailTransport } from './cloudflare';
+import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
+import {
+  assertSendable,
+  CloudflareMailManager,
+  MailSendError,
+  type MailTransport,
+} from './cloudflare';
 import type { LabelStorage } from '../mail-label-store';
 import type { IOutgoingMessage } from '../../types';
 import { describe, expect, it, vi } from 'vitest';
@@ -53,13 +59,28 @@ const fakePool = (dailyLimit: number, monthlyLimit: number, sentThisMonth = 0): 
   };
 };
 
+const guarded = (status: () => MailboxStatus | null, pool: SendPool): SendPool => ({
+  ...pool,
+  reserve: async (recipients, at) => {
+    assertSendable(status());
+    return pool.reserve(recipients, at);
+  },
+});
+
 const setup = (
-  options: { limit?: number; monthly?: number; sentThisMonth?: number; transport?: MailTransport } = {},
+  options: {
+    limit?: number;
+    monthly?: number;
+    sentThisMonth?: number;
+    transport?: MailTransport;
+  } = {},
 ) => {
   const blobs = new Map<string, Uint8Array>();
   const sent: { from: string; recipients: string[]; raw: string }[] = [];
   const problems: string[] = [];
   const local: string[] = [];
+  // The mailbox record's status; tests change it under a driver that is already built.
+  const mailbox: { status: MailboxStatus | null } = { status: 'active' };
   const driver = new CloudflareMailManager(
     {
       auth: { userId: 'u', accessToken: '', refreshToken: '', email: 'me@biz.test' },
@@ -68,8 +89,12 @@ const setup = (
         connectionId: 'c1',
         address: 'me@biz.test',
         displayName: 'Me',
-        status: 'active',
-        sendPool: fakePool(options.limit ?? 10, options.monthly ?? 100, options.sentThisMonth),
+        readStatus: async () => mailbox.status,
+        // Refuses as the hosted pool's guard does (mail-providers/cloudflare.ts).
+        sendPool: guarded(
+          () => mailbox.status,
+          fakePool(options.limit ?? 10, options.monthly ?? 100, options.sentThisMonth),
+        ),
         onDeliveryProblem: async (code) => void problems.push(code),
         deliverLocally: async (recipients) => {
           const hosted = recipients.filter((recipient) => recipient.endsWith('@biz.test'));
@@ -92,7 +117,7 @@ const setup = (
       },
     },
   );
-  return { driver, blobs, sent, problems, local };
+  return { driver, blobs, sent, problems, local, mailbox };
 };
 
 const outgoing = (overrides: Partial<IOutgoingMessage> = {}): IOutgoingMessage => ({
@@ -156,7 +181,12 @@ describe('CloudflareMailManager', () => {
     // The sent copy carries the provider's Message-ID, so the friend's reply threads.
     expect(messages.map((message) => message.messageId)).toContain('<cf1-0@biz.test>');
     const reply = await driver.deliver(
-      raw({ From: 'friend@else.test', Subject: 'Re: Quote', 'Message-ID': '<q2@else.test>', 'In-Reply-To': '<cf1-0@biz.test>' }),
+      raw({
+        From: 'friend@else.test',
+        Subject: 'Re: Quote',
+        'Message-ID': '<q2@else.test>',
+        'In-Reply-To': '<cf1-0@biz.test>',
+      }),
     );
     expect(reply.threadId).toBe(threadId);
     await expect(driver.create(outgoing())).rejects.toThrow(/Daily sending limit/);
@@ -167,6 +197,21 @@ describe('CloudflareMailManager', () => {
       sentThisMonth: 1,
       monthlyLimit: 100,
     });
+  });
+
+  it('reads the mailbox status fresh, and sends nothing the pool refuses', async () => {
+    const { driver, sent, mailbox } = setup();
+    mailbox.status = 'suspended';
+    await expect(driver.create(outgoing())).rejects.toThrow(/Sending is suspended/);
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ active: false });
+    mailbox.status = 'active';
+    await driver.create(outgoing());
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ active: true });
+    // A mailbox whose record is gone sends nothing.
+    mailbox.status = null;
+    await expect(driver.create(outgoing())).rejects.toThrow(/no longer exists/);
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ active: false });
+    expect(sent).toHaveLength(1);
   });
 
   it('refuses a send past the monthly cap', async () => {
@@ -226,7 +271,10 @@ describe('CloudflareMailManager', () => {
       }),
     };
     const { driver } = setup({ transport });
-    const send = outgoing({ to: [{ email: 'me@biz.test' }, { email: 'a@else.test' }], cc: [{ email: 'Me@biz.test' }] });
+    const send = outgoing({
+      to: [{ email: 'me@biz.test' }, { email: 'a@else.test' }],
+      cc: [{ email: 'Me@biz.test' }],
+    });
     await expect(driver.create(send)).rejects.toThrow('refused');
     await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 0 });
   });
@@ -263,5 +311,65 @@ describe('CloudflareMailManager', () => {
     expect((await driver.getDraft(id!)).content).toContain('v2');
     await driver.sendDraft(id!, outgoing());
     expect((await driver.listDrafts({})).threads).toHaveLength(0);
+  });
+
+  it('filters list queries from the index by from:, subject:, words, dates, OR and labels', async () => {
+    const { driver, blobs } = setup();
+    const canva = await driver.deliver(
+      raw({
+        From: 'Canva <news@canva.com>',
+        To: 'me@biz.test',
+        Cc: 'Team <team@biz.test>',
+        Subject: 'Your design',
+        'Message-ID': '<c1@canva.com>',
+        Date: 'Mon, 01 Jun 2026 10:00:00 +0000',
+      }),
+    );
+    const bob = await driver.deliver(
+      raw({
+        From: 'bob@else.test',
+        To: 'other@biz.test',
+        Subject: 'Lunch plans',
+        'Message-ID': '<b1@else.test>',
+        Date: 'Tue, 01 Dec 2026 10:00:00 +0000',
+      }),
+    );
+    const sent = await driver.create(
+      outgoing({ to: [{ email: 'carol@else.test', name: 'Carol' }], subject: 'Contract' }),
+    );
+    await driver.markAsRead([bob.threadId]);
+    const reads = vi.spyOn(blobs, 'get');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ids = async (query: string) =>
+      (await driver.list({ folder: 'inbox', query })).threads.map((thread) => thread.id).sort();
+    const sorted = (...threads: string[]) => threads.sort();
+
+    expect(await ids('from:canva.com')).toEqual([canva.threadId]);
+    expect(await ids('from:canva OR from:bob')).toEqual(sorted(canva.threadId, bob.threadId));
+    // Sent mail is from this mailbox.
+    expect(await ids('from:me@biz.test')).toEqual([sent.threadId]);
+    expect(await ids('subject:(lunch plans)')).toEqual([bob.threadId]);
+    expect(await ids('"your design"')).toEqual([canva.threadId]);
+    expect(await ids('canva')).toEqual([canva.threadId]);
+    expect(await ids('after:2026/11/01 is:read')).toEqual(sorted(bob.threadId, sent.threadId!));
+    expect(await ids('after:2026/11/01 is:read in:inbox')).toEqual([bob.threadId]);
+    expect(await ids('before:2026/07/01')).toEqual([canva.threadId]);
+    expect(await ids('-from:canva is:unread')).toEqual([]);
+    // Unsupported operators are ignored rather than matching nothing.
+    expect(await ids('filename:x.pdf from:bob')).toEqual([bob.threadId]);
+    expect(warn).not.toHaveBeenCalled();
+
+    // Operators the index lacks are ignored with a notice naming them, without addresses.
+    expect(await ids('to:carol@else.test from:bob')).toEqual([bob.threadId]);
+    expect(await ids('cc:team@biz.test has:attachment subject:design')).toEqual([canva.threadId]);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[1]).toEqual([
+      '[Cloudflare Driver] search ignored operators the index cannot answer',
+      { operators: ['cc', 'has'] },
+    ]);
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/@/);
+    // Search never reads stored messages.
+    expect(reads).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

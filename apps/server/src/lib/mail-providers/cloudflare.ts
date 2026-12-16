@@ -1,9 +1,14 @@
 import {
   cloudflareSettingsFor,
   findMailboxesByAddress,
+  mailboxStatus,
   recordDeliveryProblem,
 } from '../cloudflare-mail/mailboxes';
-import { CloudflareMailManager, type CloudflareMailboxSettings } from '../driver/cloudflare';
+import {
+  assertSendable,
+  CloudflareMailManager,
+  type HostedMailboxHooks,
+} from '../driver/cloudflare';
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
 import { handleInboundEmail } from '../cloudflare-mail/inbound';
 import { connectWebhook } from '../cloudflare-mail/connect-webhook';
@@ -11,8 +16,9 @@ import { openMailbox } from '../cloudflare-mail/open-mailbox';
 import { tokenAuth, type MailProvider } from './types';
 import { getZeroAgent, getZeroSocketAgent, withDb } from '../server-utils';
 import { OutgoingMessageType } from '../../routes/agent/types';
-import { poolMailboxes, postgresSendPool, type PoolId } from '../usage';
+import { poolMailboxes, postgresSendPool, type PoolId, type PoolMailbox } from '../usage';
 import { env } from '../../env';
+import { logError } from '../log-error';
 
 /**
  * The hooks a hosted mailbox (this provider, or any that reuses the hosted engine) sends with:
@@ -24,7 +30,7 @@ import { env } from '../../env';
  * by the send; a failed notice only leaves meters stale until their next refresh. The message
  * carries nothing but its type, so no mailbox learns anything from it but that the pool moved.
  */
-const tellPool = (pool: PoolId) =>
+export const tellPool = (pool: PoolId) =>
   void withDb((db) => poolMailboxes(db, pool))
     .then((ids) =>
       Promise.allSettled(
@@ -33,14 +39,19 @@ const tellPool = (pool: PoolId) =>
         ),
       ),
     )
-    .catch((error) => console.warn('[usage] notice failed', String(error)));
+    .catch((error) => logError('usage notice', error, undefined, { level: 'warn' }));
 
-export const hostedMailboxHooks = (conn: {
-  id: string;
-  email: string;
-}): Pick<CloudflareMailboxSettings, 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'> => ({
-  sendPool: postgresSendPool(withDb, conn, { onChange: tellPool }),
-  onDeliveryProblem: (code) => withDb((db) => recordDeliveryProblem(db, conn.id, code)),
+export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
+  readStatus: () => withDb((db) => mailboxStatus(db, conn.id)),
+  sendPool: postgresSendPool(withDb, conn, {
+    onChange: tellPool,
+    // In the transaction that counts the send: no send is counted once a suspension commits.
+    guard: async (tx) => assertSendable(await mailboxStatus(tx, conn.id)),
+  }),
+  onDeliveryProblem: async (code) => {
+    // A suspension concerns only this mailbox: `mailbox:<id>` tells it alone, in a business or not.
+    if (await withDb((db) => recordDeliveryProblem(db, conn.id, code))) tellPool(`mailbox:${conn.id}`);
+  },
   deliverLocally: async (recipients, raw) => {
     const byAddress = new Map(recipients.map((recipient) => [recipient.toLowerCase(), recipient]));
     const mailboxes = await withDb((db) => findMailboxesByAddress(db, [...byAddress.keys()]));

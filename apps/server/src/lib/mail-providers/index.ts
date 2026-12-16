@@ -15,6 +15,9 @@ export const mailProviders: readonly MailProvider[] = registered;
 
 type Registered = (typeof registered)[number];
 
+/** Every registered provider's id: a table keyed by it must name each provider. */
+export type MailProviderId = Registered['id'];
+
 /** Every provider's setup API by id, for `connections.<id>` (see trpc/routes/connections.ts). */
 export const setupRouters = Object.fromEntries(
   registered.flatMap((provider) => ('setup' in provider ? [[provider.id, provider.setup]] : [])),
