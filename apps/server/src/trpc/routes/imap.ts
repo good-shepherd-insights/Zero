@@ -3,7 +3,12 @@
  * reconnect a connection, and read back non-secret settings.
  */
 import { cloudflareSocketFactory } from '../../lib/mail-transport/cloudflare-socket';
-import { createRateLimiterMiddleware, privateProcedure, router } from '../trpc';
+import {
+  assertConnectionAllowed,
+  createRateLimiterMiddleware,
+  privateProcedure,
+  router,
+} from '../trpc';
 import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
 import { CredentialCipher } from '../../lib/crypto/credentials';
 import { IMAP_TOKEN_MARKER } from '../../lib/connection-status';
@@ -142,19 +147,7 @@ export const imapConnectionsRouter = router({
           message: 'This address is already connected with another provider',
         });
 
-      if (!existing) {
-        try {
-          const check = await ctx.c.var.autumn?.check({
-            customer_id: sessionUser.id,
-            feature_id: 'connections',
-          });
-          if (check?.data && check.data.allowed === false)
-            throw new TRPCError({ code: 'FORBIDDEN', message: 'Connection limit reached' });
-        } catch (error) {
-          if (error instanceof TRPCError) throw error;
-          // Billing unavailable: the client enforces the limit too.
-        }
-      }
+      if (!existing) await assertConnectionAllowed(ctx);
 
       const capabilities = await testOrThrow(input);
       const id = existing?.id ?? crypto.randomUUID();

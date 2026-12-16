@@ -118,6 +118,26 @@ export const aiDriverProcedure = activeDriverProcedure.use(async ({ ctx, next })
   return next();
 });
 
+/**
+ * Refuses a new mailbox once the user's plan allows no more (billing's `connections` feature).
+ * Billing unavailable or unconfigured: allowed, and the client enforces the limit too.
+ */
+export const assertConnectionAllowed = async (ctx: {
+  c: Context<HonoContext>;
+  sessionUser: { id: string };
+}) => {
+  try {
+    const check = await ctx.c.var.autumn?.check({
+      customer_id: ctx.sessionUser.id,
+      feature_id: 'connections',
+    });
+    if (check?.data && check.data.allowed === false)
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'Connection limit reached' });
+  } catch (error) {
+    if (error instanceof TRPCError) throw error;
+  }
+};
+
 export const createRateLimiterMiddleware = (config: {
   limiter: RatelimitConfig['limiter'];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
