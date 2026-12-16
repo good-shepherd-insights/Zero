@@ -22,16 +22,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { EmptyStateIcon } from '../icons/empty-state-svg';
 
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { focusedIndexAtom, mailNavigationCommandAtom } from '@/hooks/use-mail-navigation';
 import { useOptimisticThreadState } from '@/components/mail/optimistic-thread-state';
@@ -52,7 +43,6 @@ import { useTRPC } from '@/providers/query-provider';
 import { useMutation } from '@tanstack/react-query';
 import { MailLoadError } from './mail-load-error';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { Button } from '@/components/ui/button';
 import { cleanHtml } from '@/lib/email-utils';
 import { useParams } from 'react-router';
 
@@ -142,50 +132,6 @@ export function ThreadDemo({ messages, isMobile }: ThreadDisplayProps) {
   );
 }
 
-function ThreadActionButton({
-  icon: Icon,
-  label,
-  onClick,
-  disabled = false,
-  className,
-}: {
-  icon: React.ComponentType<React.ComponentPropsWithRef<'svg'>> & {
-    startAnimation?: () => void;
-    stopAnimation?: () => void;
-  };
-  label: string;
-  onClick?: () => void;
-  disabled?: boolean;
-  className?: string;
-}) {
-  const iconRef = useRef<
-    SVGSVGElement & { startAnimation?: () => void; stopAnimation?: () => void }
-  >(null);
-
-  return (
-    <TooltipProvider delayDuration={0}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            disabled={disabled}
-            onClick={onClick}
-            variant="ghost"
-            className={cn(
-              'md:h-7 md:w-7 md:rounded-lg md:bg-white/90 md:px-0 dark:md:bg-[#313131]/90',
-              className,
-            )}
-            onMouseEnter={() => iconRef.current?.startAnimation?.()}
-            onMouseLeave={() => iconRef.current?.stopAnimation?.()}
-          >
-            <Icon ref={iconRef} className="dark:fill-iconDark fill-iconLight" />
-            <span className="sr-only">{label}</span>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="right">{label}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
-}
 /** A square button in the open thread's top bar, labelled by a tooltip. */
 function ThreadBarButton({
   label,
@@ -861,83 +807,85 @@ export function ThreadDisplay() {
   }, [setNavigationDirection]);
 
   return (
-    <div className={cn('relative flex flex-col', isMobile ? 'h-full' : 'h-dvh')}>
-      <div
-        className={cn(
-          'bg-sidebar relative flex flex-col overflow-hidden transition-all duration-300',
-          isMobile ? 'h-full' : 'h-full',
-          !isMobile && !isFullscreen && 'rounded-r-lg',
-          isFullscreen ? 'fixed inset-0 z-50' : '',
-        )}
-      >
-        {!id ? (
-          <div className="flex h-full items-center justify-center">
-            <div className="flex flex-col items-center justify-center gap-2 text-center">
-              <EmptyStateIcon width={200} height={200} />
-              <div className="mt-4">
-                <p className="text-lg">It&apos;s empty here</p>
-                <p className="text-md text-muted-foreground dark:text-white/50">
-                  Choose an email to view details
-                </p>
-                <div className={cn('mt-4 grid grid-cols-1 gap-2', aiEnabled && 'xl:grid-cols-2')}>
-                  {aiEnabled && (
+    <TooltipProvider delayDuration={0}>
+      <div className={cn('relative flex flex-col', isMobile ? 'h-full' : 'h-dvh')}>
+        <div
+          className={cn(
+            'bg-sidebar relative flex flex-col overflow-hidden transition-all duration-300',
+            isMobile ? 'h-full' : 'h-full',
+            !isMobile && !isFullscreen && 'rounded-r-lg',
+            isFullscreen ? 'fixed inset-0 z-50' : '',
+          )}
+        >
+          {!id ? (
+            <div className="flex h-full items-center justify-center">
+              <div className="flex flex-col items-center justify-center gap-2 text-center">
+                <EmptyStateIcon width={200} height={200} />
+                <div className="mt-4">
+                  <p className="text-lg">It&apos;s empty here</p>
+                  <p className="text-md text-muted-foreground dark:text-white/50">
+                    Choose an email to view details
+                  </p>
+                  <div className={cn('mt-4 grid grid-cols-1 gap-2', aiEnabled && 'xl:grid-cols-2')}>
+                    {aiEnabled && (
+                      <button
+                        onClick={toggleAISidebar}
+                        className="inline-flex h-7 items-center justify-center gap-0.5 overflow-hidden rounded-lg border bg-white px-2 dark:border-none dark:bg-[#313131]"
+                      >
+                        <Sparkles className="mr-1 h-3.5 w-3.5 fill-[#959595]" />
+                        <div className="flex items-center justify-center gap-2.5 px-0.5">
+                          <div className="text-base-gray-950 justify-start text-sm leading-none">
+                            Zero chat
+                          </div>
+                        </div>
+                      </button>
+                    )}
                     <button
-                      onClick={toggleAISidebar}
+                      onClick={() => setIsComposeOpen('true')}
                       className="inline-flex h-7 items-center justify-center gap-0.5 overflow-hidden rounded-lg border bg-white px-2 dark:border-none dark:bg-[#313131]"
                     >
-                      <Sparkles className="mr-1 h-3.5 w-3.5 fill-[#959595]" />
+                      <Mail className="mr-1 h-3.5 w-3.5 fill-[#959595]" />
                       <div className="flex items-center justify-center gap-2.5 px-0.5">
-                        <div className="text-base-gray-950 justify-start text-sm leading-none">
-                          Zero chat
+                        <div className="dark:text-base-gray-950 justify-start text-sm leading-none">
+                          Send email
                         </div>
                       </div>
                     </button>
-                  )}
-                  <button
-                    onClick={() => setIsComposeOpen('true')}
-                    className="inline-flex h-7 items-center justify-center gap-0.5 overflow-hidden rounded-lg border bg-white px-2 dark:border-none dark:bg-[#313131]"
-                  >
-                    <Mail className="mr-1 h-3.5 w-3.5 fill-[#959595]" />
-                    <div className="flex items-center justify-center gap-2.5 px-0.5">
-                      <div className="dark:text-base-gray-950 justify-start text-sm leading-none">
-                        Send email
-                      </div>
-                    </div>
-                  </button>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        ) : loadState === 'error' || loadState === 'unavailable' ? (
-          <div className="flex min-h-0 flex-1 flex-col justify-center">
-            <ThreadActionButton
-              icon={X}
-              label={m['common.actions.close']()}
-              onClick={handleClose}
-              className="absolute top-2 left-2 z-20 h-7 w-7"
-            />
-            <MailLoadError
-              unavailable={loadState === 'unavailable'}
-              onRetry={() => void refetchThread()}
-            />
-          </div>
-        ) : loadState === 'loading' || !emailData ? (
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:mx-auto md:w-[calc(100%-112px)] md:max-w-[650px] lg:max-w-[700px]">
-            <ThreadActionButton
-              icon={X}
-              label={m['common.actions.close']()}
-              onClick={handleClose}
-              className="absolute top-2 left-2 z-20 h-7 w-7"
-            />
-            <ScrollArea className="h-full flex-1" type="auto">
-              <div className="pb-4">
-                <MailDisplaySkeleton isFullscreen={isFullscreen} />
-              </div>
-            </ScrollArea>
-          </div>
-        ) : (
-          <>
-            <TooltipProvider delayDuration={0}>
+          ) : loadState === 'error' || loadState === 'unavailable' ? (
+            <div className="flex min-h-0 flex-1 flex-col justify-center">
+              <ThreadBarButton
+                label={m['common.actions.close']()}
+                onClick={handleClose}
+                className="absolute top-2 left-2 z-20"
+              >
+                <X className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
+              </ThreadBarButton>
+              <MailLoadError
+                unavailable={loadState === 'unavailable'}
+                onRetry={() => void refetchThread()}
+              />
+            </div>
+          ) : loadState === 'loading' || !emailData ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:mx-auto md:w-[calc(100%-112px)] md:max-w-[650px] lg:max-w-[700px]">
+              <ThreadBarButton
+                label={m['common.actions.close']()}
+                onClick={handleClose}
+                className="absolute top-2 left-2 z-20"
+              >
+                <X className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
+              </ThreadBarButton>
+              <ScrollArea className="h-full flex-1" type="auto">
+                <div className="pb-4">
+                  <MailDisplaySkeleton isFullscreen={isFullscreen} />
+                </div>
+              </ScrollArea>
+            </div>
+          ) : (
+            <>
               <div
                 className={cn(
                   'flex h-[52px] shrink-0 items-center gap-2 border-b px-4 dark:border-[#252525]',
@@ -1065,85 +1013,88 @@ export function ThreadDisplay() {
                   </ThreadBarButton>
                 )}
               </div>
-            </TooltipProvider>
-            <div
-              className={cn('flex min-h-0 flex-1 flex-col md:px-7 md:pt-5.5', isMobile && 'h-full')}
-            >
-              {animationsEnabled ? (
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.div
-                    key={id}
-                    initial={{
-                      opacity: 0,
-                      x:
-                        navigationDirection === 'previous'
-                          ? -25
-                          : navigationDirection === 'next'
-                            ? 25
-                            : 0,
-                    }}
-                    animate={{
-                      opacity: 1,
-                      x: 0,
-                    }}
-                    exit={{
-                      opacity: 0,
-                      x:
-                        navigationDirection === 'previous'
-                          ? 25
-                          : navigationDirection === 'next'
-                            ? -25
-                            : 0,
-                    }}
-                    transition={{
-                      duration: 0.08,
-                      ease: [0.4, 0, 0.2, 1],
-                    }}
-                    onAnimationComplete={handleAnimationComplete}
-                    className="flex min-h-0 w-full flex-1 flex-col"
-                  >
-                    <MessageList
-                      messages={emailData.messages}
-                      isFullscreen={isFullscreen}
-                      totalReplies={emailData?.totalReplies}
-                      allThreadAttachments={allThreadAttachments}
-                      mode={mode || undefined}
-                      activeReplyId={activeReplyId || undefined}
-                      isMobile={isMobile}
-                      threadId={id ?? ''}
-                      {...draftTimeline}
-                    />
-                  </motion.div>
-                </AnimatePresence>
-              ) : (
-                <MessageList
-                  messages={emailData.messages}
-                  isFullscreen={isFullscreen}
-                  totalReplies={emailData?.totalReplies}
-                  allThreadAttachments={allThreadAttachments}
-                  mode={mode || undefined}
-                  activeReplyId={activeReplyId || undefined}
-                  isMobile={isMobile}
-                  threadId={id ?? ''}
-                  {...draftTimeline}
-                />
-              )}
-
-              {mode &&
-                activeReplyId &&
-                activeReplyId === emailData.messages[emailData.messages.length - 1]?.id && (
-                  <div
-                    className="flex max-h-[60%] min-h-0 shrink-0 flex-col px-2 pt-2 pb-3 md:px-0"
-                    id={`reply-composer-${activeReplyId}`}
-                  >
-                    <ReplyCompose messageId={activeReplyId} />
-                  </div>
+              <div
+                className={cn(
+                  'flex min-h-0 flex-1 flex-col md:px-7 md:pt-5.5',
+                  isMobile && 'h-full',
                 )}
-            </div>
-          </>
-        )}
+              >
+                {animationsEnabled ? (
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={id}
+                      initial={{
+                        opacity: 0,
+                        x:
+                          navigationDirection === 'previous'
+                            ? -25
+                            : navigationDirection === 'next'
+                              ? 25
+                              : 0,
+                      }}
+                      animate={{
+                        opacity: 1,
+                        x: 0,
+                      }}
+                      exit={{
+                        opacity: 0,
+                        x:
+                          navigationDirection === 'previous'
+                            ? 25
+                            : navigationDirection === 'next'
+                              ? -25
+                              : 0,
+                      }}
+                      transition={{
+                        duration: 0.08,
+                        ease: [0.4, 0, 0.2, 1],
+                      }}
+                      onAnimationComplete={handleAnimationComplete}
+                      className="flex min-h-0 w-full flex-1 flex-col"
+                    >
+                      <MessageList
+                        messages={emailData.messages}
+                        isFullscreen={isFullscreen}
+                        totalReplies={emailData?.totalReplies}
+                        allThreadAttachments={allThreadAttachments}
+                        mode={mode || undefined}
+                        activeReplyId={activeReplyId || undefined}
+                        isMobile={isMobile}
+                        threadId={id ?? ''}
+                        {...draftTimeline}
+                      />
+                    </motion.div>
+                  </AnimatePresence>
+                ) : (
+                  <MessageList
+                    messages={emailData.messages}
+                    isFullscreen={isFullscreen}
+                    totalReplies={emailData?.totalReplies}
+                    allThreadAttachments={allThreadAttachments}
+                    mode={mode || undefined}
+                    activeReplyId={activeReplyId || undefined}
+                    isMobile={isMobile}
+                    threadId={id ?? ''}
+                    {...draftTimeline}
+                  />
+                )}
+
+                {mode &&
+                  activeReplyId &&
+                  activeReplyId === emailData.messages[emailData.messages.length - 1]?.id && (
+                    <div
+                      className="flex max-h-[60%] min-h-0 shrink-0 flex-col px-2 pt-2 pb-3 md:px-0"
+                      id={`reply-composer-${activeReplyId}`}
+                    >
+                      <ReplyCompose messageId={activeReplyId} />
+                    </div>
+                  )}
+              </div>
+            </>
+          )}
+        </div>
       </div>
-    </div>
+    </TooltipProvider>
   );
 }
 
