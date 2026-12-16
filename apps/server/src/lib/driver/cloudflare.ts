@@ -168,7 +168,6 @@ const headerBlock = (raw: Uint8Array) => {
 
 const isComplete = (deps?: Partial<CloudflareDriverDeps>): deps is CloudflareDriverDeps =>
   !!deps?.blobs && !!deps.transport;
-
 const defaultDeps = async (): Promise<CloudflareDriverDeps> => {
   const [{ env }, { cloudflareEmailTransport }] = await Promise.all([
     import('../../env'),
@@ -350,7 +349,6 @@ export class CloudflareMailManager implements MailManager {
         .map((key) =>
           deps.blobs
             .delete(this.rawKey(key))
-            // The index no longer points at it: a leftover blob is only wasted storage.
             .catch((error) =>
               logError('Cloudflare Driver blob delete', error, undefined, { level: 'warn' }),
             ),
@@ -975,12 +973,14 @@ export class CloudflareMailManager implements MailManager {
         }
         this.applyKeywords(threadIds, addLabels, removeLabels);
 
-        const folderLabels: string[] = ['INBOX', 'SPAM', 'TRASH', 'ARCHIVE'] satisfies SystemFolderLabel[];
+        const folderLabels: readonly SystemFolderLabel[] = ['INBOX', 'SPAM', 'TRASH', 'ARCHIVE'];
+        const isFolderLabel = (l: string): l is SystemFolderLabel =>
+          folderLabels.some((f) => f === l);
         const addFolder = addLabels
           .map((l) => l.toUpperCase())
-          .find((l): l is SystemFolderLabel => folderLabels.includes(l));
-        const removed = new Set(
-          removeLabels.map((l) => l.toUpperCase()).filter((l) => folderLabels.includes(l)),
+          .find(isFolderLabel);
+        const removed = new Set<string>(
+          removeLabels.map((l) => l.toUpperCase()).filter(isFolderLabel),
         );
         if (!addFolder && !removed.size) return;
         const current = this.threadLocations(threadIds);
@@ -1023,7 +1023,9 @@ export class CloudflareMailManager implements MailManager {
       'delete',
       async () => {
         const messages = this.store.threadMessages(id);
-        const targets = messages.length ? messages : [this.store.message(id)].filter((m): m is StoredMessage => !!m);
+        const targets = messages.length
+          ? messages
+          : [this.store.message(id)].filter((m): m is StoredMessage => !!m);
         const byFolder = new Map<string, number[]>();
         for (const location of targets.flatMap((message) => message.locations))
           byFolder.set(location.folder, [...(byFolder.get(location.folder) ?? []), location.uid]);
