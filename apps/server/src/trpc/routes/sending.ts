@@ -6,8 +6,8 @@
 import type { SendingCapabilities } from '../../lib/mail-providers/types';
 import { getZeroAgent, withDb } from '../../lib/server-utils';
 import { findMailProvider } from '../../lib/mail-providers';
-import { managesMailboxBusiness } from '../../lib/teams';
 import { activeDriverProcedure, router } from '../trpc';
+import { memberBusiness } from '../../lib/teams';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
@@ -76,10 +76,18 @@ const refusal = (error: unknown): never => {
 const agentOf = (ctx: { activeConnection: { id: string } }) =>
   getZeroAgent(ctx.activeConnection.id);
 
+/** Owners and admins of the business that owns the mailbox's domain change its business-wide rules. */
 const managesBusiness = (ctx: {
   sessionUser: { id: string };
   activeConnection: { email: string };
-}) => withDb((db) => managesMailboxBusiness(db, ctx.sessionUser.id, ctx.activeConnection.email));
+}) =>
+  withDb((db) =>
+    memberBusiness(db, {
+      userId: ctx.sessionUser.id,
+      email: ctx.activeConnection.email,
+      roles: ['owner', 'admin'],
+    }),
+  ).then((rows) => rows.length > 0);
 
 export const sendingRouter = router({
   held: capable((s) => s.queue).query(async ({ ctx }) =>

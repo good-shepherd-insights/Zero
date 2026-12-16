@@ -184,11 +184,17 @@ export const findBusiness = async (db: Pick<DB, 'select'>, domain: string) => {
 /**
  * The business that owns `email`'s domain, only if `userId` is one of its members: the one rule
  * for whether a mailbox belongs to a business. Each value may be SQL, to test an outer query's
- * row (e.g. a connection's `userId` and `email`); `organizationId` narrows to one business.
+ * row (e.g. a connection's `userId` and `email`); `organizationId` narrows to one business, and
+ * `roles` to members holding one of them (e.g. owners and admins, who change business-wide rules).
  */
 export const memberBusiness = (
   db: Pick<DB, 'select'>,
-  mailbox: { userId: string | SQLWrapper; email: string | SQLWrapper; organizationId?: string },
+  mailbox: {
+    userId: string | SQLWrapper;
+    email: string | SQLWrapper;
+    organizationId?: string;
+    roles?: string[];
+  },
 ) =>
   db
     .select({ id: organizationDomain.organizationId })
@@ -198,6 +204,7 @@ export const memberBusiness = (
       and(
         eq(member.organizationId, organizationDomain.organizationId),
         eq(member.userId, mailbox.userId),
+        mailbox.roles && inArray(member.role, mailbox.roles),
       ),
     )
     .where(
@@ -213,31 +220,6 @@ export const memberBusiness = (
  * Of a member's mailboxes, the ones the business keeps when they leave: on its domains, from a
  * provider whose mailboxes the business holds. Their own logins there stay with the member.
  */
-/**
- * Whether `userId` is an owner or admin of the business that owns `email`'s domain: who changes
- * what reaches the whole business, e.g. its sending hours.
- */
-export const managesMailboxBusiness = async (
-  db: Pick<DB, 'select'>,
-  userId: string,
-  email: string,
-) => {
-  const [row] = await db
-    .select({ id: member.id })
-    .from(organizationDomain)
-    .innerJoin(
-      member,
-      and(
-        eq(member.organizationId, organizationDomain.organizationId),
-        eq(member.userId, userId),
-        inArray(member.role, ['owner', 'admin']),
-      ),
-    )
-    .where(sql`lower(${organizationDomain.domain}) = lower(split_part(${email}, '@', 2))`)
-    .limit(1);
-  return !!row;
-};
-
 export const businessMailboxes = <T extends { email: string; providerId: string }>(
   mailboxes: T[],
   domains: string[],

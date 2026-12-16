@@ -31,6 +31,7 @@ type SendData = {
   attachments: File[];
   fromEmail?: string;
   draftId?: string | null;
+  scheduledAt?: string;
 };
 
 /** Content of a send that was undone or failed, so reopening compose restores it. */
@@ -121,6 +122,7 @@ export function CreateEmail({
       connectionId: sendFrom?.id,
       // The composer passes its own draft id; ours may be stale.
       draftId: data.draftId ?? draftId ?? undefined,
+      scheduledAt: data.scheduledAt,
     };
     void setDraftId(null);
 

@@ -31,19 +31,13 @@ import {
   parseRawMessage,
   toParsedMessage,
 } from '../imap/message';
-import type {
-  IGetThreadResponse,
-  IGetThreadsResponse,
-  MailManager,
-  ManagerConfig,
-  ParsedDraft,
-} from './types';
 import {
   isKeywordLabel,
   keywordForName,
   keywordFromLabelId,
   keywordLabelId,
 } from '../imap/keywords';
+import type { IGetThreadResponse, IGetThreadsResponse, MailManager, ManagerConfig, ParsedDraft } from './types';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
@@ -54,9 +48,9 @@ import { emailAddresses } from '../imap/categorize';
 import { messageTags } from '../imap/message-tags';
 import { byLabels } from '../mail-search-overlay';
 import type { CreateDraftData } from '../schemas';
-import { logError, scrub } from '../log-error';
 import { LOCAL_LABEL_TERMS } from './imap';
 import type { SendPool } from '../usage';
+import { logError, scrub } from '../log-error';
 
 export interface BlobStore {
   get(key: string): Promise<Uint8Array | null>;
@@ -738,11 +732,13 @@ export class CloudflareMailManager implements MailManager {
           logError('Cloudflare Driver refund', reason, undefined, { level: 'warn' }),
         );
       if (error instanceof MailSendError && SENDER_PROBLEM_CODES.has(error.code))
-        await this.settings.onDeliveryProblem?.(error.code).catch((reason) =>
-          logError('Cloudflare Driver delivery problem record', reason, undefined, {
-            level: 'warn',
-          }),
-        );
+        await this.settings
+          .onDeliveryProblem?.(error.code)
+          .catch((reason) =>
+            logError('Cloudflare Driver delivery problem record', reason, undefined, {
+              level: 'warn',
+            }),
+          );
       throw error;
     }
     // Refused recipients (e.g. suppressed) were never sent to.

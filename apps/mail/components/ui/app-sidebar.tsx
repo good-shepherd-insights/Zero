@@ -17,6 +17,7 @@ import { useLocation } from 'react-router';
 import { m } from '@/paraglide/messages';
 import { FOLDERS } from '@/lib/utils';
 import { NavUser } from './nav-user';
+import { SendingNav, useSendingCapabilities } from '@/components/outreach/sending-nav';
 import { NavMain } from './nav-main';
 import { useQueryState } from 'nuqs';
 
@@ -39,6 +40,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   const location = useLocation();
   const { data: session } = useSession();
+  const hasSending = !!useSendingCapabilities();
   const { currentSection, navItems } = useMemo(() => {
     // Find which section we're in based on the pathname
     const section = Object.entries(navigationConfig).find(([, config]) =>
@@ -47,7 +49,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
     const currentSection = section?.[0] || 'mail';
     if (navigationConfig[currentSection]) {
-      const items = [...navigationConfig[currentSection].sections];
+      // Settings › Sending only for a mailbox whose provider declares outreach sending.
+      const items = navigationConfig[currentSection].sections.map((section) => ({
+        ...section,
+        items: section.items.filter((item) => hasSending || item.url !== '/settings/sending'),
+      }));
 
       if (currentSection === 'mail' && stats && stats.length) {
         const inboxItem = items[0]?.items.find((item) => item.id === 'inbox');
@@ -69,7 +75,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         navItems: [],
       };
     }
-  }, [location.pathname, stats]);
+  }, [location.pathname, stats, hasSending]);
 
   const showComposeButton = currentSection === 'mail';
   const { state } = useSidebar();
@@ -98,6 +104,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           >
             <div className="flex-1 py-0">
               <NavMain items={navItems} />
+              {currentSection === 'mail' && <SendingNav />}
             </div>
           </SidebarContent>
 

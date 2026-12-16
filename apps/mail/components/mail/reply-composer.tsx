@@ -342,6 +342,7 @@ function ReplyComposerBody({
     attachments: File[];
     fromEmail?: string;
     draftId?: string | null;
+    scheduledAt?: string;
   }) => {
     if (!activeConnection?.email) return;
 
@@ -407,6 +408,7 @@ function ReplyComposerBody({
       attachments: await serializeFiles(data.attachments),
       fromEmail,
       draftId: data.draftId ?? undefined,
+      scheduledAt: data.scheduledAt,
       headers: {
         'In-Reply-To': original.messageId ?? '',
         References: [

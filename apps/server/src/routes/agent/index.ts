@@ -14,6 +14,7 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 
+import { scrub } from '../../lib/log-error';
 import {
   parseStoredThreadSummary,
   repairStoredThreadSummary,
@@ -29,6 +30,17 @@ import {
   splitLabelMutation,
   isSyntheticLabel,
 } from '../../lib/mail-label-policy';
+import {
+  IncomingMessageType,
+  OutgoingMessageType,
+  type IncomingMessage,
+  type OutgoingMessage,
+} from './types';
+import {
+  type IOutgoingMessage,
+  type ISnoozeBatch,
+  type ParsedMessage,
+} from '../../types';
 import type {
   IGetThreadResponse,
   IGetThreadsResponse,
@@ -36,15 +48,7 @@ import type {
   OutreachMethods,
   OutreachSending,
 } from '../../lib/driver/types';
-import {
-  IncomingMessageType,
-  OutgoingMessageType,
-  type IncomingMessage,
-  type OutgoingMessage,
-} from './types';
-import { type IOutgoingMessage, type ISnoozeBatch, type ParsedMessage } from '../../types';
 import { appendResponseMessages, createDataStreamResponse, generateText } from 'ai';
-import { scrub } from '../../lib/log-error';
 
 const storedSummaryJson = (thread: IGetThreadResponse) => {
   const summary = toStoredThreadSummary(thread);
@@ -62,6 +66,8 @@ import {
   bindAssistantConversation,
   ownedMailbox,
 } from '../../lib/assistant';
+import { getZeroSocketAgent } from '../../lib/server-utils';
+import { mailProvider } from '../../lib/mail-providers';
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
@@ -80,10 +86,8 @@ import { withGmailPriority } from '../../lib/gmail-priority';
 import { connection, connectionImap } from '../../db/schema';
 import { MailDraftStore } from '../../lib/mail-draft-store';
 import { MailCountStore } from '../../lib/mail-count-store';
-import { getZeroSocketAgent } from '../../lib/server-utils';
 import { Migratable, Queryable, Transfer } from 'dormroom';
 import type { CreateDraftData } from '../../lib/schemas';
-import { mailProvider } from '../../lib/mail-providers';
 import { withRetry } from '../../lib/gmail-rate-limit';
 import { ConversationStore } from './conversations';
 import { AIChatAgent } from 'agents/ai-chat-agent';
@@ -695,7 +699,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     // Progress changes on every tick while importing; recomputing it scans the
     // job queue, so broadcast at most once per interval until the queue drains.
     const now = Date.now();
-    if (now - this.lastSyncProgressAt < SYNC_PROGRESS_INTERVAL_MS && this.historyStore.hasJobs())
+    if (
+      now - this.lastSyncProgressAt < SYNC_PROGRESS_INTERVAL_MS &&
+      this.historyStore.hasJobs()
+    )
       return;
     this.lastSyncProgressAt = now;
     const progress = await this.syncProgress();
@@ -3081,9 +3088,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     const genQueryEffect = Effect.tryPromise(() =>
       generateText({
         model: miniModel(),
-        system: searchAssistantSystemPrompt(
-          mailProvider(this.providerId).capabilities.searchSyntax,
-        ),
+        system: searchAssistantSystemPrompt(mailProvider(this.providerId).capabilities.searchSyntax),
         prompt: params.query,
       }).then((response) => response.text),
     ).pipe(Effect.catchAll(() => Effect.succeed(query)));
@@ -4065,8 +4070,7 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
           },
         });
       },
-      onError: (error) =>
-        error instanceof Error ? scrub(error.message) : 'Assistant request failed',
+      onError: (error) => (error instanceof Error ? scrub(error.message) : 'Assistant request failed'),
     });
   }
 }

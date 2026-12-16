@@ -1,3 +1,4 @@
+import { AttachmentText } from '@/components/outreach/attachment-text';
 import {
   Bell,
   Docx,
@@ -1758,6 +1759,7 @@ const MailDisplay = ({
                     ))}
                   </div>
                 ) : null}
+                <AttachmentText messageId={emailData.id} attachments={messageAttachments ?? []} />
                 <div className="my-2.5 flex gap-2 px-4">
                   <ActionButton
                     onClick={(e) => {

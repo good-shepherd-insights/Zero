@@ -1,3 +1,4 @@
+import { SendingNote } from '@/components/outreach/sending-note';
 import {
   Dialog,
   DialogContent,
@@ -123,6 +124,8 @@ interface EmailComposerProps {
     attachments: File[];
     fromEmail?: string;
     draftId?: string | null;
+    /** Send later (ISO time), where the mailbox can schedule. */
+    scheduledAt?: string;
   }) => Promise<void>;
   onClose?: () => void;
   className?: string;
@@ -529,7 +532,7 @@ export function EmailComposer({
     return () => document.removeEventListener('keydown', handleKeyDown, true);
   }, [editor]);
 
-  const proceedWithSend = async () => {
+  const proceedWithSend = async (scheduledAt?: string) => {
     let sweep: Animation | undefined;
     try {
       if (isLoading) return;
@@ -572,6 +575,7 @@ export function EmailComposer({
         attachments: values.attachments || [],
         fromEmail: values.fromEmail,
         draftId: savedDraftId,
+        scheduledAt,
       });
       setHasUnsavedChanges(false);
       hasUnsavedChangesRef.current = false;
@@ -1638,6 +1642,11 @@ export function EmailComposer({
                 <CurvedArrow className="mt-1.5 h-4 w-4 fill-white dark:fill-black" />
               </div>
             </Button>
+            <SendingNote
+              fromEmail={fromEmail}
+              disabled={isLoading || settingsLoading}
+              onSchedule={(at) => void proceedWithSend(at)}
+            />
             <Button
               variant={'secondary'}
               size={'xs'}

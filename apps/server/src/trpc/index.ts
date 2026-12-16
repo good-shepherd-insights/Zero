@@ -7,16 +7,16 @@ import { templatesRouter } from './routes/templates';
 import { shortcutRouter } from './routes/shortcut';
 import { settingsRouter } from './routes/settings';
 import { getContext } from 'hono/context-storage';
-import { sendingRouter } from './routes/sending';
 import { draftsRouter } from './routes/drafts';
 import { labelsRouter } from './routes/label';
 import { notesRouter } from './routes/notes';
 import { brainRouter } from './routes/brain';
 import { userRouter } from './routes/user';
-import { teamRouter } from './routes/team';
 import { mailRouter } from './routes/mail';
+import { sendingRouter } from './routes/sending';
 import { bimiRouter } from './routes/bimi';
 import type { HonoContext } from '../ctx';
+import { teamRouter } from './routes/team';
 import { aiRouter } from './routes/ai';
 import { router } from './trpc';
 

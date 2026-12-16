@@ -1,0 +1,71 @@
+import { useActiveConnection } from '@/hooks/use-connections';
+import { useTRPC } from '@/providers/query-provider';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+
+const STATUS = {
+  ready: 'Text ready',
+  partial: 'Part of the text',
+  unsupported: 'No text for this file type',
+  failed: 'Text could not be read',
+} as const;
+
+/**
+ * Under a message's attachments, where the provider turns attachments into text: "Read as
+ * text" for each, fetched only when opened.
+ */
+export function AttachmentText({
+  messageId,
+  attachments,
+}: {
+  messageId: string;
+  attachments: { attachmentId: string; filename: string }[];
+}) {
+  const on = !!useActiveConnection().data?.capabilities?.sending?.attachmentText;
+  const [open, setOpen] = useState<string | null>(null);
+  if (!on || !attachments.length) return null;
+  return (
+    <div className="mb-4 space-y-2 px-4 text-sm">
+      <div className="flex flex-wrap gap-2">
+        {attachments.map((attachment) => (
+          <button
+            key={attachment.attachmentId}
+            type="button"
+            aria-expanded={open === attachment.attachmentId}
+            onClick={() =>
+              setOpen(open === attachment.attachmentId ? null : attachment.attachmentId)
+            }
+            className="text-muted-foreground hover:text-foreground rounded-md border px-2 py-0.5 text-xs"
+          >
+            {open === attachment.attachmentId ? 'Hide text' : 'Read as text'}: {attachment.filename}
+          </button>
+        ))}
+      </div>
+      {open && <TextOf messageId={messageId} attachmentId={open} />}
+    </div>
+  );
+}
+
+function TextOf({ messageId, attachmentId }: { messageId: string; attachmentId: string }) {
+  const trpc = useTRPC();
+  const { data, isPending, isError, error } = useQuery(
+    trpc.sending.attachmentText.queryOptions({ messageId, attachmentId }, { staleTime: Infinity }),
+  );
+  if (isPending) return <p className="text-muted-foreground text-xs">Loading text…</p>;
+  if (isError) return <p className="text-destructive text-xs">{error.message}</p>;
+  if (!data)
+    return <p className="text-muted-foreground text-xs">No text is available for this file.</p>;
+  return (
+    <div className="rounded-lg border">
+      <p className="text-muted-foreground border-b px-3 py-1.5 text-xs">
+        {STATUS[data.status]}
+        {data.pages !== null && ` · ${data.pages} ${data.pages === 1 ? 'page' : 'pages'}`}
+      </p>
+      {data.text && (
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap px-3 py-2 font-sans text-[13px]">
+          {data.text}
+        </pre>
+      )}
+    </div>
+  );
+}
