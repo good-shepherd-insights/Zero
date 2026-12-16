@@ -4,6 +4,7 @@ import { productVendor, products } from '@/lib/products';
 import { isMac } from '@/lib/hotkeys/use-hotkey-utils';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
+import { UsageMeter } from '@/components/usage/usage-meter';
 import { useStats } from '@/hooks/use-stats';
 import { Eye, EyeOff } from 'lucide-react';
 import { FOLDERS } from '@/lib/utils';
@@ -82,27 +83,7 @@ export function MailHome() {
             {meters.length > 0 && (
               <div className="mt-[26px] grid w-full grid-cols-2 gap-7 text-left">
                 {meters.map((meter) => (
-                  <div key={meter.label}>
-                    <div className="flex justify-between gap-2">
-                      <span className="text-muted-foreground">{meter.label}</span>
-                      <span>
-                        {meter.used} <span className="text-muted-foreground">/ {meter.limit}</span>
-                      </span>
-                    </div>
-                    <div
-                      role="meter"
-                      aria-label={`${meter.aria}: ${meter.used} of ${meter.limit}`}
-                      aria-valuemin={0}
-                      aria-valuemax={meter.limit}
-                      aria-valuenow={meter.used}
-                      className="bg-muted mt-2 h-1 rounded-sm dark:bg-[#262626]"
-                    >
-                      <div
-                        className="h-1 rounded-sm bg-[#006FFE]"
-                        style={{ width: `${Math.min(100, (meter.used / meter.limit) * 100)}%` }}
-                      />
-                    </div>
-                  </div>
+                  <UsageMeter key={meter.label} {...meter} />
                 ))}
               </div>
             )}
