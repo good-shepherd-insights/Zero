@@ -13,8 +13,8 @@ export const connectionsRouter = router({
   /** The providers this deployment offers for new mailboxes, and how each one connects. */
   providers: privateProcedure.query(() =>
     mailProviders
-      .filter((provider) => provider.available?.(env) ?? true)
-      .map((provider) => ({ id: provider.id, connect: provider.capabilities.connect })),
+      .filter((p) => p.capabilities.connect !== 'none' && (p.available?.(env) ?? true))
+      .map((p) => ({ id: p.id, connect: p.capabilities.connect })),
   ),
   list: privateProcedure
     .use(createRateLimiterMiddleware('get-connections'))

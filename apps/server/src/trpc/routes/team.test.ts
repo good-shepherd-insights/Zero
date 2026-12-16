@@ -36,7 +36,7 @@ beforeAll(async () => {
     CREATE TABLE mail0_cloudflare_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
     INSERT INTO mail0_organization (id, name, slug) VALUES ('biz', 'acme.test', 'acme.test'), ('other', 'else.test', 'else.test');
     INSERT INTO mail0_organization_domain (domain, organization_id, mail_provider) VALUES ('acme.test', 'biz', 'cloudflare'), ('else.test', 'other', 'cloudflare');
-    INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'admin'), ('2', 'biz', 'bo', 'member'), ('3', 'biz', 'cy', 'member'), ('4', 'other', 'dee', 'owner');
+    INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'admin'), ('2', 'biz', 'bo', 'member'), ('3', 'biz', 'cy', 'member'), ('4', 'other', 'dee', 'owner'), ('5', 'biz', 'ed', 'admin'), ('6', 'biz', 'oz', 'owner');
     INSERT INTO mail0_connection (id, user_id, email, provider_id) VALUES ('bo-box', 'bo', 'bo@acme.test', 'cloudflare');
     INSERT INTO mail0_cloudflare_mailbox (address, connection_id, domain) VALUES ('bo@acme.test', 'bo-box', 'acme.test');`);
 });
@@ -89,5 +89,20 @@ describe('team.reactivateMailbox', () => {
     expect(await as('ann').reactivateMailbox({ connectionId: 'bo-box' })).toBe(false);
     expect(told).toEqual([]);
     expect(await status()).toEqual({ status: 'active', delivery_problems: 2 });
+  });
+});
+
+describe('team.remove', () => {
+  it('refuses an admin removing another admin: only the owner may', async () => {
+    await expect(as('ann').remove({ organizationId: 'biz', memberId: '5' })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'Only the owner can remove an admin',
+    });
+    // The owner passes that check (it fails later here, on tables this test doesn't make).
+    await expect(
+      as('oz').remove({ organizationId: 'biz', memberId: '5' }),
+    ).rejects.not.toMatchObject({
+      code: 'FORBIDDEN',
+    });
   });
 });

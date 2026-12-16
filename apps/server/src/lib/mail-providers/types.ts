@@ -28,8 +28,11 @@ export interface ProviderCapabilities {
   crossMailboxReplies: boolean;
   /** How the sidebar names, creates and opens labels. */
   labels: { noun: 'labels' | 'folders'; create: boolean; open: 'filter' | 'route' };
-  /** How a mailbox is added: OAuth sign-in, the IMAP/SMTP server form, or a hosted address. */
-  connect: 'oauth' | 'server-settings' | 'hosted';
+  /**
+   * How the connect screen adds a mailbox: OAuth sign-in, the IMAP/SMTP server form, a hosted
+   * address, or not there (e.g. made in another step).
+   */
+  connect: 'oauth' | 'server-settings' | 'hosted' | 'none';
   /** How settings reconnects it: OAuth sign-in, the IMAP/SMTP server form, or not at all. */
   reconnect: 'oauth' | 'server-settings' | 'none';
   /**
@@ -100,7 +103,10 @@ export interface MailProvider {
   transferMailbox?(input: { connectionId: string; toUserId: string }): Promise<void>;
   /** Lets a suspended mailbox send again with a clean problem count; false if it was not suspended. */
   reactivate?(connectionId: string): Promise<boolean>;
-  /** Whether this deployment offers it for new mailboxes; absent means always. Reads config only. */
+  /**
+   * Whether this deployment offers it for new mailboxes; absent means always.
+   * Reads config only.
+   */
   available?(env: ZeroEnv): boolean;
   /** The provider's setup API (connect, settings), mounted at `connections.<id>`. */
   setup?: AnyTRPCRouter;

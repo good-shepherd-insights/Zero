@@ -111,7 +111,7 @@ const findAdminBusiness = async (db: DB, organizationId: string, userId: string)
     }),
   ]);
   if (!business || !me || me.role === 'member') throw new TRPCError({ code: 'FORBIDDEN' });
-  return business;
+  return { ...business, callerRole: me.role };
 };
 
 /** How long Better Auth's verification links work when not configured (its own default). */
@@ -315,10 +315,15 @@ export const teamRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: "You can't remove yourself" });
       // Checked here too, because the handover runs first so a failed removal can be retried.
       if (target.role === 'owner') throw new TRPCError({ code: 'FORBIDDEN' });
-      const { business, address } = await withDb(async (db) => ({
-        business: await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id),
-        address: (await db.query.user.findFirst({ where: eq(user.id, target.userId) }))?.email,
-      }));
+      const business = await withDb((db) =>
+        findAdminBusiness(db, input.organizationId, ctx.sessionUser.id),
+      );
+      // Admins remove members; only the owner removes an admin and takes their mailboxes.
+      if (target.role !== 'member' && business.callerRole !== 'owner')
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the owner can remove an admin' });
+      const address = await withDb(
+        async (db) => (await db.query.user.findFirst({ where: eq(user.id, target.userId) }))?.email,
+      );
       await withDb(async (db) => {
         const domains = await businessDomains(db, business.id);
         const theirs = businessMailboxes(
@@ -478,9 +483,9 @@ export const teamRouter = router({
 
   /**
    * Joins: creates the invitee's account on their new address, accepts the invite, opens their
-   * mailbox through the domain's mail provider and signs them in. Until the link expires, a
-   * retry after a failure part way (account made, no mailbox yet) signs in with the password
-   * chosen the first time and finishes the rest.
+   * mailbox through the domain's mail provider and signs them in. An address that already has
+   * an account signs in with its own password instead, so a retry after a failure part way
+   * (account made, no mailbox yet) uses the password chosen the first time.
    */
   accept: publicProcedure
     .use(invitePageLimit)
@@ -513,31 +518,33 @@ export const teamRouter = router({
       const { stray } = row;
       if (stray && !(await withDb((db) => releaseStray(db, stray.id, linkSeconds))))
         throw registered;
-      const userId =
-        row.account?.id ??
-        (
-          await auth.internalAdapter
-            .createUser({ email: invite.email, name: input.name, emailVerified: true })
-            // Someone signed up with the address since it was checked: the email is unique.
-            .catch(async (error: unknown) => {
-              const raced = await withDb((db) =>
-                db.query.user.findFirst({ where: eq(user.email, invite.email) }),
-              );
-              throw raced ? registered : error;
-            })
-        ).id;
-      // A retry after the user was made but not its password finishes that too.
-      if (
-        !(await auth.internalAdapter.findAccounts(userId)).some(
-          (a) => a.providerId === 'credential',
-        )
-      )
-        await auth.internalAdapter.linkAccount({
-          userId,
-          providerId: 'credential',
-          accountId: userId,
-          password: await auth.password.hash(input.password),
-        });
+      // An account that already exists only signs in below: a password is set only on the one
+      // made here, since whoever holds the link may not own the address's account.
+      let userId = row.account?.id;
+      if (!userId) {
+        const made = await auth.internalAdapter
+          .createUser({ email: invite.email, name: input.name, emailVerified: true })
+          // Someone signed up with the address since it was checked: the email is unique.
+          .catch(async (error: unknown) => {
+            const raced = await withDb((db) =>
+              db.query.user.findFirst({ where: eq(user.email, invite.email) }),
+            );
+            throw raced ? registered : error;
+          });
+        userId = made.id;
+        await auth.internalAdapter
+          .linkAccount({
+            userId,
+            providerId: 'credential',
+            accountId: userId,
+            password: await auth.password.hash(input.password),
+          })
+          // Without its password the account could never sign in: don't keep it.
+          .catch(async (error: unknown) => {
+            await auth.internalAdapter.deleteUser(made.id);
+            throw error;
+          });
+      }
       const signedIn = await ctx.c.var.auth.api.signInEmail({
         body: { email: invite.email, password: input.password },
         asResponse: true,
@@ -545,7 +552,7 @@ export const teamRouter = router({
       if (!signedIn.ok)
         throw new TRPCError({
           code: 'UNAUTHORIZED',
-          message: 'Use the password you chose when you first joined',
+          message: 'This address already has an account: use its password',
         });
       const cookies = signedIn.headers.getSetCookie();
 

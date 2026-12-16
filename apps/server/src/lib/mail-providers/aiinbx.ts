@@ -87,6 +87,8 @@ export const aiinbx = {
   id: 'aiinbx' as const,
   capabilities: {
     ...hostedCapabilities,
+    // Outreach mailboxes are made in the mail-type step, not on the connect screen.
+    connect: 'none',
     // What AI Inbx's API offers (docs.aiinbx.com); warm-up is a schedule we would run, not built.
     sending: {
       queue: true,
