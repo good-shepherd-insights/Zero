@@ -5,11 +5,17 @@
 import { findMailboxByAddress, recordDeliveryProblem } from './mailboxes';
 import { addressOf } from '../driver/outgoing-mime';
 import type { DB } from '../../db';
+import { z } from 'zod';
 
-export interface SendingEvent {
-  type: string;
-  payload: { sender?: string; bounce?: { type?: string } };
-}
+/** The fields of an event this reads; a queue message that doesn't match is not one. */
+export const sendingEventSchema = z.object({
+  type: z.string(),
+  payload: z.object({
+    sender: z.string().optional(),
+    bounce: z.object({ type: z.string().optional() }).optional(),
+  }),
+});
+export type SendingEvent = z.infer<typeof sendingEventSchema>;
 
 /** The problem code an event counts as, or null when it says nothing about the sender. */
 export const problemCode = (event: SendingEvent) => {

@@ -1,5 +1,5 @@
+import { problemCode, sendingEventSchema } from './events';
 import { describe, expect, it, vi } from 'vitest';
-import { problemCode } from './events';
 
 vi.mock('../../env', () => ({ env: {} }));
 
@@ -14,5 +14,17 @@ describe('problemCode', () => {
     expect(problemCode(event('bounced', 'hard'))).toBe('E_HARD_BOUNCE');
     expect(problemCode(event('bounced', 'soft'))).toBeNull();
     expect(problemCode(event('delivered'))).toBeNull();
+  });
+});
+
+describe('sendingEventSchema', () => {
+  it('reads an event and refuses a message that is not one', () => {
+    const bounce = {
+      type: 'cf.email.sending.message.bounced',
+      payload: { sender: 'a@b.test', bounce: { type: 'hard' } },
+    };
+    expect(sendingEventSchema.safeParse(bounce).success).toBe(true);
+    expect(sendingEventSchema.safeParse({ type: 'x' }).success).toBe(false);
+    expect(sendingEventSchema.safeParse('not json').success).toBe(false);
   });
 });

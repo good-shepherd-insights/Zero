@@ -11,7 +11,7 @@ import {
   type HostedMailboxHooks,
 } from '../driver/cloudflare';
 import { poolMailboxes, postgresSendPool, type PoolId, type PoolMailbox } from '../usage';
-import { handleSendingEvent, type SendingEvent } from '../cloudflare-mail/events';
+import { handleSendingEvent, sendingEventSchema } from '../cloudflare-mail/events';
 import { getZeroAgent, getZeroSocketAgent, withDb } from '../server-utils';
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
 import { connectWebhook } from '../cloudflare-mail/connect-webhook';
@@ -102,15 +102,24 @@ export const reactivateHosted = async (connectionId: string) => {
 const sendingEvents = async (batch: MessageBatch<unknown>) => {
   if (!batch.queue.includes('sending-events')) return false;
   // shortcut: events are not deduplicated by payload.eventId; store seen ids if repeats show up.
-  for (const msg of batch.messages as readonly Message<SendingEvent>[]) {
-    try {
-      // Its open clients refresh their send status, as on a usage change.
-      await withDb((db) => handleSendingEvent(db, msg.body, (id) => tellPool(`mailbox:${id}`)));
-    } catch (error) {
-      logError('sending-events', error);
-      msg.retry();
+  await withDb(async (db) => {
+    for (const msg of batch.messages) {
+      const event = sendingEventSchema.safeParse(msg.body);
+      if (!event.success) {
+        // Not an event this understands: retrying would never help.
+        console.warn('[sending-events] dropped a message that is not a sending event');
+        msg.ack();
+        continue;
+      }
+      try {
+        // Its open clients refresh their send status, as on a usage change.
+        await handleSendingEvent(db, event.data, (id) => tellPool(`mailbox:${id}`));
+      } catch (error) {
+        logError('sending-events', error);
+        msg.retry();
+      }
     }
-  }
+  });
   return true;
 };
 

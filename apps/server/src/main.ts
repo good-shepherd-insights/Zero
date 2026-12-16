@@ -988,9 +988,8 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
   async scheduled() {
     console.log('[SCHEDULED] Checking for expired subscriptions...');
     const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
-    // Hourly is plenty for a retention measured in days.
-    if (new Date().getUTCMinutes() === 0)
-      await sweepSendUsage(db).catch((error) => logError('usage sweep', error));
+    // Every run: the deletes are idempotent and cheap, so a late or skipped run loses nothing.
+    await sweepSendUsage(db).catch((error) => logError('usage sweep', error));
     const allAccounts = await db.query.connection.findMany({
       where: (fields, { isNotNull, and }) =>
         and(isNotNull(fields.accessToken), isNotNull(fields.refreshToken)),
