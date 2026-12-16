@@ -174,7 +174,7 @@ describe('routeLimiter', () => {
   const limits = {
     open: { tokens: 2, window: '1m' },
     closed: { tokens: 2, window: '1m', failClosed: true },
-    capped: { tokens: 2, window: '1m', global: { tokens: 50, window: '1m' } },
+    capped: { tokens: 2, window: '1m', failClosed: true, global: { tokens: 50, window: '1m' } },
   } satisfies Record<string, RouteLimit>;
   const caller = (name: keyof typeof limits, sessionUser?: { id: string }, ip?: string) => {
     const limited = publicProcedure.use(routeLimiter(name, limits[name])).query(handler);
@@ -253,6 +253,15 @@ describe('routeLimiter', () => {
     await vi.advanceTimersByTimeAsync(2_000);
     await result;
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('gives each store call its own time budget, so a slow caller and global check both count', async () => {
+    vi.useFakeTimers();
+    const slow = () => new Promise((resolve) => setTimeout(() => resolve(allowed), 1_500));
+    stub.limit.mockImplementationOnce(slow).mockImplementationOnce(slow);
+    const result = caller('capped', undefined, '198.51.100.3').call();
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expect(result).resolves.toBe('ok');
   });
 
   it('takes a pluggable store', async () => {

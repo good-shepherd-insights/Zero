@@ -122,7 +122,7 @@ export const aiDriverProcedure = activeDriverProcedure.use(async ({ ctx, next })
   return next();
 });
 
-/** How long a rate-limit check may take before it counts as failed. */
+/** How long one rate-limit store call may take before the check counts as failed. */
 const RATE_LIMIT_TIMEOUT_MS = 2_000;
 
 /**
@@ -139,8 +139,19 @@ export const routeLimiter = (
   { failClosed, global, ...limit }: RouteLimit,
   store: RateLimitStore = durableObjectStore,
 ) => {
-  const check = (key: string, { tokens, window }: RateLimit) =>
-    store.limit(`ratelimit:${name}:${key}`, tokens, durationMs(window));
+  // Each store call gets its own time budget: two cold Durable Objects in a row can outrun one.
+  const check = async (key: string, { tokens, window }: RateLimit) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([
+      store.limit(`ratelimit:${name}:${key}`, tokens, durationMs(window)),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('Rate limit check timed out')),
+          RATE_LIMIT_TIMEOUT_MS,
+        );
+      }),
+    ]).finally(() => clearTimeout(timer));
+  };
   // The caller's own count first; the global one is spent only on a request that passes it.
   const checkBoth = async (who: string) => {
     const mine = await check(who, limit);
@@ -160,18 +171,7 @@ export const routeLimiter = (
       return unchecked(
         new TRPCError({ code: 'BAD_REQUEST', message: 'This request could not be identified' }),
       );
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const result = await Promise.race([
-      checkBoth(who),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error('Rate limit check timed out')),
-          RATE_LIMIT_TIMEOUT_MS,
-        );
-      }),
-    ])
-      .catch((error: Error) => error)
-      .finally(() => clearTimeout(timer));
+    const result = await checkBoth(who).catch((error: Error) => error);
     if (result instanceof Error) return unchecked(result);
 
     const { mine, passed } = result;
