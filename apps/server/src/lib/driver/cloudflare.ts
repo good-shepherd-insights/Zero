@@ -166,6 +166,9 @@ const headerBlock = (raw: Uint8Array) => {
   return end === -1 ? text : text.slice(0, end);
 };
 
+const isComplete = (deps?: Partial<CloudflareDriverDeps>): deps is CloudflareDriverDeps =>
+  !!deps?.blobs && !!deps.transport;
+
 const defaultDeps = async (): Promise<CloudflareDriverDeps> => {
   const [{ env }, { cloudflareEmailTransport }] = await Promise.all([
     import('../../env'),
@@ -192,6 +195,7 @@ export class CloudflareMailManager implements MailManager {
   /** Mail arrives by push (`deliver`); the mailbox never needs a polling alarm. */
   readonly pushOnly = true;
   protected store: ImapIndexStore;
+  protected readonly settings: CloudflareMailboxSettings;
   private depsPromise: Promise<CloudflareDriverDeps>;
   /** Failed passes over the current search-backfill batch. */
   private searchBackfillFailures = 0;
@@ -218,14 +222,10 @@ export class CloudflareMailManager implements MailManager {
         this.store.updateFolderState(FOLDERS[label], { uidValidity: UID_VALIDITY, uidNext: 1 });
       }
     // A dependency left out falls back to the Cloudflare default (R2 blobs, Email Sending).
-    this.depsPromise =
-      deps?.blobs && deps.transport
-        ? Promise.resolve(deps as CloudflareDriverDeps)
-        : defaultDeps().then((defaults) => ({ ...defaults, ...deps }));
-  }
-
-  protected get settings() {
-    return this.config.settings!;
+    this.depsPromise = isComplete(deps)
+      ? Promise.resolve(deps)
+      : defaultDeps().then((defaults) => ({ ...defaults, ...deps }));
+    this.settings = config.settings;
   }
 
   private get email() {
@@ -338,14 +338,23 @@ export class CloudflareMailManager implements MailManager {
   }
 
   private async removeLocations(folder: string, uids: number[]) {
-    const keys = uids.map((uid) => this.store.keyAt(folder, uid)).filter((key) => !!key);
+    const keys = uids
+      .map((uid) => this.store.keyAt(folder, uid))
+      .filter((key): key is string => !!key);
     this.store.removeLocations(folder, uids);
     const deps = await this.depsPromise;
     // A message stays stored while any folder still holds it.
     await Promise.all(
       keys
-        .filter((key) => !this.store.message(key!))
-        .map((key) => deps.blobs.delete(this.rawKey(key!)).catch(() => {})),
+        .filter((key) => !this.store.message(key))
+        .map((key) =>
+          deps.blobs
+            .delete(this.rawKey(key))
+            // The index no longer points at it: a leftover blob is only wasted storage.
+            .catch((error) =>
+              logError('Cloudflare Driver blob delete', error, undefined, { level: 'warn' }),
+            ),
+        ),
     );
   }
 
@@ -966,10 +975,10 @@ export class CloudflareMailManager implements MailManager {
         }
         this.applyKeywords(threadIds, addLabels, removeLabels);
 
-        const folderLabels = ['INBOX', 'SPAM', 'TRASH', 'ARCHIVE'];
+        const folderLabels: string[] = ['INBOX', 'SPAM', 'TRASH', 'ARCHIVE'] satisfies SystemFolderLabel[];
         const addFolder = addLabels
           .map((l) => l.toUpperCase())
-          .find((l) => folderLabels.includes(l));
+          .find((l): l is SystemFolderLabel => folderLabels.includes(l));
         const removed = new Set(
           removeLabels.map((l) => l.toUpperCase()).filter((l) => folderLabels.includes(l)),
         );
@@ -979,7 +988,7 @@ export class CloudflareMailManager implements MailManager {
         let destination: string;
         let sources: typeof current;
         if (addFolder) {
-          destination = this.folderFor(addFolder)!;
+          destination = FOLDERS[addFolder];
           if (removed.size) sources = current.filter((l) => removed.has(labelOf(l.folder)));
           else if (addFolder === 'TRASH' || addFolder === 'SPAM')
             // Trashing/reporting a conversation takes all of it, except drafts.
@@ -987,9 +996,7 @@ export class CloudflareMailManager implements MailManager {
           else sources = current.filter((l) => labelOf(l.folder) === 'INBOX');
         } else {
           // Archive = leave INBOX; un-spam / restore = back to INBOX.
-          destination = this.folderFor(
-            removed.has('SPAM') || removed.has('TRASH') ? 'INBOX' : 'ARCHIVE',
-          )!;
+          destination = FOLDERS[removed.has('SPAM') || removed.has('TRASH') ? 'INBOX' : 'ARCHIVE'];
           sources = current.filter((l) => removed.has(labelOf(l.folder)));
         }
         this.move(sources, destination);
@@ -1016,9 +1023,9 @@ export class CloudflareMailManager implements MailManager {
       'delete',
       async () => {
         const messages = this.store.threadMessages(id);
-        const targets = messages.length ? messages : [this.store.message(id)].filter((m) => !!m);
+        const targets = messages.length ? messages : [this.store.message(id)].filter((m): m is StoredMessage => !!m);
         const byFolder = new Map<string, number[]>();
-        for (const location of targets.flatMap((message) => message!.locations))
+        for (const location of targets.flatMap((message) => message.locations))
           byFolder.set(location.folder, [...(byFolder.get(location.folder) ?? []), location.uid]);
         for (const [folder, uids] of byFolder) await this.removeLocations(folder, uids);
       },
