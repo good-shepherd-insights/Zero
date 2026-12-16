@@ -3,7 +3,7 @@ export const productVendor = {
   name: 'Maryland Insights',
 };
 
-/** A product offered on the mail home screen, from any registry. */
+/** A product offered on the mail home screen. */
 export interface Product {
   name: string;
   pitch: string;

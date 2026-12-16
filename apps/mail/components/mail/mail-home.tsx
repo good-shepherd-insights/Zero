@@ -133,7 +133,7 @@ function useFits<T extends HTMLElement>(key: string) {
  * The right padding keeps the Hide button clear of the fixed AI button in the corner. */
 function ProductStrip({ products, onHide }: { products: Product[]; onHide: () => void }) {
   const [rowRef, fits] = useFits<HTMLDivElement>(
-    products.map((product) => `${product.name} ${product.pitch}`).join('\n'),
+    products.map((product) => `${product.name}\u0000${product.pitch}`).join('\u0000'),
   );
   return (
     <div className="text-muted-foreground flex h-11 shrink-0 items-center gap-5 whitespace-nowrap border-t pl-4 pr-20 text-xs">
