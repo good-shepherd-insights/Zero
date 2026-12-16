@@ -9,6 +9,8 @@ import {
   poolMailboxes,
   postgresSendPool,
   SEND_PLANS,
+  UNLIMITED,
+  type Plan,
   type PoolId,
 } from '.';
 import { sql } from 'drizzle-orm';
@@ -115,7 +117,7 @@ describe('assertMailboxAllowance', () => {
   };
   const twoAiInbx = () => ({ ...SEND_PLANS.free, mailboxes: { ...SEND_PLANS.free.mailboxes, aiinbx: 2 } });
   // What createCloudflareMailbox does: check, then insert, in one transaction.
-  const create = (db: DB, id: string, userId: string, email: string, plan = twoAiInbx) =>
+  const create = (db: DB, id: string, userId: string, email: string, plan: () => Plan = twoAiInbx) =>
     db.transaction(async (tx) => {
       await assertMailboxAllowance(tx, { userId, email, providerId: 'aiinbx' }, plan);
       await tx.execute(sql`INSERT INTO mail0_connection VALUES (${id}, ${userId}, ${email}, 'aiinbx')`);
@@ -142,9 +144,14 @@ describe('assertMailboxAllowance', () => {
     await expect(create(db, 's2', 'solo', 'you@solo.test', oneAiInbx)).rejects.toBeInstanceOf(MailboxLimitError);
     // The free plan holds no AI Inbx mailbox and any number of hosted ones; outreach as configured.
     await expect(create(db, 'f1', 'free', 'me@free.test', () => SEND_PLANS.free)).rejects.toBeInstanceOf(MailboxLimitError);
+    expect(SEND_PLANS.free.mailboxes.cloudflare).toBe(UNLIMITED);
     await db.transaction((tx) =>
       assertMailboxAllowance(tx, { userId: 'free', email: 'me@free.test', providerId: 'cloudflare' }),
     );
+    // Unlimited takes neither a count nor a lock: one holding none still creates.
+    const unlimited = () => ({ ...SEND_PLANS.free, mailboxes: { ...SEND_PLANS.free.mailboxes, aiinbx: UNLIMITED } });
+    await create(db, 'u1', 'solo', 'more@solo.test', unlimited);
+    await create(db, 'u2', 'solo', 'most@solo.test', unlimited);
     expect(SEND_PLANS.outreach.mailboxes.aiinbx).toBe(3);
     await pg.close();
   });
