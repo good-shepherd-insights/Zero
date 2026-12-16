@@ -9,6 +9,7 @@ import { Eye, EyeOff, X } from 'lucide-react';
 import { UsageMeter } from '@/components/usage/usage-meter';
 import { useStats } from '@/hooks/use-stats';
 import { FOLDERS } from '@/lib/utils';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 /** The reading pane when no email is open: what needs a reply today, or nothing at all. */
 export function MailHome() {
@@ -109,21 +110,41 @@ export function MailHome() {
   );
 }
 
-/** The vendor's products along the foot of the reading pane; pitches show once the pane is 860px wide,
- * where the whole row fits; below that only names show, and names never truncate.
+/** Whether a row's content fits without overflowing. The width it needs is measured while
+ * `fits` is true (everything shown), so callers can drop optional parts when it is false. */
+function useFits<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const needed = useRef(0);
+  const [fits, setFits] = useState(true);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (fits) needed.current = el.scrollWidth;
+      setFits(el.clientWidth >= needed.current);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [fits]);
+  return [ref, fits] as const;
+}
+
+/** The vendor's products along the foot of the reading pane. Pitches show only while the whole row
+ * fits, whatever the products are; otherwise names only (pitches stay for screen readers).
  * The right padding keeps the Hide button clear of the fixed AI button in the corner. */
 function ProductStrip({ onHide }: { onHide: () => void }) {
+  const [rowRef, fits] = useFits<HTMLDivElement>();
   return (
     <div className="text-muted-foreground flex h-11 shrink-0 items-center gap-5 whitespace-nowrap border-t pl-4 pr-20 text-xs">
-      <div className="flex min-w-0 flex-1 items-center gap-5 overflow-hidden">
-        <span className="min-w-0 shrink-[4] truncate">{productVendor.name}</span>
+      <div ref={rowRef} className="flex min-w-0 flex-1 items-center gap-5 overflow-hidden">
+        <span className={fits ? 'shrink-0' : 'min-w-0 truncate'}>{productVendor.name}</span>
         {products.map((product) => (
           <a
             key={product.name}
             href={product.url}
             target="_blank"
             rel="noreferrer"
-            className="focus-visible:ring-ring group flex min-w-0 items-center gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset"
+            className="focus-visible:ring-ring group flex shrink-0 items-center gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset"
           >
             <span
               aria-hidden
@@ -135,7 +156,7 @@ function ProductStrip({ onHide }: { onHide: () => void }) {
             <span className="text-foreground/70 group-hover:text-foreground shrink-0">
               {product.name}
             </span>
-            <span className="@min-[860px]:inline hidden min-w-0 truncate">{product.pitch}</span>
+            <span className={fits ? undefined : 'sr-only'}>{product.pitch}</span>
             <span className="sr-only"> (opens in new tab)</span>
           </a>
         ))}
