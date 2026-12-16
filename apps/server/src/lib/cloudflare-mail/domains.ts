@@ -6,6 +6,7 @@
 import { cloudflareMailDomain } from '../../db/schema';
 import type { DB } from '../../db';
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 
 export interface DnsRecord {
   type: 'MX' | 'TXT' | 'CNAME';
@@ -63,15 +64,24 @@ export const errorCodesOf = (body: unknown): number[] => {
 
 const codesText = (body: unknown) => errorCodesOf(body).join(', ') || 'none';
 
-const cloudflareApi = async <T>(token: string, path: string, init?: RequestInit) => {
+const apiBody = z.object({ success: z.boolean(), result: z.unknown() });
+
+/** One Cloudflare v4 API call; `result` is checked against `schema`. Errors carry codes only. */
+export const cloudflareApi = async <T>(
+  token: string,
+  path: string,
+  schema: z.ZodType<T>,
+  init?: RequestInit,
+): Promise<T> => {
   const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
   });
-  const body = (await response.json()) as { success: boolean; result: T; errors: unknown };
-  if (!body.success)
-    throw new Error(`Cloudflare API ${path} failed: codes ${codesText(body)}`);
-  return body.result;
+  const raw: unknown = await response.json();
+  const body = apiBody.safeParse(raw);
+  if (!body.success || !body.data.success)
+    throw new Error(`Cloudflare API ${path} failed: codes ${codesText(raw)}`);
+  return schema.parse(body.data.result);
 };
 
 /**
@@ -86,14 +96,15 @@ const addRoutingRule = async (env: DomainSetupEnv, domain: string, address: stri
   const labels = domain.split('.');
   let zoneId: string | undefined;
   for (let i = 0; i < labels.length - 1 && !zoneId; i++) {
-    const zones = await cloudflareApi<{ id: string }[]>(
+    const zones = await cloudflareApi(
       token,
       `/zones?name=${encodeURIComponent(labels.slice(i).join('.'))}`,
+      z.array(z.object({ id: z.string() })),
     );
     zoneId = zones[0]?.id;
   }
   if (!zoneId) throw new Error(`No Cloudflare zone found for ${domain}`);
-  await cloudflareApi(token, `/zones/${zoneId}/email/routing/rules`, {
+  await cloudflareApi(token, `/zones/${zoneId}/email/routing/rules`, z.unknown(), {
     method: 'POST',
     body: JSON.stringify({
       name: `mailbox ${address}`,
@@ -176,7 +187,10 @@ export class ConnectDomainSetup extends ManualDomainSetup {
   async begin(user: { id: string; email: string; name?: string }) {
     const response = await fetch(`${this.env.CONNECT_URL}/v1/sessions`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${this.env.CONNECT_API_KEY}`, 'content-type': 'application/json' },
+      headers: {
+        authorization: `Bearer ${this.env.CONNECT_API_KEY}`,
+        'content-type': 'application/json',
+      },
       // No domain: the customer starts on connect's first screen and types it there.
       body: JSON.stringify({
         // The webhook opens the mailbox before connect says done, so the inbox already has it.
@@ -190,13 +204,16 @@ export class ConnectDomainSetup extends ManualDomainSetup {
       const body: unknown = await response.json().catch(() => null);
       throw new Error(`connect: HTTP ${response.status}, codes ${codesText(body)}`);
     }
-    return { setupUrl: ((await response.json()) as { url: string }).url };
+    return { setupUrl: z.object({ url: z.string().url() }).parse(await response.json()).url };
   }
 }
 
 /** Picks the domain setup provider from config. New providers register here. */
 export const domainSetup = (db: DB, env: DomainSetupEnv): DomainSetupProvider => {
-  const shared = (env.CLOUDFLARE_MAIL_SHARED_DOMAINS ?? '').split(',').map(normalizeDomain).filter(Boolean);
+  const shared = (env.CLOUDFLARE_MAIL_SHARED_DOMAINS ?? '')
+    .split(',')
+    .map(normalizeDomain)
+    .filter(Boolean);
   return env.CONNECT_URL && env.CONNECT_API_KEY
     ? new ConnectDomainSetup(db, env, shared)
     : new ManualDomainSetup(db, env, shared);

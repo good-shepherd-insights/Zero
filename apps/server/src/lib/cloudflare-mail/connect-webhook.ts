@@ -5,21 +5,28 @@
  * connect retry; each step picks up where a failed attempt stopped.
  */
 import { cloudflareMailbox, cloudflareMailDomain, user } from '../../db/schema';
-import { normalizeDomain } from './domains';
+import { cloudflareApi, normalizeDomain } from './domains';
 import { MailboxTakenError } from './mailboxes';
 import { openMailbox } from './open-mailbox';
+import { parseJson } from '../parse-json';
+import type { ZeroEnv } from '../../env';
+import { logError } from '../log-error';
 import { attachDomain } from '../teams';
 import type { Auth } from '../auth';
-import type { ZeroEnv } from '../../env';
 import type { DB } from '../../db';
 import { eq } from 'drizzle-orm';
-import { logError } from '../log-error';
+import { z } from 'zod';
 
-export interface ConnectEvent {
-  type: 'domain.live' | 'domain.stalled' | 'domain.expired';
+const connectEvent = z.object({
+  type: z.enum(['domain.live', 'domain.stalled', 'domain.expired']),
   /** `reference` is the owning user's id (see ConnectDomainSetup). */
-  session: { id: string; domain: string; reference?: string; zone?: { host: string; id: string } };
-}
+  session: z.object({
+    id: z.string(),
+    domain: z.string(),
+    reference: z.string().optional(),
+    zone: z.object({ host: z.string(), id: z.string() }).optional(),
+  }),
+});
 
 const hex = (buffer: ArrayBuffer) =>
   [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -51,18 +58,6 @@ export const verifyConnectSignature = async (
   return diff === 0;
 };
 
-const cloudflareApi = async <T>(token: string, path: string, init?: RequestInit) => {
-  const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
-    ...init,
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    // connect gives up on the webhook after 10 s and retries; don't outlive that.
-    signal: AbortSignal.timeout(8_000),
-  });
-  const body = (await response.json()) as { success: boolean; result: T; errors: unknown };
-  if (!body.success) throw new Error(`Cloudflare ${path}: ${JSON.stringify(body.errors)}`);
-  return body.result;
-};
-
 /**
  * Email Routing (catch-all to this worker) and Email Sending for a customer zone. Each step
  * checks first, so a retry after a partial run finishes the rest.
@@ -72,11 +67,14 @@ export const enableHostedMail = async (env: ZeroEnv, zoneId: string, domain: str
   if (!token || !env.CLOUDFLARE_MAIL_WORKER)
     throw new Error('Mail routing is not configured (CLOUDFLARE_MAIL_ROUTING_TOKEN / _WORKER)');
   const zone = `/zones/${zoneId}/email`;
-  const routing = await cloudflareApi<{ enabled: boolean }>(token, `${zone}/routing`);
+  // connect gives up on the webhook after 10 s and retries; don't outlive that.
+  const api = <T>(path: string, schema: z.ZodType<T>, init?: RequestInit) =>
+    cloudflareApi(token, `${zone}${path}`, schema, { ...init, signal: AbortSignal.timeout(8_000) });
+  const routing = await api('/routing', z.object({ enabled: z.boolean() }));
   // Adds and locks the MX and SPF records. No `name`: that field is for a subdomain and
   // Cloudflare refuses the apex with error 2007.
-  if (!routing.enabled) await cloudflareApi(token, `${zone}/routing/dns`, { method: 'POST', body: '{}' });
-  await cloudflareApi(token, `${zone}/routing/rules/catch_all`, {
+  if (!routing.enabled) await api('/routing/dns', z.unknown(), { method: 'POST', body: '{}' });
+  await api('/routing/rules/catch_all', z.unknown(), {
     method: 'PUT',
     body: JSON.stringify({
       enabled: true,
@@ -84,9 +82,9 @@ export const enableHostedMail = async (env: ZeroEnv, zoneId: string, domain: str
       actions: [{ type: 'worker', value: [env.CLOUDFLARE_MAIL_WORKER] }],
     }),
   });
-  const sending = await cloudflareApi<{ name: string }[]>(token, `${zone}/sending/subdomains`);
+  const sending = await api('/sending/subdomains', z.array(z.object({ name: z.string() })));
   if (!sending.some((s) => s.name === domain))
-    await cloudflareApi(token, `${zone}/sending/subdomains`, {
+    await api('/sending/subdomains', z.unknown(), {
       method: 'POST',
       body: JSON.stringify({ name: domain }),
     });
@@ -106,7 +104,8 @@ export const connectWebhook = async (
     !(await verifyConnectSignature(secret, request.headers.get('connect-signature'), body))
   )
     return new Response('Unauthorized', { status: 401 });
-  const event = JSON.parse(body) as ConnectEvent;
+  const event = parseJson(connectEvent, body);
+  if (!event) return new Response('Bad event', { status: 400 });
   if (event.type !== 'domain.live') return new Response(null, { status: 204 });
   const domain = normalizeDomain(event.session.domain);
   const find = () =>
@@ -165,7 +164,9 @@ export const connectWebhook = async (
   // The domain joins the business its owner runs, or a new one (lib/teams).
   const ownerId = row.userId;
   try {
-    await withDb((db) => attachDomain(auth, db, { domain, userId: ownerId, mailProvider: 'cloudflare' }));
+    await withDb((db) =>
+      attachDomain(auth, db, { domain, userId: ownerId, mailProvider: 'cloudflare' }),
+    );
   } catch (error) {
     logError(`cloudflare-mail attaching ${domain} to a business`, error);
     return new Response('Business failed', { status: 502 });
@@ -174,7 +175,9 @@ export const connectWebhook = async (
   try {
     const owner = await withDb(async (db) => ({
       user: await db.query.user.findFirst({ where: eq(user.id, ownerId) }),
-      has: await db.query.cloudflareMailbox.findFirst({ where: eq(cloudflareMailbox.domain, domain) }),
+      has: await db.query.cloudflareMailbox.findFirst({
+        where: eq(cloudflareMailbox.domain, domain),
+      }),
     }));
     if (owner.user && !owner.has)
       await openMailbox(withDb, env, {
@@ -196,4 +199,9 @@ export const connectWebhook = async (
 
 /** The owner's sign-in name as an address on their domain ("Ann.Lee+x@gmail.com" -> "ann.lee"). */
 export const localPartOf = (email: string) =>
-  email.split('@')[0]!.split('+')[0]!.toLowerCase().replace(/[^a-z0-9._-]/g, '').replace(/^[._-]+|[._-]+$/g, '') || 'hello';
+  email
+    .split('@')[0]!
+    .split('+')[0]!
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '')
+    .replace(/^[._-]+|[._-]+$/g, '') || 'hello';

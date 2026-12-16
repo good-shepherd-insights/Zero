@@ -11,10 +11,12 @@ import {
 import { cloudflareSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/mailboxes';
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted } from './hosted';
 import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
-import { env as workerEnv, type ZeroEnv } from '../../env';
 import { getZeroAgent, withDb } from '../server-utils';
 import { tokenAuth, type MailProvider } from './types';
+import { parseJson } from '../parse-json';
 import { memberBusiness } from '../teams';
+import { env } from '../../env';
+import { z } from 'zod';
 
 declare module './types' {
   interface ProviderEnv {
@@ -48,8 +50,11 @@ const countIn = (value: string | undefined, fallback: number, max = Infinity) =>
   return Number.isInteger(number) && number >= 1 && number <= max ? number : fallback;
 };
 
+const aiInbxEvent = z.object({ type: z.string(), data: z.unknown() });
+const receivedData = z.object({ email_id: z.string(), delivered_to: z.array(z.string()) });
+
 /** POST /inbound/aiinbx: files each `email.received` in the mailboxes it was delivered to. */
-const webhook = async (request: Request, env: ZeroEnv) => {
+const webhook = async (request: Request) => {
   if (!env.AIINBX_WEBHOOK_SECRET || !env.AIINBX_API_KEY)
     return new Response('AI Inbx is not configured', { status: 503 });
   // The signature covers the exact bytes: verify before parsing.
@@ -62,15 +67,15 @@ const webhook = async (request: Request, env: ZeroEnv) => {
     ))
   )
     return new Response('Invalid signature', { status: 400 });
-  const event = JSON.parse(body) as {
-    type: string;
-    data: { email_id: string; delivered_to: string[] };
-  };
+  const event = parseJson(aiInbxEvent, body);
+  if (!event) return new Response('Bad event', { status: 400 });
   if (event.type !== 'email.received') return new Response(null, { status: 204 });
+  const received = receivedData.safeParse(event.data);
+  if (!received.success) return new Response('Bad event', { status: 400 });
   const mailboxes = await withDb((db) =>
     findMailboxesByAddress(
       db,
-      event.data.delivered_to.map((address) => address.toLowerCase()),
+      received.data.delivered_to.map((address) => address.toLowerCase()),
       // Only this provider's mailboxes: a hosted one elsewhere at the same address gets nothing.
       aiinbx.id,
     ),
@@ -78,7 +83,7 @@ const webhook = async (request: Request, env: ZeroEnv) => {
   // Not ours (another product on the same AI Inbx workspace): acknowledge, nothing to file.
   if (!mailboxes.length) return new Response(null, { status: 204 });
   const raw = await aiInbxEmailToRaw(
-    await fetchAiInbxEmail(env.AIINBX_API_KEY, event.data.email_id),
+    await fetchAiInbxEmail(env.AIINBX_API_KEY, received.data.email_id),
   );
   // Filing is idempotent, so a retried delivery after a partial failure files nothing twice.
   await Promise.all(
@@ -103,7 +108,7 @@ export const aiinbx = {
     },
   },
   async open(conn, { db, storage }) {
-    const apiKey = workerEnv.AIINBX_API_KEY;
+    const apiKey = env.AIINBX_API_KEY;
     if (!apiKey) throw new Error('AIINBX_API_KEY is not set');
     const settings = await cloudflareSettingsFor(db, conn, hostedMailboxHooks(conn));
     if (!settings) throw new Error('AI Inbx mailbox record is missing');
@@ -115,12 +120,12 @@ export const aiinbx = {
         ...settings,
         apiKey,
         spaceKey: business?.id ?? null,
-        ruleLimit: countIn(workerEnv.AIINBX_PACING_RULE_LIMIT, 0) || undefined,
+        ruleLimit: countIn(env.AIINBX_PACING_RULE_LIMIT, 0) || undefined,
         limits: {
-          queueSample: countIn(workerEnv.AIINBX_QUEUE_SAMPLE, 2000, 2000),
-          pageSize: countIn(workerEnv.AIINBX_PAGE_SIZE, 100, 100),
-          maxItems: countIn(workerEnv.AIINBX_LIST_MAX, 1000),
-          heldDays: countIn(workerEnv.AIINBX_HELD_RETENTION_DAYS, 31),
+          queueSample: countIn(env.AIINBX_QUEUE_SAMPLE, 2000, 2000),
+          pageSize: countIn(env.AIINBX_PAGE_SIZE, 100, 100),
+          maxItems: countIn(env.AIINBX_LIST_MAX, 1000),
+          heldDays: countIn(env.AIINBX_HELD_RETENTION_DAYS, 31),
         },
       },
       storage,

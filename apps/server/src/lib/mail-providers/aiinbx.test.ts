@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ZeroEnv } from '../../env';
 
 const deliverMail = vi.fn(async () => ({ threadId: 't', created: true }));
 const findMailboxesByAddress = vi.fn();
 const fetchAiInbxEmail = vi.fn(async () => ({}));
 
-vi.mock('../../env', () => ({ env: {} }));
+const env = vi.hoisted((): Record<string, string | undefined> => ({}));
+vi.mock('../../env', () => ({ env }));
 vi.mock('../server-utils', () => ({
   getZeroAgent: async () => ({ deliverMail }),
   withDb: (run: (db: unknown) => unknown) => run({}),
@@ -25,7 +25,6 @@ vi.mock('../driver/aiinbx', async (actual) => ({
 }));
 
 const { aiinbx } = await import('./aiinbx');
-const env = { AIINBX_API_KEY: 'key', AIINBX_WEBHOOK_SECRET: 'whsec_test' } as ZeroEnv;
 
 const signed = async (body: string, secret = 'whsec_test') => {
   const t = Math.floor(Date.now() / 1000);
@@ -51,11 +50,20 @@ const received = JSON.stringify({
 });
 
 describe('AI Inbx inbound webhook', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.assign(env, { AIINBX_API_KEY: 'key', AIINBX_WEBHOOK_SECRET: 'whsec_test' });
+  });
+
+  it('answers 400 to a signed body that is not a received event', async () => {
+    for (const body of ['not json', JSON.stringify({ type: 'email.received', data: {} })])
+      expect((await aiinbx.inbound!.webhook!(await signed(body))).status).toBe(400);
+    expect(deliverMail).not.toHaveBeenCalled();
+  });
 
   it('files a received email in every mailbox it was delivered to', async () => {
     findMailboxesByAddress.mockResolvedValue([{ connectionId: 'c1', address: 'me@cold.test' }]);
-    const response = await aiinbx.inbound!.webhook!(await signed(received), env);
+    const response = await aiinbx.inbound!.webhook!(await signed(received));
     expect(response.status).toBe(204);
     expect(findMailboxesByAddress).toHaveBeenCalledWith({}, ['me@cold.test'], aiinbx.id);
     expect(fetchAiInbxEmail).toHaveBeenCalledWith('key', 'eml_1');
@@ -63,21 +71,22 @@ describe('AI Inbx inbound webhook', () => {
   });
 
   it('rejects a bad signature and files nothing', async () => {
-    const response = await aiinbx.inbound!.webhook!(await signed(received, 'whsec_wrong'), env);
+    const response = await aiinbx.inbound!.webhook!(await signed(received, 'whsec_wrong'));
     expect(response.status).toBe(400);
     expect(deliverMail).not.toHaveBeenCalled();
   });
 
   it('acknowledges other events and mail for addresses that are not ours', async () => {
     findMailboxesByAddress.mockResolvedValue([]);
-    expect((await aiinbx.inbound!.webhook!(await signed(received), env)).status).toBe(204);
+    expect((await aiinbx.inbound!.webhook!(await signed(received))).status).toBe(204);
     const sent = JSON.stringify({ id: 'evt_2', type: 'email.sent', data: {} });
-    expect((await aiinbx.inbound!.webhook!(await signed(sent), env)).status).toBe(204);
+    expect((await aiinbx.inbound!.webhook!(await signed(sent))).status).toBe(204);
     expect(deliverMail).not.toHaveBeenCalled();
   });
 
   it('answers 503 until its secrets are set', async () => {
-    const response = await aiinbx.inbound!.webhook!(await signed(received), {} as ZeroEnv);
+    env.AIINBX_WEBHOOK_SECRET = undefined;
+    const response = await aiinbx.inbound!.webhook!(await signed(received));
     expect(response.status).toBe(503);
   });
 });
