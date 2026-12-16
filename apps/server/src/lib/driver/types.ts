@@ -1,5 +1,6 @@
 import type { IOutgoingMessage, ParsedMessage, Label, DeleteAllSpamResponse } from '../../types';
 import { ThreadListSummarySchema, type ThreadListSummary } from '../thread-list-summary';
+import type { RateLimitScope } from '../mail-providers/types';
 import type { EncryptedSecret } from '../crypto/credentials';
 import type { LabelStorage } from '../mail-label-store';
 import { ParsedMessageSchema } from '../../types';
@@ -137,6 +138,8 @@ export interface MailManager {
   count(): Promise<{ count?: number; label?: string; labelId?: string }[]>;
   /** Providers that meter sending report it here; others leave it out. */
   sendingStatus?(): Promise<SendingStatus>;
+  /** Outreach sending, implemented by providers that declare `capabilities.sending`. */
+  sending?: OutreachSending;
   getTokens(
     code: string,
   ): Promise<{ tokens: { access_token?: string; refresh_token?: string; expiry_date?: number } }>;
@@ -266,4 +269,86 @@ export const IGetThreadsResponseSchema = z.object({
 
 export interface SendingStatus extends SendUsage {
   active: boolean;
+}
+
+/** A send held back by sending hours or a pace limit: the Waiting to send folder. */
+export interface HeldSend {
+  id: string;
+  to: string[];
+  subject: string;
+  queuedAt: string;
+  /** What holds it, as the send reported; null when that was not recorded. */
+  heldBy: { kind: 'hours' | 'limit'; ruleId: string } | null;
+  /** The provider's projection from the current queue, not a promise. */
+  estimatedSendAt: string | null;
+}
+
+/** A send set for a later time: the Scheduled folder. */
+export interface ScheduledSend {
+  id: string;
+  to: string[];
+  subject: string;
+  scheduledAt: string;
+}
+
+export interface SendingWindow {
+  /** 0 is Monday, 6 is Sunday. */
+  days: number[];
+  /** Minutes past local midnight. */
+  startMinute: number;
+  endMinute: number;
+}
+
+/** A Settings › Sending rule: weekly sending hours, or a pace limit. */
+export type SendingRule =
+  | {
+      id: string;
+      kind: 'hours';
+      timezone: string;
+      windows: SendingWindow[];
+      /** Opening and closing drift by up to this many minutes either way. */
+      jitterMinutes: number;
+    }
+  | {
+      id: string;
+      kind: 'limit';
+      scope: RateLimitScope;
+      amount: number;
+      perSeconds: number;
+    };
+
+/** A rule to create (no id) or replace (its id). */
+export type SendingRuleInput =
+  | (Omit<Extract<SendingRule, { kind: 'hours' }>, 'id'> & { id?: string })
+  | (Omit<Extract<SendingRule, { kind: 'limit' }>, 'id'> & { id?: string });
+
+export interface OptOut {
+  address: string;
+  reason: 'complaint' | 'bounce' | 'unsubscribe' | 'manual';
+  createdAt: string;
+}
+
+/** An attachment turned into readable text. */
+export interface AttachmentText {
+  status: 'ready' | 'partial' | 'unsupported' | 'failed';
+  pages: number | null;
+  text: string | null;
+}
+
+/**
+ * What the Sending folders, composer and Settings › Sending call. Every method acts on this
+ * mailbox's own mail and rules only.
+ */
+export interface OutreachSending {
+  held(): Promise<HeldSend[]>;
+  /** Sends held mail now; returns the ids that went. */
+  sendNow(ids: string[]): Promise<string[]>;
+  scheduled(): Promise<ScheduledSend[]>;
+  reschedule(id: string, at: string): Promise<void>;
+  cancel(id: string): Promise<void>;
+  rules(): Promise<SendingRule[]>;
+  saveRule(rule: SendingRuleInput): Promise<void>;
+  deleteRule(id: string): Promise<void>;
+  optOuts(): Promise<OptOut[]>;
+  attachmentText(messageId: string, attachmentId: string): Promise<AttachmentText | null>;
 }

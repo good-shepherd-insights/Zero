@@ -1,4 +1,3 @@
-import { logError } from '../../lib/log-error';
 import {
   IGetThreadResponseSchema,
   IGetThreadsResponseSchema,
@@ -7,7 +6,6 @@ import {
 import { updateWritingStyleMatrix } from '../../services/writing-style-service';
 import { activeDriverProcedure, router, privateProcedure } from '../trpc';
 import { pickForwardedAttachments } from '../../lib/forward-attachments';
-import { mailProvider } from '../../lib/mail-providers';
 import { withThreadListSummaries } from '../../lib/thread-list-page';
 import { isConnectionActive } from '../../lib/connection-status';
 import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
@@ -17,6 +15,8 @@ import { defaultPageSize, FOLDERS } from '../../lib/utils';
 import { isAiEnabledForUser } from '../../lib/ai-access';
 import { serializedFileSchema } from '../../lib/schemas';
 import type { DeleteAllSpamResponse } from '../../types';
+import { mailProvider } from '../../lib/mail-providers';
+import { logError } from '../../lib/log-error';
 import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -39,7 +39,8 @@ export const mailRouter = router({
   syncStatus: activeDriverProcedure.query(async ({ ctx }) => {
     const agent = await getZeroAgent(ctx.activeConnection.id);
     const progress = await agent.syncProgress();
-    const quota = (await mailProvider(ctx.activeConnection.providerId).quota?.(ctx.activeConnection)) ?? null;
+    const quota =
+      (await mailProvider(ctx.activeConnection.providerId).quota?.(ctx.activeConnection)) ?? null;
     return { ...progress, quota };
   }),
   labelSyncStatus: activeDriverProcedure.query(async ({ ctx }) => {
@@ -499,6 +500,8 @@ export const mailRouter = router({
         forwardAttachments: z
           .array(z.object({ filename: z.string(), size: z.number().optional() }))
           .optional(),
+        /** Send later, at this time; only from a mailbox whose provider can schedule. */
+        scheduledAt: z.string().datetime({ offset: true }).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -509,6 +512,18 @@ export const mailRouter = router({
           : ctx.activeConnection;
       if (!sendFrom || !isConnectionActive(sendFrom))
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Mailbox not found' });
+      if (mail.scheduledAt) {
+        const maxDays = mailProvider(sendFrom.providerId).capabilities.sending?.schedule?.maxDays;
+        const ahead = Date.parse(mail.scheduledAt) - Date.now();
+        if (maxDays === undefined || ahead <= 0 || ahead > maxDays * 86_400_000)
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message:
+              maxDays === undefined
+                ? 'This mailbox cannot schedule mail'
+                : `Pick a time in the next ${maxDays} days`,
+          });
+      }
       const agent = await getZeroAgent(sendFrom.id);
 
       if (mail.isForward && mail.replyToMessageId && forwardAttachments?.length) {

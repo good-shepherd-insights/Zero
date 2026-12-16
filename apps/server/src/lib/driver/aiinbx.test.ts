@@ -1,14 +1,15 @@
 import {
   AiInbxMailManager,
   aiInbxEmailToRaw,
+  aiInbxSending,
   aiInbxTransport,
   verifyAiInbxSignature,
   type AiInbxEmail,
 } from './aiinbx';
 import type { LabelStorage } from '../mail-label-store';
 import { parseRawMessage } from '../imap/message';
-import { MailSendError } from './cloudflare';
 import { describe, expect, it } from 'vitest';
+import { MailSendError } from './cloudflare';
 import { DatabaseSync } from 'node:sqlite';
 
 const storage = (): LabelStorage => {
@@ -109,14 +110,18 @@ describe('aiInbxTransport', () => {
   });
 
   it('reports AI Inbx problem codes and fully suppressed sends as MailSendError', async () => {
-    const failing = fakeFetch(() => json({ code: 'allowance_reached', detail: 'Out of emails' }, 402));
+    const failing = fakeFetch(() =>
+      json({ code: 'allowance_reached', detail: 'Out of emails' }, 402),
+    );
     const error = await aiInbxTransport('key', failing.fetcher)
       .send({ from: 'me@cold.test', recipients: ['lead@prospect.test'], raw: RAW })
       .catch((e) => e);
     expect(error).toBeInstanceOf(MailSendError);
     expect(error).toMatchObject({ code: 'allowance_reached', delivered: 0 });
     // A timeout may have sent it, so it isn't marked as refused.
-    const timedOut = fakeFetch(() => json({ code: 'timeout', issues: [{ to: 'lead@prospect.test' }] }, 408));
+    const timedOut = fakeFetch(() =>
+      json({ code: 'timeout', issues: [{ to: 'lead@prospect.test' }] }, 408),
+    );
     const late = await aiInbxTransport('key', timedOut.fetcher)
       .send({ from: 'me@cold.test', recipients: ['lead@prospect.test'], raw: RAW })
       .catch((e) => e);
@@ -135,7 +140,10 @@ describe('aiInbxTransport', () => {
     ).rejects.toMatchObject({ code: 'E_RECIPIENT_SUPPRESSED', delivered: 0 });
 
     const someSuppressed = fakeFetch(() =>
-      json({ message_id: 'y@cold.test', suppressed: ['lead@prospect.test', 'LEAD@prospect.test', 'stranger@else.test'] }),
+      json({
+        message_id: 'y@cold.test',
+        suppressed: ['lead@prospect.test', 'LEAD@prospect.test', 'stranger@else.test'],
+      }),
     );
     await expect(
       aiInbxTransport('key', someSuppressed.fetcher).send({
@@ -148,6 +156,7 @@ describe('aiInbxTransport', () => {
 });
 
 const received: AiInbxEmail = {
+  id: 'eml_00000000000000000000000000000001',
   message_id: 'reply-1@prospect.test',
   in_reply_to: 'aiinbx-1@cold.test',
   from: { name: 'Lead', address: 'lead@prospect.test' },
@@ -159,7 +168,13 @@ const received: AiInbxEmail = {
   text: 'Sounds good',
   created_at: '2026-12-14T10:00:00Z',
   attachments: [
-    { filename: 'deck.pdf', content_type: 'application/pdf', cid: null, download_url: 'https://files.test/deck' },
+    {
+      filename: 'deck.pdf',
+      content_type: 'application/pdf',
+      cid: null,
+      download_url: 'https://files.test/deck',
+      preparation: null,
+    },
   ],
 };
 
@@ -207,14 +222,20 @@ describe('verifyAiInbxSignature', () => {
     const good = await sign('whsec_new', t, body);
     const old = await sign('whsec_old', t, body);
     expect(await verifyAiInbxSignature('whsec_new', `t=${t},v1=${good}`, body, now)).toBe(true);
-    expect(await verifyAiInbxSignature('whsec_old', `t=${t},v1=${good},v1=${old}`, body, now)).toBe(true);
+    expect(await verifyAiInbxSignature('whsec_old', `t=${t},v1=${good},v1=${old}`, body, now)).toBe(
+      true,
+    );
   });
 
   it('rejects a changed body, a wrong secret, a stale timestamp and a malformed header', async () => {
     const good = await sign('whsec_new', t, body);
-    expect(await verifyAiInbxSignature('whsec_new', `t=${t},v1=${good}`, `${body} `, now)).toBe(false);
+    expect(await verifyAiInbxSignature('whsec_new', `t=${t},v1=${good}`, `${body} `, now)).toBe(
+      false,
+    );
     expect(await verifyAiInbxSignature('whsec_other', `t=${t},v1=${good}`, body, now)).toBe(false);
-    expect(await verifyAiInbxSignature('whsec_new', `t=${t},v1=${good}`, body, now + 301_000)).toBe(false);
+    expect(await verifyAiInbxSignature('whsec_new', `t=${t},v1=${good}`, body, now + 301_000)).toBe(
+      false,
+    );
     expect(await verifyAiInbxSignature('whsec_new', `v1=${good}`, body, now)).toBe(false);
     expect(await verifyAiInbxSignature('whsec_new', undefined, body, now)).toBe(false);
   });
@@ -235,9 +256,20 @@ describe('AiInbxMailManager', () => {
           address: 'me@cold.test',
           displayName: 'Me',
           readStatus: async () => 'active',
-          sendPool: { reserve: async () => null, release: async () => {}, usage: async () => ({ plan: { name: 'Free', price: { amount: 0, currency: 'USD' } }, sentToday: 0, dailyLimit: 10, sentThisMonth: 0, monthlyLimit: 100 }) },
+          sendPool: {
+            reserve: async () => null,
+            release: async () => {},
+            usage: async () => ({
+              plan: { name: 'Free', price: { amount: 0, currency: 'USD' } },
+              sentToday: 0,
+              dailyLimit: 10,
+              sentThisMonth: 0,
+              monthlyLimit: 100,
+            }),
+          },
           searchBackfill: { batch: 25, intervalMs: 0, attempts: 3 },
           apiKey: 'key',
+          spaceKey: 'org_1',
         },
       },
       {
@@ -276,5 +308,114 @@ describe('AiInbxMailManager', () => {
           storage: storage(),
         }),
     ).toThrow('AI Inbx mailbox settings are required');
+  });
+});
+
+/** An AI Inbx stand-in for one business space holding mail of two mailboxes. */
+const outreachApi = () =>
+  fakeFetch((url, init) => {
+    const path = url.replace('https://api.aiinbx.com/api/v2', '');
+    const method = init?.method ?? 'GET';
+    if (path.startsWith('/spaces?'))
+      return json({ data: [{ id: 'spc_1' }], next_cursor: null }, 200);
+    if (path.startsWith('/addresses?'))
+      return json({ data: [{ space_id: 'spc_1' }], next_cursor: null }, 200);
+    if (path.startsWith('/pacing-queue?'))
+      return json(
+        {
+          data: [
+            {
+              email_id: 'eml_a',
+              from: 'Me <me@cold.test>',
+              to: ['x@p.test'],
+              subject: 'A',
+              queued_at: 't',
+            },
+            {
+              email_id: 'eml_b',
+              from: 'other@cold.test',
+              to: ['y@p.test'],
+              subject: 'B',
+              queued_at: 't',
+            },
+          ],
+          total: 2,
+          sampled: 2,
+        },
+        200,
+      );
+    if (path === '/pacing-queue/release')
+      return json({ data: JSON.parse(String(init!.body)).email_ids }, 200);
+    if (path === '/emails/eml_b')
+      return json({ from: { address: 'other@cold.test' }, space_id: 'spc_1' }, 200);
+    if (path === '/pacing-rules/pace_other')
+      return json({ id: 'pace_other', space_id: 'spc_2', builtin: false, kind: 'limit' }, 200);
+    if (path === '/pacing-rules' && method === 'POST') return json({ id: 'pace_new' });
+    return json({ detail: `unexpected ${method} ${path}` }, 500);
+  });
+
+describe('aiInbxSending', () => {
+  const open = (fetcher: typeof fetch) =>
+    aiInbxSending(
+      { apiKey: 'key', spaceKey: 'org_1', address: 'me@cold.test' },
+      storage(),
+      async () => undefined,
+      fetcher,
+    );
+
+  it("lists only this mailbox's held mail, with the reason its send reported", async () => {
+    const { fetcher } = outreachApi();
+    const sending = open(fetcher);
+    sending.record({
+      id: 'eml_a',
+      message_id: 'm',
+      suppressed: [],
+      pacing: {
+        held_by: { kind: 'hours', rule_id: 'pace_h' },
+        estimated_send_at: '2026-12-16T14:00:00Z',
+      },
+    });
+    expect(await sending.held()).toEqual([
+      {
+        id: 'eml_a',
+        to: ['x@p.test'],
+        subject: 'A',
+        queuedAt: 't',
+        heldBy: { kind: 'hours', ruleId: 'pace_h' },
+        estimatedSendAt: '2026-12-16T14:00:00Z',
+      },
+    ]);
+  });
+
+  it('releases only its own held mail', async () => {
+    const { fetcher, calls } = outreachApi();
+    expect(await open(fetcher).sendNow(['eml_a', 'eml_b'])).toEqual(['eml_a']);
+    expect(calls.find((c) => c.url.endsWith('/pacing-queue/release'))?.body).toEqual({
+      email_ids: ['eml_a'],
+    });
+  });
+
+  it("refuses another mailbox's email and another space's rule", async () => {
+    const { fetcher, calls } = outreachApi();
+    const sending = open(fetcher);
+    await expect(sending.cancel('eml_b')).rejects.toThrow(/Not this mailbox/);
+    await expect(sending.deleteRule('pace_other')).rejects.toThrow(/Not this business/);
+    expect(calls.some((c) => c.init?.method === 'DELETE' || c.url.endsWith('/cancel'))).toBe(false);
+  });
+
+  it("creates rules in the business's space, for all its mail", async () => {
+    const { fetcher, calls } = outreachApi();
+    await open(fetcher).saveRule({
+      kind: 'limit',
+      scope: 'from_address',
+      amount: 20,
+      perSeconds: 3600,
+    });
+    expect(calls.find((c) => c.url.endsWith('/pacing-rules'))?.body).toMatchObject({
+      kind: 'limit',
+      space_id: 'spc_1',
+      match: [{ field: 'from', pattern: '*' }],
+      limit: { scope: 'from_address', amount: 20, per_seconds: 3600 },
+    });
   });
 });

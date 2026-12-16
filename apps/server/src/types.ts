@@ -216,6 +216,8 @@ export interface IOutgoingMessage {
    * (Graph can't set In-Reply-To/References directly); forwards use it to fetch attachments.
    */
   replyToMessageId?: string;
+  /** Send at this ISO time instead of now; only where `capabilities.sending.schedule` allows. */
+  scheduledAt?: string;
 }
 export interface DeleteAllSpamResponse {
   success: boolean;

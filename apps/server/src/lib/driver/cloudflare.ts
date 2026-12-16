@@ -31,13 +31,19 @@ import {
   parseRawMessage,
   toParsedMessage,
 } from '../imap/message';
+import type {
+  IGetThreadResponse,
+  IGetThreadsResponse,
+  MailManager,
+  ManagerConfig,
+  ParsedDraft,
+} from './types';
 import {
   isKeywordLabel,
   keywordForName,
   keywordFromLabelId,
   keywordLabelId,
 } from '../imap/keywords';
-import type { IGetThreadResponse, IGetThreadsResponse, MailManager, ManagerConfig, ParsedDraft } from './types';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
@@ -48,9 +54,9 @@ import { emailAddresses } from '../imap/categorize';
 import { messageTags } from '../imap/message-tags';
 import { byLabels } from '../mail-search-overlay';
 import type { CreateDraftData } from '../schemas';
+import { logError, scrub } from '../log-error';
 import { LOCAL_LABEL_TERMS } from './imap';
 import type { SendPool } from '../usage';
-import { logError, scrub } from '../log-error';
 
 export interface BlobStore {
   get(key: string): Promise<Uint8Array | null>;
@@ -68,6 +74,8 @@ export interface MailTransport {
     from: string;
     recipients: string[];
     raw: string;
+    /** Only for a transport whose provider declares `capabilities.sending.schedule`. */
+    scheduledAt?: string;
   }): Promise<{ messageIds: string[]; refused?: number }>;
 }
 
@@ -205,7 +213,7 @@ const defaultDeps = async (): Promise<CloudflareDriverDeps> => {
 export class CloudflareMailManager implements MailManager {
   /** Mail arrives by push (`deliver`); the mailbox never needs a polling alarm. */
   readonly pushOnly = true;
-  private store: ImapIndexStore;
+  protected store: ImapIndexStore;
   private depsPromise: Promise<CloudflareDriverDeps>;
   /** Failed passes over the current search-backfill batch. */
   private searchBackfillFailures = 0;
@@ -238,7 +246,7 @@ export class CloudflareMailManager implements MailManager {
         : defaultDeps().then((defaults) => ({ ...defaults, ...deps }));
   }
 
-  private get settings() {
+  protected get settings() {
     return this.config.settings!;
   }
 
@@ -329,7 +337,7 @@ export class CloudflareMailManager implements MailManager {
     });
   }
 
-  private async rawMessages(messages: StoredMessage[]) {
+  protected async rawMessages(messages: StoredMessage[]) {
     const deps = await this.depsPromise;
     const out = new Map<string, Uint8Array>();
     await Promise.all(
@@ -720,6 +728,7 @@ export class CloudflareMailManager implements MailManager {
           from: addressOf(this.email),
           recipients: others,
           raw: crlf(raw),
+          scheduledAt: data.scheduledAt,
         }));
     } catch (error) {
       // The self copy is filed only after the send, so it never was either.
@@ -729,13 +738,11 @@ export class CloudflareMailManager implements MailManager {
           logError('Cloudflare Driver refund', reason, undefined, { level: 'warn' }),
         );
       if (error instanceof MailSendError && SENDER_PROBLEM_CODES.has(error.code))
-        await this.settings
-          .onDeliveryProblem?.(error.code)
-          .catch((reason) =>
-            logError('Cloudflare Driver delivery problem record', reason, undefined, {
-              level: 'warn',
-            }),
-          );
+        await this.settings.onDeliveryProblem?.(error.code).catch((reason) =>
+          logError('Cloudflare Driver delivery problem record', reason, undefined, {
+            level: 'warn',
+          }),
+        );
       throw error;
     }
     // Refused recipients (e.g. suppressed) were never sent to.

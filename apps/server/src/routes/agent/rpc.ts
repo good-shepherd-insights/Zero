@@ -15,6 +15,7 @@
  */
 import { isDurableLabelMutation, splitLabelMutation } from '../../lib/mail-label-policy';
 import { withThreadListSummaries } from '../../lib/thread-list-page';
+import type { OutreachSending } from '../../lib/driver/types';
 import type { CreateDraftData } from '../../lib/schemas';
 import { ZeroDriver, type FolderSyncResult } from '.';
 import type { IOutgoingMessage } from '../../types';
@@ -188,6 +189,14 @@ export class DriverRpcDO extends RpcTarget {
 
   async waitingOnReply() {
     return await this.mainDo.waitingOnReply();
+  }
+
+  // A method, not a property: RPC exposes only prototype methods.
+  async outreach<K extends keyof OutreachSending>(
+    method: K,
+    ...args: Parameters<OutreachSending[K]>
+  ) {
+    return await this.mainDo.outreach(method, ...args);
   }
 
   //   async list(params: {

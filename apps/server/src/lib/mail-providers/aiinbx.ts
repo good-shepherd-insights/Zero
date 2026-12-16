@@ -14,6 +14,7 @@ import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
 import { env as workerEnv, type ZeroEnv } from '../../env';
 import { getZeroAgent, withDb } from '../server-utils';
 import { tokenAuth, type MailProvider } from './types';
+import { memberBusiness } from '../teams';
 
 declare module './types' {
   interface ProviderEnv {
@@ -87,9 +88,11 @@ export const aiinbx = {
     if (!apiKey) throw new Error('AIINBX_API_KEY is not set');
     const settings = await cloudflareSettingsFor(db, conn, hostedMailboxHooks(conn));
     if (!settings) throw new Error('AI Inbx mailbox record is missing');
+    const [business] = await memberBusiness(db, { userId: conn.userId, email: conn.email });
     return new AiInbxMailManager({
       auth: tokenAuth(conn),
-      settings: { ...settings, apiKey },
+      // One space per business; a mailbox with none (its owner left) keeps a space of its own.
+      settings: { ...settings, apiKey, spaceKey: business?.id ?? `user:${conn.userId}` },
       storage,
     });
   },
