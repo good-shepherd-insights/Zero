@@ -74,15 +74,12 @@ const byDomain = (report: Report): Row[] => {
     .map(([domain, g]) => ({
       key: domain,
       title: domain,
-      detail:
-        g.names.length === 0
-          ? m['pages.settings.usage.removedMailboxesDetail']()
-          : g.names.length === 1
-            ? m['pages.settings.usage.oneMailbox']({ names: g.names[0]! })
-            : m['pages.settings.usage.manyMailboxes']({
-                count: g.names.length,
-                names: g.names.join(', '),
-              }),
+      detail: g.names.length
+        ? m['pages.settings.usage.mailboxes']({
+            count: g.names.length,
+            names: g.names.join(', '),
+          })
+        : m['pages.settings.usage.removedMailboxesDetail'](),
       today: g.today,
       month: g.month,
     }));

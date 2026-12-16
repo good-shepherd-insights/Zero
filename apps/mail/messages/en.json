@@ -686,8 +686,16 @@
         "removedMailboxes": "Removed mailboxes",
         "removedMailboxDetail": "Its sends still count",
         "removedMailboxesDetail": "Their sends still count",
-        "oneMailbox": "1 mailbox: {names}",
-        "manyMailboxes": "{count} mailboxes: {names}",
+        "mailboxes": [
+          {
+            "declarations": ["input count", "input names", "local countPlural = count: plural"],
+            "selectors": ["countPlural"],
+            "match": {
+              "countPlural=one": "{count} mailbox: {names}",
+              "countPlural=other": "{count} mailboxes: {names}"
+            }
+          }
+        ],
         "chart": "Emails sent each day in {month}.",
         "chartBusiest": "Busiest day: {date}, {sent} of {limit}.",
         "chartEmpty": "None yet.",
@@ -717,12 +725,31 @@
         "waitingToJoin": "Waiting to join",
         "inviteExpired": "Invite expired on {date}",
         "invitePending": "Invite sent to {email} · expires {date}",
+        "inviteExpires": "Invite expires {date}",
         "resend": "Resend",
         "cancel": "Cancel",
         "inviteCanceled": "Invite canceled",
         "released": "{address} can be invited again",
         "adminNote": "Admins can remove anyone but the owner and themselves.",
-        "memberNote": "Ask an admin to invite someone or change a role."
+        "memberNote": "Ask an admin to invite someone or change a role.",
+        "inviteTitle": "Invite to {business}",
+        "inviteDescription": "They get their own address on {domain}. It opens when they accept.",
+        "name": "Name",
+        "theirAddress": "Their address",
+        "sendInviteTo": "Send the invite to",
+        "sendInviteToHint": "An email they use today. The link works for 7 days.",
+        "role": "Role",
+        "roleHint": "Admins can invite people and change roles.",
+        "sendInvite": "Send invite",
+        "removeTitle": "Remove {name}?",
+        "removeDescription": "{first} is signed out and leaves {business}. Their mailbox, {email}, moves to you with all its mail. Nothing is deleted.",
+        "removeHint": "You’ll find it under Mailboxes you hold. Release the address there when you want to give it to someone new.",
+        "removeConfirm": "Remove {first}",
+        "held": "Mailboxes you hold",
+        "heldReleased": "Released. Invite someone to this address and they take the mailbox over, mail included.",
+        "heldRemoved": "{name} was removed on {date}. The mail is yours to read in your mailboxes.",
+        "releaseAddress": "Release address",
+        "heldNote": "Releasing frees the address for a new invite. The removed person can no longer sign in with it. Mail stays with the mailbox."
       }
     },
     "createEmail": {

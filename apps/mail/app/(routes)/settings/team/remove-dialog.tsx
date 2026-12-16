@@ -7,6 +7,7 @@ import {
 } from '@/components/ui/dialog';
 import { ghostButton, primaryButton, rowDescription } from '@/components/settings/settings-ui';
 import { Button } from '@/components/ui/button';
+import { m } from '@/paraglide/messages';
 import { firstName } from '@/lib/team';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
@@ -32,19 +33,23 @@ export function RemoveDialog({
   return (
     <Dialog open={!!person} onOpenChange={(open) => !open && onClose()}>
       <DialogContent showOverlay className="flex flex-col gap-3.5 rounded-2xl p-5 sm:max-w-[440px]">
-        <DialogTitle className="text-[15px]">Remove {name}?</DialogTitle>
+        <DialogTitle className="text-[15px]">
+          {m['pages.settings.team.removeTitle']({ name })}
+        </DialogTitle>
         <DialogDescription className="text-[13px] leading-normal">
-          {first} is signed out and leaves {business}. Their mailbox, {person?.email}, moves to you
-          with all its mail. Nothing is deleted.
+          {m['pages.settings.team.removeDescription']({
+            first,
+            business,
+            email: person?.email ?? '',
+          })}
         </DialogDescription>
         <p className={cn(rowDescription, 'leading-normal')}>
-          You'll find it under Mailboxes you hold. Release the address there when you want to give
-          it to someone new.
+          {m['pages.settings.team.removeHint']()}
         </p>
         <div className="mt-1 flex justify-end gap-2">
           <DialogClose asChild>
             <Button type="button" variant="ghost" className={ghostButton}>
-              Cancel
+              {m['pages.settings.team.cancel']()}
             </Button>
           </DialogClose>
           <Button
@@ -57,7 +62,7 @@ export function RemoveDialog({
               void onRemove(person).finally(() => setRemoving(false));
             }}
           >
-            Remove {first}
+            {m['pages.settings.team.removeConfirm']({ first })}
           </Button>
         </div>
       </DialogContent>

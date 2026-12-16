@@ -1,3 +1,5 @@
+import { getLocale } from '@/paraglide/runtime';
+
 export type Role = 'member' | 'admin';
 export type Invite = {
   localPart: string;
@@ -8,4 +10,4 @@ export type Invite = {
 };
 
 export const day = (date: Date | string) =>
-  new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  new Date(date).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });

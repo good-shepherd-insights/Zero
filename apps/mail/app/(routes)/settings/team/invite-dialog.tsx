@@ -15,6 +15,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
+import { m } from '@/paraglide/messages';
 import type { Invite } from './team-ui';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
@@ -37,9 +38,11 @@ export function InviteDialog({
     <Dialog open={!!initial} onOpenChange={(open) => !open && onClose()}>
       <DialogContent showOverlay className="rounded-2xl sm:max-w-[440px]">
         <DialogHeader>
-          <DialogTitle className="text-[15px]">Invite to {business}</DialogTitle>
+          <DialogTitle className="text-[15px]">
+            {m['pages.settings.team.inviteTitle']({ business })}
+          </DialogTitle>
           <DialogDescription className="text-[13px]">
-            They get their own address on {initial?.domain ?? domain}. It opens when they accept.
+            {m['pages.settings.team.inviteDescription']({ domain: initial?.domain ?? domain })}
           </DialogDescription>
         </DialogHeader>
         {/* Mounted only while open, so each opening starts from `initial`. */}
@@ -80,7 +83,7 @@ function InviteForm({
     >
       <div className="space-y-1.5">
         <Label htmlFor="invite-name" className="text-[13px]">
-          Name
+          {m['pages.settings.team.name']()}
         </Label>
         <Input
           id="invite-name"
@@ -92,7 +95,7 @@ function InviteForm({
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="invite-address" className="text-[13px]">
-          Their address
+          {m['pages.settings.team.theirAddress']()}
         </Label>
         <div className={cn(field, 'flex h-9 items-center border px-3')}>
           <input
@@ -108,7 +111,7 @@ function InviteForm({
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="invite-send-to" className="text-[13px]">
-          Send the invite to
+          {m['pages.settings.team.sendInviteTo']()}
         </Label>
         <Input
           id="invite-send-to"
@@ -118,11 +121,11 @@ function InviteForm({
           value={input.sendTo}
           onChange={set('sendTo')}
         />
-        <p className={rowDescription}>An email they use today. The link works for 7 days.</p>
+        <p className={rowDescription}>{m['pages.settings.team.sendInviteToHint']()}</p>
       </div>
       <div className="space-y-1.5">
-        <span className="text-[13px] font-medium">Role</span>
-        <div role="radiogroup" aria-label="Role" className="flex gap-2">
+        <span className="text-[13px] font-medium">{m['pages.settings.team.role']()}</span>
+        <div role="radiogroup" aria-label={m['pages.settings.team.role']()} className="flex gap-2">
           {(['member', 'admin'] as const).map((role) => (
             <Button
               key={role}
@@ -137,20 +140,22 @@ function InviteForm({
               )}
               onClick={() => setInput({ ...input, role })}
             >
-              {role === 'admin' ? 'Admin' : 'Member'}
+              {role === 'admin'
+                ? m['pages.settings.team.admin']()
+                : m['pages.settings.team.member']()}
             </Button>
           ))}
         </div>
-        <p className={rowDescription}>Admins can invite people and change roles.</p>
+        <p className={rowDescription}>{m['pages.settings.team.roleHint']()}</p>
       </div>
       <div className="flex justify-end gap-2 pt-1">
         <DialogClose asChild>
           <Button type="button" variant="ghost" className={subtleButton}>
-            Cancel
+            {m['pages.settings.team.cancel']()}
           </Button>
         </DialogClose>
         <Button type="submit" className={primaryButton} disabled={sending}>
-          Send invite
+          {m['pages.settings.team.sendInvite']()}
         </Button>
       </div>
     </form>

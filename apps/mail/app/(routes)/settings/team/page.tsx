@@ -197,10 +197,14 @@ export default function TeamPage() {
                     <p className={cn(rowDescription, 'truncate', expired && 'text-[#B7791F]')}>
                       {expired
                         ? m['pages.settings.team.inviteExpired']({ date: day(pending.expiresAt) })
-                        : m['pages.settings.team.invitePending']({
-                            email: pending.sendTo ?? '',
-                            date: day(pending.expiresAt),
-                          })}
+                        : pending.sendTo
+                          ? m['pages.settings.team.invitePending']({
+                              email: pending.sendTo,
+                              date: day(pending.expiresAt),
+                            })
+                          : m['pages.settings.team.inviteExpires']({
+                              date: day(pending.expiresAt),
+                            })}
                     </p>
                   </div>
                   {isAdmin && (

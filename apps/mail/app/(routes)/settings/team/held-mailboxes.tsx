@@ -4,8 +4,9 @@ import {
   ghostButton,
   rowDescription,
 } from '@/components/settings/settings-ui';
-import { Button } from '@/components/ui/button';
 import { Initials } from '@/components/settings/people';
+import { Button } from '@/components/ui/button';
+import { m } from '@/paraglide/messages';
 import { day } from './team-ui';
 
 type Held = {
@@ -29,7 +30,9 @@ export function HeldMailboxes({
   if (!held.length) return null;
   return (
     <div className="space-y-2">
-      <h2 className="text-muted-foreground pl-0.5 text-[13px] font-normal">Mailboxes you hold</h2>
+      <h2 className="text-muted-foreground pl-0.5 text-[13px] font-normal">
+        {m['pages.settings.team.held']()}
+      </h2>
       <SettingsGroup>
         {held.map((mailbox) => (
           <SettingsRow
@@ -38,8 +41,11 @@ export function HeldMailboxes({
             title={<span className="block truncate">{mailbox.address}</span>}
             description={
               mailbox.released
-                ? 'Released. Invite someone to this address and they take the mailbox over, mail included.'
-                : `${mailbox.name || mailbox.address} was removed on ${day(mailbox.since)}. The mail is yours to read in your mailboxes.`
+                ? m['pages.settings.team.heldReleased']()
+                : m['pages.settings.team.heldRemoved']({
+                    name: mailbox.name || mailbox.address,
+                    date: day(mailbox.since),
+                  })
             }
           >
             <Button
@@ -47,15 +53,14 @@ export function HeldMailboxes({
               className={ghostButton}
               onClick={() => (mailbox.released ? onInvite(mailbox.address) : onRelease(mailbox))}
             >
-              {mailbox.released ? 'Invite' : 'Release address'}
+              {mailbox.released
+                ? m['pages.settings.team.invite']()
+                : m['pages.settings.team.releaseAddress']()}
             </Button>
           </SettingsRow>
         ))}
       </SettingsGroup>
-      <p className={rowDescription}>
-        Releasing frees the address for a new invite. The removed person can no longer sign in with
-        it. Mail stays with the mailbox.
-      </p>
+      <p className={rowDescription}>{m['pages.settings.team.heldNote']()}</p>
     </div>
   );
 }
