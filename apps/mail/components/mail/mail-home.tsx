@@ -119,10 +119,12 @@ function useFits<T extends HTMLElement>() {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const observer = new ResizeObserver(() => {
+    const check = () => {
       if (fits) needed.current = el.scrollWidth;
       setFits(el.clientWidth >= needed.current);
-    });
+    };
+    check(); // before first paint, so an overflowing row is never drawn
+    const observer = new ResizeObserver(check);
     observer.observe(el);
     return () => observer.disconnect();
   }, [fits]);
