@@ -4,13 +4,16 @@
  */
 import { privateProcedure, router } from '../trpc';
 import { MAIL_TYPES } from '../../lib/mail-types';
-import { SEND_PLANS } from '../../lib/usage';
+import { planCatalog } from '../../lib/usage';
 
 export const mailTypesRouter = router({
-  list: privateProcedure.query(() =>
-    MAIL_TYPES.map(({ provider: _provider, plan: key, ...type }) => {
-      const { name, price, daily, monthly } = SEND_PLANS[key];
+  list: privateProcedure.query(() => {
+    const plans = planCatalog.plans();
+    return MAIL_TYPES.map(({ provider: _provider, plan: id, ...type }) => {
+      const plan = plans[id];
+      if (!plan) throw new Error(`Mail type ${type.id} names a plan not in the catalog: ${id}`);
+      const { name, price, daily, monthly } = plan;
       return { ...type, plan: { name, price, daily, monthly } };
-    }),
-  ),
+    });
+  }),
 });

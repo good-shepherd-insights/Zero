@@ -4,7 +4,6 @@ import {
   poolMailboxes,
   poolReport,
   postgresSendPool,
-  SEND_PLANS,
   sweepSendUsage,
   UNLIMITED,
   type Plan,
@@ -17,7 +16,17 @@ import * as schema from '../../db/schema';
 import type { DB } from '../../db';
 import { sql } from 'drizzle-orm';
 
-vi.mock('../../env', () => ({ env: { AIINBX_OUTREACH_MAILBOXES: '3' } }));
+vi.mock('../../env', () => ({ env: {} }));
+
+/** A plan for the tests, apart from send-plans.json; AI Inbx is left out, so it allows none. */
+const free: Plan = {
+  name: 'Free',
+  price: { amount: 0, currency: 'USD' },
+  daily: 10,
+  monthly: 100,
+  attachmentPages: 0,
+  mailboxes: { cloudflare: UNLIMITED },
+};
 
 describe('postgresSendPool', () => {
   afterEach(() => vi.useRealTimers());
@@ -39,7 +48,7 @@ describe('postgresSendPool', () => {
       INSERT INTO mail0_send_usage VALUES ('business:biz', '2026-11-30', 90), ('business:biz', '2026-12-01', 5);`);
     const db = drizzle(pg, { schema }) as unknown as DB;
     const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
-    const limits = { ...SEND_PLANS.free, daily: 4, monthly: 10 };
+    const limits = { ...free, daily: 4, monthly: 10 };
     // Two people's mailboxes on two of the business's domains, and one outside any business.
     const ann = postgresSendPool(
       withDb,
@@ -120,7 +129,7 @@ describe('postgresSendPool', () => {
     const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
     const heard: string[] = [];
     const listen = {
-      plan: () => ({ ...SEND_PLANS.free, daily: 4, monthly: 10 }),
+      plan: () => ({ ...free, daily: 4, monthly: 10 }),
       onChange: (pool: string) => heard.push(pool),
     };
     const stranger = postgresSendPool(
@@ -158,7 +167,7 @@ describe('postgresSendPool', () => {
       INSERT INTO mail0_send_usage_sender VALUES ('business:biz', '2026-11-30', 'a', 7), ('business:biz', '2026-12-01', 'gone', 1);`);
     const db = drizzle(pg, { schema }) as unknown as DB;
     const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
-    const plan = () => ({ ...SEND_PLANS.free, daily: 5, monthly: 20 });
+    const plan = () => ({ ...free, daily: 5, monthly: 20 });
     const ann = postgresSendPool(
       withDb,
       { id: 'a', email: 'ann@acme.test', userId: 'ann' },
@@ -248,8 +257,8 @@ describe('assertMailboxAllowance', () => {
     return { pg, db: drizzle(pg, { schema }) as unknown as DB };
   };
   const twoAiInbx = () => ({
-    ...SEND_PLANS.free,
-    mailboxes: { ...SEND_PLANS.free.mailboxes, aiinbx: 2 },
+    ...free,
+    mailboxes: { ...free.mailboxes, aiinbx: 2 },
   });
   // What createHostedMailbox does: check, then insert, in one transaction.
   const create = (
@@ -285,33 +294,31 @@ describe('assertMailboxAllowance', () => {
   it("counts a user's own mailboxes outside any business, and follows the plan", async () => {
     const { pg, db } = await setup();
     const oneAiInbx = () => ({
-      ...SEND_PLANS.free,
-      mailboxes: { ...SEND_PLANS.free.mailboxes, aiinbx: 1 },
+      ...free,
+      mailboxes: { ...free.mailboxes, aiinbx: 1 },
     });
     await create(db, 's1', 'solo', 'me@solo.test', oneAiInbx);
     await expect(create(db, 's2', 'solo', 'you@solo.test', oneAiInbx)).rejects.toBeInstanceOf(
       MailboxLimitError,
     );
-    // The free plan holds no AI Inbx mailbox and any number of hosted ones; outreach as configured.
-    await expect(
-      create(db, 'f1', 'free', 'me@free.test', () => SEND_PLANS.free),
-    ).rejects.toBeInstanceOf(MailboxLimitError);
-    expect(SEND_PLANS.free.mailboxes.cloudflare).toBe(UNLIMITED);
+    // A provider the plan leaves out may hold none; an unlimited one any number.
+    await expect(create(db, 'f1', 'free', 'me@free.test', () => free)).rejects.toBeInstanceOf(
+      MailboxLimitError,
+    );
     await db.transaction((tx) =>
-      assertMailboxAllowance(tx, {
-        userId: 'free',
-        email: 'me@free.test',
-        providerId: 'cloudflare',
-      }),
+      assertMailboxAllowance(
+        tx,
+        { userId: 'free', email: 'me@free.test', providerId: 'cloudflare' },
+        () => free,
+      ),
     );
     // Unlimited takes neither a count nor a lock: one holding none still creates.
     const unlimited = () => ({
-      ...SEND_PLANS.free,
-      mailboxes: { ...SEND_PLANS.free.mailboxes, aiinbx: UNLIMITED },
+      ...free,
+      mailboxes: { ...free.mailboxes, aiinbx: UNLIMITED },
     });
     await create(db, 'u1', 'solo', 'more@solo.test', unlimited);
     await create(db, 'u2', 'solo', 'most@solo.test', unlimited);
-    expect(SEND_PLANS.outreach.mailboxes.aiinbx).toBe(3);
     await pg.close();
   });
 

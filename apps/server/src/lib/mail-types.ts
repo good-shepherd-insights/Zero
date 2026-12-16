@@ -1,12 +1,9 @@
 /**
- * The kinds of mail a business can send, offered at signup. Each names its plan (limits and price,
- * lib/usage) and its sending provider; the client gets everything but the provider, so the UI
+ * The kinds of mail a business can send, offered at signup. Each names its plan (an id in the plan
+ * catalog, lib/usage/plans) and its sending provider; the client gets everything but the provider, so the UI
  * never names one. A new kind is one entry here.
  */
 import type { MailProviderId } from './mail-providers/ids';
-import { SEND_PLANS } from './usage';
-
-type PlanKey = keyof typeof SEND_PLANS;
 
 interface MailType {
   id: string;
@@ -14,7 +11,8 @@ interface MailType {
   blurb: string;
   /** Inbox delivery, 1 to 5, and its word. Our labels, not measured placement. */
   delivery: { tier: number; label: string };
-  plan: PlanKey;
+  /** Its plan's id in the plan catalog. */
+  plan: string;
   provider: MailProviderId;
   /** Where its mail is sent from, as the signup card says it. */
   sendsFrom: string;

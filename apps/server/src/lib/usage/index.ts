@@ -4,6 +4,7 @@
  * SendPool interface, so a central billing service can own the pool later.
  */
 import { connection, sendUsage, sendUsageSender } from '../../db/schema';
+import { allowanceOf, planCatalog, UNLIMITED, type Plan } from './plans';
 import { and, asc, count, eq, exists, gte, lt, sql } from 'drizzle-orm';
 import type { MailProviderId } from '../mail-providers/ids';
 import { memberBusiness } from '../teams';
@@ -12,60 +13,7 @@ import { envInt } from '../env-values';
 import type { DB } from '../../db';
 import { env } from '../../env';
 
-type SendLimits = { daily: number; monthly: number };
-
-/** A plan's mailbox allowance for one provider: a count, or no limit. */
-export const UNLIMITED = 'unlimited' as const;
-type Allowance = number | typeof UNLIMITED;
-
-/**
- * A plan: what it is called and costs a month, recipients per UTC day and calendar month,
- * attachment pages each mailbox may turn into text a month, and mailboxes it may hold per provider.
- */
-export type Plan = SendLimits & {
-  name: string;
-  price: { amount: number; currency: string };
-  attachmentPages: number;
-  mailboxes: Record<MailProviderId, Allowance>;
-};
-
-/** Each plan's limits; the only source of mailbox allowances. */
-export const SEND_PLANS = {
-  free: {
-    name: 'Free',
-    price: { amount: 0, currency: 'USD' },
-    daily: 10,
-    monthly: 100,
-    attachmentPages: 0,
-    mailboxes: {
-      google: UNLIMITED,
-      microsoft: UNLIMITED,
-      imap: UNLIMITED,
-      cloudflare: UNLIMITED,
-      aiinbx: 0,
-    },
-  },
-  /**
-   * Cold email: $5 a month for 1,000 a month, at most 100 a day.
-   * shortcut: mail received should count against the 1,000 too; only sends count so far.
-   */
-  outreach: {
-    name: 'Outreach',
-    price: { amount: 5, currency: 'USD' },
-    daily: 100,
-    monthly: 1000,
-    attachmentPages: 10,
-    get mailboxes() {
-      return {
-        google: UNLIMITED,
-        microsoft: UNLIMITED,
-        imap: UNLIMITED,
-        cloudflare: UNLIMITED,
-        aiinbx: envInt(env.AIINBX_OUTREACH_MAILBOXES, 0, { min: 0 }),
-      };
-    },
-  },
-} satisfies Record<string, Plan>;
+export { planCatalog, UNLIMITED, type Plan, type PlanCatalog } from './plans';
 
 export interface SendUsage {
   plan: Pick<Plan, 'name' | 'price'>;
@@ -105,8 +53,8 @@ const billing = (): BillingProvider | undefined => {
   return provider;
 };
 
-/** The plan a pool or user is on: the billing provider's, or the free plan's limits without one. */
-const planOf = (holder: PlanHolder): Plan => billing()?.planOf(holder) ?? SEND_PLANS.free;
+/** The plan a pool or user is on: the billing provider's, or the catalog's default without one. */
+const planOf = (holder: PlanHolder): Plan => billing()?.planOf(holder) ?? planCatalog.defaultPlan();
 
 type WithDb = <T>(run: (db: DB) => Promise<T>) => Promise<T>;
 
@@ -169,7 +117,7 @@ export const assertMailboxAllowance = async (
   if (!plan) return;
   const [business] = await memberBusiness(tx, mailbox);
   const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;
-  const allowed = plan(holder).mailboxes[mailbox.providerId];
+  const allowed = allowanceOf(plan(holder), mailbox.providerId);
   if (allowed === UNLIMITED) return;
   await tx.execute(
     sql`select pg_advisory_xact_lock(hashtext(${`mailboxes:${mailbox.providerId}:${holder}`}))`,

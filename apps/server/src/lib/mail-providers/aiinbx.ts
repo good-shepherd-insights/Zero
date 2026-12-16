@@ -26,8 +26,6 @@ declare module './types' {
     AIINBX_ATTACHMENT_HOSTS?: string;
     /** Comma-separated AI Inbx domains AI Inbx mailboxes can be created on. */
     AIINBX_MAIL_DOMAINS?: string;
-    /** AI Inbx mailboxes the outreach plan allows (lib/usage); unset or invalid: none. */
-    AIINBX_OUTREACH_MAILBOXES?: string;
     /** Active custom pace rules the AI Inbx plan allows, named when a new rule is refused. */
     AIINBX_PACING_RULE_LIMIT?: string;
     /** Held mail read per queue snapshot, 1–2000 (default 2000). */
