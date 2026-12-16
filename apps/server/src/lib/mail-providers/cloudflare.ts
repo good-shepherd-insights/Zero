@@ -11,7 +11,7 @@ import { openMailbox } from '../cloudflare-mail/open-mailbox';
 import { tokenAuth, type MailProvider } from './types';
 import { getZeroAgent, getZeroSocketAgent, withDb } from '../server-utils';
 import { OutgoingMessageType } from '../../routes/agent/types';
-import { poolMailboxes, postgresSendPool, type PoolId } from '../usage';
+import { poolMailboxes, postgresSendPool, type PoolId, type PoolMailbox } from '../usage';
 import { env } from '../../env';
 
 /**
@@ -35,10 +35,9 @@ const tellPool = (pool: PoolId) =>
     )
     .catch((error) => console.warn('[usage] notice failed', String(error)));
 
-export const hostedMailboxHooks = (conn: {
-  id: string;
-  email: string;
-}): Pick<CloudflareMailboxSettings, 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'> => ({
+export const hostedMailboxHooks = (
+  conn: PoolMailbox,
+): Pick<CloudflareMailboxSettings, 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'> => ({
   sendPool: postgresSendPool(withDb, conn, { onChange: tellPool }),
   onDeliveryProblem: (code) => withDb((db) => recordDeliveryProblem(db, conn.id, code)),
   deliverLocally: async (recipients, raw) => {

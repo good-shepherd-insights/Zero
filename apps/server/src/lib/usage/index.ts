@@ -3,9 +3,9 @@
  * outside any business is its own pool. A pool's plan sets its limits. Drivers see only the
  * SendPool interface, so a central billing service can own the pool later.
  */
-import { connection, member, organizationDomain, sendUsage } from '../../db/schema';
-import { and, eq, gte, lt, sql } from 'drizzle-orm';
-import { findBusiness } from '../teams';
+import { connection, sendUsage } from '../../db/schema';
+import { and, eq, exists, gte, lt, sql } from 'drizzle-orm';
+import { memberBusiness } from '../teams';
 import type { DB } from '../../db';
 
 /** Recipients a pool may send to per UTC day and per UTC calendar month, by plan. */
@@ -48,13 +48,13 @@ const parsePool = (pool: PoolId) => {
   return { kind, id: pool.slice(at + 1) } as const;
 };
 
-/** The pool a mailbox sends from: its business's, or its own. */
-const poolOf = async (
-  db: Pick<DB, 'select'>,
-  mailbox: { id: string; email: string },
-): Promise<PoolId> => {
-  const found = await findBusiness(db, mailbox.email.split('@')[1] ?? '');
-  return found ? `business:${found.business.id}` : `mailbox:${mailbox.id}`;
+/** A mailbox as the pools see it: whose it is decides whether its domain's business pays. */
+export type PoolMailbox = { id: string; email: string; userId: string };
+
+/** The pool a mailbox sends from: its business's if its owner is a member, else its own. */
+const poolOf = async (db: Pick<DB, 'select'>, mailbox: PoolMailbox): Promise<PoolId> => {
+  const [business] = await memberBusiness(db, mailbox);
+  return business ? `business:${business.id}` : `mailbox:${mailbox.id}`;
 };
 
 /** The mailboxes drawing from `pool`: the one, or its business's members' on its domains. */
@@ -64,18 +64,15 @@ export const poolMailboxes = async (db: Pick<DB, 'select'>, pool: PoolId) => {
   const rows = await db
     .select({ id: connection.id })
     .from(connection)
-    .innerJoin(
-      organizationDomain,
-      eq(organizationDomain.domain, sql`lower(split_part(${connection.email}, '@', 2))`),
-    )
-    .innerJoin(
-      member,
-      and(
-        eq(member.userId, connection.userId),
-        eq(member.organizationId, organizationDomain.organizationId),
+    .where(
+      exists(
+        memberBusiness(db, {
+          userId: connection.userId,
+          email: connection.email,
+          organizationId: id,
+        }),
       ),
-    )
-    .where(eq(organizationDomain.organizationId, id));
+    );
   return rows.map((r) => r.id);
 };
 
@@ -100,7 +97,7 @@ const today = () => dayOf(new Date());
  */
 export const postgresSendPool = (
   withDb: WithDb,
-  mailbox: { id: string; email: string },
+  mailbox: PoolMailbox,
   {
     plan = planOf,
     onChange,

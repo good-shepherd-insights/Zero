@@ -26,9 +26,9 @@ describe('postgresSendPool', () => {
     const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
     const limits = { daily: 4, monthly: 10 };
     // Two people's mailboxes on two of the business's domains, and one outside any business.
-    const ann = postgresSendPool(withDb, { id: 'a', email: 'ann@acme.test' }, { plan: () => limits });
-    const bo = postgresSendPool(withDb, { id: 'b', email: 'bo@Acme-Two.test' }, { plan: () => limits });
-    const solo = postgresSendPool(withDb, { id: 's', email: 'me@solo.test' }, { plan: () => limits });
+    const ann = postgresSendPool(withDb, { id: 'a', email: 'ann@acme.test', userId: 'ann' }, { plan: () => limits });
+    const bo = postgresSendPool(withDb, { id: 'b', email: 'bo@Acme-Two.test', userId: 'bo' }, { plan: () => limits });
+    const solo = postgresSendPool(withDb, { id: 's', email: 'me@solo.test', userId: 'me' }, { plan: () => limits });
 
     expect(await ann.reserve(2, new Date())).toBeNull();
     expect(await bo.reserve(2, new Date())).toBeNull();
@@ -56,7 +56,7 @@ describe('postgresSendPool', () => {
     await expect(poolMailboxes(db, 'team:x' as PoolId)).rejects.toThrow('Not a pool id');
     // Each count and refund is reported, and a listener that throws doesn't fail the send.
     const heard: string[] = [];
-    const told = postgresSendPool(withDb, { id: 's', email: 'me@solo.test' }, {
+    const told = postgresSendPool(withDb, { id: 's', email: 'me@solo.test', userId: 'me' }, {
       plan: () => limits,
       onChange: (pool) => {
         heard.push(pool);
@@ -66,6 +66,28 @@ describe('postgresSendPool', () => {
     expect(await told.reserve(1, new Date())).toBeNull();
     await told.release(1, new Date());
     expect(heard).toEqual(['mailbox:s', 'mailbox:s']);
+    await pg.close();
+  });
+
+  it("keeps a non-member's mailbox on a business's domain out of the business's pool", async () => {
+    const pg = new PGlite();
+    await pg.exec(`CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+      CREATE TABLE mail0_send_usage (pool_id text NOT NULL, day text NOT NULL, sent integer NOT NULL, PRIMARY KEY (pool_id, day));
+      CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+      INSERT INTO mail0_organization_domain VALUES ('acme.test', 'biz', 'cloudflare');
+      INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'owner');`);
+    const db = drizzle(pg, { schema }) as unknown as DB;
+    const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
+    const heard: string[] = [];
+    const listen = { plan: () => ({ daily: 4, monthly: 10 }), onChange: (pool: string) => heard.push(pool) };
+    const stranger = postgresSendPool(withDb, { id: 'x', email: 'old@Acme.test', userId: 'stranger' }, listen);
+    const ann = postgresSendPool(withDb, { id: 'a', email: 'ann@acme.test', userId: 'ann' }, listen);
+
+    expect(await stranger.reserve(3, new Date())).toBeNull();
+    expect(await ann.reserve(1, new Date())).toBeNull();
+    expect(heard).toEqual(['mailbox:x', 'business:biz']);
+    expect(await ann.usage()).toMatchObject({ sentToday: 1 });
+    expect(await stranger.usage()).toMatchObject({ sentToday: 3 });
     await pg.close();
   });
 });
