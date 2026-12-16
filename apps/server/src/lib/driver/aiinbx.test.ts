@@ -369,6 +369,19 @@ const outreachApi = (atCap = false) =>
         200,
       );
     if (path === '/pacing-rules' && method === 'POST') return json({ id: 'pace_new' });
+    if (path === '/pacing-rules/pace_mine')
+      return method === 'DELETE'
+        ? new Response(null, { status: 204 })
+        : json(
+            {
+              id: 'pace_mine',
+              space_id: 'spc_1',
+              builtin: false,
+              match: [{ field: 'from', pattern: 'me@cold.test' }],
+              kind: 'limit',
+            },
+            200,
+          );
     if (path === `/emails/${received.id}`)
       return json({ ...received, to: ['someone@else.test'], space_id: 'spc_1' }, 200);
     if (url === 'https://files.test/deck') return new Response('PDFBYTES');
@@ -508,6 +521,12 @@ describe('aiInbxSending', () => {
     const { fetcher, calls } = outreachApi();
     await expect(open(fetcher).reschedule('eml_a', 'soon')).rejects.toThrow('Not a time');
     expect(calls).toEqual([]);
+  });
+
+  it('deletes its own rule, which AI Inbx answers with 204 and no body', async () => {
+    const { fetcher, calls } = outreachApi();
+    await open(fetcher).deleteRule('pace_mine', false);
+    expect(calls.at(-1)).toMatchObject({ init: { method: 'DELETE' } });
   });
 
   it('removes the Sent copy of a canceled send', async () => {

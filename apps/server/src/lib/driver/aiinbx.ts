@@ -113,7 +113,8 @@ const request = async <T>(
       'Content-Type': 'application/json',
     },
   });
-  if (response.ok) return response.json() as Promise<T>;
+  // DELETEs answer 204 with no body.
+  if (response.ok) return (response.status === 204 ? undefined : response.json()) as Promise<T>;
   // Errors are RFC 9457 problem documents carrying a stable `code`.
   const problem = (await response.json().catch(() => ({}))) as {
     code?: string;
