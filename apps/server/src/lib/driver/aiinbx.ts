@@ -253,8 +253,11 @@ export const aiInbxEmailToRaw = async (
     if (
       url?.protocol !== 'https:' ||
       !hosts.some((h) => (h.startsWith('.') ? host.endsWith(h) : host === h))
-    )
+    ) {
+      // The first refused link names the storage host to add (AI Inbx retries the webhook).
+      console.warn('[aiinbx] attachment host not in AIINBX_ATTACHMENT_HOSTS', { host });
       throw new Error(`Attachment ${index} download: link not allowed`);
+    }
     const response = await fetcher(url.href, { redirect: 'error' });
     if (!response.ok) throw new Error(`Attachment ${index} download: HTTP ${response.status}`);
     message.addAttachment({
