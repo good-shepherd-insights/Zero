@@ -10,7 +10,6 @@ import type { LabelStorage } from '../mail-label-store';
 import type { IOutgoingMessage } from '../../types';
 import { describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import type { SendPool } from '../usage';
 
 const storage = (): LabelStorage => {
   const db = new DatabaseSync(':memory:');
