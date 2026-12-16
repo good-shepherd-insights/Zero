@@ -11,7 +11,12 @@ import { getConnInfo } from 'hono/cloudflare-workers';
 import { assertAiEnabled } from '../lib/ai-access';
 import { initTRPC, TRPCError } from '@trpc/server';
 
-import { RATE_LIMITS, type RateLimitName, type RouteLimit } from '../lib/rate-limits';
+import {
+  RATE_LIMIT_TIMEOUT_MS,
+  RATE_LIMITS,
+  type RateLimitName,
+  type RouteLimit,
+} from '../lib/rate-limits';
 import { logError, requestIdOf } from '../lib/log-error';
 import type { Context } from 'hono';
 import superjson from 'superjson';
@@ -122,20 +127,20 @@ export const aiDriverProcedure = activeDriverProcedure.use(async ({ ctx, next })
   return next();
 });
 
-/** How long one rate-limit store call may take before the check counts as failed. */
-const RATE_LIMIT_TIMEOUT_MS = 2_000;
+const TIMED_OUT = 'Rate limit check timed out';
 
 /**
  * Limits one route (lib/rate-limits), per signed-in user or per IP, and across everyone too
- * where the route has a `global` limit. When the limit can't be checked (no session or IP, a
- * failing or slow store), a `failClosed` route refuses the request; others let it through and log.
+ * where the route has a `global` limit. When the caller's limit can't be checked (no session or
+ * IP, a failing or slow store), a `failClosed` route refuses the request; others let it through
+ * and log. A failing global check is only logged: the caller's own limit is the boundary.
  */
 export const createRateLimiterMiddleware = (name: RateLimitName, store?: RateLimitStore) =>
   routeLimiter(name, RATE_LIMITS[name], store);
 
-/** The limiter for any route limit; `createRateLimiterMiddleware` is it for the configured ones. */
+/** `createRateLimiterMiddleware` with the route's limit given, e.g. a test's own. */
 export const routeLimiter = (
-  name: string,
+  name: RateLimitName,
   { failClosed, global, ...limit }: RouteLimit,
   store: RateLimitStore = durableObjectStore,
 ) => {
@@ -145,24 +150,22 @@ export const routeLimiter = (
     return Promise.race([
       store.limit(`ratelimit:${name}:${key}`, tokens, durationMs(window)),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error('Rate limit check timed out')),
-          RATE_LIMIT_TIMEOUT_MS,
-        );
+        timer = setTimeout(() => reject(new Error(TIMED_OUT)), RATE_LIMIT_TIMEOUT_MS);
       }),
     ]).finally(() => clearTimeout(timer));
   };
-  // The caller's own count first; the global one is spent only on a request that passes it.
-  const checkBoth = async (who: string) => {
-    const mine = await check(who, limit);
-    const everyone = mine.success && global ? await check('global', global) : undefined;
-    return { mine, passed: mine.success && everyone?.success !== false };
-  };
+  // A closed route refuses on failure, so a cold object's first slow answer gets one more try.
+  const checkCaller = (who: string) =>
+    check(who, limit).catch((error: Error) => {
+      if (failClosed && error.message === TIMED_OUT) return check(who, limit);
+      throw error;
+    });
 
   return t.middleware(async ({ next, ctx }) => {
+    const warn = (error: Error) => logError(`rate limit ${name}`, error, ctx.c, { level: 'warn' });
     const unchecked = (error: Error) => {
       if (failClosed) throw error;
-      logError(`rate limit ${name}`, error, ctx.c, { level: 'warn' });
+      warn(error);
       return next();
     };
     const who = ctx.sessionUser?.id ?? getConnInfo(ctx.c).remote.address;
@@ -171,15 +174,19 @@ export const routeLimiter = (
       return unchecked(
         new TRPCError({ code: 'BAD_REQUEST', message: 'This request could not be identified' }),
       );
-    const result = await checkBoth(who).catch((error: Error) => error);
-    if (result instanceof Error) return unchecked(result);
+    const mine = await checkCaller(who).catch((error: Error) => error);
+    if (mine instanceof Error) return unchecked(mine);
+    // The global count is spent only on a request that passes its own.
+    const everyone =
+      mine.success && global
+        ? await check('global', global).catch((error: Error) => void warn(error))
+        : undefined;
 
-    const { mine, passed } = result;
     ctx.c.res.headers.append('X-RateLimit-Limit', mine.limit.toString());
     ctx.c.res.headers.append('X-RateLimit-Remaining', mine.remaining.toString());
     ctx.c.res.headers.append('X-RateLimit-Reset', mine.reset.toString());
 
-    if (!passed) {
+    if (!mine.success || everyone?.success === false) {
       console.log(`Rate limit exceeded: ${name}`);
       throw new TRPCError({
         code: 'TOO_MANY_REQUESTS',

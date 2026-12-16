@@ -7,6 +7,9 @@ import type { RateLimit } from './rate-limit-store';
  */
 export type RouteLimit = RateLimit & { failClosed?: boolean; global?: RateLimit };
 
+/** How long one store call may take before the check counts as failed. */
+export const RATE_LIMIT_TIMEOUT_MS = 2_000;
+
 /** Every rate limit, by route: the one place to change one. */
 export const RATE_LIMITS = {
   'get-connections': { tokens: 120, window: '1m' },

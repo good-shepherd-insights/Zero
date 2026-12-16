@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RateLimitName, RouteLimit } from './rate-limits';
 import type { LabelStorage } from './mail-label-store';
-import type { RouteLimit } from './rate-limits';
 import { DatabaseSync } from 'node:sqlite';
 
 const stub = { limit: vi.fn() };
@@ -171,11 +171,17 @@ describe('RateLimiter (Durable Object)', () => {
 
 describe('routeLimiter', () => {
   const handler = vi.fn(() => 'ok');
+  // Real route names with test limits: an open route, a closed one, and a closed one with a global cap.
   const limits = {
-    open: { tokens: 2, window: '1m' },
-    closed: { tokens: 2, window: '1m', failClosed: true },
-    capped: { tokens: 2, window: '1m', failClosed: true, global: { tokens: 50, window: '1m' } },
-  } satisfies Record<string, RouteLimit>;
+    'get-settings': { tokens: 2, window: '1m' },
+    'imap-test': { tokens: 2, window: '1m', failClosed: true },
+    'team-invite-page': {
+      tokens: 2,
+      window: '1m',
+      failClosed: true,
+      global: { tokens: 50, window: '1m' },
+    },
+  } satisfies Partial<Record<RateLimitName, RouteLimit>>;
   const caller = (name: keyof typeof limits, sessionUser?: { id: string }, ip?: string) => {
     const limited = publicProcedure.use(routeLimiter(name, limits[name])).query(handler);
     const headers = new Headers();
@@ -191,29 +197,29 @@ describe('routeLimiter', () => {
 
   it('counts a signed-in user by user id in the Durable Object store', async () => {
     stub.limit.mockResolvedValueOnce(allowed);
-    const { call, headers } = caller('open', { id: 'user-1' }, '203.0.113.7');
+    const { call, headers } = caller('get-settings', { id: 'user-1' }, '203.0.113.7');
     await expect(call()).resolves.toBe('ok');
-    expect(env.RATE_LIMITER.idFromName).toHaveBeenCalledWith('ratelimit:open:user-1');
+    expect(env.RATE_LIMITER.idFromName).toHaveBeenCalledWith('ratelimit:get-settings:user-1');
     expect(stub.limit).toHaveBeenCalledWith(2, 60_000);
     expect(headers.get('X-RateLimit-Remaining')).toBe('1');
   });
 
   it('counts a request without a session by IP', async () => {
     stub.limit.mockResolvedValueOnce(allowed);
-    await caller('open', undefined, '198.51.100.1').call();
-    expect(env.RATE_LIMITER.idFromName).toHaveBeenCalledWith('ratelimit:open:198.51.100.1');
+    await caller('get-settings', undefined, '198.51.100.1').call();
+    expect(env.RATE_LIMITER.idFromName).toHaveBeenCalledWith('ratelimit:get-settings:198.51.100.1');
   });
 
   it('never pools unidentified requests: lets them through, or refuses them on a closed route', async () => {
     stub.limit.mockClear();
-    await expect(caller('open').call()).resolves.toBe('ok');
-    await expect(caller('closed').call()).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(caller('get-settings').call()).resolves.toBe('ok');
+    await expect(caller('imap-test').call()).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(stub.limit).not.toHaveBeenCalled();
   });
 
   it('refuses a request over the limit', async () => {
     stub.limit.mockResolvedValueOnce({ ...allowed, success: false, remaining: 0 });
-    await expect(caller('open', { id: 'user-1' }).call()).rejects.toMatchObject({
+    await expect(caller('get-settings', { id: 'user-1' }).call()).rejects.toMatchObject({
       code: 'TOO_MANY_REQUESTS',
     });
     expect(handler).not.toHaveBeenCalled();
@@ -222,35 +228,41 @@ describe('routeLimiter', () => {
   it('spends the global key only after the caller passes, and refuses when it is spent', async () => {
     stub.limit.mockClear();
     stub.limit.mockResolvedValueOnce({ ...allowed, success: false });
-    await expect(caller('capped', undefined, '198.51.100.2').call()).rejects.toMatchObject({
+    await expect(
+      caller('team-invite-page', undefined, '198.51.100.2').call(),
+    ).rejects.toMatchObject({
       code: 'TOO_MANY_REQUESTS',
     });
     expect(stub.limit).toHaveBeenCalledTimes(1);
     stub.limit.mockResolvedValueOnce(allowed).mockResolvedValueOnce({ ...allowed, success: false });
-    await expect(caller('capped', undefined, '198.51.100.2').call()).rejects.toMatchObject({
+    await expect(
+      caller('team-invite-page', undefined, '198.51.100.2').call(),
+    ).rejects.toMatchObject({
       code: 'TOO_MANY_REQUESTS',
     });
-    expect(env.RATE_LIMITER.idFromName).toHaveBeenCalledWith('ratelimit:capped:global');
+    expect(env.RATE_LIMITER.idFromName).toHaveBeenCalledWith('ratelimit:team-invite-page:global');
     expect(stub.limit).toHaveBeenLastCalledWith(50, 60_000);
   });
 
   it('lets a request through when the store fails, unless the route fails closed', async () => {
     stub.limit.mockRejectedValueOnce(new Error('Durable Object unavailable'));
-    await expect(caller('open', { id: 'user-1' }).call()).resolves.toBe('ok');
+    await expect(caller('get-settings', { id: 'user-1' }).call()).resolves.toBe('ok');
     stub.limit.mockRejectedValueOnce(new Error('Durable Object unavailable'));
-    await expect(caller('closed', { id: 'user-1' }).call()).rejects.toThrow(
+    await expect(caller('imap-test', { id: 'user-1' }).call()).rejects.toThrow(
       'Durable Object unavailable',
     );
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses on a closed route when the store does not answer in time', async () => {
+  it('refuses on a closed route when the store does not answer in time, twice', async () => {
     vi.useFakeTimers();
-    stub.limit.mockReturnValueOnce(new Promise(() => {}));
-    const result = expect(caller('closed', { id: 'user-1' }).call()).rejects.toThrow(
+    stub.limit
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockReturnValueOnce(new Promise(() => {}));
+    const result = expect(caller('imap-test', { id: 'user-1' }).call()).rejects.toThrow(
       'Rate limit check timed out',
     );
-    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(4_000);
     await result;
     expect(handler).not.toHaveBeenCalled();
   });
@@ -259,22 +271,42 @@ describe('routeLimiter', () => {
     vi.useFakeTimers();
     const slow = () => new Promise((resolve) => setTimeout(() => resolve(allowed), 1_500));
     stub.limit.mockImplementationOnce(slow).mockImplementationOnce(slow);
-    const result = caller('capped', undefined, '198.51.100.3').call();
+    const result = caller('team-invite-page', undefined, '198.51.100.3').call();
     await vi.advanceTimersByTimeAsync(3_000);
     await expect(result).resolves.toBe('ok');
+  });
+
+  it('retries a timed-out caller check once on a closed route', async () => {
+    vi.useFakeTimers();
+    stub.limit.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce(allowed);
+    const result = caller('imap-test', { id: 'user-1' }).call();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await expect(result).resolves.toBe('ok');
+    expect(stub.limit).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets a request through when only the global check fails', async () => {
+    vi.useFakeTimers();
+    stub.limit.mockResolvedValueOnce(allowed).mockReturnValueOnce(new Promise(() => {}));
+    const timedOut = caller('team-invite-page', undefined, '198.51.100.4').call();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await expect(timedOut).resolves.toBe('ok');
+    stub.limit.mockResolvedValueOnce(allowed).mockRejectedValueOnce(new Error('unavailable'));
+    await expect(caller('team-invite-page', undefined, '198.51.100.4').call()).resolves.toBe('ok');
+    expect(stub.limit).toHaveBeenCalledTimes(4);
   });
 
   it('takes a pluggable store', async () => {
     const store = { limit: vi.fn(async () => allowed) };
     stub.limit.mockClear();
     const limited = publicProcedure
-      .use(routeLimiter('plugged', { tokens: 5, window: '10 s' }, store))
+      .use(routeLimiter('get-labels', { tokens: 5, window: '10 s' }, store))
       .query(handler);
     const c = { req: { header: () => undefined }, res: { headers: new Headers() } };
     await router({ limited })
       .createCaller({ c, sessionUser: { id: 'u' } } as never)
       .limited();
-    expect(store.limit).toHaveBeenCalledWith('ratelimit:plugged:u', 5, 10_000);
+    expect(store.limit).toHaveBeenCalledWith('ratelimit:get-labels:u', 5, 10_000);
     expect(stub.limit).not.toHaveBeenCalled();
   });
 });
