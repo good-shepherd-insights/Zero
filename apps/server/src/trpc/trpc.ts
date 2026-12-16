@@ -11,7 +11,7 @@ import { getConnInfo } from 'hono/cloudflare-workers';
 import { assertAiEnabled } from '../lib/ai-access';
 import { initTRPC, TRPCError } from '@trpc/server';
 
-import { RATE_LIMITS, type RouteLimit } from '../lib/rate-limits';
+import { RATE_LIMITS, type RateLimitName, type RouteLimit } from '../lib/rate-limits';
 import { logError, requestIdOf } from '../lib/log-error';
 import type { Context } from 'hono';
 import superjson from 'superjson';
@@ -130,18 +130,23 @@ const RATE_LIMIT_TIMEOUT_MS = 2_000;
  * where the route has a `global` limit. When the limit can't be checked (no session or IP, a
  * failing or slow store), a `failClosed` route refuses the request; others let it through and log.
  */
-export const createRateLimiterMiddleware = <
-  Limits extends Record<string, RouteLimit> = typeof RATE_LIMITS,
->(
-  name: keyof Limits & string,
-  {
-    store = durableObjectStore,
-    limits = RATE_LIMITS as Record<string, RouteLimit> as Limits,
-  }: { store?: RateLimitStore; limits?: Limits } = {},
+export const createRateLimiterMiddleware = (name: RateLimitName, store?: RateLimitStore) =>
+  routeLimiter(name, RATE_LIMITS[name], store);
+
+/** The limiter for any route limit; `createRateLimiterMiddleware` is it for the configured ones. */
+export const routeLimiter = (
+  name: string,
+  { failClosed, global, ...limit }: RouteLimit,
+  store: RateLimitStore = durableObjectStore,
 ) => {
-  const { failClosed, global, ...limit } = limits[name]!;
   const check = (key: string, { tokens, window }: RateLimit) =>
     store.limit(`ratelimit:${name}:${key}`, tokens, durationMs(window));
+  // The caller's own count first; the global one is spent only on a request that passes it.
+  const checkBoth = async (who: string) => {
+    const mine = await check(who, limit);
+    const everyone = mine.success && global ? await check('global', global) : undefined;
+    return { mine, passed: mine.success && everyone?.success !== false };
+  };
 
   return t.middleware(async ({ next, ctx }) => {
     const unchecked = (error: Error) => {
@@ -156,8 +161,8 @@ export const createRateLimiterMiddleware = <
         new TRPCError({ code: 'BAD_REQUEST', message: 'This request could not be identified' }),
       );
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const results = await Promise.race([
-      Promise.all([check(who, limit), ...(global ? [check('global', global)] : [])]),
+    const result = await Promise.race([
+      checkBoth(who),
       new Promise<never>((_, reject) => {
         timer = setTimeout(
           () => reject(new Error('Rate limit check timed out')),
@@ -167,14 +172,14 @@ export const createRateLimiterMiddleware = <
     ])
       .catch((error: Error) => error)
       .finally(() => clearTimeout(timer));
-    if (results instanceof Error) return unchecked(results);
+    if (result instanceof Error) return unchecked(result);
 
-    const [mine] = results;
-    ctx.c.res.headers.append('X-RateLimit-Limit', mine!.limit.toString());
-    ctx.c.res.headers.append('X-RateLimit-Remaining', mine!.remaining.toString());
-    ctx.c.res.headers.append('X-RateLimit-Reset', mine!.reset.toString());
+    const { mine, passed } = result;
+    ctx.c.res.headers.append('X-RateLimit-Limit', mine.limit.toString());
+    ctx.c.res.headers.append('X-RateLimit-Remaining', mine.remaining.toString());
+    ctx.c.res.headers.append('X-RateLimit-Reset', mine.reset.toString());
 
-    if (results.some((result) => !result.success)) {
+    if (!passed) {
       console.log(`Rate limit exceeded: ${name}`);
       throw new TRPCError({
         code: 'TOO_MANY_REQUESTS',

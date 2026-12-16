@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LabelStorage } from './mail-label-store';
+import type { RouteLimit } from './rate-limits';
 import { DatabaseSync } from 'node:sqlite';
 
 const stub = { limit: vi.fn() };
@@ -20,7 +21,7 @@ vi.mock('cloudflare:workers', () => ({
 
 const { RateLimitWindow } = await import('./rate-limit-store');
 const { RateLimiter } = await import('../routes/rate-limiter');
-const { createRateLimiterMiddleware, publicProcedure, router } = await import('../trpc/trpc');
+const { routeLimiter, publicProcedure, router } = await import('../trpc/trpc');
 
 function sqlite(db: () => DatabaseSync): LabelStorage {
   return {
@@ -168,17 +169,15 @@ describe('RateLimiter (Durable Object)', () => {
   });
 });
 
-describe('createRateLimiterMiddleware', () => {
+describe('routeLimiter', () => {
   const handler = vi.fn(() => 'ok');
   const limits = {
     open: { tokens: 2, window: '1m' },
     closed: { tokens: 2, window: '1m', failClosed: true },
     capped: { tokens: 2, window: '1m', global: { tokens: 50, window: '1m' } },
-  } as const;
+  } satisfies Record<string, RouteLimit>;
   const caller = (name: keyof typeof limits, sessionUser?: { id: string }, ip?: string) => {
-    const limited = publicProcedure
-      .use(createRateLimiterMiddleware(name, { limits }))
-      .query(handler);
+    const limited = publicProcedure.use(routeLimiter(name, limits[name])).query(handler);
     const headers = new Headers();
     const c = {
       req: { header: (name: string) => (name === 'cf-connecting-ip' ? ip : undefined) },
@@ -220,7 +219,13 @@ describe('createRateLimiterMiddleware', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it('also counts a global key, and refuses when it is spent', async () => {
+  it('spends the global key only after the caller passes, and refuses when it is spent', async () => {
+    stub.limit.mockClear();
+    stub.limit.mockResolvedValueOnce({ ...allowed, success: false });
+    await expect(caller('capped', undefined, '198.51.100.2').call()).rejects.toMatchObject({
+      code: 'TOO_MANY_REQUESTS',
+    });
+    expect(stub.limit).toHaveBeenCalledTimes(1);
     stub.limit.mockResolvedValueOnce(allowed).mockResolvedValueOnce({ ...allowed, success: false });
     await expect(caller('capped', undefined, '198.51.100.2').call()).rejects.toMatchObject({
       code: 'TOO_MANY_REQUESTS',
@@ -254,12 +259,7 @@ describe('createRateLimiterMiddleware', () => {
     const store = { limit: vi.fn(async () => allowed) };
     stub.limit.mockClear();
     const limited = publicProcedure
-      .use(
-        createRateLimiterMiddleware('plugged', {
-          store,
-          limits: { plugged: { tokens: 5, window: '10 s' } },
-        }),
-      )
+      .use(routeLimiter('plugged', { tokens: 5, window: '10 s' }, store))
       .query(handler);
     const c = { req: { header: () => undefined }, res: { headers: new Headers() } };
     await router({ limited })

@@ -20,7 +20,8 @@ export const RATE_LIMITS = {
     tokens: 20,
     window: '1m',
     failClosed: true,
-    global: { tokens: 20, window: '1m' },
+    // Far above one client's cap, so no single client can use it up for everyone.
+    global: { tokens: 600, window: '1m' },
   },
   // IMAP probes reach outside servers with what the user typed.
   'imap-discover': { tokens: 30, window: '10m', failClosed: true },
