@@ -245,6 +245,28 @@ describe('sweepSendUsage', () => {
   });
 });
 
+describe('plans without a billing provider', () => {
+  it("puts a pool on its mail types' dearest plan, else the default", async () => {
+    const pg = new PGlite();
+    await pg.exec(`CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+      CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+      CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, name text, provider_id text NOT NULL);
+      CREATE TABLE mail0_send_usage (pool_id text NOT NULL, day text NOT NULL, sent integer NOT NULL, PRIMARY KEY (pool_id, day));
+      CREATE TABLE mail0_send_usage_sender (pool_id text NOT NULL, day text NOT NULL, mailbox_id text NOT NULL, count integer NOT NULL, PRIMARY KEY (pool_id, day, mailbox_id));
+      INSERT INTO mail0_organization_domain VALUES ('acme.test', 'biz', 'cloudflare'), ('cold.test', 'biz', 'aiinbx'), ('plain.test', 'plain', 'cloudflare');
+      INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'owner'), ('2', 'plain', 'cy', 'owner');
+      INSERT INTO mail0_connection VALUES ('a', 'ann', 'ann@acme.test', 'Ann', 'cloudflare'), ('o', 'ann', 'go@cold.test', 'Go', 'aiinbx'), ('c', 'cy', 'cy@plain.test', 'Cy', 'cloudflare');`);
+    const db = drizzle(pg, { schema }) as unknown as DB;
+    const planOf = async (pool: PoolId) => (await poolReport(db, pool)).plan;
+
+    // An outreach mailbox puts the whole business on Outreach; business mail alone stays Free.
+    expect(await planOf('business:biz')).toEqual({ name: 'Outreach', daily: 100, monthly: 1000 });
+    expect(await planOf('business:plain')).toEqual({ name: 'Free', daily: 10, monthly: 100 });
+    expect(await planOf('mailbox:none')).toEqual({ name: 'Free', daily: 10, monthly: 100 });
+    await pg.close();
+  });
+});
+
 describe('assertMailboxAllowance', () => {
   const setup = async () => {
     const pg = new PGlite();

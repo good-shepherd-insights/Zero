@@ -1,10 +1,14 @@
+import type { inferRouterOutputs } from '@trpc/server';
 import { Check, Mail, Megaphone } from 'lucide-react';
 import { useTRPC } from '@/providers/query-provider';
+import type { AppRouter } from '@zero/server/trpc';
 import { useQuery } from '@tanstack/react-query';
 import { m } from '@/paraglide/messages';
 import { Button } from '../ui/button';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
+
+type Connect = inferRouterOutputs<AppRouter>['mailTypes']['list'][number]['connect'];
 
 const icons = { mail: Mail, megaphone: Megaphone };
 const number = new Intl.NumberFormat('en-US');
@@ -21,16 +25,16 @@ const priceOf = ({ amount, currency }: { amount: number; currency: string }) =>
 
 /**
  * Signup step "What kind of email will you send?". Cards come from the server's mail type list,
- * with each plan's price and limits. `steps` names the types this app has a mailbox step for;
- * any other shows for information only.
+ * with each plan's price and limits. A type whose connect kind `canOpen` refuses shows for
+ * information only.
  */
 export function MailTypeStep({
-  steps,
+  canOpen,
   onContinue,
 }: {
-  steps: readonly string[];
-  /** Opens the mailbox step for the first chosen type that has one. */
-  onContinue: (typeId: string) => void;
+  canOpen: (connect: Connect) => boolean;
+  /** Opens the mailbox step of the first chosen type that has one. */
+  onContinue: (connect: Connect) => void;
 }) {
   const trpc = useTRPC();
   const { data: types } = useQuery(trpc.mailTypes.list.queryOptions());
@@ -44,7 +48,7 @@ export function MailTypeStep({
   const isChosen = (type: { id: string }) => chosen.includes(type.id);
   const paid = types.filter((type) => isChosen(type) && type.plan.price.amount > 0);
   const free = types.filter((type) => isChosen(type) && type.plan.price.amount === 0);
-  const addable = (type: { id: string }) => steps.includes(type.id);
+  const addable = (type: { connect: Connect }) => canOpen(type.connect);
   const unavailable = types.filter((type) => isChosen(type) && !addable(type));
   const addLater = types.filter((type) => !isChosen(type) && addable(type));
   const next = types.find((type) => isChosen(type) && addable(type));
@@ -181,7 +185,7 @@ export function MailTypeStep({
           type="button"
           // Continue opens a mailbox step, so it needs a type that has one.
           disabled={!next}
-          onClick={() => next && onContinue(next.id)}
+          onClick={() => next && onContinue(next.connect)}
         >
           {next
             ? m['pages.settings.connections.mailType.continue']()

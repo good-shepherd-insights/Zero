@@ -3,10 +3,11 @@
  * outside any business is its own pool. A pool's plan sets its limits. Drivers see only the
  * SendPool interface, so a central billing service can own the pool later.
  */
+import { and, asc, count, eq, exists, gte, inArray, lt, sql } from 'drizzle-orm';
 import { connection, sendUsage, sendUsageSender } from '../../db/schema';
 import { allowanceOf, planCatalog, UNLIMITED, type Plan } from './plans';
-import { and, asc, count, eq, exists, gte, lt, sql } from 'drizzle-orm';
 import type { MailProviderId } from '../mail-providers/ids';
+import { MAIL_TYPES } from '../mail-types';
 import { memberBusiness } from '../teams';
 import { logError } from '../log-error';
 import { envInt } from '../env-values';
@@ -39,7 +40,7 @@ export type PlanHolder = PoolId | `user:${string}`;
  * is an entry in `billingProviders`, picked by `BILLING_PROVIDER`.
  */
 export interface BillingProvider {
-  planOf(holder: PlanHolder): Plan;
+  planOf(holder: PlanHolder): Promise<Plan>;
 }
 
 const billingProviders: Record<string, BillingProvider> = {};
@@ -53,8 +54,30 @@ const billing = (): BillingProvider | undefined => {
   return provider;
 };
 
-/** The plan a pool or user is on: the billing provider's, or the catalog's default without one. */
-const planOf = (holder: PlanHolder): Plan => billing()?.planOf(holder) ?? planCatalog.defaultPlan();
+/** Decides a pool's plan, read through `db`. */
+type PlanOf = (db: Pick<DB, 'select'>, pool: PoolId) => Plan | Promise<Plan>;
+
+/**
+ * With no billing provider, a pool is on the dearest plan of the mail types (lib/mail-types) it
+ * holds a mailbox of, so holding a type's mailbox puts its business on that type's plan; holding
+ * none, it is on the catalog's default.
+ */
+const unbilledPlanOf: PlanOf = async (db, pool) => {
+  const ids = await poolMailboxes(db, pool);
+  const held = ids.length
+    ? await db
+        .select({ providerId: connection.providerId })
+        .from(connection)
+        .where(inArray(connection.id, ids))
+    : [];
+  const plans = planCatalog.plans();
+  return MAIL_TYPES.filter((type) => held.some((h) => h.providerId === type.provider))
+    .flatMap((type) => plans[type.plan] ?? [])
+    .reduce((a, b) => (b.price.amount > a.price.amount ? b : a), planCatalog.defaultPlan());
+};
+
+/** The plan a pool is on: the billing provider's, else the one its mailboxes' types give it. */
+const planOf: PlanOf = (db, pool) => billing()?.planOf(pool) ?? unbilledPlanOf(db, pool);
 
 type WithDb = <T>(run: (db: DB) => Promise<T>) => Promise<T>;
 
@@ -112,12 +135,14 @@ export class MailboxLimitError extends Error {
 export const assertMailboxAllowance = async (
   tx: Pick<DB, 'select' | 'execute'>,
   mailbox: { userId: string; email: string; providerId: MailProviderId },
-  plan: ((holder: PlanHolder) => Plan) | undefined = billing() ? planOf : undefined,
+  plan?: (holder: PlanHolder) => Plan | Promise<Plan>,
 ) => {
-  if (!plan) return;
+  const provider = billing();
+  const planFor = plan ?? (provider && ((holder: PlanHolder) => provider.planOf(holder)));
+  if (!planFor) return;
   const [business] = await memberBusiness(tx, mailbox);
   const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;
-  const allowed = allowanceOf(plan(holder), mailbox.providerId);
+  const allowed = allowanceOf(await planFor(holder), mailbox.providerId);
   if (allowed === UNLIMITED) return;
   await tx.execute(
     sql`select pg_advisory_xact_lock(hashtext(${`mailboxes:${mailbox.providerId}:${holder}`}))`,
@@ -194,7 +219,7 @@ export const postgresSendPool = (
     onChange,
     guard,
   }: {
-    plan?: (pool: PoolId) => Plan;
+    plan?: PlanOf;
     onChange?: (pool: PoolId) => void;
     guard?: (tx: Pick<DB, 'select'>) => Promise<void>;
   } = {},
@@ -216,7 +241,7 @@ export const postgresSendPool = (
           await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${pool}))`);
           await guard?.(tx);
           const sent = await used(tx, pool, day);
-          const limits = plan(pool);
+          const limits = await plan(tx, pool);
           if (sent.today + recipients > limits.daily) return 'day' as const;
           if (sent.month + recipients > limits.monthly) return 'month' as const;
           await tx
@@ -284,7 +309,7 @@ export const postgresSendPool = (
       withDb(async (db) => {
         const pool = await poolOf(db, mailbox);
         const sent = await used(db, pool, today());
-        const limits = plan(pool);
+        const limits = await plan(db, pool);
         return {
           plan: { name: limits.name, price: limits.price },
           sentToday: sent.today,
@@ -301,11 +326,7 @@ export const postgresSendPool = (
  * limits use), and each sending mailbox's share (send_usage_sender) with its address if it still
  * exists.
  */
-export const poolReport = async (
-  db: Pick<DB, 'select'>,
-  pool: PoolId,
-  plan: (holder: PlanHolder) => Plan = planOf,
-) => {
+export const poolReport = async (db: Pick<DB, 'select'>, pool: PoolId, plan: PlanOf = planOf) => {
   const day = today();
   const monthStart = day.slice(0, 8) + '01';
   const [days, senders] = await Promise.all([
@@ -329,6 +350,6 @@ export const poolReport = async (
       .groupBy(sendUsageSender.mailboxId, connection.email, connection.name, connection.userId)
       .orderBy(sql`sum(${sendUsageSender.count}) desc`),
   ]);
-  const { name, daily, monthly } = plan(pool);
+  const { name, daily, monthly } = await plan(db, pool);
   return { day, plan: { name, daily, monthly }, days, senders };
 };
