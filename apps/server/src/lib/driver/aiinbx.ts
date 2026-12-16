@@ -250,12 +250,18 @@ export const aiInbxEmailToRaw = async (
     if (!attachment.download_url) continue;
     const url = URL.canParse(attachment.download_url) ? new URL(attachment.download_url) : null;
     const host = url?.hostname ?? '';
-    if (
-      url?.protocol !== 'https:' ||
-      !hosts.some((h) => (h.startsWith('.') ? host.endsWith(h) : host === h))
-    ) {
-      // The first refused link names the storage host to add (AI Inbx retries the webhook).
-      console.warn('[aiinbx] attachment host not in AIINBX_ATTACHMENT_HOSTS', { host });
+    const refused = !url
+      ? 'malformed'
+      : url.protocol !== 'https:'
+        ? 'not-https'
+        : !hosts.some((h) => (h.startsWith('.') ? host.endsWith(h) : host === h))
+          ? 'host-not-allowed'
+          : null;
+    if (refused || !url) {
+      // A refused host names the one to add to AIINBX_ATTACHMENT_HOSTS (AI Inbx retries the webhook).
+      logError('aiinbx attachment link refused', `${refused} host=${host}`, undefined, {
+        level: 'warn',
+      });
       throw new Error(`Attachment ${index} download: link not allowed`);
     }
     // 'manual' (our compatibility date predates 'error'): a redirect is not ok, so it is refused.
