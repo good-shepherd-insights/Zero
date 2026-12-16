@@ -425,7 +425,7 @@ export const teamRouter = router({
       }),
     ),
 
-  /** Makes a member an admin or back. The plugin checks the caller may (never the owner). */
+  /** Makes a member an admin or back: the owner only (ownerOnly), and never the owner's own role. */
   updateRole: privateProcedure
     .input(
       z.object({
@@ -525,9 +525,6 @@ export const teamRouter = router({
         message: 'Someone else registered this address. Ask whoever invited you to look into it.',
       });
       const linkSeconds = auth.options.emailVerification?.expiresIn ?? VERIFY_LINK_DEFAULT_SECONDS;
-      const { stray } = row;
-      if (stray && !(await withDb((db) => releaseStray(db, stray.id, linkSeconds))))
-        throw registered;
       // Signed in as the address's own account (e.g. Google only): that is the proof; no password.
       const session = !!ctx.sessionUser && ctx.sessionUser.id === row.account?.id;
       const password = () => {
@@ -535,12 +532,16 @@ export const teamRouter = router({
           throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sign in, or choose a password' });
         return input.password;
       };
+      if (!session) password(); // before anything changes, the stray below included
+      const { stray } = row;
+      if (stray && !(await withDb((db) => releaseStray(db, stray.id, linkSeconds))))
+        throw registered;
       // An account that already exists only signs in below: a password is set only on the one
       // made here, since whoever holds the link may not own the address's account.
       let userId: string;
       if (row.account) userId = row.account.id;
       else {
-        const chosen = password(); // before anything is made
+        const chosen = password();
         const made = await auth.internalAdapter
           .createUser({ email: invite.email, name: input.name, emailVerified: true })
           // Someone signed up with the address since it was checked: the email is unique.

@@ -26,11 +26,12 @@ const internalAdapter = {
   linkAccount: vi.fn(async () => ({})),
   deleteUser: vi.fn(async () => {}),
 };
+const options: { emailAndPassword?: { requireEmailVerification: boolean } } = {};
 const signInEmail = vi.fn(async () => new Response(null, { status: 401 }));
 const auth = {
   $context: Promise.resolve({
     internalAdapter,
-    options: {},
+    options,
     password: { hash: async () => 'hash' },
   }),
   api: { signInEmail },
@@ -101,5 +102,15 @@ describe('team.accept', () => {
     await pg.exec("DELETE FROM mail0_user WHERE id = 'old'");
     await expect(accept(undefined, null)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
     expect(internalAdapter.createUser).not.toHaveBeenCalled();
+  });
+
+  it('keeps an unverified stray account when the accept has no password and no session', async () => {
+    options.emailAndPassword = { requireEmailVerification: true };
+    await pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
+      VALUES ('stray', 'Stray', 'new@acme.test', false, now() - interval '30 days', now())`);
+    await expect(accept(undefined, null)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    const left = await pg.query("SELECT id FROM mail0_user WHERE id = 'stray'");
+    expect(left.rows).toHaveLength(1);
+    delete options.emailAndPassword;
   });
 });
