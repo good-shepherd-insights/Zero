@@ -9,11 +9,11 @@ import {
 import { CloudflareMailboxForm } from './cloudflare-mailbox-form';
 import { IMAP_PRESETS, type ImapPreset } from './imap-presets';
 import { Building2, Mail, Plus, UserPlus } from 'lucide-react';
+import { emailProviders, INBOX_PATH } from '@/lib/constants';
 import { MailTypeStep } from '../mail-type/mail-type-step';
 import { useTRPC } from '@/providers/query-provider';
 import { useQuery } from '@tanstack/react-query';
 import { useBilling } from '@/hooks/use-billing';
-import { emailProviders, INBOX_PATH } from '@/lib/constants';
 import { ImapConnectionForm } from './imap-form';
 import { authClient } from '@/lib/auth-client';
 import { useLocation } from 'react-router';
@@ -35,7 +35,7 @@ export const AddConnectionDialog = ({
   className?: string;
   onOpenChange?: (open: boolean) => void;
   /** Opens straight into this step, e.g. right after sign-up. */
-  initialMode?: 'mail-type' | 'cloudflare';
+  initialMode?: 'mail-type';
 }) => {
   const { connections, attach } = useBilling();
 
@@ -45,23 +45,21 @@ export const AddConnectionDialog = ({
   }, [connections]);
   const pathname = useLocation().pathname;
   const trpc = useTRPC();
-  const { data: imapAvailability } = useQuery(trpc.connections.imap.enabled.queryOptions());
-  // Shown unless the server explicitly reports IMAP as disabled (it enforces the flag too).
-  const imapEnabled = imapAvailability?.enabled !== false;
   const { data: providers } = useQuery(trpc.connections.providers.queryOptions());
+  type Connect = NonNullable<typeof providers>[number]['connect'];
+  const offers = (connect: Connect) => !!providers?.some((offered) => offered.connect === connect);
+  const imapEnabled = offers('server-settings');
   // OAuth mailboxes (Gmail, Outlook) show only when the server offers them.
   const oauthProviders = emailProviders.filter((provider) =>
     providers?.some((offered) => offered.id === provider.providerId && offered.connect === 'oauth'),
   );
   const [open, setOpen] = useState(!!initialMode);
-  const [mode, setMode] = useState<'providers' | 'imap' | 'cloudflare' | 'mail-type'>(
-    initialMode ?? 'providers',
-  );
+  const [mode, setMode] = useState<'providers' | 'mail-type' | Connect>(initialMode ?? 'providers');
   const [preset, setPreset] = useState<ImapPreset | undefined>();
   const presetIcons: Record<string, typeof ICloud> = { icloud: ICloud };
   const openImap = (selected?: ImapPreset) => {
     setPreset(selected);
-    setMode('imap');
+    setMode('server-settings');
   };
 
   const handleOpenChange = (next: boolean) => {
@@ -107,9 +105,9 @@ export const AddConnectionDialog = ({
           <DialogTitle>
             {mode === 'mail-type'
               ? m['pages.settings.connections.mailType.title']()
-              : mode === 'cloudflare'
+              : mode === 'hosted'
                 ? 'Create your email address'
-                : mode === 'imap'
+                : mode === 'server-settings'
                   ? preset
                     ? m['pages.settings.connections.imap.connectProvider']({
                         provider: preset.name,
@@ -120,9 +118,9 @@ export const AddConnectionDialog = ({
           <DialogDescription>
             {mode === 'mail-type'
               ? m['pages.settings.connections.mailType.description']()
-              : mode === 'cloudflare'
+              : mode === 'hosted'
                 ? 'Pick the address people will send mail to.'
-                : mode === 'imap'
+                : mode === 'server-settings'
                   ? m['pages.settings.connections.imap.description']()
                   : m['pages.settings.connections.connectEmailDescription']()}
           </DialogDescription>
@@ -146,14 +144,14 @@ export const AddConnectionDialog = ({
         )}
         {mode === 'mail-type' ? (
           // Types that can't be added yet say so in the step; the rest go on to the hosted mailbox form.
-          <MailTypeStep onContinue={() => setMode('cloudflare')} />
-        ) : mode === 'cloudflare' ? (
+          <MailTypeStep onContinue={() => setMode('hosted')} />
+        ) : mode === 'hosted' ? (
           <CloudflareMailboxForm
             onBack={() => setMode('providers')}
             // The new mailbox is now the default; open its inbox with fresh state.
             onDone={() => window.location.assign(INBOX_PATH)}
           />
-        ) : mode === 'imap' ? (
+        ) : mode === 'server-settings' ? (
           <ImapConnectionForm
             key={preset?.id ?? 'custom'}
             preset={preset}
@@ -170,23 +168,25 @@ export const AddConnectionDialog = ({
             animate={{ opacity: 1 }}
             transition={{ duration: 0.3 }}
           >
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3 }}
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-            >
-              <Button
-                disabled={!canCreateConnection}
-                variant="outline"
-                className="h-24 w-full flex-col items-center justify-center gap-2"
-                onClick={() => setMode('cloudflare')}
+            {offers('hosted') && (
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3 }}
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
               >
-                <Building2 className="size-6!" />
-                <span className="text-xs">Business email</span>
-              </Button>
-            </motion.div>
+                <Button
+                  disabled={!canCreateConnection}
+                  variant="outline"
+                  className="h-24 w-full flex-col items-center justify-center gap-2"
+                  onClick={() => setMode('hosted')}
+                >
+                  <Building2 className="size-6!" />
+                  <span className="text-xs">Business email</span>
+                </Button>
+              </motion.div>
+            )}
             {oauthProviders.map((provider, index) => {
               const Icon = provider.icon;
               return (
