@@ -100,12 +100,13 @@ export const EMAIL_ID_HEADER = 'X-AIInbx-Email-Id';
 
 type Fetch = typeof fetch;
 
-const request = async <T>(
+/** Calls AI Inbx and returns the successful response; a failure throws its problem. */
+const respond = async (
   apiKey: string,
   path: string,
   init: RequestInit,
   fetcher: Fetch,
-): Promise<T> => {
+): Promise<Response> => {
   const response = await fetcher(`${AIINBX_API}${path}`, {
     ...init,
     headers: {
@@ -113,8 +114,7 @@ const request = async <T>(
       'Content-Type': 'application/json',
     },
   });
-  // DELETEs answer 204 with no body.
-  if (response.ok) return (response.status === 204 ? undefined : response.json()) as Promise<T>;
+  if (response.ok) return response;
   // Errors are RFC 9457 problem documents carrying a stable `code`.
   const problem = (await response.json().catch(() => ({}))) as {
     code?: string;
@@ -133,6 +133,10 @@ const request = async <T>(
 };
 
 /** Statuses AI Inbx answers before sending anything. */
+/** A call whose success carries a JSON body. */
+const request = async <T>(apiKey: string, path: string, init: RequestInit, fetcher: Fetch) =>
+  (await respond(apiKey, path, init, fetcher)).json() as Promise<T>;
+
 const REFUSED_STATUSES = new Set([400, 401, 402, 403, 413, 422, 429]);
 
 const addresses = (list: Address[] | undefined) =>
@@ -666,7 +670,13 @@ export const aiInbxSending = (
 
     async deleteRule(id, managesBusiness) {
       await ownRule(id, managesBusiness);
-      await api(`/pacing-rules/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      // DELETE answers 204 with no body.
+      await respond(
+        settings.apiKey,
+        `/pacing-rules/${encodeURIComponent(id)}`,
+        { method: 'DELETE' },
+        fetcher,
+      );
     },
 
     async optOuts() {
