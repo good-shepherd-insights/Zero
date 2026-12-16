@@ -278,7 +278,7 @@ describe('CloudflareMailManager', () => {
     expect((await driver.listDrafts({})).threads).toHaveLength(0);
   });
 
-  it('filters list queries from the index by from:, subject:, words, dates, OR and labels', async () => {
+  it('filters list queries from the index by address fields, subject, words, dates, OR and labels', async () => {
     const { driver, blobs } = setup();
     const canva = await driver.deliver(
       raw({
@@ -322,11 +322,21 @@ describe('CloudflareMailManager', () => {
     expect(await ids('-from:canva is:unread')).toEqual([]);
     // Unsupported operators are ignored rather than matching nothing.
     expect(await ids('filename:x.pdf from:bob')).toEqual([bob.threadId]);
+    expect(await ids('to:carol@else.test')).toEqual([sent.threadId]);
+    expect(await ids('cc:team@biz.test')).toEqual([canva.threadId]);
+    expect(await ids('to:other@biz.test OR cc:team')).toEqual(sorted(canva.threadId, bob.threadId));
+    expect(await ids('has:attachment')).toEqual([]);
+    expect(await ids('-has:attachment from:bob')).toEqual([bob.threadId]);
     expect(warn).not.toHaveBeenCalled();
 
-    // Operators the index lacks are ignored with a notice naming them, without addresses.
+    // A message indexed before search fields existed: those operators are ignored for it,
+    // with a notice naming them, without addresses.
+    driver.config.storage!.exec(
+      `UPDATE imap_messages SET to_addrs = NULL, cc_addrs = NULL, bcc_addrs = NULL,
+       has_attachment = NULL WHERE subject = 'Lunch plans'`,
+    );
     expect(await ids('to:carol@else.test from:bob')).toEqual([bob.threadId]);
-    expect(await ids('cc:team@biz.test has:attachment subject:design')).toEqual([canva.threadId]);
+    expect(await ids('cc:team has:attachment')).toEqual([bob.threadId]);
     expect(warn).toHaveBeenCalledTimes(2);
     expect(warn.mock.calls[1]).toEqual([
       '[Cloudflare Driver] search ignored operators the index cannot answer',

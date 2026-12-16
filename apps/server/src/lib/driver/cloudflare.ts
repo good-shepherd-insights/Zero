@@ -20,6 +20,13 @@ import {
   type QueryNode,
 } from '../mail-search-query';
 import {
+  ImapIndexStore,
+  headersFromBlock,
+  stableId,
+  type SearchIndexFields,
+  type StoredMessage,
+} from '../imap/imap-store';
+import {
   attachmentPayload,
   listedAttachments,
   parseRawMessage,
@@ -31,13 +38,13 @@ import {
   keywordFromLabelId,
   keywordLabelId,
 } from '../imap/keywords';
-import { ImapIndexStore, headersFromBlock, stableId, type StoredMessage } from '../imap/imap-store';
 import type { IGetThreadResponse, MailManager, ManagerConfig, ParsedDraft } from './types';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import { sanitizeContext, StandardizedError } from './errors';
 import type { MailCategory } from '../imap/categorize';
+import { emailAddresses } from '../imap/categorize';
 import { messageTags } from '../imap/message-tags';
 import { byLabels } from '../mail-search-overlay';
 import type { CreateDraftData } from '../schemas';
@@ -121,7 +128,18 @@ const UID_VALIDITY = 1;
 /** Threads read from the index per step of a search scan. */
 const SEARCH_BATCH = 200;
 
-/** Operators a hosted-mailbox search cannot answer from its index (logged when ignored). */
+/** The search fields indexed for a message, from its full header block. */
+const searchFields = (fields: Map<string, string[]> | undefined): SearchIndexFields => {
+  const addresses = (name: string) => emailAddresses(fields?.get(name)).join(', ');
+  return {
+    to: addresses('to'),
+    cc: addresses('cc'),
+    bcc: addresses('bcc'),
+    hasAttachment: /^\s*multipart\/mixed/i.test(fields?.get('content-type')?.[0] ?? ''),
+  };
+};
+
+/** Operators messages indexed before search fields existed cannot answer (logged when ignored). */
 const UNINDEXED_OPERATORS = new Set(['to', 'cc', 'bcc', 'has']);
 
 /** Logs that a search ignored operators: their names only, never values or addresses. */
@@ -272,6 +290,7 @@ export class CloudflareMailManager implements MailManager {
       size: raw.length,
       internalDate: internalDate ?? Date.now(),
       headers,
+      search: searchFields(headers.fields),
     });
     return result;
   }
@@ -432,9 +451,10 @@ export class CloudflareMailManager implements MailManager {
   /**
    * Scans the whole mailbox newest first for threads with a message that has every label in
    * `labelIds` and matches `query` (see mail-search-query). Terms are decided from the index
-   * from the index only, never from stored messages: labels, dates, subject:, and from: and
-   * plain words (subject or sender address). Operators the index cannot answer are ignored,
-   * as the IMAP driver does, and logged by name.
+   * only, never from stored messages: labels, dates, subject:, from: and plain words (subject
+   * or sender address), and to:/cc:/bcc: addresses and has:attachment. Operators the index
+   * cannot answer (unsupported ones, or search fields of a message indexed before they
+   * existed) are ignored, as the IMAP driver does; the latter are logged by name.
    */
   private search(query: string, labelIds: string[], maxResults: number, offset: number) {
     let node: QueryNode;
@@ -461,6 +481,10 @@ export class CloudflareMailManager implements MailManager {
             date: message.date,
             subject: message.subject,
             from: message.sender ?? (own ? this.email : ''),
+            to: message.to ?? undefined,
+            cc: message.cc ?? undefined,
+            bcc: message.bcc ?? undefined,
+            hasAttachment: message.hasAttachment ?? undefined,
           }),
       );
       if (verdict === null) undecided = true;
