@@ -95,17 +95,19 @@ export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
     if (await withDb((db) => recordDeliveryProblem(db, conn.id, code)))
       tellPool(`mailbox:${conn.id}`);
   },
-  deliverLocally: async (recipients, raw) => {
-    const mailboxes = await hostedAmong(recipients);
-    await Promise.all(
-      mailboxes.map(async ({ connectionId }) =>
-        (await getZeroAgent(connectionId)).deliverMail(raw),
-      ),
-    );
-    return mailboxes.map(({ recipient }) => recipient);
+  local: {
+    deliver: async (recipients, raw) => {
+      const mailboxes = await hostedAmong(recipients);
+      await Promise.all(
+        mailboxes.map(async ({ connectionId }) =>
+          (await getZeroAgent(connectionId)).deliverMail(raw),
+        ),
+      );
+      return mailboxes.map(({ recipient }) => recipient);
+    },
+    recipients: async (recipients) =>
+      (await hostedAmong(recipients)).map(({ recipient }) => recipient),
   },
-  localRecipients: async (recipients) =>
-    (await hostedAmong(recipients)).map(({ recipient }) => recipient),
 });
 
 /** Lifts a hosted mailbox's suspension; its open clients refresh their send status. */

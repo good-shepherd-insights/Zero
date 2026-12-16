@@ -103,12 +103,15 @@ export interface CloudflareMailboxSettings {
   /** A send failed for a reason that counts against the sender (bounce, complaint, ...). */
   onDeliveryProblem?: (code: string) => Promise<void>;
   /**
-   * Hands a message to the recipients that are hosted mailboxes here and returns them.
-   * Email Routing drops Email Sending mail addressed to its own routed addresses.
+   * Recipients that are hosted mailboxes here. Email Routing drops Email Sending mail addressed
+   * to its own routed addresses, so they are handed the message directly.
    */
-  deliverLocally?: (recipients: string[], raw: Uint8Array) => Promise<string[]>;
-  /** Which of `recipients` deliverLocally would take, without delivering. */
-  localRecipients?: (recipients: string[]) => Promise<string[]>;
+  local?: {
+    /** Delivers to the hosted ones among `recipients` and returns them. */
+    deliver: (recipients: string[], raw: Uint8Array) => Promise<string[]>;
+    /** The ones `deliver` would take, without delivering. */
+    recipients: (recipients: string[]) => Promise<string[]>;
+  };
   searchBackfill: SearchBackfillLimits;
 }
 
@@ -125,7 +128,7 @@ export interface SearchBackfillLimits {
 /** What a hosted mailbox's provider supplies the driver: everything but the record itself. */
 export type HostedMailboxHooks = Pick<
   CloudflareMailboxSettings,
-  'readStatus' | 'onDeliveryProblem' | 'deliverLocally' | 'localRecipients' | 'sendPool' | 'searchBackfill'
+  'readStatus' | 'onDeliveryProblem' | 'local' | 'sendPool' | 'searchBackfill'
 >;
 
 /** Refuses a send from a mailbox that is suspended, or whose record is gone (fails closed). */
@@ -710,7 +713,7 @@ export class CloudflareMailManager implements MailManager {
     // Self and hosted copies are handed over at once, so a send for later can't include them.
     if (
       data.scheduledAt &&
-      (toSelf || (await this.settings.localRecipients?.(notSelf))?.length)
+      (toSelf || (await this.settings.local?.recipients(notSelf))?.length)
     )
       throw new MailSendError(
         'Scheduled mail can only go to outside addresses',
@@ -723,7 +726,7 @@ export class CloudflareMailManager implements MailManager {
     const local = new Set(
       (notSelf.length &&
         // No refund if this fails: some hosted mailboxes may have the mail already.
-        (await this.settings.deliverLocally?.(notSelf, encoder.encode(crlf(raw))))) ||
+        (await this.settings.local?.deliver(notSelf, encoder.encode(crlf(raw))))) ||
         [],
     );
     const others = notSelf.filter((recipient) => !local.has(recipient));

@@ -76,6 +76,8 @@ const setup = (
     transport?: MailTransport;
     searchBackfill?: Partial<SearchBackfillLimits>;
     storage?: LabelStorage;
+    /** false: a provider with no hosted mailboxes of its own. */
+    local?: false;
   } = {},
 ) => {
   const blobs = new Map<string, Uint8Array>();
@@ -99,13 +101,17 @@ const setup = (
           fakePool(options.limit ?? 10, options.monthly ?? 100, options.sentThisMonth),
         ),
         onDeliveryProblem: async (code) => void problems.push(code),
-        deliverLocally: async (recipients) => {
-          const hosted = recipients.filter((recipient) => recipient.endsWith('@biz.test'));
-          local.push(...hosted);
-          return hosted;
-        },
-        localRecipients: async (recipients) =>
-          recipients.filter((recipient) => recipient.endsWith('@biz.test')),
+        ...(options.local !== false && {
+          local: {
+            deliver: async (recipients) => {
+              const hosted = recipients.filter((recipient) => recipient.endsWith('@biz.test'));
+              local.push(...hosted);
+              return hosted;
+            },
+            recipients: async (recipients) =>
+              recipients.filter((recipient) => recipient.endsWith('@biz.test')),
+          },
+        }),
         searchBackfill: { batch: 25, intervalMs: 0, attempts: 3, ...options.searchBackfill },
       },
     },
@@ -263,6 +269,15 @@ describe('CloudflareMailManager', () => {
       outgoing({ to: [{ email: 'friend@else.test' }], scheduledAt: '2030-01-01T09:00:00Z' }),
     );
     expect(sent.map((input) => input.recipients)).toEqual([['friend@else.test']]);
+  });
+
+  it('sends a send for later to everyone through the transport when nothing is hosted', async () => {
+    const { driver, sent, local } = setup({ local: false });
+    await driver.create(
+      outgoing({ to: [{ email: 'colleague@biz.test' }], scheduledAt: '2030-01-01T09:00:00Z' }),
+    );
+    expect(local).toEqual([]);
+    expect(sent.map((input) => input.recipients)).toEqual([['colleague@biz.test']]);
   });
 
   it('reports sender-attributable failures', async () => {
