@@ -888,7 +888,7 @@ export function ThreadDisplay() {
             <>
               <div
                 className={cn(
-                  'flex h-[52px] shrink-0 items-center gap-2 border-b px-4',
+                  'flex h-13 shrink-0 items-center gap-2 border-b px-4',
                   isMobile && 'bg-panelLight dark:bg-panelDark sticky top-0 z-10',
                 )}
               >

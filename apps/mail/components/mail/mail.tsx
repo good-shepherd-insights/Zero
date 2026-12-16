@@ -154,7 +154,7 @@ export function MailLayout() {
               >
                 <div className="w-full">
                   {!topBarNavigation && (
-                    <div className="-mx-2 -mt-2 mb-3.5 flex h-[52px] items-center gap-2.5 border-b px-4">
+                    <div className="-mx-2 -mt-2 mb-3.5 flex h-13 items-center gap-2.5 border-b px-4">
                       <h1 className="flex-1 truncate text-base font-medium">{folderTitle}</h1>
                       <SelectAllCheckbox />
                     </div>
@@ -368,7 +368,7 @@ function ZenCategories({
                   className={cn(
                     'flex items-center justify-center',
                     expand
-                      ? 'text-muted-foreground h-[34px] min-w-0 shrink-0 basis-9 rounded-lg transition-[flex-grow,background-color] duration-250 ease-out motion-reduce:transition-none'
+                      ? 'text-muted-foreground h-8.5 min-w-0 shrink-0 basis-9 rounded-lg transition-[flex-grow,background-color] duration-250 ease-out motion-reduce:transition-none'
                       : 'h-7 w-7 rounded-md',
                     // Unchosen icons stay muted in both themes, as in the design.
                     expand &&
