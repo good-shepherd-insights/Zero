@@ -135,7 +135,10 @@ const request = async <T>(
 const REFUSED_STATUSES = new Set([400, 401, 402, 403, 413, 422, 429]);
 
 const addresses = (list: Address[] | undefined) =>
-  (list ?? []).flatMap((entry) => entry.group ?? [entry]).map((entry) => entry.address!).filter(Boolean);
+  (list ?? [])
+    .flatMap((entry) => entry.group ?? [entry])
+    .map((entry) => entry.address!)
+    .filter(Boolean);
 
 /**
  * Sends a built message with `POST /emails`. Returns the Message-ID AI Inbx gave it, after
@@ -144,7 +147,10 @@ const addresses = (list: Address[] | undefined) =>
 export const aiInbxTransport = (
   apiKey: string,
   fetcher: Fetch = fetch,
-  hooks: { before?: () => Promise<unknown>; sent?: (email: AiInbxSent, send: SentCount) => void } = {},
+  hooks: {
+    before?: () => Promise<unknown>;
+    sent?: (email: AiInbxSent, send: SentCount) => void;
+  } = {},
 ): MailTransport => ({
   async send({ recipients, raw, scheduledAt, countedAt }) {
     await hooks.before?.();
@@ -190,7 +196,9 @@ export const aiInbxTransport = (
     // Only distinct addresses this send asked for, whatever the list holds.
     const asked = new Set(recipients.map((address) => address.toLowerCase()));
     const refused = new Set(
-      response.suppressed.map((address) => address.toLowerCase()).filter((address) => asked.has(address)),
+      response.suppressed
+        .map((address) => address.toLowerCase())
+        .filter((address) => asked.has(address)),
     ).size;
     if (refused >= asked.size)
       throw new MailSendError('Every recipient is suppressed', 'E_RECIPIENT_SUPPRESSED', 0);
@@ -217,7 +225,8 @@ export const aiInbxEmailToRaw = async (email: AiInbxEmail, fetcher: Fetch = fetc
   if (email.in_reply_to) message.setHeader('In-Reply-To', `<${email.in_reply_to}>`);
   if (email.reply_to.length) message.setHeader('Reply-To', email.reply_to.join(', '));
   if (email.text) message.addMessage({ contentType: 'text/plain', data: email.text });
-  if (email.html || !email.text) message.addMessage({ contentType: 'text/html', data: email.html ?? '' });
+  if (email.html || !email.text)
+    message.addMessage({ contentType: 'text/html', data: email.html ?? '' });
   for (const [index, attachment] of email.attachments.entries()) {
     // Signed storage URL: it refuses an Authorization header, so the key is not sent.
     if (!attachment.download_url) continue;
@@ -236,7 +245,8 @@ export const aiInbxEmailToRaw = async (email: AiInbxEmail, fetcher: Fetch = fetc
   return new TextEncoder().encode(message.asRaw());
 };
 
-const hex = (value: string) => new Uint8Array(value.match(/../g)!.map((byte) => parseInt(byte, 16)));
+const hex = (value: string) =>
+  new Uint8Array(value.match(/../g)!.map((byte) => parseInt(byte, 16)));
 
 /**
  * Checks an `AIInbx-Signature: t=<unix>,v1=<hex>[,v1=…]` header: HMAC-SHA256 of `<t>.<raw body>`
@@ -260,8 +270,8 @@ export const verifyAiInbxSignature = async (
     ['verify'],
   );
   const signed = encoder.encode(`${timestamp}.${rawBody}`);
+  // crypto.subtle.verify compares in constant time.
   for (const [name, value] of parts)
-    // crypto.subtle.verify compares in constant time.
     if (name === 'v1' && value && /^([0-9a-f]{2}){32}$/i.test(value))
       if (await crypto.subtle.verify('HMAC', key, hex(value), signed)) return true;
   return false;
@@ -307,6 +317,8 @@ export const aiInbxSending = (
     readRaw: (messageId: string) => Promise<Uint8Array | undefined>;
     /** Gives back sends counted `at` that will never go (the mailbox's send pool). */
     release: (recipients: number, at: Date) => Promise<void>;
+    /** Removes the Sent copy of a send that will never go, by its Message-ID. */
+    unfile: (messageId: string) => Promise<void>;
   },
   fetcher: Fetch = fetch,
 ) => {
@@ -388,11 +400,14 @@ export const aiInbxSending = (
     }));
 
   const ownEmail = async (id: string) => {
-    const email = await api<{ from: { address: string }; space_id: string | null }>(
-      `/emails/${encodeURIComponent(id)}`,
-    );
+    const email = await api<{
+      message_id: string;
+      from: { address: string };
+      space_id: string | null;
+    }>(`/emails/${encodeURIComponent(id)}`);
     if (!ours(email.from.address) || email.space_id !== (await space()))
       throw new MailSendError('Not this mailbox’s email', 'not_found', 0);
+    return email;
   };
   /** Rules of the business's space: its whole mail (`*`), or one mailbox's (its address). */
   const reach = (rule: AiInbxRule) => {
@@ -586,15 +601,18 @@ export const aiInbxSending = (
     },
 
     async cancel(id) {
-      await ownEmail(id);
+      const email = await ownEmail(id);
       await post(`/emails/${encodeURIComponent(id)}/cancel`, {});
+      // Canceled is final: failing to tidy up after it must not report a failed cancel.
+      const warn = (what: string) => (error: unknown) =>
+        logError(what, error, undefined, { level: 'warn' });
+      await host.unfile(email.message_id).catch(warn('AI Inbx cancel unfile'));
       const [counted] = storage.exec('SELECT * FROM aiinbx_scheduled WHERE email_id = ?', id);
       if (!counted) return;
       storage.exec('DELETE FROM aiinbx_scheduled WHERE email_id = ?', id);
-      // Canceled is final: failing to refund must not report a failed cancel.
       await host
         .release(Number(counted.recipients), new Date(Number(counted.counted_at)))
-        .catch((error) => logError('AI Inbx cancel refund', error, undefined, { level: 'warn' }));
+        .catch(warn('AI Inbx cancel refund'));
     },
 
     async rules() {
@@ -704,6 +722,7 @@ export class AiInbxMailManager extends CloudflareMailManager {
         return message ? (await this.rawMessages([message])).get(message.key) : undefined;
       },
       release: (recipients, at) => settings.sendPool.release(recipients, at),
+      unfile: (messageId) => this.unfileSent(messageId),
     });
   }
 

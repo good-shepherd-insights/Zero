@@ -21,6 +21,7 @@ import {
 import {
   ImapIndexStore,
   headersFromBlock,
+  normalizeMessageId,
   stableId,
   type SearchIndexFields,
   type StoredMessage,
@@ -348,6 +349,16 @@ export class CloudflareMailManager implements MailManager {
       }),
     );
     return out;
+  }
+
+  /** Removes the Sent copy filed under `messageId`, as for a send canceled before it went. */
+  protected unfileSent(messageId: string) {
+    const id = normalizeMessageId(messageId);
+    const locations = (id && this.store.message(stableId('m', id))?.locations) || [];
+    return this.removeLocations(
+      FOLDERS.SENT,
+      locations.filter((location) => location.folder === FOLDERS.SENT).map((l) => l.uid),
+    );
   }
 
   private async removeLocations(folder: string, uids: number[]) {

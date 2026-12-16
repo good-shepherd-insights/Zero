@@ -280,6 +280,16 @@ describe('CloudflareMailManager', () => {
     expect(sent.map((input) => input.recipients)).toEqual([['colleague@biz.test']]);
   });
 
+  it('removes only the Sent copy filed under a Message-ID', async () => {
+    const { driver } = setup();
+    await driver.create(outgoing());
+    await driver.create(outgoing({ subject: 'Other' }));
+    const sentFolder = () => driver.list({ folder: 'sent' });
+    expect((await sentFolder()).threads).toHaveLength(2);
+    await driver['unfileSent']('<cf1-0@biz.test>');
+    expect((await sentFolder()).threads).toHaveLength(1);
+  });
+
   it('reports sender-attributable failures', async () => {
     const transport = {
       send: vi.fn(async () => {

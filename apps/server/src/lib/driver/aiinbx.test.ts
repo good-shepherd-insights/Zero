@@ -350,7 +350,10 @@ const outreachApi = (atCap = false) =>
     if (path === '/pacing-queue/release')
       return json({ data: JSON.parse(String(init!.body)).email_ids }, 200);
     if (path === '/emails/eml_a')
-      return json({ from: { address: 'me@cold.test' }, space_id: 'spc_1' }, 200);
+      return json(
+        { message_id: 'msg_a@cold.test', from: { address: 'me@cold.test' }, space_id: 'spc_1' },
+        200,
+      );
     if (path === '/emails/eml_a/cancel') return json({}, 200);
     if (path === '/emails/eml_b')
       return json({ from: { address: 'other@cold.test' }, space_id: 'spc_1' }, 200);
@@ -381,9 +384,12 @@ describe('aiInbxSending', () => {
   };
   const host = (readRaw = async (): Promise<Uint8Array | undefined> => undefined) => {
     const released: [number, number][] = [];
+    const unfiled: string[] = [];
     return {
       released,
+      unfiled,
       readRaw,
+      unfile: async (messageId: string) => void unfiled.push(messageId),
       release: async (recipients: number, at: Date) =>
         void released.push([recipients, at.getTime()]),
     };
@@ -429,6 +435,13 @@ describe('aiInbxSending', () => {
     expect(using.released).toEqual([[3, at.getTime()]]);
     await sending.cancel('eml_a');
     expect(using.released).toHaveLength(1);
+  });
+
+  it('removes the Sent copy of a canceled send', async () => {
+    const { fetcher } = outreachApi();
+    const using = host();
+    await open(fetcher, using).cancel('eml_a');
+    expect(using.unfiled).toEqual(['msg_a@cold.test']);
   });
 
   it('releases only its own held mail', async () => {
