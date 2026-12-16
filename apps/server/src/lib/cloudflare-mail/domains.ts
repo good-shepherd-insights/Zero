@@ -220,13 +220,13 @@ export class ConnectDomainSetup extends ManualDomainSetup {
   }
 }
 
-/** Picks the domain setup provider from config. New providers register here. */
 /** Hosted setup's origin when connect is configured with a valid URL, else null. */
 export const connectOrigin = (env: DomainSetupEnv) =>
   env.CONNECT_URL && env.CONNECT_API_KEY && URL.canParse(env.CONNECT_URL)
     ? new URL(env.CONNECT_URL).origin
     : null;
 
+/** Picks the domain setup provider from config. New providers register here. */
 export const domainSetup = (db: DB, env: DomainSetupEnv): DomainSetupProvider => {
   const shared = domainList(env.CLOUDFLARE_MAIL_SHARED_DOMAINS);
   return connectOrigin(env)

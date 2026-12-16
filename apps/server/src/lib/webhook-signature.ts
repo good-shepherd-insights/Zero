@@ -3,7 +3,8 @@ const hex = (value: string) =>
 
 /**
  * Checks a `t=<unix>,v1=<hex>[,v1=…]` webhook signature (connect, AI Inbx): HMAC-SHA256 of
- * `<t>.<raw body>` with the endpoint secret, any `v1` may match (secret rotation), within five minutes.
+ * `<t>.<raw body>` with the endpoint secret, any `v1` may match (secret rotation), within
+ * five minutes.
  */
 export const verifyWebhookSignature = async (
   secret: string,

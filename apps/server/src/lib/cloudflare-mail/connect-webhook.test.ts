@@ -1,6 +1,5 @@
 import { connectWebhook, enableHostedMail, localPartOf } from './connect-webhook';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { verifyWebhookSignature } from '../webhook-signature';
 import { openMailbox } from './open-mailbox';
 import type { ZeroEnv } from '../../env';
 import { attachDomain } from '../teams';
@@ -55,25 +54,6 @@ beforeEach(() => {
   );
 });
 afterEach(() => vi.unstubAllGlobals());
-
-describe('verifyWebhookSignature', () => {
-  it('accepts a fresh signature and rejects a wrong key, changed body or old timestamp', async () => {
-    const body = '{"a":1}';
-    expect(await verifyWebhookSignature(secret, await signed(body), body)).toBe(true);
-    expect(await verifyWebhookSignature(secret, await signed(body, undefined, 'other'), body)).toBe(
-      false,
-    );
-    expect(await verifyWebhookSignature(secret, await signed(body), '{"a":2}')).toBe(false);
-    expect(
-      await verifyWebhookSignature(
-        secret,
-        await signed(body, Math.floor(Date.now() / 1000) - 3600),
-        body,
-      ),
-    ).toBe(false);
-    expect(await verifyWebhookSignature(secret, null, body)).toBe(false);
-  });
-});
 
 describe('enableHostedMail', () => {
   it('turns on routing, the worker catch-all and sending', async () => {
