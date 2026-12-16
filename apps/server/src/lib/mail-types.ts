@@ -16,8 +16,6 @@ export interface MailType {
   delivery: { tier: number; label: string };
   plan: PlanKey;
   provider: MailProviderId;
-  /** `same`: sends from the business's domain; `separate`: a second domain or a connected mailbox. */
-  domainPolicy: 'same' | 'separate';
   /** Where its mail is sent from, as the signup card says it. */
   sendsFrom: string;
   /** The card's icon, by name. */
@@ -38,7 +36,6 @@ export const MAIL_TYPES: readonly MailType[] = [
     delivery: { tier: 5, label: 'Best' },
     plan: 'free',
     provider: 'cloudflare',
-    domainPolicy: 'same',
     sendsFrom: 'Your business address',
     icon: 'mail',
     addable: true,
@@ -53,7 +50,6 @@ export const MAIL_TYPES: readonly MailType[] = [
     delivery: { tier: 3, label: 'Good' },
     plan: 'outreach',
     provider: 'aiinbx',
-    domainPolicy: 'separate',
     sendsFrom: 'A second domain, or Gmail or Outlook',
     icon: 'megaphone',
     // shortcut: no outreach mailbox step yet, and no plan allows its mailboxes; true once both exist.

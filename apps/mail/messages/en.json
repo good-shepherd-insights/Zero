@@ -536,7 +536,7 @@
           "staysFree": "{label} stays free.",
           "addLater": "You can add {labels} later in Settings.",
           "continue": "Continue",
-          "pickOne": "Pick at least one"
+          "pickOne": "Pick one you can add now"
         }
       },
       "security": {

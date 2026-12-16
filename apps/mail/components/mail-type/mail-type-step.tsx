@@ -37,7 +37,8 @@ export function MailTypeStep({ onContinue }: { onContinue: () => void }) {
   const paid = types.filter((type) => isChosen(type) && type.plan.price.amount > 0);
   const free = types.filter((type) => isChosen(type) && type.plan.price.amount === 0);
   const unavailable = types.filter((type) => isChosen(type) && !type.addable);
-  const notChosen = types.filter((type) => !isChosen(type));
+  const addLater = types.filter((type) => !isChosen(type) && type.addable);
+  const canContinue = types.some((type) => isChosen(type) && type.addable);
 
   return (
     <div className="mt-2 flex flex-col gap-5 text-[13px]">
@@ -162,18 +163,18 @@ export function MailTypeStep({ onContinue }: { onContinue: () => void }) {
                   m['pages.settings.connections.mailType.staysFree']({ label: t.label }),
                 ),
               ].join(' ')
-            : notChosen.length > 0 &&
+            : addLater.length > 0 &&
               m['pages.settings.connections.mailType.addLater']({
-                labels: notChosen.map((t) => t.label.toLowerCase()).join(' or '),
+                labels: addLater.map((t) => t.label).join(', '),
               })}
         </span>
         <Button
           type="button"
           // Continue opens a mailbox step, so it needs a type that has one.
-          disabled={!types.some((type) => isChosen(type) && type.addable)}
+          disabled={!canContinue}
           onClick={onContinue}
         >
-          {chosen.length
+          {canContinue
             ? m['pages.settings.connections.mailType.continue']()
             : m['pages.settings.connections.mailType.pickOne']()}
         </Button>
