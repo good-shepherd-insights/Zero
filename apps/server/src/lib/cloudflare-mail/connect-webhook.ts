@@ -15,6 +15,7 @@ import type { DB } from '../../db';
 import { eq } from 'drizzle-orm';
 import { logError } from '../log-error';
 import { parseJson } from '../parse-json';
+import { verifyWebhookSignature } from '../webhook-signature';
 import { z } from 'zod';
 
 const connectEvent = z.object({
@@ -26,36 +27,6 @@ const connectEvent = z.object({
     zone: z.object({ host: z.string(), id: z.string() }).optional(),
   }),
 });
-
-const hex = (buffer: ArrayBuffer) =>
-  [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
-
-/** Checks `connect-signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">` (same as connect's SDK). */
-export const verifyConnectSignature = async (
-  secret: string,
-  header: string | null,
-  body: string,
-) => {
-  const parts = Object.fromEntries(
-    (header ?? '').split(',').map((p) => p.split('=') as [string, string]),
-  );
-  const t = Number(parts.t);
-  if (!t || !parts.v1 || Math.abs(Date.now() / 1000 - t) > 300) return false;
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  const expected = hex(
-    await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${t}.${body}`)),
-  );
-  let diff = expected.length ^ parts.v1.length;
-  for (let i = 0; i < expected.length; i++)
-    diff |= expected.charCodeAt(i) ^ (parts.v1.charCodeAt(i) || 0);
-  return diff === 0;
-};
 
 /**
  * Email Routing (catch-all to this worker) and Email Sending for a customer zone. Each step
@@ -100,7 +71,7 @@ export const connectWebhook = async (
   const body = await request.text();
   if (
     !secret ||
-    !(await verifyConnectSignature(secret, request.headers.get('connect-signature'), body))
+    !(await verifyWebhookSignature(secret, request.headers.get('connect-signature'), body))
   )
     return new Response('Unauthorized', { status: 401 });
   const event = parseJson(connectEvent, body);

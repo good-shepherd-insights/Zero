@@ -3,9 +3,9 @@ import {
   aiInbxEmailToRaw,
   aiInbxSending,
   aiInbxTransport,
-  verifyAiInbxSignature,
   type AiInbxEmail,
 } from './aiinbx';
+import { verifyWebhookSignature } from '../webhook-signature';
 import type { LabelStorage } from '../mail-label-store';
 import { parseRawMessage } from '../imap/message';
 import { describe, expect, it } from 'vitest';
@@ -202,7 +202,7 @@ describe('aiInbxEmailToRaw', () => {
   });
 });
 
-describe('verifyAiInbxSignature', () => {
+describe('verifyWebhookSignature', () => {
   const sign = async (secret: string, t: number, body: string) => {
     const key = await crypto.subtle.importKey(
       'raw',
@@ -221,23 +221,23 @@ describe('verifyAiInbxSignature', () => {
   it('accepts a current signature, including one of several during rotation', async () => {
     const good = await sign('whsec_new', t, body);
     const old = await sign('whsec_old', t, body);
-    expect(await verifyAiInbxSignature('whsec_new', `t=${t},v1=${good}`, body, now)).toBe(true);
-    expect(await verifyAiInbxSignature('whsec_old', `t=${t},v1=${good},v1=${old}`, body, now)).toBe(
+    expect(await verifyWebhookSignature('whsec_new', `t=${t},v1=${good}`, body, now)).toBe(true);
+    expect(await verifyWebhookSignature('whsec_old', `t=${t},v1=${good},v1=${old}`, body, now)).toBe(
       true,
     );
   });
 
   it('rejects a changed body, a wrong secret, a stale timestamp and a malformed header', async () => {
     const good = await sign('whsec_new', t, body);
-    expect(await verifyAiInbxSignature('whsec_new', `t=${t},v1=${good}`, `${body} `, now)).toBe(
+    expect(await verifyWebhookSignature('whsec_new', `t=${t},v1=${good}`, `${body} `, now)).toBe(
       false,
     );
-    expect(await verifyAiInbxSignature('whsec_other', `t=${t},v1=${good}`, body, now)).toBe(false);
-    expect(await verifyAiInbxSignature('whsec_new', `t=${t},v1=${good}`, body, now + 301_000)).toBe(
+    expect(await verifyWebhookSignature('whsec_other', `t=${t},v1=${good}`, body, now)).toBe(false);
+    expect(await verifyWebhookSignature('whsec_new', `t=${t},v1=${good}`, body, now + 301_000)).toBe(
       false,
     );
-    expect(await verifyAiInbxSignature('whsec_new', `v1=${good}`, body, now)).toBe(false);
-    expect(await verifyAiInbxSignature('whsec_new', undefined, body, now)).toBe(false);
+    expect(await verifyWebhookSignature('whsec_new', `v1=${good}`, body, now)).toBe(false);
+    expect(await verifyWebhookSignature('whsec_new', undefined, body, now)).toBe(false);
   });
 });
 

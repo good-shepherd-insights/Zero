@@ -6,7 +6,6 @@ import {
   aiInbxEmailToRaw,
   AiInbxMailManager,
   fetchAiInbxEmail,
-  verifyAiInbxSignature,
 } from '../driver/aiinbx';
 import { cloudflareSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/mailboxes';
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted } from './hosted';
@@ -14,6 +13,7 @@ import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
 import { getZeroAgent, withDb } from '../server-utils';
 import { tokenAuth, type MailProvider } from './types';
 import { parseJson } from '../parse-json';
+import { verifyWebhookSignature } from '../webhook-signature';
 import { memberBusiness } from '../teams';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -60,13 +60,13 @@ const webhook = async (request: Request) => {
   // The signature covers the exact bytes: verify before parsing.
   const body = await request.text();
   if (
-    !(await verifyAiInbxSignature(
+    !(await verifyWebhookSignature(
       env.AIINBX_WEBHOOK_SECRET,
       request.headers.get('AIInbx-Signature'),
       body,
     ))
   )
-    return new Response('Invalid signature', { status: 400 });
+    return new Response('Unauthorized', { status: 401 });
   const event = parseJson(aiInbxEvent, body);
   if (!event) return new Response('Bad event', { status: 400 });
   if (event.type !== 'email.received') return new Response(null, { status: 204 });

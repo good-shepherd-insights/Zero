@@ -72,7 +72,7 @@ describe('AI Inbx inbound webhook', () => {
 
   it('rejects a bad signature and files nothing', async () => {
     const response = await aiinbx.inbound!.webhook!(await signed(received, 'whsec_wrong'));
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(401);
     expect(deliverMail).not.toHaveBeenCalled();
   });
 
