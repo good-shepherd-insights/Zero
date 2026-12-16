@@ -684,7 +684,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       paused: false,
       reason: state.lastError,
       retryAt: state.lastError ? state.lastRunAt + 60_000 : 0,
-      reconciling: !state.complete,
+      // A push-only mailbox has nothing to reconcile; its passes only backfill search fields.
+      reconciling: !state.complete && !this.driver?.pushOnly,
     };
   }
 
@@ -1572,7 +1573,9 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     const driver = this.driver as MailManager | null;
     if (!driver?.deliver) throw new Error('This mailbox does not accept pushed mail');
     const result = await driver.deliver(raw);
-    await this.runImapSync();
+    // Import the new mail now; the search-field backfill runs on its own alarm, not here.
+    if (await this.importImapWork(driver)) await this.scheduleImapSyncSoon(500);
+    await this.publishSyncProgress();
     return result;
   }
 
@@ -1649,9 +1652,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         console.warn('[runImapSync] sync failed', { connectionId: this.name, error: message });
       }
       // Even a failed pass may have indexed some new mail before it stopped.
-      this.admitImapAiRuns(driver);
-      const remaining = await this.withMailboxWork(() => this.importImapChanges(driver));
-      this.dispatchDueAiRuns();
+      const remaining = await this.importImapWork(driver);
       if (this.imapSyncRequested) await this.scheduleImapSyncSoon(200);
       else if (!complete || remaining) await this.scheduleImapSyncSoon(remaining ? 500 : 3000);
       await this.publishSyncProgress();
@@ -1660,6 +1661,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     } finally {
       this.imapSyncInFlight = false;
     }
+  }
+
+  /** Imports the threads the index changed and admits AI runs; returns how many are still queued. */
+  private async importImapWork(driver: MailManager) {
+    this.admitImapAiRuns(driver);
+    const remaining = await this.withMailboxWork(() => this.importImapChanges(driver));
+    this.dispatchDueAiRuns();
+    return remaining;
   }
 
   // ---- IMAP push (IDLE), only while the user is active ------------------------------------

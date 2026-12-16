@@ -396,4 +396,38 @@ describe('CloudflareMailManager', () => {
     expect(reads).toHaveBeenCalledTimes(30);
     warn.mockRestore();
   });
+
+  it('retries an unreadable message a bounded number of passes, then skips it', async () => {
+    const { driver, blobs } = setup();
+    for (let i = 0; i < 2; i++)
+      await driver.deliver(
+        raw({ From: 'friend@else.test', To: 'me@biz.test', 'Message-ID': `<u${i}@else.test>` }),
+      );
+    const storage = driver.config.storage!;
+    storage.exec('UPDATE imap_messages SET to_addrs = NULL');
+    storage.exec("UPDATE imap_search_backfill SET cursor = '', complete = 0");
+    const [bad] = [...blobs.keys()];
+    const get = blobs.get.bind(blobs);
+    const reads = vi.spyOn(blobs, 'get').mockImplementation((key) => {
+      if (key === bad) throw new Error('R2 unavailable');
+      return get(key);
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    // Failed passes do not throw (no sync error) and only re-read the rows still missing.
+    await expect(driver.syncMailbox()).resolves.toEqual({ complete: false, fetched: 0 });
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect((await driver.syncMailbox()).complete).toBe(false);
+    expect(reads).toHaveBeenCalledTimes(3);
+    expect(warn).not.toHaveBeenCalled();
+    // The last attempt skips it, logs its key, and the backfill completes.
+    expect((await driver.syncMailbox()).complete).toBe(true);
+    expect(reads).toHaveBeenCalledTimes(4);
+    expect(warn).toHaveBeenCalledWith(
+      '[Cloudflare Driver] search backfill skipped unreadable messages',
+      { keys: [bad!.replace(/^.*\/|\.eml$/g, '')] },
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/@/);
+    warn.mockRestore();
+  });
 });

@@ -132,6 +132,8 @@ const SEARCH_BATCH = 200;
  * while the backfill is incomplete (runImapSync), which bounds its rate.
  */
 const SEARCH_BACKFILL_BATCH = 25;
+/** Passes that retry a backfill batch with unreadable messages before skipping them. */
+const SEARCH_BACKFILL_ATTEMPTS = 3;
 
 /** The search fields indexed for a message, from its full header block. */
 const searchFields = (fields: Map<string, string[]> | undefined): SearchIndexFields => {
@@ -195,6 +197,8 @@ export class CloudflareMailManager implements MailManager {
   readonly pushOnly = true;
   private store: ImapIndexStore;
   private depsPromise: Promise<CloudflareDriverDeps>;
+  /** Failed passes over the current search-backfill batch. */
+  private searchBackfillFailures = 0;
 
   constructor(
     public config: ManagerConfig<CloudflareMailboxSettings>,
@@ -378,25 +382,40 @@ export class CloudflareMailManager implements MailManager {
    * Fills the search fields (to/cc/bcc, has:attachment) of messages indexed before they
    * existed, from the stored header block: one bounded batch per call, resuming from a cursor.
    * Idempotent: rows that have them are skipped, and the cursor only moves after a batch
-   * succeeds. A message whose bytes are gone keeps them unknown.
+   * succeeds. A message whose bytes are gone keeps them unknown, and so does one that cannot
+   * be read in SEARCH_BACKFILL_ATTEMPTS passes: it is skipped (its key logged), never retried
+   * forever or reported as a sync error.
    */
   private async backfillSearchFields() {
     const state = this.store.searchBackfill();
     if (state.complete) return true;
     const rows = this.store.messageKeysAfter(state.cursor, SEARCH_BACKFILL_BATCH);
     const deps = await this.depsPromise;
+    const failed: string[] = [];
     await Promise.all(
       rows
         .filter((row) => row.missing)
         .map(async ({ key }) => {
-          const raw = await deps.blobs.get(this.rawKey(key));
-          if (raw)
-            this.store.setSearchFields(
-              key,
-              searchFields(headersFromBlock(headerBlock(raw)).fields),
-            );
+          try {
+            const raw = await deps.blobs.get(this.rawKey(key));
+            if (raw)
+              this.store.setSearchFields(
+                key,
+                searchFields(headersFromBlock(headerBlock(raw)).fields),
+              );
+          } catch {
+            failed.push(key);
+          }
         }),
     );
+    if (failed.length) {
+      // The next pass re-reads only the rows still missing.
+      if (++this.searchBackfillFailures < SEARCH_BACKFILL_ATTEMPTS) return false;
+      console.warn('[Cloudflare Driver] search backfill skipped unreadable messages', {
+        keys: failed,
+      });
+    }
+    this.searchBackfillFailures = 0;
     const complete = rows.length < SEARCH_BACKFILL_BATCH;
     this.store.saveSearchBackfill(rows.at(-1)?.key ?? state.cursor, complete);
     return complete;
