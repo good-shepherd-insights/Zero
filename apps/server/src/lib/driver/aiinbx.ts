@@ -132,10 +132,7 @@ const request = async <T>(
 const REFUSED_STATUSES = new Set([400, 401, 402, 403, 413, 422, 429]);
 
 const addresses = (list: Address[] | undefined) =>
-  (list ?? [])
-    .flatMap((entry) => entry.group ?? [entry])
-    .map((entry) => entry.address!)
-    .filter(Boolean);
+  (list ?? []).flatMap((entry) => entry.group ?? [entry]).map((entry) => entry.address!).filter(Boolean);
 
 /**
  * Sends a built message with `POST /emails`. Returns the Message-ID AI Inbx gave it, after
@@ -190,9 +187,7 @@ export const aiInbxTransport = (
     // Only distinct addresses this send asked for, whatever the list holds.
     const asked = new Set(recipients.map((address) => address.toLowerCase()));
     const refused = new Set(
-      response.suppressed
-        .map((address) => address.toLowerCase())
-        .filter((address) => asked.has(address)),
+      response.suppressed.map((address) => address.toLowerCase()).filter((address) => asked.has(address)),
     ).size;
     if (refused >= asked.size)
       throw new MailSendError('Every recipient is suppressed', 'E_RECIPIENT_SUPPRESSED', 0);
@@ -219,8 +214,7 @@ export const aiInbxEmailToRaw = async (email: AiInbxEmail, fetcher: Fetch = fetc
   if (email.in_reply_to) message.setHeader('In-Reply-To', `<${email.in_reply_to}>`);
   if (email.reply_to.length) message.setHeader('Reply-To', email.reply_to.join(', '));
   if (email.text) message.addMessage({ contentType: 'text/plain', data: email.text });
-  if (email.html || !email.text)
-    message.addMessage({ contentType: 'text/html', data: email.html ?? '' });
+  if (email.html || !email.text) message.addMessage({ contentType: 'text/html', data: email.html ?? '' });
   for (const [index, attachment] of email.attachments.entries()) {
     // Signed storage URL: it refuses an Authorization header, so the key is not sent.
     if (!attachment.download_url) continue;
@@ -239,8 +233,7 @@ export const aiInbxEmailToRaw = async (email: AiInbxEmail, fetcher: Fetch = fetc
   return new TextEncoder().encode(message.asRaw());
 };
 
-const hex = (value: string) =>
-  new Uint8Array(value.match(/../g)!.map((byte) => parseInt(byte, 16)));
+const hex = (value: string) => new Uint8Array(value.match(/../g)!.map((byte) => parseInt(byte, 16)));
 
 /**
  * Checks an `AIInbx-Signature: t=<unix>,v1=<hex>[,v1=…]` header: HMAC-SHA256 of `<t>.<raw body>`
@@ -264,8 +257,8 @@ export const verifyAiInbxSignature = async (
     ['verify'],
   );
   const signed = encoder.encode(`${timestamp}.${rawBody}`);
-  // crypto.subtle.verify compares in constant time.
   for (const [name, value] of parts)
+    // crypto.subtle.verify compares in constant time.
     if (name === 'v1' && value && /^([0-9a-f]{2}){32}$/i.test(value))
       if (await crypto.subtle.verify('HMAC', key, hex(value), signed)) return true;
   return false;
