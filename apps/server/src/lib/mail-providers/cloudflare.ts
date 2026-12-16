@@ -20,11 +20,23 @@ import { poolMailboxes, postgresSendPool, type PoolId, type PoolMailbox } from '
 import { env } from '../../env';
 import { logError } from '../log-error';
 
-/**
- * The hooks a hosted mailbox (this provider, or any that reuses the hosted engine) sends with:
- * sends count against its business's pool (lib/usage), delivery problems count against it, and
- * mail to another hosted mailbox skips the network.
- */
+declare module './types' {
+  interface ProviderEnv {
+    /** Hosted mailboxes' search-field backfill: messages read per pass (default 25). */
+    HOSTED_SEARCH_BACKFILL_BATCH?: string;
+    /** Least milliseconds between its passes (default 3000). */
+    HOSTED_SEARCH_BACKFILL_INTERVAL_MS?: string;
+    /** Passes that retry unreadable messages before skipping them (default 3). */
+    HOSTED_SEARCH_BACKFILL_ATTEMPTS?: string;
+  }
+}
+
+/** A positive whole number from the env, or `fallback` when it is unset or not one. */
+const positiveInt = (value: string | undefined, fallback: number) => {
+  const number = Number(value);
+  return Number.isInteger(number) && number > 0 ? number : fallback;
+};
+
 /**
  * Tells every mailbox drawing from `pool` (their home meters) that its usage changed. Not awaited
  * by the send; a failed notice only leaves meters stale until their next refresh. The message
@@ -41,8 +53,18 @@ export const tellPool = (pool: PoolId) =>
     )
     .catch((error) => logError('usage notice', error, undefined, { level: 'warn' }));
 
+/**
+ * The hooks a hosted mailbox (this provider, or any that reuses the hosted engine) runs with:
+ * sends count against its business's pool (lib/usage), delivery problems count against it,
+ * mail to another hosted mailbox skips the network, and its search backfill is bounded by env.
+ */
 export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
   readStatus: () => withDb((db) => mailboxStatus(db, conn.id)),
+  searchBackfill: {
+    batch: positiveInt(env.HOSTED_SEARCH_BACKFILL_BATCH, 25),
+    intervalMs: positiveInt(env.HOSTED_SEARCH_BACKFILL_INTERVAL_MS, 3000),
+    attempts: positiveInt(env.HOSTED_SEARCH_BACKFILL_ATTEMPTS, 3),
+  },
   sendPool: postgresSendPool(withDb, conn, {
     onChange: tellPool,
     // In the transaction that counts the send: no send is counted once a suspension commits.
