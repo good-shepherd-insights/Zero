@@ -109,7 +109,8 @@ export function MailHome() {
   );
 }
 
-/** The vendor's products along the foot of the reading pane; pitches show once the pane is 784px wide.
+/** The vendor's products along the foot of the reading pane; pitches show once the pane is 860px wide,
+ * where the whole row fits; below that only names show, and names never truncate.
  * The right padding keeps the Hide button clear of the fixed AI button in the corner. */
 function ProductStrip({ onHide }: { onHide: () => void }) {
   return (
@@ -131,10 +132,10 @@ function ProductStrip({ onHide }: { onHide: () => void }) {
             >
               <img src={product.logo} alt="" className="h-3 w-auto" />
             </span>
-            <span className="text-foreground/70 group-hover:text-foreground truncate">
+            <span className="text-foreground/70 group-hover:text-foreground shrink-0">
               {product.name}
             </span>
-            <span className="@min-[784px]:inline hidden min-w-0 truncate">{product.pitch}</span>
+            <span className="@min-[860px]:inline hidden min-w-0 truncate">{product.pitch}</span>
             <span className="sr-only"> (opens in new tab)</span>
           </a>
         ))}
