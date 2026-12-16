@@ -1,13 +1,4 @@
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
-import {
   SettingsGroup,
   field,
   primaryButton,
@@ -17,16 +8,31 @@ import {
   selectTrigger,
   subtleButton,
 } from '@/components/settings/settings-ui';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { SettingsCard } from '@/components/settings/settings-card';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import { Plus } from 'lucide-react';
-import { useState } from 'react';
 import { cn } from '@/lib/utils';
+import { useState } from 'react';
 import { toast } from 'sonner';
 
 type Role = 'member' | 'admin';
@@ -89,7 +95,10 @@ export default function TeamPage() {
         return false;
       });
   const send = (input: Invite) =>
-    run(invite({ organizationId: team.id, domain: team.domain, ...input }), `Invite sent to ${input.sendTo}`);
+    run(
+      invite({ organizationId: team.id, domain: team.domain, ...input }),
+      `Invite sent to ${input.sendTo}`,
+    );
 
   return (
     <SettingsCard
@@ -123,12 +132,19 @@ export default function TeamPage() {
                 value={person.role}
                 onValueChange={(role) =>
                   run(
-                    updateRole({ organizationId: team.id, memberId: person.id, role: role as Role }),
+                    updateRole({
+                      organizationId: team.id,
+                      memberId: person.id,
+                      role: role as Role,
+                    }),
                     `${person.name} is now ${role === 'admin' ? 'an admin' : 'a member'}`,
                   )
                 }
               >
-                <SelectTrigger className={cn(selectTrigger, 'md:w-[120px]')} aria-label="Change role">
+                <SelectTrigger
+                  className={cn(selectTrigger, 'md:w-[120px]')}
+                  aria-label="Change role"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -138,7 +154,9 @@ export default function TeamPage() {
               </Select>
             ) : (
               person.role !== 'owner' && (
-                <span className={rowDescription}>{person.role === 'admin' ? 'Admin' : 'Member'}</span>
+                <span className={rowDescription}>
+                  {person.role === 'admin' ? 'Admin' : 'Member'}
+                </span>
               )
             )}
           </div>
@@ -186,9 +204,7 @@ export default function TeamPage() {
                       <Button
                         variant="ghost"
                         className={subtleButton}
-                        onClick={() =>
-                          run(cancelInvite({ id: pending.id }), 'Invite canceled')
-                        }
+                        onClick={() => run(cancelInvite({ id: pending.id }), 'Invite canceled')}
                       >
                         Cancel
                       </Button>
@@ -229,7 +245,12 @@ function InviteDialog({
   onOpenChange: (open: boolean) => void;
   onSend: (input: Invite) => Promise<unknown>;
 }) {
-  const [input, setInput] = useState<Invite>({ localPart: '', name: '', sendTo: '', role: 'member' });
+  const [input, setInput] = useState<Invite>({
+    localPart: '',
+    name: '',
+    sendTo: '',
+    role: 'member',
+  });
   const [sending, setSending] = useState(false);
   const set = (key: keyof Invite) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setInput({ ...input, [key]: e.target.value });
@@ -258,11 +279,21 @@ function InviteDialog({
           }}
         >
           <div className="space-y-1.5">
-            <Label htmlFor="invite-name" className="text-[13px]">Name</Label>
-            <Input id="invite-name" required className={field} value={input.name} onChange={set('name')} />
+            <Label htmlFor="invite-name" className="text-[13px]">
+              Name
+            </Label>
+            <Input
+              id="invite-name"
+              required
+              className={field}
+              value={input.name}
+              onChange={set('name')}
+            />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="invite-address" className="text-[13px]">Their address</Label>
+            <Label htmlFor="invite-address" className="text-[13px]">
+              Their address
+            </Label>
             <div className={cn(field, 'flex h-9 items-center border px-3')}>
               <input
                 id="invite-address"
@@ -276,7 +307,9 @@ function InviteDialog({
             </div>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="invite-send-to" className="text-[13px]">Send the invite to</Label>
+            <Label htmlFor="invite-send-to" className="text-[13px]">
+              Send the invite to
+            </Label>
             <Input
               id="invite-send-to"
               type="email"
@@ -297,7 +330,11 @@ function InviteDialog({
                   role="radio"
                   aria-checked={input.role === role}
                   variant="ghost"
-                  className={cn(subtleButton, 'flex-1', input.role === role && 'ring-1 ring-[#006FFE]/60')}
+                  className={cn(
+                    subtleButton,
+                    'flex-1',
+                    input.role === role && 'ring-1 ring-[#006FFE]/60',
+                  )}
                   onClick={() => setInput({ ...input, role })}
                 >
                   {role === 'admin' ? 'Admin' : 'Member'}
