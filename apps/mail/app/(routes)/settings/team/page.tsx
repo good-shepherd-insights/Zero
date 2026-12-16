@@ -9,7 +9,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { SettingsCard } from '@/components/settings/settings-card';
-import { Avatar, Tag, day, type Invite, type Role } from './team-ui';
+import { Initials, Tag, day, type Invite, type Role } from './team-ui';
 import { canRemove, splitAddress } from '@/lib/team';
 import { useTRPC } from '@/providers/query-provider';
 import { HeldMailboxes } from './held-mailboxes';
@@ -95,7 +95,7 @@ export default function TeamPage() {
       <SettingsGroup>
         {team.members.map((person) => (
           <div key={person.id} className={rowClass}>
-            <Avatar name={person.name || person.email} />
+            <Initials name={person.name || person.email} />
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className={cn(rowTitle, 'flex items-center gap-2')}>
                 <span className="truncate">{person.name}</span>
@@ -148,7 +148,7 @@ export default function TeamPage() {
               const expired = new Date(pending.expiresAt) < new Date();
               return (
                 <div key={pending.id} className={rowClass}>
-                  <Avatar name={pending.name || pending.email} pending />
+                  <Initials name={pending.name || pending.email} pending />
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className={cn(rowTitle, 'truncate')}>
                       {pending.name} · {pending.email}

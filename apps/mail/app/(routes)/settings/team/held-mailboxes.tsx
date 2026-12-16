@@ -6,7 +6,7 @@ import {
   subtleButton,
 } from '@/components/settings/settings-ui';
 import { Button } from '@/components/ui/button';
-import { Avatar, day } from './team-ui';
+import { Initials, day } from './team-ui';
 import { cn } from '@/lib/utils';
 
 type Held = {
@@ -34,7 +34,7 @@ export function HeldMailboxes({
       <SettingsGroup>
         {held.map((mailbox) => (
           <div key={mailbox.connectionId} className={rowClass}>
-            <Avatar name={mailbox.name || mailbox.address} />
+            <Initials name={mailbox.name || mailbox.address} />
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className={cn(rowTitle, 'truncate')}>{mailbox.address}</div>
               <p className={rowDescription}>
