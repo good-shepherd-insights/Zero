@@ -24,7 +24,7 @@ export function EmailPasswordForm() {
         ? await signUp.email({
             email,
             password,
-            name: String(form.get('name') ?? '').trim() || email.split('@')[0]!,
+            name: String(form.get('name') ?? '').trim() || email.split('@')[0] || email,
             callbackURL,
           })
         : await signIn.email({ email, password, callbackURL });

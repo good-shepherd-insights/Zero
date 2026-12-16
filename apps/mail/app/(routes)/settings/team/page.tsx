@@ -17,7 +17,7 @@ import {
 import { SettingsCard } from '@/components/settings/settings-card';
 import { Initials, RoleTag } from '@/components/settings/people';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { day, type Invite, type Role } from './team-ui';
+import { day, isRole, type Invite } from './team-ui';
 import { useTRPC } from '@/providers/query-provider';
 import { canRemove, splitAddress } from '@/lib/team';
 import { HeldMailboxes } from './held-mailboxes';
@@ -131,12 +131,9 @@ export default function TeamPage() {
               <Select
                 value={person.role}
                 onValueChange={(role) =>
+                  isRole(role) &&
                   run(
-                    updateRole({
-                      organizationId: team.id,
-                      memberId: person.id,
-                      role: role as Role,
-                    }),
+                    updateRole({ organizationId: team.id, memberId: person.id, role }),
                     role === 'admin'
                       ? m['pages.settings.team.nowAdmin']({ name: person.name })
                       : m['pages.settings.team.nowMember']({ name: person.name }),
@@ -186,6 +183,8 @@ export default function TeamPage() {
           </h2>
           <SettingsGroup>
             {team.invites.map((pending) => {
+              const { sendTo } = pending;
+              const [localPart = '', domain] = pending.email.split('@');
               const expired = new Date(pending.expiresAt) < new Date();
               return (
                 <div key={pending.id} className={rowClass}>
@@ -209,16 +208,16 @@ export default function TeamPage() {
                   </div>
                   {isAdmin && (
                     <div className="flex shrink-0 gap-1">
-                      {pending.sendTo && (
+                      {sendTo && (
                         <Button
                           variant="ghost"
                           className={ghostButton}
                           onClick={() =>
                             send({
-                              localPart: pending.email.split('@')[0]!,
-                              domain: pending.email.split('@')[1],
+                              localPart,
+                              domain,
                               name: pending.name ?? '',
-                              sendTo: pending.sendTo!,
+                              sendTo,
                               role: pending.role === 'admin' ? 'admin' : 'member',
                             })
                           }

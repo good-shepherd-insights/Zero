@@ -64,7 +64,7 @@ const byDomain = (report: Report): Row[] => {
   for (const s of report.senders) {
     const key = s.email ? domainOf(s.email) : m['pages.settings.usage.removedMailboxes']();
     const group = groups.get(key) ?? { names: [], today: 0, month: 0 };
-    if (s.email) group.names.push((s.name || s.email).split(/\s+/)[0]!);
+    if (s.email) group.names.push((s.name || s.email).split(/\s+/)[0] ?? s.email);
     group.today += s.today;
     group.month += s.month;
     groups.set(key, group);

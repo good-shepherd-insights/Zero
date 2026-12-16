@@ -21,10 +21,11 @@ export function nextOpening(timezone: string, windows: Window[], now = new Date(
       .map((w) => w.startMinute)
       .filter((start) => ahead > 0 || start > minute)
       .sort((a, b) => a - b);
-    if (starts.length) {
+    const [first] = starts;
+    if (first !== undefined) {
       const wall = new Date(local);
       wall.setDate(wall.getDate() + ahead);
-      wall.setHours(0, starts[0]!, 0, 0);
+      wall.setHours(0, first, 0, 0);
       return fromZonedTime(wall, timezone);
     }
   }
