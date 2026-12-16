@@ -120,6 +120,10 @@ const addRoutingRule = async (env: DomainSetupEnv, domain: string, address: stri
 
 export const normalizeDomain = (domain: string) => domain.trim().toLowerCase().replace(/\.$/, '');
 
+/** A comma-separated domain list from config, normalized, blanks dropped. */
+export const domainList = (value: string | undefined) =>
+  (value ?? '').split(',').map(normalizeDomain).filter(Boolean);
+
 /**
  * Manual setup: shared domains (operator-provisioned, from config) are live; a customer domain
  * is recorded as pending with the records it needs, and an operator (or a later provider)
@@ -224,10 +228,7 @@ export const connectOrigin = (env: DomainSetupEnv) =>
     : null;
 
 export const domainSetup = (db: DB, env: DomainSetupEnv): DomainSetupProvider => {
-  const shared = (env.CLOUDFLARE_MAIL_SHARED_DOMAINS ?? '')
-    .split(',')
-    .map(normalizeDomain)
-    .filter(Boolean);
+  const shared = domainList(env.CLOUDFLARE_MAIL_SHARED_DOMAINS);
   return connectOrigin(env)
     ? new ConnectDomainSetup(db, env, shared)
     : new ManualDomainSetup(db, env, shared);

@@ -4,28 +4,25 @@
  */
 import { openHostedMailbox } from '../../lib/cloudflare-mail/open-mailbox';
 import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
-import { withDb } from '../../lib/server-utils';
+import { domainSchema, localPartSchema } from '../../lib/schemas';
+import { domainList } from '../../lib/cloudflare-mail/domains';
+import { MailboxLimitError } from '../../lib/usage';
 import { privateProcedure, router } from '../trpc';
 import { memberBusiness } from '../../lib/teams';
-import { MailboxLimitError } from '../../lib/usage';
+import { withDb } from '../../lib/server-utils';
 import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
-import { localPartSchema } from '../../lib/schemas';
 import { z } from 'zod';
 
 /** Operator-configured AI Inbx domains (comma-separated), e.g. the workspace's `<slug>.aiinbx.app`. */
-const aiInbxDomains = () =>
-  (env.AIINBX_MAIL_DOMAINS ?? '')
-    .split(',')
-    .map((domain) => domain.trim().toLowerCase())
-    .filter(Boolean);
+const aiInbxDomains = () => domainList(env.AIINBX_MAIL_DOMAINS);
 
 export const aiInbxMailRouter = router({
   createMailbox: privateProcedure
     .input(
       z.object({
         localPart: localPartSchema,
-        domain: z.string().trim().toLowerCase(),
+        domain: domainSchema,
         name: z.string().trim().max(200).optional(),
       }),
     )

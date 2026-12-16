@@ -8,6 +8,7 @@ import { and, asc, count, eq, exists, gte, lt, sql } from 'drizzle-orm';
 import type { MailProviderId } from '../mail-providers';
 import { memberBusiness } from '../teams';
 import { logError } from '../log-error';
+import { envInt } from '../env-values';
 import type { DB } from '../../db';
 import { env } from '../../env';
 
@@ -26,12 +27,6 @@ export type Plan = SendLimits & {
   price: { amount: number; currency: string };
   attachmentPages: number;
   mailboxes: Record<MailProviderId, Allowance>;
-};
-
-/** A count the operator configures, e.g. `AIINBX_OUTREACH_MAILBOXES`; unset or invalid is 0. */
-const configuredCount = (value: string | undefined) => {
-  const count = Number(value ?? 0);
-  return Number.isInteger(count) && count >= 0 ? count : 0;
 };
 
 /** Each plan's limits; the only source of mailbox allowances. */
@@ -66,7 +61,7 @@ export const SEND_PLANS = {
         microsoft: UNLIMITED,
         imap: UNLIMITED,
         cloudflare: UNLIMITED,
-        aiinbx: configuredCount(env.AIINBX_OUTREACH_MAILBOXES),
+        aiinbx: envInt(env.AIINBX_OUTREACH_MAILBOXES, 0, { min: 0 }),
       };
     },
   },
@@ -209,7 +204,7 @@ export const sweepSendUsage = async (
   db: Pick<DB, 'delete'>,
   days = env.SEND_USAGE_RETENTION_DAYS,
 ) => {
-  const keep = Math.max(configuredCount(days) || RETENTION_DAYS, 31);
+  const keep = Math.max(envInt(days, RETENTION_DAYS), 31);
   const cutoff = dayOf(new Date(Date.now() - keep * 86_400_000));
   const [usage, senders] = await Promise.all([
     db.delete(sendUsage).where(lt(sendUsage.day, cutoff)).returning({ day: sendUsage.day }),

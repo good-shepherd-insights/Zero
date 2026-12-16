@@ -14,6 +14,7 @@ import { getZeroAgent, getZeroSocketAgent, withDb } from '../server-utils';
 import { OutgoingMessageType } from '../../routes/agent/types';
 import type { ProviderCapabilities } from './types';
 import { logError } from '../log-error';
+import { envInt } from '../env-values';
 import { env } from '../../env';
 
 /** What a hosted mailbox can do, whichever provider sends its mail. */
@@ -38,12 +39,6 @@ declare module './types' {
     HOSTED_SEARCH_BACKFILL_ATTEMPTS?: string;
   }
 }
-
-/** A positive whole number from the env, or `fallback` when it is unset or not one. */
-const positiveInt = (value: string | undefined, fallback: number) => {
-  const number = Number(value);
-  return Number.isInteger(number) && number > 0 ? number : fallback;
-};
 
 /**
  * Tells every mailbox drawing from `pool` (their home meters) that its usage changed. Not awaited
@@ -81,9 +76,9 @@ const hostedAmong = async (recipients: string[]) => {
 export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
   readStatus: () => withDb((db) => mailboxStatus(db, conn.id)),
   searchBackfill: {
-    batch: positiveInt(env.HOSTED_SEARCH_BACKFILL_BATCH, 25),
-    intervalMs: positiveInt(env.HOSTED_SEARCH_BACKFILL_INTERVAL_MS, 3000),
-    attempts: positiveInt(env.HOSTED_SEARCH_BACKFILL_ATTEMPTS, 3),
+    batch: envInt(env.HOSTED_SEARCH_BACKFILL_BATCH, 25),
+    intervalMs: envInt(env.HOSTED_SEARCH_BACKFILL_INTERVAL_MS, 3000),
+    attempts: envInt(env.HOSTED_SEARCH_BACKFILL_ATTEMPTS, 3),
   },
   sendPool: postgresSendPool(withDb, conn, {
     onChange: tellPool,

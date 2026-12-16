@@ -2,8 +2,8 @@
  * AI Inbx mailboxes (cold email). A hosted mailbox whose mail goes out and comes in through
  * AI Inbx instead of Cloudflare: its record, limits and local delivery are the hosted ones.
  */
-import { aiInbxEmailToRaw, AiInbxMailManager, fetchAiInbxEmail } from '../driver/aiinbx';
 import { cloudflareSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/mailboxes';
+import { aiInbxEmailToRaw, AiInbxMailManager, fetchAiInbxEmail } from '../driver/aiinbx';
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted } from './hosted';
 import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
 import { verifyWebhookSignature } from '../webhook-signature';
@@ -11,6 +11,7 @@ import { getZeroAgent, withDb } from '../server-utils';
 import { tokenAuth, type MailProvider } from './types';
 import { parseJson } from '../parse-json';
 import { memberBusiness } from '../teams';
+import { envInt } from '../env-values';
 import { env } from '../../env';
 import { z } from 'zod';
 
@@ -39,12 +40,6 @@ declare module './types' {
     AIINBX_HELD_RETENTION_DAYS?: string;
   }
 }
-
-/** A whole number from the env within 1..max, else `fallback`. */
-const countIn = (value: string | undefined, fallback: number, max = Infinity) => {
-  const number = Number(value);
-  return Number.isInteger(number) && number >= 1 && number <= max ? number : fallback;
-};
 
 const aiInbxEvent = z.object({ type: z.string(), data: z.unknown() });
 const receivedData = z.object({ email_id: z.string(), delivered_to: z.array(z.string()) });
@@ -116,12 +111,12 @@ export const aiinbx = {
         ...settings,
         apiKey,
         spaceKey: business?.id ?? null,
-        ruleLimit: countIn(env.AIINBX_PACING_RULE_LIMIT, 0) || undefined,
+        ruleLimit: envInt(env.AIINBX_PACING_RULE_LIMIT, 0) || undefined,
         limits: {
-          queueSample: countIn(env.AIINBX_QUEUE_SAMPLE, 2000, 2000),
-          pageSize: countIn(env.AIINBX_PAGE_SIZE, 100, 100),
-          maxItems: countIn(env.AIINBX_LIST_MAX, 1000),
-          heldDays: countIn(env.AIINBX_HELD_RETENTION_DAYS, 31),
+          queueSample: envInt(env.AIINBX_QUEUE_SAMPLE, 2000, { max: 2000 }),
+          pageSize: envInt(env.AIINBX_PAGE_SIZE, 100, { max: 100 }),
+          maxItems: envInt(env.AIINBX_LIST_MAX, 1000),
+          heldDays: envInt(env.AIINBX_HELD_RETENTION_DAYS, 31),
         },
       },
       storage,

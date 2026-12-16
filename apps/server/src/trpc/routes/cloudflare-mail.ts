@@ -2,23 +2,17 @@
  * Signup for mailboxes hosted on Cloudflare: domain setup (through the pluggable
  * DomainSetupProvider) and mailbox creation on a live domain.
  */
-import { connectOrigin, domainSetup, normalizeDomain } from '../../lib/cloudflare-mail/domains';
+import { connectOrigin, domainList, domainSetup } from '../../lib/cloudflare-mail/domains';
 import { authProviders, isProviderEnabled } from '../../lib/auth-providers';
 import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
 import { openMailbox } from '../../lib/cloudflare-mail/open-mailbox';
-import { localPartSchema } from '../../lib/schemas';
+import { domainSchema, localPartSchema } from '../../lib/schemas';
 import { MailboxLimitError } from '../../lib/usage';
 import { privateProcedure, router } from '../trpc';
 import { withDb } from '../../lib/server-utils';
 import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
 import { z } from 'zod';
-
-const domainSchema = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .regex(/^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, 'Invalid domain');
 
 const visible = (
   status: Awaited<ReturnType<ReturnType<typeof domainSetup>['status']>>,
@@ -48,10 +42,7 @@ const enabledOAuthProviders = () => {
 export const cloudflareMailRouter = router({
   /** What the add-mailbox screen can offer: shared domains and enabled OAuth mailboxes. */
   options: privateProcedure.query(() => ({
-    sharedDomains: (env.CLOUDFLARE_MAIL_SHARED_DOMAINS ?? '')
-      .split(',')
-      .map(normalizeDomain)
-      .filter(Boolean),
+    sharedDomains: domainList(env.CLOUDFLARE_MAIL_SHARED_DOMAINS),
     // The client checks hosted setup's frame against this; null when hosted setup is off.
     domainSetupOrigin: connectOrigin(env),
     oauthProviders: enabledOAuthProviders(),

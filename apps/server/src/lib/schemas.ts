@@ -7,6 +7,13 @@ export const localPartSchema = z
   .toLowerCase()
   .regex(/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/, 'Invalid address');
 
+/** A domain name, lowercased. */
+export const domainSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, 'Invalid domain');
+
 export const serializedFileSchema = z.object({
   name: z.string(),
   type: z.string(),
