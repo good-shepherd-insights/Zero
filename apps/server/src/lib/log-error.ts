@@ -3,6 +3,8 @@ import type { Context } from 'hono';
 
 // The local part stops at URL separators, so an address in a query string takes only itself.
 const EMAIL = /[^\s<>"'()@:,/?&=]+(?:@|%40)[a-z0-9-]+(?:\.[^\s<>"'()@,]+)*/gi;
+// Sender Rewriting Scheme bounce addresses carry the original address before the `@`, split by `=`.
+const SRS = /\bSRS[01][=+-][^\s<>"'()@:,/?&]*(?:@|%40)[a-z0-9-]+(?:\.[^\s<>"'()@,]+)*/gi;
 // Auth header values; `token=` (and URL signature) and JSON `"token": "…"` values; and long
 // key-like runs (base64 secrets). JWTs and keys with a known prefix are PREFIXED_KEY's.
 // UUIDs are ids, not secrets, and stay.
@@ -22,7 +24,12 @@ const PREFIXED_KEY =
   /\beyJ[\w-]+\.[\w-]+\.[\w-]*|\b(?:(?:sk|pk|rk|re|ghp|gho|ghs|xox[abp])[_-]|AIza)(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{16,}/g;
 
 /** Text safe to log or show: addresses and token-like values replaced. */
-export const scrub = (text: string) => text.replace(EMAIL, '[email]').replace(PREFIXED_KEY, '[token]').replace(TOKEN, '[token]');
+export const scrub = (text: string) =>
+  text
+    .replace(SRS, '[email]')
+    .replace(EMAIL, '[email]')
+    .replace(PREFIXED_KEY, '[token]')
+    .replace(TOKEN, '[token]');
 
 /** The id a client can quote to find a request's log line: Cloudflare's ray id. */
 export const requestIdOf = (c?: Context<HonoContext>) => c?.req.header('cf-ray');

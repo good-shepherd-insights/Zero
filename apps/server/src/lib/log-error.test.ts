@@ -30,6 +30,14 @@ describe('scrub', () => {
     );
   });
 
+  it('hides SRS bounce addresses whole', () => {
+    expect(
+      scrub(
+        'from SRS0=HHH=TT=example.com=alice@fwd.com and to=srs1+hh=orig.com==hh=tt=example.com=bob%40fwd.org',
+      ),
+    ).toBe('from [email] and to=[email]');
+  });
+
   it('keeps ids and plain text', () => {
     expect(scrub('reconnecting_to_server_after_timeout skipping_message_without_body')).toBe(
       'reconnecting_to_server_after_timeout skipping_message_without_body',
