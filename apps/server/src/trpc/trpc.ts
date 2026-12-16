@@ -127,7 +127,11 @@ export const aiDriverProcedure = activeDriverProcedure.use(async ({ ctx, next })
   return next();
 });
 
-const TIMED_OUT = 'Rate limit check timed out';
+class RateLimitTimeoutError extends Error {
+  constructor() {
+    super('Rate limit check timed out');
+  }
+}
 
 /**
  * Limits one route (lib/rate-limits), per signed-in user or per IP, and across everyone too
@@ -150,14 +154,14 @@ export const routeLimiter = (
     return Promise.race([
       store.limit(`ratelimit:${name}:${key}`, tokens, durationMs(window)),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(TIMED_OUT)), RATE_LIMIT_TIMEOUT_MS);
+        timer = setTimeout(() => reject(new RateLimitTimeoutError()), RATE_LIMIT_TIMEOUT_MS);
       }),
     ]).finally(() => clearTimeout(timer));
   };
   // A closed route refuses on failure, so a cold object's first slow answer gets one more try.
   const checkCaller = (who: string) =>
     check(who, limit).catch((error: Error) => {
-      if (failClosed && error.message === TIMED_OUT) return check(who, limit);
+      if (failClosed && error instanceof RateLimitTimeoutError) return check(who, limit);
       throw error;
     });
 
