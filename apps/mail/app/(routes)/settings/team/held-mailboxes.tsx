@@ -1,13 +1,11 @@
 import {
   SettingsGroup,
+  SettingsRow,
   ghostButton,
-  rowClass,
   rowDescription,
-  rowTitle,
 } from '@/components/settings/settings-ui';
 import { Button } from '@/components/ui/button';
 import { Initials, day } from './team-ui';
-import { cn } from '@/lib/utils';
 
 type Held = {
   connectionId: string;
@@ -33,16 +31,16 @@ export function HeldMailboxes({
       <h2 className="text-muted-foreground pl-0.5 text-[13px] font-normal">Mailboxes you hold</h2>
       <SettingsGroup>
         {held.map((mailbox) => (
-          <div key={mailbox.connectionId} className={rowClass}>
-            <Initials name={mailbox.name || mailbox.address} />
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className={cn(rowTitle, 'truncate')}>{mailbox.address}</div>
-              <p className={rowDescription}>
-                {mailbox.released
-                  ? 'Released. Invite someone to this address and they take the mailbox over, mail included.'
-                  : `${mailbox.name || mailbox.address} was removed on ${day(mailbox.since)}. The mail is yours to read in your mailboxes.`}
-              </p>
-            </div>
+          <SettingsRow
+            key={mailbox.connectionId}
+            icon={<Initials name={mailbox.name || mailbox.address} />}
+            title={<span className="block truncate">{mailbox.address}</span>}
+            description={
+              mailbox.released
+                ? 'Released. Invite someone to this address and they take the mailbox over, mail included.'
+                : `${mailbox.name || mailbox.address} was removed on ${day(mailbox.since)}. The mail is yours to read in your mailboxes.`
+            }
+          >
             <Button
               variant="ghost"
               className={ghostButton}
@@ -50,7 +48,7 @@ export function HeldMailboxes({
             >
               {mailbox.released ? 'Invite' : 'Release address'}
             </Button>
-          </div>
+          </SettingsRow>
         ))}
       </SettingsGroup>
       <p className={rowDescription}>
