@@ -125,8 +125,10 @@ export const transitionMailbox = async <From extends MailboxStatus>(
   to: MailboxTransition<From>,
   options: { when?: SQL; set?: { deliveryProblems?: number } } = {},
 ) => {
-  // A `from` typed as the whole union lets any `to` compile; this catches what the types can't.
-  if (!(MAILBOX_TRANSITIONS[from] as readonly MailboxStatus[]).includes(to))
+  // A `from` typed as the whole union lets any `to` compile, and a value read from the database
+  // may be no status at all: this catches what the types can't.
+  const allowed: readonly MailboxStatus[] | undefined = MAILBOX_TRANSITIONS[from];
+  if (!allowed?.includes(to))
     throw new Error(`A mailbox cannot go from ${from} to ${to}`);
   const rows = await db
     .update(cloudflareMailbox)

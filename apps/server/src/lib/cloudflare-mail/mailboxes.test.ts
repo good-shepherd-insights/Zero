@@ -59,7 +59,9 @@ describe('mailbox status', () => {
     expect(await problems()).toBe(1);
   });
 
-  it('reactivates once when asked twice at the same time', async () => {
+  // PGlite is one connection, so the two run one after the other: this checks the
+  // `WHERE status = 'suspended'` guard turns the second into a no-op, not real concurrency.
+  it('reactivates once when asked twice (the status guard makes the second a no-op)', async () => {
     await pg.exec(
       "UPDATE mail0_cloudflare_mailbox SET status = 'suspended', delivery_problems = 7",
     );
@@ -86,6 +88,10 @@ describe('mailbox status', () => {
     await expect(transitionMailbox(db, 'c1', from, 'suspended')).rejects.toThrow(
       'cannot go from suspended to suspended',
     );
+    // An unknown status (as a bad row could hold) is refused, not a crash on undefined.
+    await expect(
+      transitionMailbox(db, 'c1', 'archived' as MailboxStatus, 'active'),
+    ).rejects.toThrow('cannot go from archived to active');
     expect(await mailboxStatus(db, 'c1')).toBe('active');
   });
 });
