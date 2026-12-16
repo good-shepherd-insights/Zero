@@ -203,6 +203,19 @@ export class ManualDomainSetup implements DomainSetupProvider {
 }
 
 /**
+ * The mail records Cloudflare adds when we turn on mail for a domain (connect-webhook.ts), relative to it ("@" is the
+ * domain itself). Sent to connect as `reserved`: it holds a domain whose own MX, SPF or DMARC would clash, before the
+ * nameserver switch, and never adds these itself. MX priorities are left out: Email Routing picks its own per zone.
+ */
+const RESERVED_RECORDS = [
+  ...[1, 2, 3].map((n) => ({ type: 'MX', name: '@', content: `route${n}.mx.cloudflare.net` })),
+  { type: 'TXT', name: '@', content: 'v=spf1 include:_spf.mx.cloudflare.net ~all' },
+  // The DMARC Email Sending added in our live zones (2026-12-15); not documented as fixed. If it changes, connect holds
+  // returning customers instead of letting a second DMARC through.
+  { type: 'TXT', name: '_dmarc', content: 'v=DMARC1; p=reject;' },
+];
+
+/**
  * Setup through the connect service: its pages take the customer from "Add a domain" to their
  * nameservers pointing at our Cloudflare account, then it posts `domain.live` (connect-webhook.ts),
  * which records the domain for its owner, turns on mail and opens their first mailbox.
@@ -221,6 +234,7 @@ export class ConnectDomainSetup extends ManualDomainSetup {
         // The webhook opens the mailbox before connect says done, so the inbox already has it.
         returnUrl: `${this.env.VITE_PUBLIC_APP_URL}/mail/inbox`,
         reference: user.id,
+        reserved: RESERVED_RECORDS,
         ownerEmail: user.email,
         businessName: user.name || undefined,
       }),

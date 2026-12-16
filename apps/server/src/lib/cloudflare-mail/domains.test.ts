@@ -53,6 +53,10 @@ describe('ConnectDomainSetup', () => {
     expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toEqual({
       returnUrl: 'https://app.test/mail/inbox',
       reference: 'u1',
+      reserved: expect.arrayContaining([
+        { type: 'MX', name: '@', content: 'route1.mx.cloudflare.net' },
+        { type: 'TXT', name: '_dmarc', content: 'v=DMARC1; p=reject;' },
+      ]),
       ownerEmail: 'ann@example.com',
       businessName: 'Ann',
     });
