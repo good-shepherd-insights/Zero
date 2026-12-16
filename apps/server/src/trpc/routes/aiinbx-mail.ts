@@ -10,6 +10,7 @@ import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
 import { localPartSchema } from '../../lib/schemas';
 import { z } from 'zod';
+import { logError } from '../../lib/log-error';
 
 /** Operator-configured AI Inbx domains (comma-separated), e.g. the workspace's `<slug>.aiinbx.app`. */
 const aiInbxDomains = () =>
@@ -52,7 +53,7 @@ export const aiInbxMailRouter = router({
         // Opens the mailbox once so its folders exist before the first message arrives.
         await (await getZeroAgent(id)).retryMailboxSync();
       } catch (error) {
-        console.warn('[aiInbxMail.createMailbox] mailbox warm-up failed', String(error));
+        logError('aiInbxMail.createMailbox warm-up', error, ctx.c);
       }
       return { id, address };
     }),

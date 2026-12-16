@@ -13,6 +13,7 @@ import { getZeroAgent, getZeroSocketAgent, withDb } from '../server-utils';
 import { OutgoingMessageType } from '../../routes/agent/types';
 import { poolMailboxes, postgresSendPool, type PoolId } from '../usage';
 import { env } from '../../env';
+import { logError } from '../log-error';
 
 /**
  * The hooks a hosted mailbox (this provider, or any that reuses the hosted engine) sends with:
@@ -33,7 +34,7 @@ const tellPool = (pool: PoolId) =>
         ),
       ),
     )
-    .catch((error) => console.warn('[usage] notice failed', String(error)));
+    .catch((error) => logError('usage notice', error));
 
 export const hostedMailboxHooks = (conn: {
   id: string;

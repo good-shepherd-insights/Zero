@@ -857,13 +857,8 @@ const app = new Hono<HonoContext>()
         if (!line.includes('"exception"')) continue;
         try {
           const event = JSON.parse(line);
-          console.error('[client-error]', {
-            errors: event.exception?.values?.map(
-              (v: { type?: string; value?: string }) => `${v.type}: ${v.value}`,
-            ),
-            url: event.request?.url,
-            release: event.release,
-          });
+          for (const v of (event.exception?.values ?? []) as { type?: string; value?: string }[])
+            logError('client-error', `${v.type}: ${v.value}`, c, event.request?.url);
         } catch {
           // not an event item
         }
@@ -946,7 +941,7 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
             try {
               await handleSendingEvent(db, msg.body);
             } catch (error) {
-              console.error('[sending-events] failed', String(error));
+              logError('sending-events', error);
               msg.retry();
             }
           }
