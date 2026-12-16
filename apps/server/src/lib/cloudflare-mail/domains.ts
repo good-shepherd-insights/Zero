@@ -172,7 +172,7 @@ export class ConnectDomainSetup extends ManualDomainSetup {
         businessName: user.name || undefined,
       }),
     });
-    if (!response.ok) throw new Error(`connect: ${response.status} ${await response.text()}`);
+    if (!response.ok) throw new Error(`connect: HTTP ${response.status}`);
     return { setupUrl: ((await response.json()) as { url: string }).url };
   }
 }

@@ -161,7 +161,7 @@ export const aiInbxEmailToRaw = async (email: AiInbxEmail, fetcher: Fetch = fetc
     // Signed storage URL: it refuses an Authorization header, so the key is not sent.
     if (!attachment.download_url) continue;
     const response = await fetcher(attachment.download_url);
-    if (!response.ok) throw new Error(`Attachment ${attachment.filename}: HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`Attachment download: HTTP ${response.status}`);
     message.addAttachment({
       filename: attachment.filename,
       contentType: attachment.content_type,
