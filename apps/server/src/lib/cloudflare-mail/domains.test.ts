@@ -1,4 +1,4 @@
-import { ConnectDomainSetup, ManualDomainSetup, domainSetup } from './domains';
+import { ConnectDomainSetup, ManualDomainSetup, domainSetup, errorCodesOf } from './domains';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const env = {
@@ -53,10 +53,29 @@ describe('ConnectDomainSetup', () => {
     });
   });
 
+  it('fails with the status and error codes, never the response text', async () => {
+    const body = { errors: [{ code: 1001, message: 'ann@example.com is taken' }, { code: '7' }] };
+    vi.stubGlobal('fetch', async () => Response.json(body, { status: 409 }));
+    const begin = () =>
+      new ConnectDomainSetup(fakeDb().db, env, []).begin({ id: 'u1', email: 'ann@example.com' });
+    await expect(begin()).rejects.toThrow(/^connect: HTTP 409, codes 1001$/);
+    vi.stubGlobal('fetch', async () => new Response('ann@example.com: bad', { status: 500 }));
+    await expect(begin()).rejects.toThrow(/^connect: HTTP 500, codes none$/);
+  });
+
   it('starts no session from the form, so nothing skips connect\'s first screen', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     await new ConnectDomainSetup(fakeDb().db, env, []).start('acme.test', 'u1');
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('errorCodesOf', () => {
+  it('keeps only numeric codes', () => {
+    const errors = [{ code: 10000, message: 'x' }, { code: '1' }, null, { code: NaN }];
+    expect(errorCodesOf({ errors })).toEqual([10000]);
+    expect(errorCodesOf({ errors: 'x' })).toEqual([]);
+    expect(errorCodesOf(null)).toEqual([]);
   });
 });

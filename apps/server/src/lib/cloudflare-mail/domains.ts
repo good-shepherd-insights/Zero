@@ -50,13 +50,27 @@ export interface DomainSetupEnv {
   CLOUDFLARE_MAIL_WORKER?: string;
 }
 
+/** The numeric `errors[].code`s of a Cloudflare-style error body; its message text is left out. */
+export const errorCodesOf = (body: unknown): number[] => {
+  const errors = body && typeof body === 'object' && 'errors' in body ? body.errors : [];
+  return Array.isArray(errors)
+    ? errors.flatMap((error: unknown) => {
+        const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+        return typeof code === 'number' && Number.isFinite(code) ? [code] : [];
+      })
+    : [];
+};
+
+const codesText = (body: unknown) => errorCodesOf(body).join(', ') || 'none';
+
 const cloudflareApi = async <T>(token: string, path: string, init?: RequestInit) => {
   const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
   });
   const body = (await response.json()) as { success: boolean; result: T; errors: unknown };
-  if (!body.success) throw new Error(`Cloudflare API ${path} failed: ${JSON.stringify(body.errors)}`);
+  if (!body.success)
+    throw new Error(`Cloudflare API ${path} failed: codes ${codesText(body)}`);
   return body.result;
 };
 
@@ -172,7 +186,10 @@ export class ConnectDomainSetup extends ManualDomainSetup {
         businessName: user.name || undefined,
       }),
     });
-    if (!response.ok) throw new Error(`connect: HTTP ${response.status}`);
+    if (!response.ok) {
+      const body: unknown = await response.json().catch(() => null);
+      throw new Error(`connect: HTTP ${response.status}, codes ${codesText(body)}`);
+    }
     return { setupUrl: ((await response.json()) as { url: string }).url };
   }
 }
