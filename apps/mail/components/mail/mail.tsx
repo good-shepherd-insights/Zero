@@ -370,7 +370,11 @@ function ZenCategories({
                     expand
                       ? 'text-muted-foreground h-[34px] min-w-0 shrink-0 basis-9 rounded-lg transition-[flex-grow,background-color] duration-250 ease-out motion-reduce:transition-none'
                       : 'h-7 w-7 rounded-md',
-                    expand && (selected ? 'grow text-white' : 'bg-muted grow-0'),
+                    // Unchosen icons stay muted in both themes, as in the design.
+                    expand &&
+                      (selected
+                        ? 'grow text-white'
+                        : 'bg-muted [&_svg]:fill-muted-foreground grow-0'),
                     selected && [categoryColors[item.id] ?? 'bg-[#006FFE]', '[&_svg]:fill-white'],
                   )}
                   onClick={() => {
