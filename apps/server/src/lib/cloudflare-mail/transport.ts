@@ -1,4 +1,4 @@
-import { MailSendError, type MailTransport } from '../driver/cloudflare';
+import { MailSendError, type MailTransport } from '../driver/types';
 import { EmailMessage } from 'cloudflare:email';
 import { scrub } from '../log-error';
 

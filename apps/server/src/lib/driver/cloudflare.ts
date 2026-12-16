@@ -38,7 +38,15 @@ import {
   keywordFromLabelId,
   keywordLabelId,
 } from '../imap/keywords';
-import type { IGetThreadResponse, IGetThreadsResponse, MailManager, ManagerConfig, ParsedDraft } from './types';
+import {
+  MailSendError,
+  type IGetThreadResponse,
+  type IGetThreadsResponse,
+  type MailManager,
+  type MailTransport,
+  type ManagerConfig,
+  type ParsedDraft,
+} from './types';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
@@ -57,35 +65,6 @@ export interface BlobStore {
   get(key: string): Promise<Uint8Array | null>;
   put(key: string, value: Uint8Array): Promise<void>;
   delete(key: string): Promise<void>;
-}
-
-/** Sends one built RFC 5322 message. Pluggable so paid tenants can use their own account. */
-export interface MailTransport {
-  /**
-   * Returns the Message-IDs the provider gave the delivered message (it may replace ours), and
-   * how many recipients it `refused` without sending (e.g. suppressed), if any.
-   */
-  send(input: {
-    from: string;
-    recipients: string[];
-    raw: string;
-    /** Only for a transport whose provider declares `capabilities.sending.schedule`. */
-    scheduledAt?: string;
-    /** When the send was counted against the pool: a later refund must name the same time. */
-    countedAt?: Date;
-  }): Promise<{ messageIds: string[]; refused?: number }>;
-}
-
-/** Error from a transport carrying a provider code, e.g. `E_RECIPIENT_SUPPRESSED`. */
-export class MailSendError extends Error {
-  constructor(
-    message: string,
-    public code: string,
-    /** Recipients sent to before it failed, when the transport knows. */
-    public delivered?: number,
-  ) {
-    super(message);
-  }
 }
 
 /** Of `tried` recipients, those a failed send never reached; none when the transport can't say. */

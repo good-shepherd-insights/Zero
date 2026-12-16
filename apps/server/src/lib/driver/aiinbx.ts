@@ -10,19 +10,19 @@
  */
 import {
   CloudflareMailManager,
-  MailSendError,
   type CloudflareDriverDeps,
   type CloudflareMailboxSettings,
-  type MailTransport,
 } from './cloudflare';
-import type {
-  AttachmentText,
-  HeldSend,
-  ManagerConfig,
-  OptOut,
-  OutreachSending,
-  SendingRule,
-  SendingRuleInput,
+import {
+  MailSendError,
+  type MailTransport,
+  type AttachmentText,
+  type HeldSend,
+  type ManagerConfig,
+  type OptOut,
+  type OutreachSending,
+  type SendingRule,
+  type SendingRuleInput,
 } from './types';
 import { parseRawMessage, toBase64 } from '../imap/message';
 import type { LabelStorage } from '../mail-label-store';

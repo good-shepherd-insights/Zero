@@ -9,7 +9,7 @@ import {
 import type { LabelStorage } from '../mail-label-store';
 import { parseRawMessage } from '../imap/message';
 import { describe, expect, it } from 'vitest';
-import { MailSendError } from './cloudflare';
+import { MailSendError } from './types';
 import { DatabaseSync } from 'node:sqlite';
 
 const storage = (): LabelStorage => {

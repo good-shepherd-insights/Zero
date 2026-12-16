@@ -3,10 +3,9 @@ import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
 import {
   assertSendable,
   CloudflareMailManager,
-  MailSendError,
-  type MailTransport,
   type SearchBackfillLimits,
 } from './cloudflare';
+import { MailSendError, type MailTransport } from './types';
 import type { LabelStorage } from '../mail-label-store';
 import type { IOutgoingMessage } from '../../types';
 import { describe, expect, it, vi } from 'vitest';
