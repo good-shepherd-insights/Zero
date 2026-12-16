@@ -1,11 +1,12 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { useSession } from '@/lib/auth-client';
 import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { INBOX_PATH } from '@/lib/constants';
 import { useParams } from 'react-router';
 import { useState } from 'react';
-import { INBOX_PATH } from '@/lib/constants';
 
 /** /invite/:id — someone invited to a business picks a password and lands in their inbox. */
 export default function InvitePage() {
@@ -15,6 +16,10 @@ export default function InvitePage() {
   const accept = useMutation(trpc.team.accept.mutationOptions());
   const [name, setName] = useState<string>();
   const [password, setPassword] = useState('');
+  const { data: session } = useSession();
+  // Signed in as the invited address: that session is the proof, so no password is asked.
+  const signedInAsInvitee =
+    !!invite && session?.user.email.toLowerCase() === invite.address.toLowerCase();
 
   const field = 'h-10 rounded-lg border-[#2A2A2A] bg-[#0F0F0F] text-sm text-white';
   return (
@@ -31,18 +36,25 @@ export default function InvitePage() {
           </>
         ) : (
           <>
-            <h1 className="text-center text-4xl leading-tight font-medium md:text-5xl">
+            <h1 className="text-center text-4xl font-medium leading-tight md:text-5xl">
               Join {invite.business}
             </h1>
             <p className="mx-auto mt-3 max-w-sm text-center text-base text-[#B7B7B7]">
-              {invite.inviter} invited you. Choose a password to open your inbox.
+              {invite.inviter} invited you.{' '}
+              {signedInAsInvitee
+                ? 'Join to open your inbox.'
+                : 'Choose a password to open your inbox.'}
             </p>
             <form
               className="mt-8 space-y-4 rounded-2xl border border-[#2A2A2A] bg-[#1E1E1E] p-4 sm:p-6"
               onSubmit={(e) => {
                 e.preventDefault();
                 accept.mutate(
-                  { id, name: name ?? invite.name ?? '', password },
+                  {
+                    id,
+                    name: name ?? invite.name ?? '',
+                    password: signedInAsInvitee ? undefined : password,
+                  },
                   // A full load, so the app starts with the new session.
                   { onSuccess: () => window.location.assign(INBOX_PATH) },
                 );
@@ -55,7 +67,9 @@ export default function InvitePage() {
                 </div>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="invite-name" className="text-[13px] text-[#B7B7B7]">Your name</Label>
+                <Label htmlFor="invite-name" className="text-[13px] text-[#B7B7B7]">
+                  Your name
+                </Label>
                 <Input
                   id="invite-name"
                   required
@@ -65,22 +79,26 @@ export default function InvitePage() {
                   onChange={(e) => setName(e.target.value)}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="invite-password" className="text-[13px] text-[#B7B7B7]">Password</Label>
-                <Input
-                  id="invite-password"
-                  type="password"
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  className={field}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-                <p className="text-[13px] text-[#8A8A8A]">
-                  At least 8 characters. You'll sign in with {invite.address}.
-                </p>
-              </div>
+              {!signedInAsInvitee && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="invite-password" className="text-[13px] text-[#B7B7B7]">
+                    Password
+                  </Label>
+                  <Input
+                    id="invite-password"
+                    type="password"
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    className={field}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  <p className="text-[13px] text-[#8A8A8A]">
+                    At least 8 characters. You&apos;ll sign in with {invite.address}.
+                  </p>
+                </div>
+              )}
               {accept.error && (
                 <p role="alert" className="text-[13px] text-[#F87171]">
                   {accept.error.message}
