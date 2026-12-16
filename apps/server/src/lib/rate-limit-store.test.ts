@@ -170,62 +170,79 @@ describe('RateLimiter (Durable Object)', () => {
 
 describe('createRateLimiterMiddleware', () => {
   const handler = vi.fn(() => 'ok');
-  let names = 0;
-  const caller = (sessionUser?: { id: string }, ip?: string) => {
+  const limits = {
+    open: { tokens: 2, window: '1m' },
+    closed: { tokens: 2, window: '1m', failClosed: true },
+    capped: { tokens: 2, window: '1m', global: { tokens: 50, window: '1m' } },
+  } as const;
+  const caller = (name: keyof typeof limits, sessionUser?: { id: string }, ip?: string) => {
     const limited = publicProcedure
-      .use(
-        createRateLimiterMiddleware({
-          name: `test-${names++}`,
-          limit: { tokens: 2, window: '1m' },
-        }),
-      )
+      .use(createRateLimiterMiddleware(name, { limits }))
       .query(handler);
     const headers = new Headers();
     const c = {
       req: { header: (name: string) => (name === 'cf-connecting-ip' ? ip : undefined) },
       res: { headers },
+      var: {},
     };
     return { call: router({ limited }).createCaller({ c, sessionUser } as never).limited, headers };
   };
   const allowed = { success: true, limit: 2, remaining: 1, reset: 60_000 };
+  beforeEach(() => handler.mockClear());
 
   it('counts a signed-in user by user id in the Durable Object store', async () => {
     stub.limit.mockResolvedValueOnce(allowed);
-    const { call, headers } = caller({ id: 'user-1' }, '203.0.113.7');
+    const { call, headers } = caller('open', { id: 'user-1' }, '203.0.113.7');
     await expect(call()).resolves.toBe('ok');
-    expect(env.RATE_LIMITER.idFromName).toHaveBeenCalledWith(
-      expect.stringMatching(/^ratelimit:test-\d+:user-1$/),
-    );
+    expect(env.RATE_LIMITER.idFromName).toHaveBeenCalledWith('ratelimit:open:user-1');
     expect(stub.limit).toHaveBeenCalledWith(2, 60_000);
     expect(headers.get('X-RateLimit-Remaining')).toBe('1');
   });
 
   it('counts a request without a session by IP', async () => {
     stub.limit.mockResolvedValueOnce(allowed);
-    await caller(undefined, '198.51.100.1').call();
-    expect(env.RATE_LIMITER.idFromName).toHaveBeenCalledWith(
-      expect.stringMatching(/:198\.51\.100\.1$/),
-    );
+    await caller('open', undefined, '198.51.100.1').call();
+    expect(env.RATE_LIMITER.idFromName).toHaveBeenCalledWith('ratelimit:open:198.51.100.1');
+  });
+
+  it('never pools unidentified requests: lets them through, or refuses them on a closed route', async () => {
+    stub.limit.mockClear();
+    await expect(caller('open').call()).resolves.toBe('ok');
+    await expect(caller('closed').call()).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(stub.limit).not.toHaveBeenCalled();
   });
 
   it('refuses a request over the limit', async () => {
     stub.limit.mockResolvedValueOnce({ ...allowed, success: false, remaining: 0 });
-    await expect(caller({ id: 'user-1' }).call()).rejects.toMatchObject({
+    await expect(caller('open', { id: 'user-1' }).call()).rejects.toMatchObject({
       code: 'TOO_MANY_REQUESTS',
     });
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it('refuses the request when the store fails', async () => {
-    stub.limit.mockRejectedValueOnce(new Error('Durable Object unavailable'));
-    await expect(caller({ id: 'user-1' }).call()).rejects.toThrow('Durable Object unavailable');
-    expect(handler).not.toHaveBeenCalled();
+  it('also counts a global key, and refuses when it is spent', async () => {
+    stub.limit.mockResolvedValueOnce(allowed).mockResolvedValueOnce({ ...allowed, success: false });
+    await expect(caller('capped', undefined, '198.51.100.2').call()).rejects.toMatchObject({
+      code: 'TOO_MANY_REQUESTS',
+    });
+    expect(env.RATE_LIMITER.idFromName).toHaveBeenCalledWith('ratelimit:capped:global');
+    expect(stub.limit).toHaveBeenLastCalledWith(50, 60_000);
   });
 
-  it('refuses the request when the store does not answer in time', async () => {
+  it('lets a request through when the store fails, unless the route fails closed', async () => {
+    stub.limit.mockRejectedValueOnce(new Error('Durable Object unavailable'));
+    await expect(caller('open', { id: 'user-1' }).call()).resolves.toBe('ok');
+    stub.limit.mockRejectedValueOnce(new Error('Durable Object unavailable'));
+    await expect(caller('closed', { id: 'user-1' }).call()).rejects.toThrow(
+      'Durable Object unavailable',
+    );
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses on a closed route when the store does not answer in time', async () => {
     vi.useFakeTimers();
     stub.limit.mockReturnValueOnce(new Promise(() => {}));
-    const result = expect(caller({ id: 'user-1' }).call()).rejects.toThrow(
+    const result = expect(caller('closed', { id: 'user-1' }).call()).rejects.toThrow(
       'Rate limit check timed out',
     );
     await vi.advanceTimersByTimeAsync(2_000);
@@ -235,12 +252,13 @@ describe('createRateLimiterMiddleware', () => {
 
   it('takes a pluggable store', async () => {
     const store = { limit: vi.fn(async () => allowed) };
+    stub.limit.mockClear();
     const limited = publicProcedure
       .use(
-        createRateLimiterMiddleware(
-          { name: 'plugged', limit: { tokens: 5, window: '10 s' } },
+        createRateLimiterMiddleware('plugged', {
           store,
-        ),
+          limits: { plugged: { tokens: 5, window: '10 s' } },
+        }),
       )
       .query(handler);
     const c = { req: { header: () => undefined }, res: { headers: new Headers() } };
@@ -249,15 +267,5 @@ describe('createRateLimiterMiddleware', () => {
       .limited();
     expect(store.limit).toHaveBeenCalledWith('ratelimit:plugged:u', 5, 10_000);
     expect(stub.limit).not.toHaveBeenCalled();
-  });
-
-  it('refuses a name reused with a different limit', () => {
-    createRateLimiterMiddleware({ name: 'shared', limit: { tokens: 5, window: '1m' } });
-    expect(() =>
-      createRateLimiterMiddleware({ name: 'shared', limit: { tokens: 5, window: '1m' } }),
-    ).not.toThrow();
-    expect(() =>
-      createRateLimiterMiddleware({ name: 'shared', limit: { tokens: 6, window: '1m' } }),
-    ).toThrow('already declared with a different limit');
   });
 });

@@ -4,7 +4,6 @@
  * who accepts gets their own mailbox on one of its domains from the mail provider hosting it. Members, roles and invitations are the
  * organization plugin's; this module only adds what the plugin can't know (domains, mailboxes).
  */
-import { createAuthMiddleware, organization } from 'better-auth/plugins';
 import {
   account,
   connection,
@@ -15,19 +14,28 @@ import {
   session,
   user,
 } from '../../db/schema';
+import {
+  and,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  ne,
+  notExists,
+  sql,
+  type SQL,
+  type SQLWrapper,
+} from 'drizzle-orm';
+import { createAuthMiddleware, organization } from 'better-auth/plugins';
 import type { MailProvider } from '../mail-providers/types';
 import { APIError } from 'better-auth/api';
 import type { Auth } from '../auth';
 import type { DB } from '../../db';
-import { and, eq, inArray, isNull, lt, ne, notExists, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 
 /** How long an invite link works. */
 const INVITE_DAYS = 7;
-/** Requests per minute per IP to the anonymous invite page. */
-export const INVITE_PAGE_LIMIT = 20;
 
-export const teamsPlugin = () =>
-  organization({ invitationExpiresIn: INVITE_DAYS * 24 * 60 * 60 });
+export const teamsPlugin = () => organization({ invitationExpiresIn: INVITE_DAYS * 24 * 60 * 60 });
 
 /**
  * Organizations come only from domains, and joining or leaving one is tied to a mailbox, so
@@ -51,7 +59,8 @@ export const inviteOpen = (
   invite.expiresAt > new Date() &&
   !onAddress.mailbox &&
   (onAddress.account
-    ? onAddress.account.emailVerified && (invite.status === 'pending' || invite.status === 'accepted')
+    ? onAddress.account.emailVerified &&
+      (invite.status === 'pending' || invite.status === 'accepted')
     : invite.status === 'pending');
 
 /**
@@ -66,7 +75,9 @@ export const deleteAccountWithoutMail = async (db: DB, id: string, ...also: SQL[
     .where(
       and(
         eq(user.id, id),
-        notExists(db.select({ id: connection.id }).from(connection).where(eq(connection.userId, id))),
+        notExists(
+          db.select({ id: connection.id }).from(connection).where(eq(connection.userId, id)),
+        ),
         notExists(db.select({ id: member.id }).from(member).where(eq(member.userId, id))),
         ...also,
       ),
@@ -208,7 +219,9 @@ export const businessMailboxes = <T extends { email: string; providerId: string 
   provider: (id: string) => Pick<MailProvider, 'capabilities'> | undefined,
 ) =>
   mailboxes.filter(
-    (c) => domains.includes(c.email.toLowerCase().split('@')[1] ?? '') && !!provider(c.providerId)?.capabilities.heldByBusiness,
+    (c) =>
+      domains.includes(c.email.toLowerCase().split('@')[1] ?? '') &&
+      !!provider(c.providerId)?.capabilities.heldByBusiness,
   );
 
 /** The domains `organizationId` owns. */
@@ -267,6 +280,8 @@ const createBusiness = async (auth: Auth, db: DB, domain: string, ownerId: strin
   // A business left by an earlier failure is reused only by the user who was making it.
   if (owner && owner.userId !== ownerId) throw new Error(`${domain}'s business has another owner`);
   if (!owner)
-    await auth.api.addMember({ body: { organizationId: business.id, userId: ownerId, role: 'owner' } });
+    await auth.api.addMember({
+      body: { organizationId: business.id, userId: ownerId, role: 'owner' },
+    });
   return business.id;
 };

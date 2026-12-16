@@ -3,32 +3,25 @@ import { defaultUserSettings, userSettingsSchema, type UserSettings } from '../.
 import { getZeroDB } from '../../lib/server-utils';
 
 export const settingsRouter = router({
-  get: publicProcedure
-    .use(
-      createRateLimiterMiddleware({
-        limit: { tokens: 120, window: '1m' },
-        name: 'get-settings',
-      }),
-    )
-    .query(async ({ ctx }) => {
-      if (!ctx.sessionUser) return { settings: defaultUserSettings };
+  get: publicProcedure.use(createRateLimiterMiddleware('get-settings')).query(async ({ ctx }) => {
+    if (!ctx.sessionUser) return { settings: defaultUserSettings };
 
-      const { sessionUser } = ctx;
-      const db = await getZeroDB(sessionUser.id);
-      const result = await db.findUserSettings();
+    const { sessionUser } = ctx;
+    const db = await getZeroDB(sessionUser.id);
+    const result = await db.findUserSettings();
 
-      // Returning null here when there are no settings so we can use the default settings with timezone from the browser
-      if (!result) return { settings: defaultUserSettings };
+    // Returning null here when there are no settings so we can use the default settings with timezone from the browser
+    if (!result) return { settings: defaultUserSettings };
 
-      const settingsRes = userSettingsSchema.safeParse(result.settings);
-      if (!settingsRes.success) {
-        ctx.c.executionCtx.waitUntil(db.updateUserSettings(defaultUserSettings));
-        console.log('returning default settings');
-        return { settings: defaultUserSettings };
-      }
+    const settingsRes = userSettingsSchema.safeParse(result.settings);
+    if (!settingsRes.success) {
+      ctx.c.executionCtx.waitUntil(db.updateUserSettings(defaultUserSettings));
+      console.log('returning default settings');
+      return { settings: defaultUserSettings };
+    }
 
-      return { settings: settingsRes.data };
-    }),
+    return { settings: settingsRes.data };
+  }),
 
   save: privateProcedure.input(userSettingsSchema.partial()).mutation(async ({ ctx, input }) => {
     const { sessionUser } = ctx;

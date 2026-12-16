@@ -9,7 +9,6 @@ import {
   findBusiness,
   deleteAccountWithoutMail,
   holdMailboxes,
-  INVITE_PAGE_LIMIT,
   inviteOpen,
   memberBusiness,
   releaseStray,
@@ -50,10 +49,7 @@ const toTrpc =
     });
   };
 
-const invitePageLimit = createRateLimiterMiddleware({
-  limit: { tokens: INVITE_PAGE_LIMIT, window: '1m' },
-  name: 'team-invite-page',
-});
+const invitePageLimit = createRateLimiterMiddleware('team-invite-page');
 
 /**
  * Who holds `address`. The mailbox is found by address, whoever holds it now; a removed

@@ -11,7 +11,8 @@ import { getConnInfo } from 'hono/cloudflare-workers';
 import { assertAiEnabled } from '../lib/ai-access';
 import { initTRPC, TRPCError } from '@trpc/server';
 
-import { requestIdOf } from '../lib/log-error';
+import { RATE_LIMITS, type RouteLimit } from '../lib/rate-limits';
+import { logError, requestIdOf } from '../lib/log-error';
 import type { Context } from 'hono';
 import superjson from 'superjson';
 
@@ -121,47 +122,60 @@ export const aiDriverProcedure = activeDriverProcedure.use(async ({ ctx, next })
   return next();
 });
 
-/** How long a rate-limit check may take; past it the request is refused. */
+/** How long a rate-limit check may take before it counts as failed. */
 const RATE_LIMIT_TIMEOUT_MS = 2_000;
-// One limit per name: call sites sharing a name share the same counters.
-const rateLimitNames = new Map<string, string>();
 
 /**
- * Limits one call site: per signed-in user, or per IP without a session. If the store fails or
- * does not answer in time, the request is refused (never let through unlimited).
+ * Limits one route (lib/rate-limits), per signed-in user or per IP, and across everyone too
+ * where the route has a `global` limit. When the limit can't be checked (no session or IP, a
+ * failing or slow store), a `failClosed` route refuses the request; others let it through and log.
  */
-export const createRateLimiterMiddleware = (
-  config: { name: string; limit: RateLimit },
-  store: RateLimitStore = durableObjectStore,
+export const createRateLimiterMiddleware = <
+  Limits extends Record<string, RouteLimit> = typeof RATE_LIMITS,
+>(
+  name: keyof Limits & string,
+  {
+    store = durableObjectStore,
+    limits = RATE_LIMITS as Record<string, RouteLimit> as Limits,
+  }: { store?: RateLimitStore; limits?: Limits } = {},
 ) => {
-  const { tokens, window } = config.limit;
-  const signature = `${tokens}|${window}`;
-  const existing = rateLimitNames.get(config.name);
-  if (existing && existing !== signature) {
-    throw new Error(`Rate limit "${config.name}" is already declared with a different limit`);
-  }
-  rateLimitNames.set(config.name, signature);
-  const windowMs = durationMs(window);
+  const { failClosed, global, ...limit } = limits[name]!;
+  const check = (key: string, { tokens, window }: RateLimit) =>
+    store.limit(`ratelimit:${name}:${key}`, tokens, durationMs(window));
 
   return t.middleware(async ({ next, ctx }) => {
-    const identifier = ctx.sessionUser?.id ?? getConnInfo(ctx.c).remote.address ?? 'no-ip';
+    const unchecked = (error: Error) => {
+      if (failClosed) throw error;
+      logError(`rate limit ${name}`, error, ctx.c, { level: 'warn' });
+      return next();
+    };
+    const who = ctx.sessionUser?.id ?? getConnInfo(ctx.c).remote.address;
+    // Never pooled into one shared key: that would let one client lock everyone else out.
+    if (!who)
+      return unchecked(
+        new TRPCError({ code: 'BAD_REQUEST', message: 'This request could not be identified' }),
+      );
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const { success, limit, reset, remaining } = await Promise.race([
-      store.limit(`ratelimit:${config.name}:${identifier}`, tokens, windowMs),
+    const results = await Promise.race([
+      Promise.all([check(who, limit), ...(global ? [check('global', global)] : [])]),
       new Promise<never>((_, reject) => {
         timer = setTimeout(
           () => reject(new Error('Rate limit check timed out')),
           RATE_LIMIT_TIMEOUT_MS,
         );
       }),
-    ]).finally(() => clearTimeout(timer));
+    ])
+      .catch((error: Error) => error)
+      .finally(() => clearTimeout(timer));
+    if (results instanceof Error) return unchecked(results);
 
-    ctx.c.res.headers.append('X-RateLimit-Limit', limit.toString());
-    ctx.c.res.headers.append('X-RateLimit-Remaining', remaining.toString());
-    ctx.c.res.headers.append('X-RateLimit-Reset', reset.toString());
+    const [mine] = results;
+    ctx.c.res.headers.append('X-RateLimit-Limit', mine!.limit.toString());
+    ctx.c.res.headers.append('X-RateLimit-Remaining', mine!.remaining.toString());
+    ctx.c.res.headers.append('X-RateLimit-Reset', mine!.reset.toString());
 
-    if (!success) {
-      console.log(`Rate limit exceeded: ${config.name}`);
+    if (results.some((result) => !result.success)) {
+      console.log(`Rate limit exceeded: ${name}`);
       throw new TRPCError({
         code: 'TOO_MANY_REQUESTS',
         message: 'Too many requests. Please try again later.',

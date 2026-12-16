@@ -81,17 +81,11 @@ const testOrThrow = async (input: z.infer<typeof settingsSchema>) => {
   return result;
 };
 
-const rateLimited = (name: string, limit: number) =>
-  createRateLimiterMiddleware({
-    limit: { tokens: limit, window: '10m' },
-    name: `imap-${name}`,
-  });
-
 export const imapConnectionsRouter = router({
   enabled: privateProcedure.query(() => ({ enabled: env.IMAP_ENABLED === 'true' })),
 
   discover: privateProcedure
-    .use(rateLimited('discover', 30))
+    .use(createRateLimiterMiddleware('imap-discover'))
     .input(z.object({ email: z.string().trim().toLowerCase().email() }))
     .query(async ({ input }) => {
       assertEnabled();
@@ -106,7 +100,7 @@ export const imapConnectionsRouter = router({
     }),
 
   test: privateProcedure
-    .use(rateLimited('test', 20))
+    .use(createRateLimiterMiddleware('imap-test'))
     .input(settingsSchema)
     .mutation(async ({ input }) => {
       assertEnabled();
@@ -126,7 +120,7 @@ export const imapConnectionsRouter = router({
 
   /** Creates a connection, or updates credentials/settings when the address is already connected. */
   create: privateProcedure
-    .use(rateLimited('create', 10))
+    .use(createRateLimiterMiddleware('imap-create'))
     .input(settingsSchema)
     .mutation(async ({ input, ctx }) => {
       assertEnabled();

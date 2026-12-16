@@ -1,8 +1,8 @@
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
+import { findMailProvider, setupRouters } from '../../lib/mail-providers';
 import { getActiveConnection, getZeroDB } from '../../lib/server-utils';
 import { clearMailboxChatData } from '../../lib/chat-attachments';
 import { isConnectionActive } from '../../lib/connection-status';
-import { findMailProvider, setupRouters } from '../../lib/mail-providers';
 
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
@@ -10,12 +10,7 @@ import { z } from 'zod';
 export const connectionsRouter = router({
   ...setupRouters,
   list: privateProcedure
-    .use(
-      createRateLimiterMiddleware({
-        limit: { tokens: 120, window: '1m' },
-        name: 'get-connections',
-      }),
-    )
+    .use(createRateLimiterMiddleware('get-connections'))
     .query(async ({ ctx }) => {
       const { sessionUser } = ctx;
       const db = await getZeroDB(sessionUser.id);
