@@ -278,7 +278,7 @@ describe('CloudflareMailManager', () => {
     expect((await driver.listDrafts({})).threads).toHaveLength(0);
   });
 
-  it('filters list queries by from:, to:, subject:, dates, OR and labels', async () => {
+  it('filters list queries from the index by from:, subject:, words, dates, OR and labels', async () => {
     const { driver, blobs } = setup();
     const canva = await driver.deliver(
       raw({
@@ -303,29 +303,38 @@ describe('CloudflareMailManager', () => {
       outgoing({ to: [{ email: 'carol@else.test', name: 'Carol' }], subject: 'Contract' }),
     );
     await driver.markAsRead([bob.threadId]);
+    const reads = vi.spyOn(blobs, 'get');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ids = async (query: string) =>
       (await driver.list({ folder: 'inbox', query })).threads.map((thread) => thread.id).sort();
     const sorted = (...threads: string[]) => threads.sort();
 
     expect(await ids('from:canva.com')).toEqual([canva.threadId]);
     expect(await ids('from:canva OR from:bob')).toEqual(sorted(canva.threadId, bob.threadId));
-    expect(await ids('to:"carol"')).toEqual([sent.threadId]);
-    expect(await ids('cc:team@biz.test')).toEqual([canva.threadId]);
-    expect(await ids('to:other@biz.test')).toEqual([bob.threadId]);
+    // Sent mail is from this mailbox.
+    expect(await ids('from:me@biz.test')).toEqual([sent.threadId]);
     expect(await ids('subject:(lunch plans)')).toEqual([bob.threadId]);
     expect(await ids('"your design"')).toEqual([canva.threadId]);
-    expect(await ids('after:2026/11/01 is:read')).toEqual(sorted(bob.threadId, sent.threadId));
+    expect(await ids('canva')).toEqual([canva.threadId]);
+    expect(await ids('after:2026/11/01 is:read')).toEqual(sorted(bob.threadId, sent.threadId!));
     expect(await ids('after:2026/11/01 is:read in:inbox')).toEqual([bob.threadId]);
     expect(await ids('before:2026/07/01')).toEqual([canva.threadId]);
     expect(await ids('-from:canva is:unread')).toEqual([]);
     // Unsupported operators are ignored rather than matching nothing.
     expect(await ids('filename:x.pdf from:bob')).toEqual([bob.threadId]);
+    expect(warn).not.toHaveBeenCalled();
 
-    // Index-only queries never read stored messages.
-    const reads = vi.fn();
-    const get = blobs.get.bind(blobs);
-    blobs.get = (key) => (reads(key), get(key));
-    expect(await ids('from:bob subject:lunch')).toEqual([bob.threadId]);
+    // Operators the index lacks are ignored with a notice naming them, without addresses.
+    expect(await ids('to:carol@else.test from:bob')).toEqual([bob.threadId]);
+    expect(await ids('cc:team@biz.test has:attachment subject:design')).toEqual([canva.threadId]);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[1]).toEqual([
+      '[Cloudflare Driver] search ignored operators the index cannot answer',
+      { operators: ['cc', 'has'] },
+    ]);
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/@/);
+    // Search never reads stored messages.
     expect(reads).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

@@ -18,16 +18,7 @@ import {
   searchQueryTerms,
   splitSearchTerm,
   type QueryNode,
-  type SearchableMessage,
 } from '../mail-search-query';
-import {
-  decodeEncodedWords,
-  headersFromBlock,
-  ImapIndexStore,
-  parseHeaderBlock,
-  stableId,
-  type StoredMessage,
-} from '../imap/imap-store';
 import {
   attachmentPayload,
   listedAttachments,
@@ -40,6 +31,7 @@ import {
   keywordFromLabelId,
   keywordLabelId,
 } from '../imap/keywords';
+import { ImapIndexStore, headersFromBlock, stableId, type StoredMessage } from '../imap/imap-store';
 import type { IGetThreadResponse, MailManager, ManagerConfig, ParsedDraft } from './types';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
@@ -128,6 +120,19 @@ const FOLDERS: Record<SystemFolderLabel, string> = {
 const UID_VALIDITY = 1;
 /** Threads read from the index per step of a search scan. */
 const SEARCH_BATCH = 200;
+
+/** Operators a hosted-mailbox search cannot answer from its index (logged when ignored). */
+const UNINDEXED_OPERATORS = new Set(['to', 'cc', 'bcc', 'has']);
+
+/** Logs that a search ignored operators: their names only, never values or addresses. */
+const logIgnoredOperators = (node: QueryNode) => {
+  const fields = searchQueryTerms(node).map((term) => splitSearchTerm(term).field ?? '');
+  const operators = [...new Set(fields.filter((field) => UNINDEXED_OPERATORS.has(field)))];
+  if (operators.length)
+    console.warn('[Cloudflare Driver] search ignored operators the index cannot answer', {
+      operators,
+    });
+};
 const encoder = new TextEncoder();
 const crlf = (raw: string) => raw.replace(/\r?\n/g, '\r\n');
 const hasFlag = (flags: string[], flag: string) =>
@@ -427,12 +432,11 @@ export class CloudflareMailManager implements MailManager {
   /**
    * Scans the whole mailbox newest first for threads with a message that has every label in
    * `labelIds` and matches `query` (see mail-search-query). Terms are decided from the index
-   * first: labels, dates, subject:, and from: and plain words (subject or sender address) for
-   * received mail. Only a message that leaves the query undecided (to:, cc:, bcc:,
-   * has:attachment, or the sender of Sent/Drafts) has its stored header block read. Operators
-   * the mailbox cannot answer are ignored, as the IMAP driver does.
+   * from the index only, never from stored messages: labels, dates, subject:, and from: and
+   * plain words (subject or sender address). Operators the index cannot answer are ignored,
+   * as the IMAP driver does, and logged by name.
    */
-  private async search(query: string, labelIds: string[], maxResults: number, offset: number) {
+  private search(query: string, labelIds: string[], maxResults: number, offset: number) {
     let node: QueryNode;
     try {
       node = parseSearchQuery(query);
@@ -440,38 +444,27 @@ export class CloudflareMailManager implements MailManager {
       // Unbalanced quotes or groups: search the words.
       node = parseSearchQuery(query.replace(/["(){}]/g, ' '));
     }
-    // Whether some term can need a header the index lacks; if not, unknown means unsupported.
-    const headerTerms = searchQueryTerms(node).some((term) =>
-      [null, 'from', 'to', 'cc', 'bcc', 'has'].includes(splitSearchTerm(term).field),
-    );
-    const deps = await this.depsPromise;
-    const matches = async (message: StoredMessage) => {
+    let undecided = false;
+    const matches = (message: StoredMessage) => {
       const labels = new Set(messageTags(this.store, message).tags.map((tag) => tag.id));
       if (!labelIds.every((label) => labels.has(label))) return false;
       const byLabel = byLabels(labels, LOCAL_LABEL_TERMS);
-      const evaluate = (fields: SearchableMessage) =>
-        evaluateSearchQuery(node, (term) => byLabel(term) ?? matchSearchTerm(term, fields));
-      const indexed = {
-        date: message.date,
-        subject: message.subject,
-        from: message.sender ?? undefined,
-      };
-      const verdict = evaluate(indexed);
-      if (verdict !== null || !headerTerms) return verdict !== false;
-      const raw = await deps.blobs.get(this.rawKey(message.key));
-      if (!raw) return false;
-      const fields = parseHeaderBlock(headerBlock(raw));
-      const header = (name: string) => decodeEncodedWords((fields.get(name) ?? []).join(', '));
-      return (
-        evaluate({
-          ...indexed,
-          from: header('from'),
-          to: header('to'),
-          cc: header('cc'),
-          bcc: header('bcc'),
-          hasAttachment: /^\s*multipart\/mixed/i.test(fields.get('content-type')?.[0] ?? ''),
-        }) !== false
+      // Sent and Drafts are not sender-indexed; they are this mailbox's own mail.
+      const own = message.locations.some(
+        (location) => location.folder === FOLDERS.SENT || location.folder === FOLDERS.DRAFT,
       );
+      const verdict = evaluateSearchQuery(
+        node,
+        (term) =>
+          byLabel(term) ??
+          matchSearchTerm(term, {
+            date: message.date,
+            subject: message.subject,
+            from: message.sender ?? (own ? this.email : ''),
+          }),
+      );
+      if (verdict === null) undecided = true;
+      return verdict !== false;
     };
     const threads: { id: string; historyId: null }[] = [];
     let scanned = offset;
@@ -480,13 +473,14 @@ export class CloudflareMailManager implements MailManager {
       for (const id of ids) {
         scanned++;
         for (const message of this.store.threadMessages(id))
-          if (await matches(message)) {
+          if (matches(message)) {
             threads.push({ id, historyId: null });
             break;
           }
         if (threads.length === maxResults) break;
       }
       if (threads.length === maxResults || ids.length < SEARCH_BATCH) {
+        if (undecided) logIgnoredOperators(node);
         const more =
           threads.length === maxResults && this.store.threadsByDate(1, scanned).length > 0;
         return { threads, nextPageToken: more ? String(scanned) : null };
