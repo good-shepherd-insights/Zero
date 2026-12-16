@@ -6,12 +6,16 @@ import type { DB } from '../../db';
 
 const pg = new PGlite();
 const db = drizzle(pg, { schema }) as unknown as DB;
+const told: string[] = [];
 
 vi.mock('../../env', () => ({ env: {} }));
 vi.mock('../../lib/services', () => ({ redis: () => ({}) }));
 vi.mock('../../lib/server-utils', () => ({
   getZeroAgent: vi.fn(),
   getZeroDB: vi.fn(),
+  getZeroSocketAgent: async (id: string) => ({
+    broadcastChatMessage: () => void told.push(id),
+  }),
   withDb: <T>(run: (db: DB) => Promise<T>) => run(db),
 }));
 
@@ -37,9 +41,10 @@ beforeAll(async () => {
     INSERT INTO mail0_cloudflare_mailbox (address, connection_id, domain) VALUES ('bo@acme.test', 'bo-box', 'acme.test');`);
 });
 
-beforeEach(() =>
-  pg.exec("UPDATE mail0_cloudflare_mailbox SET status = 'suspended', delivery_problems = 6"),
-);
+beforeEach(async () => {
+  told.length = 0;
+  await pg.exec("UPDATE mail0_cloudflare_mailbox SET status = 'suspended', delivery_problems = 6");
+});
 
 afterAll(() => pg.close());
 
@@ -47,6 +52,8 @@ describe('team.reactivateMailbox', () => {
   it('lets an admin of the business that holds it reactivate it', async () => {
     expect(await as('ann').reactivateMailbox({ connectionId: 'bo-box' })).toBe(true);
     expect(await status()).toEqual({ status: 'active', delivery_problems: 0 });
+    // The mailbox's open clients are told its send status changed.
+    await vi.waitFor(() => expect(told).toEqual(['bo-box']));
   });
 
   it("refuses an admin of another business: only the mailbox's own business counts", async () => {
@@ -80,6 +87,7 @@ describe('team.reactivateMailbox', () => {
   it('returns false and changes nothing when the mailbox is not suspended', async () => {
     await pg.exec("UPDATE mail0_cloudflare_mailbox SET status = 'active', delivery_problems = 2");
     expect(await as('ann').reactivateMailbox({ connectionId: 'bo-box' })).toBe(false);
+    expect(told).toEqual([]);
     expect(await status()).toEqual({ status: 'active', delivery_problems: 2 });
   });
 });

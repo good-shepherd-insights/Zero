@@ -144,7 +144,10 @@ export const transitionMailbox = async <From extends MailboxStatus>(
   return rows.length > 0;
 };
 
-/** Counts a delivery problem; suspends sending once the mailbox reaches the threshold. */
+/**
+ * Counts a delivery problem; suspends sending once the mailbox reaches the threshold. True when
+ * this problem suspended it.
+ */
 export const recordDeliveryProblem = async (db: DB, connectionId: string, code: string) => {
   const [row] = await db
     .update(cloudflareMailbox)
@@ -154,12 +157,13 @@ export const recordDeliveryProblem = async (db: DB, connectionId: string, code: 
     })
     .where(eq(cloudflareMailbox.connectionId, connectionId))
     .returning({ problems: cloudflareMailbox.deliveryProblems });
-  if (!row || row.problems < SUSPEND_AFTER_PROBLEMS) return;
+  if (!row || row.problems < SUSPEND_AFTER_PROBLEMS) return false;
   // Re-checks the count: a reactivation since the increment reset it and must stand.
   const suspended = await transitionMailbox(db, connectionId, 'active', 'suspended', {
     when: gte(cloudflareMailbox.deliveryProblems, SUSPEND_AFTER_PROBLEMS),
   });
   if (suspended) console.warn('[cloudflare-mail] sending suspended', { connectionId, code });
+  return suspended;
 };
 
 /**

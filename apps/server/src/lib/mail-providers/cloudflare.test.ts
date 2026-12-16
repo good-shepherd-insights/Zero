@@ -40,10 +40,11 @@ beforeAll(async () => {
     CREATE TABLE mail0_cloudflare_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());`);
 });
 
-beforeEach(() =>
-  pg.exec(`DELETE FROM mail0_send_usage; DELETE FROM mail0_cloudflare_mailbox;
-    INSERT INTO mail0_cloudflare_mailbox (address, connection_id, domain) VALUES ('me@solo.test', 'c1', 'solo.test');`),
-);
+beforeEach(() => {
+  broadcastChatMessage.mockClear();
+  return pg.exec(`DELETE FROM mail0_send_usage; DELETE FROM mail0_cloudflare_mailbox;
+    INSERT INTO mail0_cloudflare_mailbox (address, connection_id, domain) VALUES ('me@solo.test', 'c1', 'solo.test');`);
+});
 
 afterAll(() => pg.close());
 
@@ -69,5 +70,17 @@ describe('hostedMailboxHooks send pool guard', () => {
     expect(after).toEqual(['E_MAILBOX_SUSPENDED', 'E_MAILBOX_SUSPENDED', 'E_MAILBOX_SUSPENDED']);
     // Every send counted is one that passed the guard, and nothing else was counted.
     expect(await counted()).toBe(results.filter((result) => result === 'counted').length);
+  });
+
+  it('tells the mailbox when a problem suspends it, and only then', async () => {
+    await pg.exec('UPDATE mail0_cloudflare_mailbox SET delivery_problems = 3');
+    await hooks.onDeliveryProblem!('E_HARD_BOUNCE');
+    await hooks.onDeliveryProblem!('E_HARD_BOUNCE');
+    await hooks.onDeliveryProblem!('E_HARD_BOUNCE');
+    await vi.waitFor(() =>
+      expect(broadcastChatMessage).toHaveBeenCalledWith({ type: 'zero_mail_usage' }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(broadcastChatMessage).toHaveBeenCalledTimes(1);
   });
 });

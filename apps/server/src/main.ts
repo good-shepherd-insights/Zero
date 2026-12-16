@@ -50,6 +50,7 @@ import { assistantApi, assistantHooks } from './routes/assistant';
 import { imapOAuthApi } from './routes/imap-oauth';
 import { handleSendingEvent, type SendingEvent } from './lib/cloudflare-mail/events';
 import { findMailProvider, mailProviders } from './lib/mail-providers';
+import { tellPool } from './lib/mail-providers/cloudflare';
 import { autumnApi } from './routes/autumn';
 import { env, type ZeroEnv } from './env';
 import type { HonoContext } from './ctx';
@@ -944,7 +945,8 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
         try {
           for (const msg of batch.messages as Message<SendingEvent>[]) {
             try {
-              await handleSendingEvent(db, msg.body);
+              // Its open clients refresh their send status, as on a usage change.
+              await handleSendingEvent(db, msg.body, (id) => tellPool(`mailbox:${id}`));
             } catch (error) {
               console.error('[sending-events] failed', String(error));
               msg.retry();

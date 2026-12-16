@@ -29,7 +29,7 @@ import { env } from '../../env';
  * by the send; a failed notice only leaves meters stale until their next refresh. The message
  * carries nothing but its type, so no mailbox learns anything from it but that the pool moved.
  */
-const tellPool = (pool: PoolId) =>
+export const tellPool = (pool: PoolId) =>
   void withDb((db) => poolMailboxes(db, pool))
     .then((ids) =>
       Promise.allSettled(
@@ -47,7 +47,10 @@ export const hostedMailboxHooks = (conn: { id: string; email: string }): HostedM
     // In the transaction that counts the send: no send is counted once a suspension commits.
     guard: async (tx) => assertSendable(await mailboxStatus(tx, conn.id)),
   }),
-  onDeliveryProblem: (code) => withDb((db) => recordDeliveryProblem(db, conn.id, code)),
+  onDeliveryProblem: async (code) => {
+    // A suspension concerns only this mailbox: `mailbox:<id>` tells it alone, in a business or not.
+    if (await withDb((db) => recordDeliveryProblem(db, conn.id, code))) tellPool(`mailbox:${conn.id}`);
+  },
   deliverLocally: async (recipients, raw) => {
     const byAddress = new Map(recipients.map((recipient) => [recipient.toLowerCase(), recipient]));
     const mailboxes = await withDb((db) => findMailboxesByAddress(db, [...byAddress.keys()]));

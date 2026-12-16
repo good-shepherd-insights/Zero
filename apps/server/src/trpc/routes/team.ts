@@ -21,6 +21,7 @@ import type { Auth } from '../../lib/auth';
 import { connection, handover, invitation, member, organization, user } from '../../db/schema';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { reactivateMailbox } from '../../lib/cloudflare-mail/mailboxes';
+import { tellPool } from '../../lib/mail-providers/cloudflare';
 import { findMailProvider } from '../../lib/mail-providers';
 import { localPartSchema } from '../../lib/schemas';
 import { and, eq, inArray, lt } from 'drizzle-orm';
@@ -370,7 +371,10 @@ export const teamRouter = router({
         const domains = await businessDomains(db, at.business.id);
         if (!businessMailboxes([mailbox], domains, findMailProvider).length)
           throw new TRPCError({ code: 'FORBIDDEN' });
-        return reactivateMailbox(db, input.connectionId);
+        const reactivated = await reactivateMailbox(db, input.connectionId);
+        // Its holder's send meter shows the change (`mailbox:<id>` tells that mailbox only).
+        if (reactivated) tellPool(`mailbox:${input.connectionId}`);
+        return reactivated;
       }),
     ),
 
