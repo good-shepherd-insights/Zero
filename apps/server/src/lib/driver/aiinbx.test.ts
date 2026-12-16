@@ -467,7 +467,16 @@ describe('aiInbxSending', () => {
     store.exec('INSERT INTO aiinbx_scheduled VALUES (?, ?, ?)', 'eml_a', 4, countedAt);
     const using = host();
     const sending = aiInbxSending(settings, store, using, fetcher);
-    aiInbxSending(settings, store, using, fetcher); // opening again changes nothing
+    aiInbxSending(settings, store, using, fetcher);
+    // Opening again changes nothing: one scheduled_at column, the backfilled time kept.
+    expect(
+      [...store.exec('PRAGMA table_info(aiinbx_scheduled)')].filter(
+        (c) => c.name === 'scheduled_at',
+      ),
+    ).toHaveLength(1);
+    expect(store.exec('SELECT scheduled_at FROM aiinbx_scheduled')).toEqual([
+      { scheduled_at: countedAt + settings.limits.heldDays * 86_400_000 },
+    ]);
     sending.record(
       { id: 'eml_c', message_id: 'm2', suppressed: [], pacing: null },
       { recipients: 1, countedAt: new Date(), scheduledAt: '2030-01-01T09:00:00Z' },
@@ -493,6 +502,12 @@ describe('aiInbxSending', () => {
     );
     await sending.cancel('eml_a');
     expect(using.released).toEqual([[2, countedAt.getTime()]]);
+  });
+
+  it('refuses a reschedule to a time that is not one, before asking AI Inbx', async () => {
+    const { fetcher, calls } = outreachApi();
+    await expect(open(fetcher).reschedule('eml_a', 'soon')).rejects.toThrow('Not a time');
+    expect(calls).toEqual([]);
   });
 
   it('removes the Sent copy of a canceled send', async () => {

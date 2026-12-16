@@ -613,13 +613,11 @@ export const aiInbxSending = (
     },
 
     async reschedule(id, at) {
+      const time = Date.parse(at);
+      if (Number.isNaN(time)) throw new MailSendError('Not a time', 'E_VALIDATION_ERROR', 0);
       await ownEmail(id);
       await post(`/emails/${encodeURIComponent(id)}`, { scheduled_at: at }, 'PATCH');
-      storage.exec(
-        'UPDATE aiinbx_scheduled SET scheduled_at = ? WHERE email_id = ?',
-        Date.parse(at),
-        id,
-      );
+      storage.exec('UPDATE aiinbx_scheduled SET scheduled_at = ? WHERE email_id = ?', time, id);
     },
 
     async cancel(id) {
