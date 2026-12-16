@@ -28,6 +28,7 @@ import type { IGetThreadResponse, MailManager, ManagerConfig, ParsedDraft } from
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
+import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
 import { compileLocalLabelQuery } from '../mail-search-overlay';
 import { sanitizeContext, StandardizedError } from './errors';
 import type { MailCategory } from '../imap/categorize';
@@ -77,7 +78,8 @@ export interface CloudflareMailboxSettings {
   connectionId: string;
   address: string;
   displayName?: string | null;
-  status: 'active' | 'suspended';
+  /** The mailbox's status now (null: no record), read on every send, never cached. */
+  readStatus: () => Promise<MailboxStatus | null>;
   /** Where this mailbox's sends are counted and capped (lib/usage). */
   sendPool: SendPool;
   /** A send failed for a reason that counts against the sender (bounce, complaint, ...). */
@@ -497,7 +499,10 @@ export class CloudflareMailManager implements MailManager {
   // ---------------------------------------------------------------- sending
 
   async sendingStatus() {
-    return { active: this.settings.status === 'active', ...(await this.settings.sendPool.usage()) };
+    return {
+      active: (await this.settings.readStatus()) === 'active',
+      ...(await this.settings.sendPool.usage()),
+    };
   }
 
   /** Counts `recipients` against the mailbox's pool; throws when a limit would be passed. */
@@ -531,7 +536,7 @@ export class CloudflareMailManager implements MailManager {
   }
 
   private async sendRaw(data: IOutgoingMessage) {
-    if (this.settings.status !== 'active')
+    if ((await this.settings.readStatus()) !== 'active')
       throw new MailSendError('Sending is suspended for this mailbox', 'E_MAILBOX_SUSPENDED');
     // Hosted mailboxes send only as themselves.
     const from = this.settings.displayName

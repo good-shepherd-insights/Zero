@@ -1,6 +1,7 @@
 import {
   cloudflareSettingsFor,
   findMailboxesByAddress,
+  mailboxStatus,
   recordDeliveryProblem,
 } from '../cloudflare-mail/mailboxes';
 import { CloudflareMailManager, type CloudflareMailboxSettings } from '../driver/cloudflare';
@@ -38,7 +39,11 @@ const tellPool = (pool: PoolId) =>
 export const hostedMailboxHooks = (conn: {
   id: string;
   email: string;
-}): Pick<CloudflareMailboxSettings, 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'> => ({
+}): Pick<
+  CloudflareMailboxSettings,
+  'readStatus' | 'onDeliveryProblem' | 'deliverLocally' | 'sendPool'
+> => ({
+  readStatus: () => withDb((db) => mailboxStatus(db, conn.id)),
   sendPool: postgresSendPool(withDb, conn, { onChange: tellPool }),
   onDeliveryProblem: (code) => withDb((db) => recordDeliveryProblem(db, conn.id, code)),
   deliverLocally: async (recipients, raw) => {

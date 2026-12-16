@@ -1,4 +1,5 @@
 import type { SendPool } from '../usage';
+import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
 import { CloudflareMailManager, MailSendError, type MailTransport } from './cloudflare';
 import type { LabelStorage } from '../mail-label-store';
 import type { IOutgoingMessage } from '../../types';
@@ -60,6 +61,8 @@ const setup = (
   const sent: { from: string; recipients: string[]; raw: string }[] = [];
   const problems: string[] = [];
   const local: string[] = [];
+  // The mailbox record's status; tests change it under a driver that is already built.
+  const mailbox: { status: MailboxStatus | null } = { status: 'active' };
   const driver = new CloudflareMailManager(
     {
       auth: { userId: 'u', accessToken: '', refreshToken: '', email: 'me@biz.test' },
@@ -68,7 +71,7 @@ const setup = (
         connectionId: 'c1',
         address: 'me@biz.test',
         displayName: 'Me',
-        status: 'active',
+        readStatus: async () => mailbox.status,
         sendPool: fakePool(options.limit ?? 10, options.monthly ?? 100, options.sentThisMonth),
         onDeliveryProblem: async (code) => void problems.push(code),
         deliverLocally: async (recipients) => {
@@ -92,7 +95,7 @@ const setup = (
       },
     },
   );
-  return { driver, blobs, sent, problems, local };
+  return { driver, blobs, sent, problems, local, mailbox };
 };
 
 const outgoing = (overrides: Partial<IOutgoingMessage> = {}): IOutgoingMessage => ({
@@ -167,6 +170,20 @@ describe('CloudflareMailManager', () => {
       sentThisMonth: 1,
       monthlyLimit: 100,
     });
+  });
+
+  it('reads the mailbox status at each send, not when the driver was built', async () => {
+    const { driver, sent, mailbox } = setup();
+    mailbox.status = 'suspended';
+    await expect(driver.create(outgoing())).rejects.toThrow(/Sending is suspended/);
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ active: false });
+    mailbox.status = 'active';
+    await driver.create(outgoing());
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ active: true });
+    // A mailbox whose record is gone sends nothing.
+    mailbox.status = null;
+    await expect(driver.create(outgoing())).rejects.toThrow(/Sending is suspended/);
+    expect(sent).toHaveLength(1);
   });
 
   it('refuses a send past the monthly cap', async () => {
