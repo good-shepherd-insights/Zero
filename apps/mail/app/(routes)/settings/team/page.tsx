@@ -208,11 +208,14 @@ export default function TeamPage() {
         }
       />
 
-      <p className={rowDescription}>
-        {isAdmin
-          ? 'Admins can invite people, change roles, and remove anyone but the owner and themselves.'
-          : 'Ask an admin to invite someone or change a role.'}
-      </p>
+      {/* With held mailboxes, their release note is the footnote. */}
+      {!team.handedOver.length && (
+        <p className={rowDescription}>
+          {isAdmin
+            ? 'Admins can remove anyone but the owner and themselves.'
+            : 'Ask an admin to invite someone or change a role.'}
+        </p>
+      )}
     </SettingsCard>
   );
 }
