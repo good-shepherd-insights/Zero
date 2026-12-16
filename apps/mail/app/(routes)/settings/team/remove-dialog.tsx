@@ -3,10 +3,9 @@ import {
   DialogClose,
   DialogContent,
   DialogDescription,
-  DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { destructiveButton, rowDescription, subtleButton } from '@/components/settings/settings-ui';
+import { ghostButton, primaryButton, rowDescription } from '@/components/settings/settings-ui';
 import { Button } from '@/components/ui/button';
 import { firstName } from '@/lib/team';
 import { cn } from '@/lib/utils';
@@ -32,26 +31,25 @@ export function RemoveDialog({
   const first = firstName(name);
   return (
     <Dialog open={!!person} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent showOverlay className="rounded-2xl sm:max-w-[440px]">
-        <DialogHeader>
-          <DialogTitle className="text-[15px]">Remove {name}?</DialogTitle>
-          <DialogDescription className="text-[13px] leading-normal">
-            {first} is signed out and leaves {business}. Their mailbox, {person?.email}, moves to
-            you with all its mail. Nothing is deleted.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent showOverlay className="flex flex-col gap-3.5 rounded-2xl p-5 sm:max-w-[440px]">
+        <DialogTitle className="text-[15px]">Remove {name}?</DialogTitle>
+        <DialogDescription className="text-[13px] leading-normal">
+          {first} is signed out and leaves {business}. Their mailbox, {person?.email}, moves to you
+          with all its mail. Nothing is deleted.
+        </DialogDescription>
         <p className={cn(rowDescription, 'leading-normal')}>
           You'll find it under Mailboxes you hold. Release the address there when you want to give
           it to someone new.
         </p>
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="mt-1 flex justify-end gap-2">
           <DialogClose asChild>
-            <Button type="button" variant="ghost" className={subtleButton}>
+            <Button type="button" variant="ghost" className={ghostButton}>
               Cancel
             </Button>
           </DialogClose>
           <Button
-            className={destructiveButton}
+            variant="destructive"
+            className={cn(primaryButton, 'bg-destructive hover:bg-destructive/90')}
             disabled={removing}
             onClick={() => {
               if (!person) return;

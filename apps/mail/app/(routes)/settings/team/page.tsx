@@ -1,5 +1,6 @@
 import {
   SettingsGroup,
+  ghostButton,
   rowClass,
   rowDescription,
   rowTitle,
@@ -130,7 +131,7 @@ export default function TeamPage() {
             {isAdmin && (
               <Button
                 variant="ghost"
-                className={cn(subtleButton, !canRemove(team.myRole, person, session?.user.email) && 'invisible')}
+                className={cn(ghostButton, !canRemove(team.myRole, person, session?.user.email) && 'invisible')}
                 onClick={() => setRemoving(person)}
               >
                 Remove
