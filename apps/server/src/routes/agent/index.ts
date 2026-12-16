@@ -1582,8 +1582,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   // ---- IMAP (pull-based) sync ------------------------------------------------------------
 
   private async ensureImapSync() {
+    // A push-only mailbox has no poll to pick up work added since it started (the
+    // search-field backfill): every setup runs a pass, which does nothing once that is done.
+    if (this.driver?.pushOnly) return this.scheduleImapSyncSoon(1000);
     if (
-      !this.driver?.pushOnly &&
       !this.getSchedules().some(
         (schedule) => schedule.callback === 'runImapSync' && schedule.type === 'cron',
       )
