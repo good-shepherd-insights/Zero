@@ -54,6 +54,7 @@ import { autumnApi } from './routes/autumn';
 import { env, type ZeroEnv } from './env';
 import type { HonoContext } from './ctx';
 import { logError } from './lib/log-error';
+import { clientErrorsOf } from './lib/client-error';
 import { createDb, type DB } from './db';
 import { createAuth } from './lib/auth';
 import { aiRouter } from './routes/ai';
@@ -855,16 +856,8 @@ const app = new Hono<HonoContext>()
       // Keep our own record of client crashes: the Sentry project is not ours to read.
       for (const line of envelope.split('\n')) {
         if (!line.includes('"exception"')) continue;
-        try {
-          const event = JSON.parse(line);
-          for (const v of (event.exception?.values ?? []) as { type?: string; value?: string }[])
-            logError('client-error', `${v.type}: ${v.value}`, c, {
-              path: event.request?.url,
-              release: event.release,
-            });
-        } catch {
-          // not an event item
-        }
+        for (const { message, path, release } of clientErrorsOf(line))
+          logError('client-error', message, c, { path, release });
       }
 
       const upstream_sentry_url = `https://${SENTRY_HOST}/api/${project_id}/envelope/`;
