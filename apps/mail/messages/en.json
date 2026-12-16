@@ -514,6 +514,27 @@
           "editSettings": "Edit settings",
           "oauthError": "Could not connect the mailbox ({reason})",
           "connectProvider": "Connect {provider}"
+        },
+        "mailType": {
+          "title": "What kind of email will you send?",
+          "description": "Pick one or both. Each runs on its own system, so marketing can never hurt the mail your customers rely on.",
+          "free": "Free",
+          "perMonth": "{price} a month",
+          "inboxDelivery": "Inbox delivery",
+          "deliveryLabel": "Inbox delivery: {label}, {tier} of 5",
+          "sending": "Sending",
+          "sendingLimits": "{daily} a day, {monthly} a month",
+          "sendsFrom": "Sends from",
+          "notFor": "Not for",
+          "everyEmail": "Every email",
+          "unsubscribeLink": "Unsubscribe link, added for you",
+          "notAvailable": "{label} isn't available to add yet. You can carry on with the rest now.",
+          "tieBreaker": "Not sure? Ask one question: if a customer unsubscribed from all your marketing, would they still need this email? If yes, it's business email.",
+          "adds": "{plan} adds {price}.",
+          "staysFree": "{label} stays free.",
+          "addLater": "You can add {labels} later in Settings.",
+          "continue": "Continue",
+          "pickOne": "Pick at least one"
         }
       },
       "security": {

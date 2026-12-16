@@ -18,8 +18,12 @@ export interface MailType {
   provider: MailProviderId;
   /** `same`: sends from the business's domain; `separate`: a second domain or a connected mailbox. */
   domainPolicy: 'same' | 'separate';
-  /** Mail received counts against the plan's limits too. */
-  countsReceived: boolean;
+  /** Where its mail is sent from, as the signup card says it. */
+  sendsFrom: string;
+  /** The card's icon, by name. */
+  icon: 'mail' | 'megaphone';
+  /** There is a step to add its mailbox; false shows the type for information only. */
+  addable: boolean;
   /** An unsubscribe link is added to every send. */
   unsubscribeLink: boolean;
   notFor?: string;
@@ -35,7 +39,9 @@ export const MAIL_TYPES: readonly MailType[] = [
     plan: 'free',
     provider: 'cloudflare',
     domainPolicy: 'same',
-    countsReceived: false,
+    sendsFrom: 'Your business address',
+    icon: 'mail',
+    addable: true,
     unsubscribeLink: false,
     notFor: 'Newsletters or cold outreach',
   },
@@ -48,7 +54,10 @@ export const MAIL_TYPES: readonly MailType[] = [
     plan: 'outreach',
     provider: 'aiinbx',
     domainPolicy: 'separate',
-    countsReceived: true,
+    sendsFrom: 'A second domain, or Gmail or Outlook',
+    icon: 'megaphone',
+    // shortcut: no outreach mailbox step yet, and no plan allows its mailboxes; true once both exist.
+    addable: false,
     unsubscribeLink: true,
   },
 ];

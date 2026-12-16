@@ -106,7 +106,7 @@ export const AddConnectionDialog = ({
         <DialogHeader>
           <DialogTitle>
             {mode === 'mail-type'
-              ? 'What kind of email will you send?'
+              ? m['pages.settings.connections.mailType.title']()
               : mode === 'cloudflare'
                 ? 'Create your email address'
                 : mode === 'imap'
@@ -119,7 +119,7 @@ export const AddConnectionDialog = ({
           </DialogTitle>
           <DialogDescription>
             {mode === 'mail-type'
-              ? 'Pick one or both. Each runs on its own system, so marketing can never hurt the mail your customers rely on.'
+              ? m['pages.settings.connections.mailType.description']()
               : mode === 'cloudflare'
                 ? 'Pick the address people will send mail to.'
                 : mode === 'imap'
@@ -145,7 +145,7 @@ export const AddConnectionDialog = ({
           </div>
         )}
         {mode === 'mail-type' ? (
-          // shortcut: outreach has no mailbox step to continue into yet; every pick goes on to the business mailbox.
+          // Types that can't be added yet say so in the step; the rest go on to the hosted mailbox form.
           <MailTypeStep onContinue={() => setMode('cloudflare')} />
         ) : mode === 'cloudflare' ? (
           <CloudflareMailboxForm
