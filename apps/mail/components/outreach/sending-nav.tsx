@@ -6,6 +6,7 @@ import { useTRPC } from '@/providers/query-provider';
 import { CalendarClock, Clock } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router';
+import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 
 /** The active mailbox's outreach sending capabilities; undefined for business mail. */
@@ -38,24 +39,25 @@ export function SendingNav() {
   const folders = [
     sending.queue && {
       view: 'waiting',
-      title: 'Waiting to send',
+      title: m['sending.waiting'](),
       icon: Clock,
       count: held?.length,
     },
     sending.schedule && {
       view: 'scheduled',
-      title: 'Scheduled',
+      title: m['sending.scheduled'](),
       icon: CalendarClock,
       count: scheduled?.length,
     },
   ].filter((folder) => !!folder);
-  const month = new Date().toLocaleDateString(undefined, { month: 'long' });
 
   return (
     <SidebarMenu className="mt-2">
       <SidebarMenuItem>
         {state !== 'collapsed' && (
-          <p className="text-muted-foreground mx-2 mb-2 text-[13px] dark:text-[#898989]">Sending</p>
+          <p className="text-muted-foreground mx-2 mb-2 text-[13px] dark:text-[#898989]">
+            {m['sending.title']()}
+          </p>
         )}
         <div className="space-y-1 pb-2">
           {folders.map((folder) => {
@@ -85,27 +87,41 @@ export function SendingNav() {
         </div>
         {state !== 'collapsed' && usage?.active && (
           <div className="mx-1 mt-1 space-y-3 rounded-lg border p-3 text-[13px]">
-            <UsageMeter
-              label={month}
-              aria={`Sent in ${month}`}
-              used={usage.sentThisMonth}
-              limit={usage.monthlyLimit}
-            />
-            <UsageMeter
-              label="Today"
-              aria="Sent today"
-              used={usage.sentToday}
-              limit={usage.dailyLimit}
-            />
+            <SendingUsage usage={usage} />
             <Link
               to="/settings/sending"
               className="text-muted-foreground hover:text-foreground block text-xs"
             >
-              Sending settings
+              {m['sending.settingsLink']()}
             </Link>
           </div>
         )}
       </SidebarMenuItem>
     </SidebarMenu>
+  );
+}
+
+/** This month's and today's sends against the plan's limits. */
+export function SendingUsage({
+  usage,
+}: {
+  usage: { sentThisMonth: number; monthlyLimit: number; sentToday: number; dailyLimit: number };
+}) {
+  const month = new Date().toLocaleDateString(undefined, { month: 'long' });
+  return (
+    <>
+      <UsageMeter
+        label={month}
+        aria={m['sending.sentIn']({ month })}
+        used={usage.sentThisMonth}
+        limit={usage.monthlyLimit}
+      />
+      <UsageMeter
+        label={m['sending.today']()}
+        aria={m['sending.sentToday']()}
+        used={usage.sentToday}
+        limit={usage.dailyLimit}
+      />
+    </>
   );
 }

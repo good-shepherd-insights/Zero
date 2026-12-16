@@ -7,18 +7,28 @@ import {
   primaryButton,
   subtleButton,
 } from '@/components/settings/settings-ui';
-import { clock, DAYS, paceAmount, PERIODS, SCOPES, type Scope } from '@/lib/outreach/rules';
+import {
+  act,
+  clock,
+  days as dayNames,
+  errorText,
+  limitText,
+  PERIODS,
+  scopeText,
+  type Scope,
+} from '@/lib/outreach/rules';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SettingsCard } from '@/components/settings/settings-card';
 import { useActiveConnection } from '@/hooks/use-connections';
-import { UsageMeter } from '@/components/usage/usage-meter';
 import { useTRPC } from '@/providers/query-provider';
 import { Checkbox } from '@/components/ui/checkbox';
+import type { Window } from '@/lib/outreach/hours';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { SendingUsage } from './sending-nav';
+import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
-import { toast } from 'sonner';
 
 const JITTER = 15;
 const minutes = (value: string) => {
@@ -27,8 +37,6 @@ const minutes = (value: string) => {
 };
 const hhmm = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
-const errorText = (error: unknown) =>
-  error instanceof Error ? error.message : 'Something went wrong';
 
 /**
  * Settings › Sending for a mailbox whose provider declares outreach sending: plan usage, sending
@@ -55,42 +63,38 @@ export function SendingSettings() {
   if (!active) return null;
   if (!sending)
     return (
-      <SettingsCard title="Sending">
-        <SettingsEmpty>This mailbox has no sending settings.</SettingsEmpty>
+      <SettingsCard title={m['sending.title']()}>
+        <SettingsEmpty>{m['sending.noSettings']()}</SettingsEmpty>
       </SettingsCard>
     );
 
-  const act = (work: Promise<unknown>, done: string) =>
-    work.then(() => toast.success(done)).catch((error) => toast.error(errorText(error)));
   const hours = rules.data?.find((rule) => rule.kind === 'hours');
   const limits = (rules.data ?? []).filter((rule) => rule.kind === 'limit');
-  const month = new Date().toLocaleDateString(undefined, { month: 'long' });
 
   return (
     <SettingsCard
-      title="Sending"
-      description={`For ${active.email}${usage?.plan ? ` on the ${usage.plan.name} plan` : ''}.`}
+      title={m['sending.title']()}
+      description={
+        usage?.plan
+          ? m['sending.descriptionPlan']({ email: active.email, plan: usage.plan.name })
+          : m['sending.description']({ email: active.email })
+      }
     >
       {usage?.active && (
         <SettingsGroup>
           <div className="space-y-4 px-4 py-3 text-[13px]">
             <p className="font-medium">
-              {usage.plan.name} plan
-              {usage.plan.price.amount > 0 &&
-                ` · ${usage.plan.price.amount.toLocaleString(undefined, { style: 'currency', currency: usage.plan.price.currency })} a month`}
+              {usage.plan.price.amount > 0
+                ? m['sending.planPrice']({
+                    name: usage.plan.name,
+                    price: usage.plan.price.amount.toLocaleString(undefined, {
+                      style: 'currency',
+                      currency: usage.plan.price.currency,
+                    }),
+                  })
+                : m['sending.plan']({ name: usage.plan.name })}
             </p>
-            <UsageMeter
-              label={`Emails, ${month}`}
-              aria={`Sent in ${month}`}
-              used={usage.sentThisMonth}
-              limit={usage.monthlyLimit}
-            />
-            <UsageMeter
-              label="Emails, today"
-              aria="Sent today"
-              used={usage.sentToday}
-              limit={usage.dailyLimit}
-            />
+            <SendingUsage usage={usage} />
           </div>
         </SettingsGroup>
       )}
@@ -103,37 +107,44 @@ export function SendingSettings() {
           current={hours}
           busy={save.isPending}
           onSave={(rule) =>
-            act(save.mutateAsync({ ...rule, id: hours?.id }), 'Sending hours saved')
+            act(save.mutateAsync({ ...rule, id: hours?.id }), m['sending.hoursSaved']())
           }
         />
       )}
 
       {sending.rateLimits && rules.isSuccess && (
         <SettingsGroup>
-          <SettingsRow title="Pace" description="Anything over a limit waits in Waiting to send." />
+          <SettingsRow
+            title={m['sending.paceTitle']()}
+            description={sending.queue ? m['sending.paceQueue']() : m['sending.paceNoQueue']()}
+          />
           {limits.map((rule) => (
             <SettingsRow
               key={rule.id}
-              title={`${paceAmount(rule.amount, rule.perSeconds)} ${SCOPES[rule.scope]}`}
+              title={limitText(rule)}
               description={
-                rule.reach === 'business' ? 'For the whole business' : 'For this mailbox'
+                rule.reach === 'business' ? m['sending.forBusiness']() : m['sending.forMailbox']()
               }
             >
               <Button
                 variant="ghost"
                 className={ghostButton}
                 disabled={remove.isPending}
-                aria-label={`Remove ${paceAmount(rule.amount, rule.perSeconds)} ${SCOPES[rule.scope]}`}
-                onClick={() => act(remove.mutateAsync({ id: rule.id }), 'Limit removed')}
+                aria-label={m['sending.removeRule']({ rule: limitText(rule) })}
+                onClick={() =>
+                  act(remove.mutateAsync({ id: rule.id }), m['sending.limitRemoved']())
+                }
               >
-                Remove
+                {m['sending.remove']()}
               </Button>
             </SettingsRow>
           ))}
           <AddLimit
             scopes={sending.rateLimits.scopes}
             busy={save.isPending}
-            onAdd={(rule) => act(save.mutateAsync({ kind: 'limit', ...rule }), 'Limit added')}
+            onAdd={(rule) =>
+              act(save.mutateAsync({ kind: 'limit', ...rule }), m['sending.limitAdded']())
+            }
           />
         </SettingsGroup>
       )}
@@ -143,13 +154,12 @@ export function SendingSettings() {
   );
 }
 
-type Hours = {
-  timezone: string;
-  windows: { days: number[]; startMinute: number; endMinute: number }[];
-  jitterMinutes: number;
-};
+type Hours = { timezone: string; windows: Window[]; jitterMinutes: number };
 
-/** One weekly window: the days and the hours mail may go out. */
+/**
+ * One weekly window: the days and the hours mail may go out. Hours made elsewhere with several
+ * windows are shown read-only, so saving here never drops the others.
+ */
 function SendingHours({
   current,
   busy,
@@ -160,7 +170,7 @@ function SendingHours({
   onSave: (rule: Hours & { kind: 'hours' }) => void;
 }) {
   const first = current?.windows[0];
-  // shortcut: edits one window; rules made elsewhere with several keep only the first here.
+  const many = (current?.windows.length ?? 0) > 1;
   const [days, setDays] = useState(first?.days ?? [0, 1, 2, 3, 4]);
   const [start, setStart] = useState(hhmm(first?.startMinute ?? 540));
   const [end, setEnd] = useState(hhmm(first?.endMinute ?? 1020));
@@ -173,80 +183,84 @@ function SendingHours({
   return (
     <SettingsGroup>
       <SettingsRow
-        title="Sending hours"
+        title={m['sending.hoursTitle']()}
         description={
-          current
-            ? `Mail written outside ${clock(minutes(start))} to ${clock(minutes(end))} waits and goes out when they open.`
-            : 'No sending hours yet: mail goes out whenever it is sent.'
+          many
+            ? m['sending.hoursMany']({ count: current?.windows.length ?? 0 })
+            : current
+              ? m['sending.hoursSet']({ start: clock(minutes(start)), end: clock(minutes(end)) })
+              : m['sending.hoursNone']()
         }
       />
-      <form
-        className="space-y-3 px-4 py-3 text-[13px]"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!valid) return;
-          onSave({
-            kind: 'hours',
-            timezone,
-            windows: [
-              { days: [...days].sort(), startMinute: minutes(start), endMinute: minutes(end) },
-            ],
-            jitterMinutes: jitter ? JITTER : 0,
-          });
-        }}
-      >
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Days">
-          {DAYS.map((day, index) => {
-            const on = days.includes(index);
-            return (
-              <button
-                key={day}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setDays(on ? days.filter((d) => d !== index) : [...days, index])}
-                className={cn(
-                  'h-8 w-9 rounded-lg text-xs',
-                  on ? 'bg-[#006FFE]/15 text-[#006FFE]' : 'bg-muted text-muted-foreground',
-                )}
-              >
-                {day}
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            type="time"
-            aria-label="Start"
-            className={cn(field, 'h-8 w-auto')}
-            value={start}
-            onChange={(e) => setStart(e.target.value)}
-          />
-          <span className="text-muted-foreground">to</span>
-          <Input
-            type="time"
-            aria-label="End"
-            className={cn(field, 'h-8 w-auto')}
-            value={end}
-            onChange={(e) => setEnd(e.target.value)}
-          />
-          <Input
-            aria-label="Time zone"
-            className={cn(field, 'h-8 w-56')}
-            value={timezone}
-            onChange={(e) => setTimezone(e.target.value)}
-          />
-        </div>
-        <label className="flex items-center gap-2">
-          <Checkbox checked={jitter} onCheckedChange={(value) => setJitter(value === true)} />
-          Vary the start and end by up to {JITTER} minutes, so sends don't all land on the hour
-        </label>
-        <div className="flex justify-end">
-          <Button type="submit" className={primaryButton} disabled={busy || !valid}>
-            Save hours
-          </Button>
-        </div>
-      </form>
+      {!many && (
+        <form
+          className="space-y-3 px-4 py-3 text-[13px]"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!valid) return;
+            onSave({
+              kind: 'hours',
+              timezone,
+              windows: [
+                { days: [...days].sort(), startMinute: minutes(start), endMinute: minutes(end) },
+              ],
+              jitterMinutes: jitter ? JITTER : 0,
+            });
+          }}
+        >
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label={m['sending.days']()}>
+            {dayNames().map((day, index) => {
+              const on = days.includes(index);
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setDays(on ? days.filter((d) => d !== index) : [...days, index])}
+                  className={cn(
+                    'h-8 min-w-9 rounded-lg px-2 text-xs',
+                    on ? 'bg-[#006FFE]/15 text-[#006FFE]' : 'bg-muted text-muted-foreground',
+                  )}
+                >
+                  {day}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              type="time"
+              aria-label={m['sending.start']()}
+              className={cn(field, 'h-8 w-auto')}
+              value={start}
+              onChange={(e) => setStart(e.target.value)}
+            />
+            <span className="text-muted-foreground">{m['sending.until']()}</span>
+            <Input
+              type="time"
+              aria-label={m['sending.end']()}
+              className={cn(field, 'h-8 w-auto')}
+              value={end}
+              onChange={(e) => setEnd(e.target.value)}
+            />
+            <Input
+              aria-label={m['sending.timezone']()}
+              className={cn(field, 'h-8 w-56')}
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value)}
+            />
+          </div>
+          <label className="flex items-center gap-2">
+            <Checkbox checked={jitter} onCheckedChange={(value) => setJitter(value === true)} />
+            {m['sending.jitter']({ minutes: JITTER })}
+          </label>
+          <div className="flex justify-end">
+            <Button type="submit" className={primaryButton} disabled={busy || !valid}>
+              {m['sending.saveHours']()}
+            </Button>
+          </div>
+        </form>
+      )}
     </SettingsGroup>
   );
 }
@@ -278,37 +292,37 @@ function AddLimit({
       <Input
         type="number"
         min={1}
-        aria-label="How many"
+        aria-label={m['sending.howMany']()}
         className={cn(field, 'h-8 w-20')}
         value={amount}
         onChange={(e) => setAmount(Math.max(1, Number(e.target.value)))}
       />
       <select
-        aria-label="Per"
+        aria-label={m['sending.per']()}
         className={select}
         value={perSeconds}
         onChange={(e) => setPerSeconds(Number(e.target.value))}
       >
         {PERIODS.map((period) => (
           <option key={period.seconds} value={period.seconds}>
-            {period.word}
+            {period.word()}
           </option>
         ))}
       </select>
       <select
-        aria-label="Counted"
+        aria-label={m['sending.counted']()}
         className={select}
         value={scope}
         onChange={(e) => setScope(scopes.find((s) => s === e.target.value) ?? scope)}
       >
         {scopes.map((s) => (
           <option key={s} value={s}>
-            {SCOPES[s]}
+            {scopeText(s)}
           </option>
         ))}
       </select>
       <Button type="submit" variant="ghost" className={subtleButton} disabled={busy}>
-        Add a limit
+        {m['sending.addLimit']()}
       </Button>
     </form>
   );
@@ -319,11 +333,11 @@ function OptOuts({ list }: { list: { address: string; reason: string; createdAt:
   return (
     <SettingsGroup>
       <SettingsRow
-        title="Opt-outs"
+        title={m['sending.optOutsTitle']()}
         description={
           list.length
-            ? `${list.length} ${list.length === 1 ? 'address is' : 'addresses are'} skipped automatically: bounces, complaints and people who asked to stop.`
-            : 'Nobody has opted out. Bounces, complaints and unsubscribes are skipped automatically.'
+            ? m['sending.optOutsSome']({ count: list.length })
+            : m['sending.optOutsNone']()
         }
       >
         {list.length > 0 && (
@@ -333,7 +347,7 @@ function OptOuts({ list }: { list: { address: string; reason: string; createdAt:
             onClick={() => setOpen(!open)}
             aria-expanded={open}
           >
-            {open ? 'Hide list' : 'View list'}
+            {open ? m['sending.hideList']() : m['sending.viewList']()}
           </Button>
         )}
       </SettingsRow>
@@ -342,7 +356,10 @@ function OptOuts({ list }: { list: { address: string; reason: string; createdAt:
           <SettingsRow
             key={entry.address}
             title={entry.address}
-            description={`${entry.reason} · ${new Date(entry.createdAt).toLocaleDateString()}`}
+            description={m['sending.optOutEntry']({
+              reason: entry.reason,
+              date: new Date(entry.createdAt).toLocaleDateString(),
+            })}
           />
         ))}
     </SettingsGroup>

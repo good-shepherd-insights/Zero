@@ -1,20 +1,11 @@
+import { act, errorText, limitText, localInput, when } from '@/lib/outreach/rules';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { paceAmount, SCOPES, when } from '@/lib/outreach/rules';
 import { useSendingCapabilities } from './sending-nav';
 import { useTRPC } from '@/providers/query-provider';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { m } from '@/paraglide/messages';
 import { useState } from 'react';
-import { toast } from 'sonner';
-
-/** The value a datetime-local input takes for an ISO time, in the viewer's zone. */
-const localInput = (iso: string) => {
-  const date = new Date(iso);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-};
-
-const errorText = (error: unknown) =>
-  error instanceof Error ? error.message : 'Something went wrong';
 
 /** Waiting to send (held by hours or pace) or Scheduled: rows of mail that hasn't gone yet. */
 export function SendingFolder({ view }: { view: 'waiting' | 'scheduled' }) {
@@ -45,7 +36,7 @@ export function SendingFolder({ view }: { view: 'waiting' | 'scheduled' }) {
   if (!sending || (waiting ? !sending.queue : !sending.schedule))
     return (
       <p className="text-muted-foreground p-6 text-sm">
-        This mailbox has no {waiting ? 'sending queue' : 'scheduled mail'}.
+        {waiting ? m['sending.noQueue']() : m['sending.noSchedule']()}
       </p>
     );
 
@@ -53,18 +44,20 @@ export function SendingFolder({ view }: { view: 'waiting' | 'scheduled' }) {
   const hours = rules?.find((rule) => rule.kind === 'hours');
   const reason = (heldBy: { kind: 'hours' | 'limit'; ruleId: string } | null) => {
     if (!heldBy) return null;
-    if (heldBy.kind === 'hours') return 'Sending hours';
+    if (heldBy.kind === 'hours') return m['sending.reasonHours']();
     const rule = rules?.find((r) => r.id === heldBy.ruleId);
     return rule?.kind === 'limit'
-      ? `Pace: ${paceAmount(rule.amount, rule.perSeconds)} ${SCOPES[rule.scope]}`
-      : 'Pace';
+      ? m['sending.reasonRule']({ rule: limitText(rule) })
+      : m['sending.reasonPace']();
   };
   const rows = waiting
     ? (held.data ?? []).map((item) => ({
         id: item.id,
         to: item.to.join(', '),
         subject: item.subject,
-        time: item.estimatedSendAt ? `~${when(item.estimatedSendAt)}` : null,
+        time: item.estimatedSendAt
+          ? m['sending.about']({ time: when(item.estimatedSendAt) })
+          : null,
         reason: reason(item.heldBy),
         at: item.estimatedSendAt,
       }))
@@ -81,14 +74,11 @@ export function SendingFolder({ view }: { view: 'waiting' | 'scheduled' }) {
     .filter((at): at is string => !!at)
     .sort()[0];
 
-  const act = (work: Promise<unknown>, done: string) =>
-    work.then(() => toast.success(done)).catch((error) => toast.error(errorText(error)));
-
   return (
     <div className="flex h-full flex-col text-sm">
       <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
         <h1 className="font-medium">
-          {waiting ? 'Waiting to send' : 'Scheduled'}{' '}
+          {waiting ? m['sending.waiting']() : m['sending.scheduled']()}{' '}
           <span className="text-muted-foreground">{rows.length || ''}</span>
         </h1>
         {waiting && rows.length > 0 && (
@@ -97,24 +87,26 @@ export function SendingFolder({ view }: { view: 'waiting' | 'scheduled' }) {
             variant="secondary"
             disabled={sendNow.isPending}
             onClick={() =>
-              act(sendNow.mutateAsync({ ids: rows.map((row) => row.id).slice(0, 500) }), 'Sent')
+              act(
+                sendNow.mutateAsync({ ids: rows.map((row) => row.id).slice(0, 500) }),
+                m['sending.sent'](),
+              )
             }
           >
-            Send all now
+            {m['sending.sendAllNow']()}
           </Button>
         )}
       </div>
       {waiting && rows.length > 0 && (
         <p className="text-muted-foreground border-b px-4 py-2.5 text-[13px]">
-          Held by your {hours ? 'sending hours and ' : ''}pace.
-          {next && ` The next one goes out about ${when(next)}.`} Times are estimates from the
-          current queue.
+          {hours ? m['sending.heldByHoursAndPace']() : m['sending.heldByPace']()}
+          {next && ` ${m['sending.nextOut']({ time: when(next) })}`} {m['sending.estimates']()}
         </p>
       )}
       {query.isError && <p className="text-destructive p-4">{errorText(query.error)}</p>}
       {query.isSuccess && rows.length === 0 && (
         <p className="text-muted-foreground p-6">
-          {waiting ? 'Nothing is waiting to send.' : 'Nothing is scheduled.'}
+          {waiting ? m['sending.nothingWaiting']() : m['sending.nothingScheduled']()}
         </p>
       )}
       <ul className="flex-1 overflow-y-auto p-2">
@@ -141,9 +133,9 @@ export function SendingFolder({ view }: { view: 'waiting' | 'scheduled' }) {
                   <Button
                     size="xs"
                     variant="ghost"
-                    onClick={() => act(sendNow.mutateAsync({ ids: [row.id] }), 'Sent')}
+                    onClick={() => act(sendNow.mutateAsync({ ids: [row.id] }), m['sending.sent']())}
                   >
-                    Send now
+                    {m['sending.sendNow']()}
                   </Button>
                 ) : editing?.id === row.id ? (
                   <form
@@ -155,25 +147,21 @@ export function SendingFolder({ view }: { view: 'waiting' | 'scheduled' }) {
                           id: row.id,
                           at: new Date(editing.at).toISOString(),
                         }),
-                        'Time changed',
+                        m['sending.timeChanged'](),
                       ).then(() => setEditing(null));
                     }}
                   >
                     <Input
                       type="datetime-local"
-                      aria-label="New send time"
+                      aria-label={m['sending.newSendTime']()}
                       className="h-7 w-auto"
                       value={editing.at}
-                      min={localInput(new Date().toISOString())}
-                      max={localInput(
-                        new Date(
-                          Date.now() + (sending.schedule?.maxDays ?? 0) * 86_400_000,
-                        ).toISOString(),
-                      )}
+                      min={localInput(Date.now())}
+                      max={localInput(Date.now() + (sending.schedule?.maxDays ?? 0) * 86_400_000)}
                       onChange={(event) => setEditing({ id: row.id, at: event.target.value })}
                     />
                     <Button size="xs" type="submit" disabled={reschedule.isPending}>
-                      Save
+                      {m['sending.save']()}
                     </Button>
                     <Button
                       size="xs"
@@ -181,7 +169,7 @@ export function SendingFolder({ view }: { view: 'waiting' | 'scheduled' }) {
                       type="button"
                       onClick={() => setEditing(null)}
                     >
-                      Back
+                      {m['sending.back']()}
                     </Button>
                   </form>
                 ) : (
@@ -192,18 +180,20 @@ export function SendingFolder({ view }: { view: 'waiting' | 'scheduled' }) {
                       onClick={() =>
                         setEditing({
                           id: row.id,
-                          at: localInput(row.at ?? new Date().toISOString()),
+                          at: localInput(row.at ? Date.parse(row.at) : Date.now()),
                         })
                       }
                     >
-                      Change time
+                      {m['sending.changeTime']()}
                     </Button>
                     <Button
                       size="xs"
                       variant="ghost"
-                      onClick={() => act(cancel.mutateAsync({ id: row.id }), 'Send canceled')}
+                      onClick={() =>
+                        act(cancel.mutateAsync({ id: row.id }), m['sending.canceled']())
+                      }
                     >
-                      Cancel send
+                      {m['sending.cancelSend']()}
                     </Button>
                   </>
                 )}

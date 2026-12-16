@@ -1,11 +1,12 @@
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useActiveConnection } from '@/hooks/use-connections';
+import { localInput, when } from '@/lib/outreach/rules';
 import { useTRPC } from '@/providers/query-provider';
 import { nextOpening } from '@/lib/outreach/hours';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { when } from '@/lib/outreach/rules';
+import { m } from '@/paraglide/messages';
 import { useState } from 'react';
 
 const bare = (address: string) => (address.match(/<([^>]+)>/)?.[1] ?? address).trim().toLowerCase();
@@ -43,10 +44,6 @@ export function SendingNote({
   const opens = hours && nextOpening(hours.timezone, hours.windows);
   const left = usage?.active ? Math.max(0, usage.dailyLimit - usage.sentToday) : null;
   const maxDays = sending.schedule?.maxDays;
-  const local = (ms: number) => {
-    const date = new Date(ms);
-    return new Date(ms - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-  };
 
   return (
     <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
@@ -54,7 +51,7 @@ export function SendingNote({
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
             <Button variant="secondary" size="xs" disabled={disabled}>
-              Schedule
+              {m['sending.schedule']()}
             </Button>
           </PopoverTrigger>
           <PopoverContent className="w-auto space-y-2 p-3" align="start">
@@ -69,16 +66,16 @@ export function SendingNote({
             >
               <Input
                 type="datetime-local"
-                aria-label="Send at"
+                aria-label={m['sending.sendAt']()}
                 className="h-8 w-auto"
                 value={at}
-                min={local(Date.now())}
-                max={local(Date.now() + maxDays * 86_400_000)}
+                min={localInput(Date.now())}
+                max={localInput(Date.now() + maxDays * 86_400_000)}
                 onChange={(event) => setAt(event.target.value)}
                 required
               />
               <Button size="xs" type="submit">
-                Schedule send
+                {m['sending.scheduleSend']()}
               </Button>
             </form>
           </PopoverContent>
@@ -86,12 +83,15 @@ export function SendingNote({
       )}
       {opens && (
         <span>
-          Outside your sending hours. Send puts it in Waiting to send for about{' '}
-          {when(opens.toISOString())}.
+          {(sending.queue ? m['sending.outsideHoursQueue'] : m['sending.outsideHours'])({
+            time: when(opens.toISOString()),
+          })}
         </span>
       )}
       {left !== null && (
-        <span>{left > 0 ? `${left} sends left today` : 'No sends left today'}</span>
+        <span>
+          {left > 0 ? m['sending.sendsLeft']({ count: left }) : m['sending.noSendsLeft']()}
+        </span>
       )}
     </div>
   );

@@ -420,6 +420,7 @@
       "general": "General",
       "connections": "Connections",
       "team": "Team",
+      "sending": "Sending",
       "usage": "Usage",
       "security": "Security",
       "appearance": "Appearance",
@@ -811,5 +812,195 @@
     "required_scopes_missing": "We're missing the permissions needed to craft your full experience. Please sign in again and allow the requested access.",
     "early_access_required": "Early access is required to log in",
     "unauthorized": "Zero could not load your data from the 3rd party provider. Please try again."
+  }
+,
+  "sending": {
+    "title": "Sending",
+    "waiting": "Waiting to send",
+    "scheduled": "Scheduled",
+    "settingsLink": "Sending settings",
+    "today": "Today",
+    "sentIn": "Sent in {month}",
+    "sentToday": "Sent today",
+    "error": "Something went wrong",
+    "schedule": "Schedule",
+    "sendAt": "Send at",
+    "scheduleSend": "Schedule send",
+    "outsideHoursQueue": "Outside your sending hours. Send puts it in Waiting to send for about {time}.",
+    "outsideHours": "Outside your sending hours. It goes out about {time}.",
+    "sendsLeft": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} send left today",
+          "countPlural=other": "{count} sends left today"
+        }
+      }
+    ],
+    "noSendsLeft": "No sends left today",
+    "noQueue": "This mailbox has no sending queue.",
+    "noSchedule": "This mailbox has no scheduled mail.",
+    "sendAllNow": "Send all now",
+    "sendNow": "Send now",
+    "changeTime": "Change time",
+    "cancelSend": "Cancel send",
+    "newSendTime": "New send time",
+    "save": "Save",
+    "back": "Back",
+    "sent": "Sent",
+    "timeChanged": "Time changed",
+    "canceled": "Send canceled",
+    "about": "~{time}",
+    "reasonHours": "Sending hours",
+    "reasonPace": "Pace",
+    "reasonRule": "Pace: {rule}",
+    "heldByPace": "Held by your pace.",
+    "heldByHoursAndPace": "Held by your sending hours and pace.",
+    "nextOut": "The next one goes out about {time}.",
+    "estimates": "Times are estimates from the current queue.",
+    "nothingWaiting": "Nothing is waiting to send.",
+    "nothingScheduled": "Nothing is scheduled.",
+    "textReady": "Text ready",
+    "textPartial": "Part of the text",
+    "textUnsupported": "No text for this file type",
+    "textFailed": "Text could not be read",
+    "readAsText": "Read as text: {file}",
+    "hideText": "Hide text: {file}",
+    "loadingText": "Loading text…",
+    "noText": "No text is available for this file.",
+    "pages": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} page",
+          "countPlural=other": "{count} pages"
+        }
+      }
+    ],
+    "noSettings": "This mailbox has no sending settings.",
+    "description": "For {email}.",
+    "descriptionPlan": "For {email} on the {plan} plan.",
+    "plan": "{name} plan",
+    "planPrice": "{name} plan · {price} a month",
+    "hoursTitle": "Sending hours",
+    "hoursSet": "Mail written outside {start} to {end} waits and goes out when they open.",
+    "hoursNone": "No sending hours yet: mail goes out whenever it is sent.",
+    "hoursMany": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "These hours have {count} window, set outside Zero. They can't be edited here.",
+          "countPlural=other": "These hours have {count} windows, set outside Zero. They can't be edited here."
+        }
+      }
+    ],
+    "days": "Days",
+    "start": "Start",
+    "end": "End",
+    "until": "to",
+    "timezone": "Time zone",
+    "jitter": [
+      {
+        "declarations": ["input minutes", "local minutesPlural = minutes: plural"],
+        "selectors": ["minutesPlural"],
+        "match": {
+          "minutesPlural=one": "Vary the start and end by up to {minutes} minute, so sends don't all land on the hour",
+          "minutesPlural=other": "Vary the start and end by up to {minutes} minutes, so sends don't all land on the hour"
+        }
+      }
+    ],
+    "saveHours": "Save hours",
+    "hoursSaved": "Sending hours saved",
+    "paceTitle": "Pace",
+    "paceQueue": "Anything over a limit waits in Waiting to send.",
+    "paceNoQueue": "Anything over a limit waits until the pace allows it.",
+    "forBusiness": "For the whole business",
+    "forMailbox": "For this mailbox",
+    "remove": "Remove",
+    "removeRule": "Remove {rule}",
+    "limitRemoved": "Limit removed",
+    "limitAdded": "Limit added",
+    "howMany": "How many",
+    "per": "Per",
+    "counted": "Counted",
+    "addLimit": "Add a limit",
+    "periodMinute": "a minute",
+    "periodHour": "an hour",
+    "periodDay": "a day",
+    "periodWeek": "a week",
+    "perMinute": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} a minute",
+          "countPlural=other": "{count} a minute"
+        }
+      }
+    ],
+    "perHour": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} an hour",
+          "countPlural=other": "{count} an hour"
+        }
+      }
+    ],
+    "perDay": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} a day",
+          "countPlural=other": "{count} a day"
+        }
+      }
+    ],
+    "perWeek": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} a week",
+          "countPlural=other": "{count} a week"
+        }
+      }
+    ],
+    "perMinutes": [
+      {
+        "declarations": ["input minutes", "input count", "local minutesPlural = minutes: plural"],
+        "selectors": ["minutesPlural"],
+        "match": {
+          "minutesPlural=one": "{count} every {minutes} minute",
+          "minutesPlural=other": "{count} every {minutes} minutes"
+        }
+      }
+    ],
+    "scopeRule": "from the whole business",
+    "scopeFromAddress": "from this mailbox",
+    "scopeFromDomain": "from this domain",
+    "scopeToAddress": "to any one person",
+    "scopeToDomain": "to any one company",
+    "limitRule": "{pace} {scope}",
+    "optOutsTitle": "Opt-outs",
+    "optOutsSome": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} address is skipped automatically: bounces, complaints and people who asked to stop.",
+          "countPlural=other": "{count} addresses are skipped automatically: bounces, complaints and people who asked to stop."
+        }
+      }
+    ],
+    "optOutsNone": "Nobody has opted out. Bounces, complaints and unsubscribes are skipped automatically.",
+    "viewList": "View list",
+    "hideList": "Hide list",
+    "optOutEntry": "{reason} · {date}"
   }
 }

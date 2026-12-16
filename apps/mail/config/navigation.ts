@@ -175,7 +175,7 @@ export const navigationConfig: Record<string, NavConfig> = {
             icon: GroupPeople,
           },
           {
-            title: 'Sending',
+            title: m['navigation.settings.sending'](),
             url: '/settings/sending',
             icon: Send,
           },
