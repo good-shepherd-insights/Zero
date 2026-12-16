@@ -1,3 +1,6 @@
+/** How old (or early) a signed request may be, in seconds. */
+const MAX_AGE_S = 300;
+
 const hex = (value: string) =>
   new Uint8Array(value.match(/../g)!.map((byte) => parseInt(byte, 16)));
 
@@ -14,7 +17,8 @@ export const verifyWebhookSignature = async (
 ) => {
   const parts = (header ?? '').split(',').map((part) => part.trim().split('=', 2));
   const timestamp = parts.find(([key]) => key === 't')?.[1] ?? '';
-  if (!/^\d+$/.test(timestamp) || Math.abs(now / 1000 - Number(timestamp)) > 300) return false;
+  if (!/^\d+$/.test(timestamp) || Math.abs(now / 1000 - Number(timestamp)) > MAX_AGE_S)
+    return false;
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
     'raw',

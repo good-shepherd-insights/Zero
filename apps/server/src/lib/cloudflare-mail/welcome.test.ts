@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 describe('welcome message', () => {
   it('is off without a configured sender', () => {
     expect(welcomeConfig({ VITE_PUBLIC_APP_URL: 'https://app.test' })).toBeNull();
+    const app = { VITE_PUBLIC_APP_URL: 'https://app.test' };
+    expect(welcomeConfig({ ...app, CLOUDFLARE_MAIL_WELCOME_FROM: 'welcome' })).toBeNull();
   });
 
   it('addresses the mailbox with a stable id and escapes the name', () => {

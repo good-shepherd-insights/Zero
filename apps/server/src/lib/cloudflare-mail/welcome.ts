@@ -14,18 +14,17 @@ interface WelcomeConfig {
   appUrl: string;
 }
 
-export const welcomeConfig = (env: {
+export const welcomeConfig = ({
+  CLOUDFLARE_MAIL_WELCOME_FROM: from,
+  CLOUDFLARE_MAIL_BRAND_NAME: brand,
+  VITE_PUBLIC_APP_URL: appUrl,
+}: {
   CLOUDFLARE_MAIL_WELCOME_FROM?: string;
   CLOUDFLARE_MAIL_BRAND_NAME?: string;
   VITE_PUBLIC_APP_URL: string;
 }): WelcomeConfig | null =>
-  env.CLOUDFLARE_MAIL_WELCOME_FROM
-    ? {
-        from: env.CLOUDFLARE_MAIL_WELCOME_FROM,
-        brand: env.CLOUDFLARE_MAIL_BRAND_NAME || undefined,
-        appUrl: env.VITE_PUBLIC_APP_URL,
-      }
-    : null;
+  // An address with a domain: the welcome's Message-ID is made on it.
+  from && /^[^@\s]+@[^@\s]+$/.test(from) ? { from, brand: brand || undefined, appUrl } : null;
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 

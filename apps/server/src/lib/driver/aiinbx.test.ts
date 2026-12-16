@@ -178,6 +178,14 @@ const received: AiInbxEmail = {
 };
 
 describe('aiInbxEmailToRaw', () => {
+  it('refuses an attachment link that is not https', async () => {
+    const { fetcher } = fakeFetch(() => new Response('PDFBYTES'));
+    const plain = { ...received.attachments[0]!, download_url: 'http://files.test/deck' };
+    await expect(aiInbxEmailToRaw({ ...received, attachments: [plain] }, fetcher)).rejects.toThrow(
+      'not https',
+    );
+  });
+
   it('rebuilds a received email as MIME, attachments included', async () => {
     const { fetcher, calls } = fakeFetch(() => new Response('PDFBYTES'));
     const email = await parseRawMessage(await aiInbxEmailToRaw(received, fetcher));

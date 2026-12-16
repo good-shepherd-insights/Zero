@@ -64,6 +64,9 @@ export const errorCodesOf = (body: unknown): number[] => {
 
 const codesText = (body: unknown) => errorCodesOf(body).join(', ') || 'none';
 
+/** Longest a Cloudflare or connect API call may take. */
+const TIMEOUT_MS = 10_000;
+
 const apiBody = z.object({ success: z.literal(true), result: z.unknown() });
 
 /** One Cloudflare v4 API call; `result` is checked against `schema`. Errors carry codes only. */
@@ -76,7 +79,7 @@ export const cloudflareApi = async <T>(
   const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    signal: init?.signal ?? AbortSignal.timeout(10_000),
+    signal: init?.signal ?? AbortSignal.timeout(TIMEOUT_MS),
   });
   const body: unknown = await response.json().catch(() => null);
   const ok = apiBody.safeParse(body);
@@ -204,7 +207,7 @@ export class ConnectDomainSetup extends ManualDomainSetup {
         authorization: `Bearer ${this.env.CONNECT_API_KEY}`,
         'content-type': 'application/json',
       },
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       // No domain: the customer starts on connect's first screen and types it there.
       body: JSON.stringify({
         // The webhook opens the mailbox before connect says done, so the inbox already has it.
