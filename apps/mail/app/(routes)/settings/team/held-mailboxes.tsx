@@ -1,9 +1,9 @@
 import {
   SettingsGroup,
+  ghostButton,
   rowClass,
   rowDescription,
   rowTitle,
-  subtleButton,
 } from '@/components/settings/settings-ui';
 import { Button } from '@/components/ui/button';
 import { Initials, day } from './team-ui';
@@ -45,7 +45,7 @@ export function HeldMailboxes({
             </div>
             <Button
               variant="ghost"
-              className={subtleButton}
+              className={ghostButton}
               onClick={() => (mailbox.released ? onInvite(mailbox.address) : onRelease(mailbox))}
             >
               {mailbox.released ? 'Invite' : 'Release address'}
