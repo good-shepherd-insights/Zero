@@ -1,4 +1,4 @@
-import { useActiveConnection } from '@/hooks/use-connections';
+import { useSendingCapabilities } from './sending-nav';
 import { useTRPC } from '@/providers/query-provider';
 import { useQuery } from '@tanstack/react-query';
 import { m } from '@/paraglide/messages';
@@ -22,7 +22,7 @@ export function AttachmentText({
   messageId: string;
   attachments: { attachmentId: string; filename: string }[];
 }) {
-  const on = !!useActiveConnection().data?.capabilities?.sending?.attachmentText;
+  const on = !!useSendingCapabilities()?.attachmentText;
   const [open, setOpen] = useState<string | null>(null);
   if (!on || !attachments.length) return null;
   return (

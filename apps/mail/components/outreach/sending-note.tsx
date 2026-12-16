@@ -1,6 +1,6 @@
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useActiveConnection } from '@/hooks/use-connections';
-import { localInput, when } from '@/lib/outreach/rules';
+import { scheduleBounds, when } from '@/lib/outreach/rules';
 import { useTRPC } from '@/providers/query-provider';
 import { nextOpening } from '@/lib/outreach/hours';
 import { useQuery } from '@tanstack/react-query';
@@ -69,8 +69,7 @@ export function SendingNote({
                 aria-label={m['sending.sendAt']()}
                 className="h-8 w-auto"
                 value={at}
-                min={localInput(Date.now())}
-                max={localInput(Date.now() + maxDays * 86_400_000)}
+                {...scheduleBounds(maxDays)}
                 onChange={(event) => setAt(event.target.value)}
                 required
               />

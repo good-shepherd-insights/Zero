@@ -1,5 +1,5 @@
+import { errorText, limitText, localInput, scheduleBounds, when } from '@/lib/outreach/rules';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { errorText, limitText, localInput, when } from '@/lib/outreach/rules';
 import { useSendingCapabilities } from './sending-nav';
 import { useTRPC } from '@/providers/query-provider';
 import { Button } from '@/components/ui/button';
@@ -157,8 +157,7 @@ export function SendingFolder({ view }: { view: 'waiting' | 'scheduled' }) {
                       aria-label={m['sending.newSendTime']()}
                       className="h-7 w-auto"
                       value={editing.at}
-                      min={localInput(Date.now())}
-                      max={localInput(Date.now() + (sending.schedule?.maxDays ?? 0) * 86_400_000)}
+                      {...scheduleBounds(sending.schedule?.maxDays ?? 0)}
                       onChange={(event) => setEditing({ id: row.id, at: event.target.value })}
                     />
                     <Button size="xs" type="submit" disabled={reschedule.isPending}>

@@ -1,7 +1,14 @@
 /** Words and helpers shared by the Sending folders, the composer note and Settings › Sending. */
+import type { inferRouterInputs } from '@trpc/server';
+import type { AppRouter } from '@zero/server/trpc';
 import { m } from '@/paraglide/messages';
+import { addDays } from 'date-fns';
 
-export type Scope = 'rule' | 'from_address' | 'from_domain' | 'to_address' | 'to_domain';
+/** Where a pace limit counts sends, as the server's rule input defines it. */
+export type Scope = Extract<
+  inferRouterInputs<AppRouter>['sending']['saveRule'],
+  { kind: 'limit' }
+>['scope'];
 
 export const scopeText = (scope: Scope) =>
   ({
@@ -59,6 +66,12 @@ export const when = (iso: string) => {
 /** The value a datetime-local input takes for a time in milliseconds, in the viewer's zone. */
 export const localInput = (ms: number) =>
   new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+
+/** min and max for a send-time input: now until the provider's scheduling limit. */
+export const scheduleBounds = (maxDays: number) => ({
+  min: localInput(Date.now()),
+  max: localInput(addDays(Date.now(), maxDays).getTime()),
+});
 
 export const errorText = (error: unknown) =>
   error instanceof Error ? error.message : m['sending.error']();

@@ -31,6 +31,8 @@ import { useState } from 'react';
 import { act } from './act';
 
 const JITTER = 15;
+/** A new sending-hours rule starts at 9:00 to 17:00; a new pace limit at 20 an hour. */
+const NEW_RULE = { startMinute: 9 * 60, endMinute: 17 * 60, amount: 20, perSeconds: 3600 };
 const minutes = (value: string) => {
   const [h, m] = value.split(':').map(Number);
   return (h ?? 0) * 60 + (m ?? 0);
@@ -172,8 +174,8 @@ function SendingHours({
   const first = current?.windows[0];
   const many = (current?.windows.length ?? 0) > 1;
   const [days, setDays] = useState(first?.days ?? [0, 1, 2, 3, 4]);
-  const [start, setStart] = useState(hhmm(first?.startMinute ?? 540));
-  const [end, setEnd] = useState(hhmm(first?.endMinute ?? 1020));
+  const [start, setStart] = useState(hhmm(first?.startMinute ?? NEW_RULE.startMinute));
+  const [end, setEnd] = useState(hhmm(first?.endMinute ?? NEW_RULE.endMinute));
   const [timezone, setTimezone] = useState(
     current?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
   );
@@ -275,8 +277,8 @@ function AddLimit({
   busy: boolean;
   onAdd: (rule: { amount: number; perSeconds: number; scope: Scope }) => void;
 }) {
-  const [amount, setAmount] = useState(20);
-  const [perSeconds, setPerSeconds] = useState<number>(3600);
+  const [amount, setAmount] = useState(NEW_RULE.amount);
+  const [perSeconds, setPerSeconds] = useState<number>(NEW_RULE.perSeconds);
   const [scope, setScope] = useState<Scope>(
     scopes.includes('from_address') ? 'from_address' : (scopes[0] ?? 'rule'),
   );
