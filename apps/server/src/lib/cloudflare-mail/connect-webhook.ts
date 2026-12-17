@@ -19,6 +19,9 @@ import type { Auth } from '../auth';
 import type { DB } from '../../db';
 import { z } from 'zod';
 
+/** Cloudflare list page size (honoured up to at least 50 by the subscriptions endpoint). */
+const PAGE_SIZE = 50;
+
 const connectEvent = z.object({
   type: z.enum(['domain.live', 'domain.stalled', 'domain.expired']),
   /** `reference` is the owning user's id (see ConnectDomainSetup). */
@@ -88,28 +91,51 @@ export const enableHostedMail = async (env: ZeroEnv, zoneId: string, domain: str
     z.array(z.object({ queue_id: z.string(), queue_name: z.string() })),
   ).then((queues) => queues.filter((q) => q.queue_name === queueName));
   if (!queue) throw new Error(`Sending-events queue ${queueName} not found`);
+  // Cloudflare allows one subscription per sending domain, so a domain's existing one (disabled,
+  // or pointed elsewhere) is corrected in place.
   const subscriptions = `${accountPath}/event_subscriptions/subscriptions`;
   const subscription = z.object({
+    id: z.string(),
+    enabled: z.boolean(),
     source: z.object({ type: z.string(), domain: z.string().optional() }),
+    destination: z.object({ queue_id: z.string().optional() }),
+    events: z.array(z.string()),
   });
-  for (let page = 1; ; page++) {
+  let found: z.infer<typeof subscription> | undefined;
+  for (let page = 1; !found; page++) {
     const listed = await call(
-      `${subscriptions}?queue_id=${queue.queue_id}&per_page=50&page=${page}`,
+      `${subscriptions}?per_page=${PAGE_SIZE}&page=${page}`,
       z.array(subscription),
     );
-    if (listed.some((s) => s.source.type === 'email.sending' && s.source.domain === domain)) return;
-    if (listed.length < 50) break;
+    found = listed.find((s) => s.source.type === 'email.sending' && s.source.domain === domain);
+    if (listed.length < PAGE_SIZE) break;
   }
-  await call(subscriptions, z.unknown(), {
-    method: 'POST',
-    body: JSON.stringify({
-      name: `${queueName} ${domain}`,
-      enabled: true,
-      source: { type: 'email.sending', zone_id: zoneId, domain },
-      destination: { type: 'queues.queue', queue_id: queue.queue_id },
-      events: SUBSCRIBED_EVENTS,
-    }),
-  });
+  const existing = found;
+  const wanted = {
+    enabled: true,
+    destination: { type: 'queues.queue', queue_id: queue.queue_id },
+    events: SUBSCRIBED_EVENTS,
+  };
+  if (!existing) {
+    await call(subscriptions, z.unknown(), {
+      method: 'POST',
+      body: JSON.stringify({
+        name: `${queueName} ${domain}`,
+        source: { type: 'email.sending', zone_id: zoneId, domain },
+        ...wanted,
+      }),
+    });
+    return;
+  }
+  const current =
+    existing.enabled &&
+    existing.destination.queue_id === queue.queue_id &&
+    SUBSCRIBED_EVENTS.every((e) => existing.events.includes(e));
+  if (!current)
+    await call(`${subscriptions}/${existing.id}`, z.unknown(), {
+      method: 'PATCH',
+      body: JSON.stringify(wanted),
+    });
 };
 
 export const connectWebhook = async (

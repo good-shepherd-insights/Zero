@@ -33,7 +33,8 @@ const signed = async (body: string, t = Math.floor(Date.now() / 1000), key = sec
 let routingEnabled: boolean;
 let routedTo: string | null;
 let sendingNames: string[];
-let subscribedDomains: string[];
+/** The account's Email Sending subscriptions, by domain; ids are `s-<domain>`. */
+let subscribed: { domain: string; enabled?: boolean; queue?: string; events?: string[] }[];
 let queueNames: string[];
 let failPath: string | null;
 const calls: string[] = [];
@@ -41,7 +42,7 @@ beforeEach(() => {
   routingEnabled = false;
   routedTo = null;
   sendingNames = [];
-  subscribedDomains = [];
+  subscribed = [];
   queueNames = ['events-q'];
   failPath = null;
   calls.length = 0;
@@ -75,9 +76,13 @@ beforeEach(() => {
         const page = Number(new URLSearchParams(path.split('?')[1]).get('page'));
         return Response.json({
           success: true,
-          result: subscribedDomains
-            .slice((page - 1) * 50, page * 50)
-            .map((domain) => ({ source: { type: 'email.sending', domain } })),
+          result: subscribed.slice((page - 1) * 50, page * 50).map((s) => ({
+            id: `s-${s.domain}`,
+            enabled: s.enabled ?? true,
+            source: { type: 'email.sending', domain: s.domain },
+            destination: { type: 'queues.queue', queue_id: s.queue ?? 'q1' },
+            events: s.events ?? ['message.bounced', 'message.complained'],
+          })),
         });
       }
       return Response.json({ success: true, result: {} });
@@ -98,7 +103,7 @@ describe('enableHostedMail', () => {
       'POST /zones/z1/email/sending/subdomains',
       'GET /zones/z1',
       'GET /accounts/a1/queues?name=events-q',
-      'GET /accounts/a1/event_subscriptions/subscriptions?queue_id=q1&per_page=50&page=1',
+      'GET /accounts/a1/event_subscriptions/subscriptions?per_page=50&page=1',
       'POST /accounts/a1/event_subscriptions/subscriptions',
     ]);
     const post = vi
@@ -112,7 +117,7 @@ describe('enableHostedMail', () => {
       enabled: true,
       source: { type: 'email.sending', zone_id: 'z1', domain: 'acme.test' },
       destination: { type: 'queues.queue', queue_id: 'q1' },
-      events: ['message.bounced', 'message.complained'],
+      events: ['message.complained', 'message.bounced'],
     });
   });
 
@@ -120,7 +125,7 @@ describe('enableHostedMail', () => {
     routingEnabled = true;
     routedTo = 'zero-server-dev';
     sendingNames = ['acme.test'];
-    subscribedDomains = ['other.test', 'acme.test'];
+    subscribed = [{ domain: 'other.test', queue: 'elsewhere' }, { domain: 'acme.test' }];
     await enableHostedMail(env, 'z1', 'acme.test');
     expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
   });
@@ -129,16 +134,40 @@ describe('enableHostedMail', () => {
     routingEnabled = true;
     routedTo = 'zero-server-dev';
     sendingNames = ['acme.test'];
-    subscribedDomains = [...Array.from({ length: 50 }, (_, i) => `d${i}.test`), 'acme.test'];
+    subscribed = [
+      ...Array.from({ length: 50 }, (_, i) => ({ domain: `d${i}.test` })),
+      { domain: 'acme.test' },
+    ];
     await enableHostedMail(env, 'z1', 'acme.test');
     expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
     expect(calls.filter((c) => c.includes('subscriptions?'))).toHaveLength(2);
-    subscribedDomains = [];
+    subscribed = [];
     calls.length = 0;
     await enableHostedMail(env, 'z1', 'acme.test');
     expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([
       'POST /accounts/a1/event_subscriptions/subscriptions',
     ]);
+  });
+
+  it.each([
+    ['disabled', { enabled: false }],
+    ['pointed at another queue', { queue: 'elsewhere' }],
+    ['missing an event', { events: ['message.bounced'] }],
+  ])('corrects a subscription that is %s, in place', async (_, stale) => {
+    routingEnabled = true;
+    routedTo = 'zero-server-dev';
+    sendingNames = ['acme.test'];
+    subscribed = [{ domain: 'acme.test', ...stale }];
+    await enableHostedMail(env, 'z1', 'acme.test');
+    expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([
+      'PATCH /accounts/a1/event_subscriptions/subscriptions/s-acme.test',
+    ]);
+    const patch = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({
+      enabled: true,
+      destination: { type: 'queues.queue', queue_id: 'q1' },
+      events: ['message.complained', 'message.bounced'],
+    });
   });
 
   it('fails when the sending-events queue does not exist', async () => {

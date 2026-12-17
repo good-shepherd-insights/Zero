@@ -17,17 +17,20 @@ export const sendingEventSchema = z.object({
 });
 type SendingEvent = z.infer<typeof sendingEventSchema>;
 
-/** The Email Sending events a domain's subscription delivers: the ones problemCode reads. */
-export const SUBSCRIBED_EVENTS = ['message.bounced', 'message.complained'];
+/**
+ * The Email Sending events that count against the sender, by short name (what a domain's
+ * subscription asks for), each giving its problem code or null.
+ */
+const problems = new Map<string, (event: SendingEvent) => string | null>([
+  ['message.complained', () => 'E_COMPLAINT'],
+  // Soft bounces are the recipient's temporary trouble, not the sender's.
+  ['message.bounced', (event) => (event.payload.bounce?.type === 'hard' ? 'E_HARD_BOUNCE' : null)],
+]);
+export const SUBSCRIBED_EVENTS = [...problems.keys()];
 
 /** The problem code an event counts as, or null when it says nothing about the sender. */
-export const problemCode = (event: SendingEvent) => {
-  if (event.type === 'cf.email.sending.message.complained') return 'E_COMPLAINT';
-  // Soft bounces are the recipient's temporary trouble, not the sender's.
-  if (event.type === 'cf.email.sending.message.bounced' && event.payload.bounce?.type === 'hard')
-    return 'E_HARD_BOUNCE';
-  return null;
-};
+export const problemCode = (event: SendingEvent) =>
+  problems.get(event.type.replace(/^cf\.email\.sending\./, ''))?.(event) ?? null;
 
 /** `onSuspended` hears of a mailbox this event suspended. */
 export const handleSendingEvent = async (
