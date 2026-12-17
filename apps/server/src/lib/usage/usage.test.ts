@@ -100,7 +100,9 @@ describe('postgresSendPool', () => {
     // Who hears of a send: its members' mailboxes on the business's domains, or the lone mailbox.
     expect((await poolMailboxes(db, 'business:biz')).sort()).toEqual(['a', 'b', 'g']);
     expect(await poolMailboxes(db, 'mailbox:s')).toEqual(['s']);
-    await expect(poolMailboxes(db, 'team:x' as PoolId)).rejects.toThrow('Not a pool id');
+    await expect(poolMailboxes(db, 'team:x' as PoolId)).rejects.toThrow(
+      'Not a business or mailbox id',
+    );
     // Each count and refund is reported, and a listener that throws doesn't fail the send.
     const heard: string[] = [];
     const told = postgresSendPool(

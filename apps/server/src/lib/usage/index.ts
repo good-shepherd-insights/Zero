@@ -56,7 +56,13 @@ type PlanOf = (
   holder: PlanHolder,
 ) => Plan | Promise<Plan>;
 
-const idOf = (value: PlanHolder | PoolId) => value.slice(value.indexOf(':') + 1);
+/** Splits a `kind:id` pool or holder id, refusing a kind outside `kinds`. */
+const parseId = <K extends string>(value: `${K}:${string}`, kinds: readonly K[]) => {
+  const at = value.indexOf(':');
+  const kind = value.slice(0, at) as K;
+  if (!kinds.includes(kind)) throw new Error(`Not a ${kinds.join(' or ')} id: ${value}`);
+  return { kind, id: value.slice(at + 1) };
+};
 
 /** The connections of `organizationId`'s members on its domains. */
 const inBusiness = (db: Pick<DB, 'select'>, organizationId: string) =>
@@ -65,14 +71,16 @@ const inBusiness = (db: Pick<DB, 'select'>, organizationId: string) =>
   );
 
 /** The connections a holder's plan covers: its business's members', or the user's own. */
-const heldBy = (db: Pick<DB, 'select'>, holder: PlanHolder) =>
-  holder.startsWith('business:')
-    ? inBusiness(db, idOf(holder))
-    : eq(connection.userId, idOf(holder));
+const heldBy = (db: Pick<DB, 'select'>, holder: PlanHolder) => {
+  const { kind, id } = parseId(holder, ['business', 'user']);
+  return kind === 'business' ? inBusiness(db, id) : eq(connection.userId, id);
+};
 
 /** The holder of a mailbox's pool's plan: its business, else the mailbox's owner. */
-const holderOf = (pool: PoolId, mailbox: PoolMailbox): PlanHolder =>
-  pool.startsWith('business:') ? `business:${idOf(pool)}` : `user:${mailbox.userId}`;
+const holderOf = (pool: PoolId, mailbox: PoolMailbox): PlanHolder => {
+  const { kind, id } = parseId(pool, ['business', 'mailbox']);
+  return kind === 'business' ? `business:${id}` : `user:${mailbox.userId}`;
+};
 
 /**
  * With no billing provider, as the catalog's `withoutBilling` says: the default plan, or the
@@ -98,13 +106,6 @@ type WithDb = <T>(run: (db: DB) => Promise<T>) => Promise<T>;
 /** A pool's id: `business:<organization id>` or `mailbox:<connection id>`. */
 export type PoolId = `${'business' | 'mailbox'}:${string}`;
 
-const parsePool = (pool: PoolId) => {
-  const at = pool.indexOf(':');
-  const kind = pool.slice(0, at);
-  if (kind !== 'business' && kind !== 'mailbox') throw new Error(`Not a pool id: ${pool}`);
-  return { kind, id: pool.slice(at + 1) } as const;
-};
-
 /** A mailbox as the pools see it: whose it is decides whether its domain's business pays. */
 export type PoolMailbox = { id: string; email: string; userId: string };
 
@@ -116,7 +117,7 @@ const poolOf = async (db: Pick<DB, 'select'>, mailbox: PoolMailbox): Promise<Poo
 
 /** The mailboxes drawing from `pool`: the one, or its business's members' on its domains. */
 export const poolMailboxes = async (db: Pick<DB, 'select'>, pool: PoolId) => {
-  const { kind, id } = parsePool(pool);
+  const { kind, id } = parseId(pool, ['business', 'mailbox']);
   if (kind === 'mailbox') return [id];
   const rows = await db.select({ id: connection.id }).from(connection).where(inBusiness(db, id));
   return rows.map((r) => r.id);
@@ -141,6 +142,7 @@ export const assertMailboxAllowance = async (
   plan?: (holder: PlanHolder) => Plan | Promise<Plan>,
 ) => {
   const planFor = plan ?? (billing && ((holder: PlanHolder) => billing.planOf(holder)));
+  // Unbilled plans come from the mailboxes held, so limiting mailboxes by them would be circular.
   if (!planFor) return;
   const [business] = await memberBusiness(tx, mailbox);
   const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;

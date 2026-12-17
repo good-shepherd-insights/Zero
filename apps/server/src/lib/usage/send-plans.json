@@ -5,10 +5,7 @@
     "free": {
       "name": "Free",
       "rank": 0,
-      "price": {
-        "amount": 0,
-        "currency": "USD"
-      },
+      "price": { "amount": 0, "currency": "USD" },
       "daily": 10,
       "monthly": 100,
       "attachmentPages": 0,
@@ -23,10 +20,7 @@
     "outreach": {
       "name": "Outreach",
       "rank": 1,
-      "price": {
-        "amount": 5,
-        "currency": "USD"
-      },
+      "price": { "amount": 5, "currency": "USD" },
       "daily": 100,
       "monthly": 1000,
       "attachmentPages": 10,
