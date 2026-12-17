@@ -101,10 +101,10 @@ export function MailHome() {
               </span>
             </div>
           </div>
-
-          {products.length > 0 && <ProductStrip products={products} />}
         </>
       )}
+      {/* outside the quiet block: quieting hides the metrics, never the strip */}
+      {products.length > 0 && <ProductStrip products={products} />}
     </div>
   );
 }
@@ -135,7 +135,7 @@ function ProductStrip({ products }: { products: Product[] }) {
     products.map((product) => `${product.name}\u0000${product.pitch}`).join('\u0000'),
   );
   return (
-    <div className="text-muted-foreground flex h-11 shrink-0 items-center gap-5 whitespace-nowrap border-t pl-4 pr-20 text-xs">
+    <div className="text-muted-foreground mt-auto flex h-11 shrink-0 items-center gap-5 whitespace-nowrap border-t pl-4 pr-20 text-xs">
       <div ref={rowRef} className="flex min-w-0 flex-1 items-center gap-5 overflow-hidden">
         <span className={fits ? 'shrink-0' : 'min-w-0 truncate'}>{productVendor.name}</span>
         {products.map((product) => (
