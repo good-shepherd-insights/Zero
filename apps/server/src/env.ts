@@ -115,7 +115,8 @@ export type ZeroEnv = ProviderEnv & {
   CLOUDFLARE_MAIL_SHARED_DOMAINS?: string;
   /**
    * Token to route mail: Zone Read + Email Routing Rules Write for shared-domain addresses; with
-   * connect, also Zone Settings Read/Write + Email Sending Read/Write on all account zones.
+   * connect, also Zone Settings Read/Write + Email Sending Read/Write on all account zones, and
+   * Queues Write on the account (each domain's bounce/complaint event subscription).
    */
   CLOUDFLARE_MAIL_ROUTING_TOKEN?: string;
   /** connect (domain setup service) base URL; with CONNECT_API_KEY it runs customer-domain setup. */

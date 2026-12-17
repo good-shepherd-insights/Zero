@@ -9,6 +9,7 @@ import { claimPending, cloudflareApi, normalizeDomain } from './domains';
 import { verifyWebhookSignature } from '../webhook-signature';
 import { MailboxTakenError } from './mailboxes';
 import { openMailbox } from './open-mailbox';
+import { SUBSCRIBED_EVENTS } from './events';
 import { parseJson } from '../parse-json';
 import { and, eq, ne } from 'drizzle-orm';
 import type { ZeroEnv } from '../../env';
@@ -29,35 +30,85 @@ const connectEvent = z.object({
 });
 
 /**
- * Email Routing (catch-all to this worker) and Email Sending for a customer zone. Each step
- * checks first, so a retry after a partial run finishes the rest.
+ * Email Routing (catch-all to this worker), Email Sending, and the domain's bounce and complaint
+ * events to the sending-events queue (events.ts) for a customer zone. Each step checks first, so
+ * a retry after a partial run finishes the rest.
  */
 export const enableHostedMail = async (env: ZeroEnv, zoneId: string, domain: string) => {
   const token = env.CLOUDFLARE_MAIL_ROUTING_TOKEN;
-  if (!token || !env.CLOUDFLARE_MAIL_WORKER)
-    throw new Error('Mail routing is not configured (CLOUDFLARE_MAIL_ROUTING_TOKEN / _WORKER)');
-  const zone = `/zones/${zoneId}/email`;
+  const worker = env.CLOUDFLARE_MAIL_WORKER;
+  const queueName = env.CLOUDFLARE_SENDING_EVENTS_QUEUE;
+  if (!token || !worker || !queueName)
+    throw new Error(
+      'Mail routing is not configured (CLOUDFLARE_MAIL_ROUTING_TOKEN / _WORKER / CLOUDFLARE_SENDING_EVENTS_QUEUE)',
+    );
   // connect gives up on the webhook after 10 s and retries; don't outlive that.
+  const call = <T>(path: string, schema: z.ZodType<T>, init?: RequestInit) =>
+    cloudflareApi(token, path, schema, { ...init, signal: AbortSignal.timeout(8_000) });
+  const zone = `/zones/${zoneId}/email`;
   const api = <T>(path: string, schema: z.ZodType<T>, init?: RequestInit) =>
-    cloudflareApi(token, `${zone}${path}`, schema, { ...init, signal: AbortSignal.timeout(8_000) });
+    call(`${zone}${path}`, schema, init);
   const routing = await api('/routing', z.object({ enabled: z.boolean() }));
   // Adds and locks the MX and SPF records. No `name`: that field is for a subdomain and
   // Cloudflare refuses the apex with error 2007.
   if (!routing.enabled) await api('/routing/dns', z.unknown(), { method: 'POST', body: '{}' });
-  await api('/routing/rules/catch_all', z.unknown(), {
-    method: 'PUT',
-    body: JSON.stringify({
-      enabled: true,
-      matchers: [{ type: 'all' }],
-      actions: [{ type: 'worker', value: [env.CLOUDFLARE_MAIL_WORKER] }],
+  const catchAll = await api(
+    '/routing/rules/catch_all',
+    z.object({
+      enabled: z.boolean(),
+      actions: z.array(z.object({ type: z.string(), value: z.array(z.string()).optional() })),
     }),
-  });
+  );
+  const routed =
+    catchAll.enabled &&
+    catchAll.actions.some((a) => a.type === 'worker' && a.value?.includes(worker));
+  if (!routed)
+    await api('/routing/rules/catch_all', z.unknown(), {
+      method: 'PUT',
+      body: JSON.stringify({
+        enabled: true,
+        matchers: [{ type: 'all' }],
+        actions: [{ type: 'worker', value: [worker] }],
+      }),
+    });
   const sending = await api('/sending/subdomains', z.array(z.object({ name: z.string() })));
   if (!sending.some((s) => s.name === domain))
     await api('/sending/subdomains', z.unknown(), {
       method: 'POST',
       body: JSON.stringify({ name: domain }),
     });
+  const { account } = await call(
+    `/zones/${zoneId}`,
+    z.object({ account: z.object({ id: z.string() }) }),
+  );
+  const accountPath = `/accounts/${account.id}`;
+  const [queue] = await call(
+    `${accountPath}/queues?name=${encodeURIComponent(queueName)}`,
+    z.array(z.object({ queue_id: z.string(), queue_name: z.string() })),
+  ).then((queues) => queues.filter((q) => q.queue_name === queueName));
+  if (!queue) throw new Error(`Sending-events queue ${queueName} not found`);
+  const subscriptions = `${accountPath}/event_subscriptions/subscriptions`;
+  const subscription = z.object({
+    source: z.object({ type: z.string(), domain: z.string().optional() }),
+  });
+  for (let page = 1; ; page++) {
+    const listed = await call(
+      `${subscriptions}?queue_id=${queue.queue_id}&per_page=50&page=${page}`,
+      z.array(subscription),
+    );
+    if (listed.some((s) => s.source.type === 'email.sending' && s.source.domain === domain)) return;
+    if (listed.length < 50) break;
+  }
+  await call(subscriptions, z.unknown(), {
+    method: 'POST',
+    body: JSON.stringify({
+      name: `${queueName} ${domain}`,
+      enabled: true,
+      source: { type: 'email.sending', zone_id: zoneId, domain },
+      destination: { type: 'queues.queue', queue_id: queue.queue_id },
+      events: SUBSCRIBED_EVENTS,
+    }),
+  });
 };
 
 export const connectWebhook = async (
@@ -94,15 +145,16 @@ export const connectWebhook = async (
     console.warn('[cloudflare-mail] domain belongs to another account', { domain });
     return new Response(null, { status: 204 });
   }
+  if (event.session.zone?.host !== 'cloudflare')
+    return new Response('Unsupported DNS host', { status: 422 });
+  // Also for a live domain: a repeat delivery finishes any step added since it went live.
+  try {
+    await enableHostedMail(env, event.session.zone.id, domain);
+  } catch (error) {
+    logError(`cloudflare-mail enabling hosted mail for ${domain}`, error);
+    return new Response('Setup failed', { status: 502 });
+  }
   if (row.state !== 'live') {
-    if (event.session.zone?.host !== 'cloudflare')
-      return new Response('Unsupported DNS host', { status: 422 });
-    try {
-      await enableHostedMail(env, event.session.zone.id, domain);
-    } catch (error) {
-      logError(`cloudflare-mail enabling hosted mail for ${domain}`, error);
-      return new Response('Setup failed', { status: 502 });
-    }
     // The owner is set in the same write, and only on a row still pending: a claim taken over
     // while setup ran (or a domain that went live elsewhere) is not handed to anyone here.
     const [wentLive] = await withDb((db) =>

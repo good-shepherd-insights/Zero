@@ -17,6 +17,9 @@ export const sendingEventSchema = z.object({
 });
 type SendingEvent = z.infer<typeof sendingEventSchema>;
 
+/** The Email Sending events a domain's subscription delivers: the ones problemCode reads. */
+export const SUBSCRIBED_EVENTS = ['message.bounced', 'message.complained'];
+
 /** The problem code an event counts as, or null when it says nothing about the sender. */
 export const problemCode = (event: SendingEvent) => {
   if (event.type === 'cf.email.sending.message.complained') return 'E_COMPLAINT';

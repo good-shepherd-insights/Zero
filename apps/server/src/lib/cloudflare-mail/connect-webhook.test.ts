@@ -14,6 +14,7 @@ const env = {
   CONNECT_WEBHOOK_SECRET: secret,
   CLOUDFLARE_MAIL_ROUTING_TOKEN: 'token',
   CLOUDFLARE_MAIL_WORKER: 'zero-server-dev',
+  CLOUDFLARE_SENDING_EVENTS_QUEUE: 'events-q',
 } as unknown as ZeroEnv;
 
 const signed = async (body: string, t = Math.floor(Date.now() / 1000), key = secret) => {
@@ -28,14 +29,18 @@ const signed = async (body: string, t = Math.floor(Date.now() / 1000), key = sec
   return `t=${t},v1=${Buffer.from(mac).toString('hex')}`;
 };
 
-/** Fake Cloudflare API: routing on/off and sending subdomains, recording every call. */
+/** Fake Cloudflare API: routing, catch-all, sending and event subscriptions, recording every call. */
 let routingEnabled: boolean;
+let routedTo: string | null;
 let sendingNames: string[];
+let subscribedDomains: string[];
 let failPath: string | null;
 const calls: string[] = [];
 beforeEach(() => {
   routingEnabled = false;
+  routedTo = null;
   sendingNames = [];
+  subscribedDomains = [];
   failPath = null;
   calls.length = 0;
   vi.stubGlobal(
@@ -49,6 +54,28 @@ beforeEach(() => {
         return Response.json({ success: true, result: { enabled: routingEnabled } });
       if (path.endsWith('/sending/subdomains') && !init?.method)
         return Response.json({ success: true, result: sendingNames.map((name) => ({ name })) });
+      if (path.endsWith('/catch_all') && !init?.method)
+        return Response.json({
+          success: true,
+          result: {
+            enabled: !!routedTo,
+            actions: [routedTo ? { type: 'worker', value: [routedTo] } : { type: 'drop' }],
+          },
+        });
+      if (path === '/zones/z1')
+        return Response.json({ success: true, result: { account: { id: 'a1' } } });
+      if (path.startsWith('/accounts/a1/queues?'))
+        return Response.json({
+          success: true,
+          result: [{ queue_id: 'q1', queue_name: 'events-q' }],
+        });
+      if (path.startsWith('/accounts/a1/event_subscriptions/subscriptions?'))
+        return Response.json({
+          success: true,
+          result: subscribedDomains.map((domain) => ({
+            source: { type: 'email.sending', domain },
+          })),
+        });
       return Response.json({ success: true, result: {} });
     }),
   );
@@ -61,17 +88,44 @@ describe('enableHostedMail', () => {
     expect(calls).toEqual([
       'GET /zones/z1/email/routing',
       'POST /zones/z1/email/routing/dns',
+      'GET /zones/z1/email/routing/rules/catch_all',
       'PUT /zones/z1/email/routing/rules/catch_all',
       'GET /zones/z1/email/sending/subdomains',
       'POST /zones/z1/email/sending/subdomains',
+      'GET /zones/z1',
+      'GET /accounts/a1/queues?name=events-q',
+      'GET /accounts/a1/event_subscriptions/subscriptions?queue_id=q1&per_page=50&page=1',
+      'POST /accounts/a1/event_subscriptions/subscriptions',
     ]);
+    const post = vi
+      .mocked(fetch)
+      .mock.calls.find(
+        ([url, init]) =>
+          String(url).endsWith('/event_subscriptions/subscriptions') && init?.method === 'POST',
+      );
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+      name: 'events-q acme.test',
+      enabled: true,
+      source: { type: 'email.sending', zone_id: 'z1', domain: 'acme.test' },
+      destination: { type: 'queues.queue', queue_id: 'q1' },
+      events: ['message.bounced', 'message.complained'],
+    });
   });
 
   it('skips what is already on, so a retry finishes a partial run', async () => {
     routingEnabled = true;
+    routedTo = 'zero-server-dev';
     sendingNames = ['acme.test'];
+    subscribedDomains = ['other.test', 'acme.test'];
     await enableHostedMail(env, 'z1', 'acme.test');
-    expect(calls.filter((c) => c.startsWith('POST'))).toEqual([]);
+    expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
+  });
+
+  it('refuses to run without a sending-events queue', async () => {
+    await expect(
+      enableHostedMail({ ...env, CLOUDFLARE_SENDING_EVENTS_QUEUE: undefined }, 'z1', 'acme.test'),
+    ).rejects.toThrow('CLOUDFLARE_SENDING_EVENTS_QUEUE');
+    expect(calls).toEqual([]);
   });
 });
 
@@ -239,8 +293,11 @@ describe('connectWebhook', () => {
     expect((await connectWebhook(await post(live), env, other.withDb, auth)).status).toBe(204);
     expect(other.updates).toEqual([]);
     const already = fakeDb({ userId: 'u1', state: 'live', details: {} }, true);
+    calls.length = 0;
     expect((await connectWebhook(await post(live), env, already.withDb, auth)).status).toBe(204);
     expect(openMailbox).not.toHaveBeenCalled();
+    // A repeat delivery for a live domain finishes setup steps it is missing.
+    expect(calls).toContain('POST /accounts/a1/event_subscriptions/subscriptions');
   });
 
   it('ignores a session with no owner reference', async () => {
