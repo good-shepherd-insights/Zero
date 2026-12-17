@@ -8,7 +8,7 @@ import { Button } from '../ui/button';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
 
-type Connect = inferRouterOutputs<AppRouter>['mailTypes']['list'][number]['connect'];
+type Step = NonNullable<inferRouterOutputs<AppRouter>['mailTypes']['list'][number]['step']>;
 
 const icons = { mail: Mail, megaphone: Megaphone };
 const number = new Intl.NumberFormat('en-US');
@@ -25,16 +25,14 @@ const priceOf = ({ amount, currency }: { amount: number; currency: string }) =>
 
 /**
  * Signup step "What kind of email will you send?". Cards come from the server's mail type list,
- * with each plan's price and limits. A type whose connect kind `canOpen` refuses shows for
+ * with each plan's price and limits. A type the server gives no mailbox step shows for
  * information only.
  */
 export function MailTypeStep({
-  canOpen,
   onContinue,
 }: {
-  canOpen: (connect: Connect) => boolean;
   /** Opens the mailbox step of the first chosen type that has one. */
-  onContinue: (connect: Connect) => void;
+  onContinue: (step: Step) => void;
 }) {
   const trpc = useTRPC();
   const { data: types } = useQuery(trpc.mailTypes.list.queryOptions());
@@ -48,7 +46,7 @@ export function MailTypeStep({
   const isChosen = (type: { id: string }) => chosen.includes(type.id);
   const paid = types.filter((type) => isChosen(type) && type.plan.price.amount > 0);
   const free = types.filter((type) => isChosen(type) && type.plan.price.amount === 0);
-  const addable = (type: { connect: Connect }) => canOpen(type.connect);
+  const addable = (type: { step: Step | null }) => type.step !== null;
   const unavailable = types.filter((type) => isChosen(type) && !addable(type));
   const addLater = types.filter((type) => !isChosen(type) && addable(type));
   const next = types.find((type) => isChosen(type) && addable(type));
@@ -185,7 +183,7 @@ export function MailTypeStep({
           type="button"
           // Continue opens a mailbox step, so it needs a type that has one.
           disabled={!next}
-          onClick={() => next && onContinue(next.connect)}
+          onClick={() => next?.step && onContinue(next.step)}
         >
           {next
             ? m['pages.settings.connections.mailType.continue']()

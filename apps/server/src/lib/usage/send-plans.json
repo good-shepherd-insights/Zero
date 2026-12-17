@@ -1,9 +1,14 @@
 {
   "default": "free",
+  "withoutBilling": "mailTypes",
   "plans": {
     "free": {
       "name": "Free",
-      "price": { "amount": 0, "currency": "USD" },
+      "rank": 0,
+      "price": {
+        "amount": 0,
+        "currency": "USD"
+      },
       "daily": 10,
       "monthly": 100,
       "attachmentPages": 0,
@@ -17,7 +22,11 @@
     },
     "outreach": {
       "name": "Outreach",
-      "price": { "amount": 5, "currency": "USD" },
+      "rank": 1,
+      "price": {
+        "amount": 5,
+        "currency": "USD"
+      },
       "daily": 100,
       "monthly": 1000,
       "attachmentPages": 10,
@@ -26,7 +35,7 @@
         "microsoft": "unlimited",
         "imap": "unlimited",
         "cloudflare": "unlimited",
-        "aiinbx": 0
+        "aiinbx": 1
       }
     }
   }

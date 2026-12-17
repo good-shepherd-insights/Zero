@@ -5,6 +5,7 @@
 import type { MailProvider } from './types';
 import type { MailProviderId } from './ids';
 import { cloudflare } from './cloudflare';
+import type { ZeroEnv } from '../../env';
 import { microsoft } from './microsoft';
 import { google } from './google';
 import { aiinbx } from './aiinbx';
@@ -34,6 +35,10 @@ export const setupRouters = Object.fromEntries(
 const byId = new Map<string, MailProvider>(
   mailProviders.map((provider) => [provider.id, provider]),
 );
+
+/** Whether this deployment offers new `provider` mailboxes: it has a way to connect and is set up. */
+export const isOffered = (provider: MailProvider, env: ZeroEnv) =>
+  provider.capabilities.connect !== 'none' && (provider.available?.(env) ?? true);
 
 /** Undefined for an id no provider registered, e.g. a row left by a removed provider. */
 export const findMailProvider = (id: string) => byId.get(id);

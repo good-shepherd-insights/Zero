@@ -1,6 +1,7 @@
 import {
   assertMailboxAllowance,
   MailboxLimitError,
+  planCatalog,
   poolMailboxes,
   poolReport,
   postgresSendPool,
@@ -13,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../../db/schema';
+import { allowanceOf } from './plans';
 import type { DB } from '../../db';
 import { sql } from 'drizzle-orm';
 
@@ -21,6 +23,7 @@ vi.mock('../../env', () => ({ env: {} }));
 /** A plan for the tests, apart from send-plans.json; AI Inbx is left out, so it allows none. */
 const free: Plan = {
   name: 'Free',
+  rank: 0,
   price: { amount: 0, currency: 'USD' },
   daily: 10,
   monthly: 100,
@@ -246,7 +249,7 @@ describe('sweepSendUsage', () => {
 });
 
 describe('plans without a billing provider', () => {
-  it("puts a pool on its mail types' dearest plan, else the default", async () => {
+  it("puts a holder on its mail types' highest-ranked plan, else the default", async () => {
     const pg = new PGlite();
     await pg.exec(`CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
       CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
@@ -255,14 +258,20 @@ describe('plans without a billing provider', () => {
       CREATE TABLE mail0_send_usage_sender (pool_id text NOT NULL, day text NOT NULL, mailbox_id text NOT NULL, count integer NOT NULL, PRIMARY KEY (pool_id, day, mailbox_id));
       INSERT INTO mail0_organization_domain VALUES ('acme.test', 'biz', 'cloudflare'), ('cold.test', 'biz', 'aiinbx'), ('plain.test', 'plain', 'cloudflare');
       INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'owner'), ('2', 'plain', 'cy', 'owner');
-      INSERT INTO mail0_connection VALUES ('a', 'ann', 'ann@acme.test', 'Ann', 'cloudflare'), ('o', 'ann', 'go@cold.test', 'Go', 'aiinbx'), ('c', 'cy', 'cy@plain.test', 'Cy', 'cloudflare');`);
+      INSERT INTO mail0_connection VALUES ('a', 'ann', 'ann@acme.test', 'Ann', 'cloudflare'), ('o', 'ann', 'go@cold.test', 'Go', 'aiinbx'), ('c', 'cy', 'cy@plain.test', 'Cy', 'cloudflare'), ('s', 'solo', 'me@solo.test', 'Me', 'aiinbx');`);
     const db = drizzle(pg, { schema }) as unknown as DB;
-    const planOf = async (pool: PoolId) => (await poolReport(db, pool)).plan;
+    const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
+    const planOf = async (pool: `business:${string}`) => (await poolReport(db, pool)).plan;
+    const outreach = { name: 'Outreach', daily: 100, monthly: 1000 };
+    const free = { name: 'Free', daily: 10, monthly: 100 };
 
     // An outreach mailbox puts the whole business on Outreach; business mail alone stays Free.
-    expect(await planOf('business:biz')).toEqual({ name: 'Outreach', daily: 100, monthly: 1000 });
-    expect(await planOf('business:plain')).toEqual({ name: 'Free', daily: 10, monthly: 100 });
-    expect(await planOf('mailbox:none')).toEqual({ name: 'Free', daily: 10, monthly: 100 });
+    expect(await planOf('business:biz')).toEqual(outreach);
+    expect(await planOf('business:plain')).toEqual(free);
+    expect(await planOf('business:none')).toEqual(free);
+    // Outside a business the owner holds the plan: their outreach mailbox puts their sends on it.
+    const solo = postgresSendPool(withDb, { id: 's', email: 'me@solo.test', userId: 'solo' });
+    expect(await solo.usage()).toMatchObject({ dailyLimit: 100, monthlyLimit: 1000 });
     await pg.close();
   });
 });
@@ -288,7 +297,7 @@ describe('assertMailboxAllowance', () => {
     id: string,
     userId: string,
     email: string,
-    plan: () => Plan = twoAiInbx,
+    plan: () => Plan | Promise<Plan> = twoAiInbx,
   ) =>
     db.transaction(async (tx) => {
       await assertMailboxAllowance(tx, { userId, email, providerId: 'aiinbx' }, plan);
@@ -341,6 +350,20 @@ describe('assertMailboxAllowance', () => {
     });
     await create(db, 'u1', 'solo', 'more@solo.test', unlimited);
     await create(db, 'u2', 'solo', 'most@solo.test', unlimited);
+    await pg.close();
+  });
+
+  it("lets a billing provider's Outreach plan create its outreach mailbox", async () => {
+    const { pg, db } = await setup();
+    const billedOutreach = async () => planCatalog.plans().outreach!;
+    await create(db, 'o1', 'solo', 'one@solo.test', billedOutreach);
+    // Its allowance comes from send-plans.json, so the next one past it is refused.
+    const allowed = allowanceOf(await billedOutreach(), 'aiinbx') as number;
+    for (let i = 2; i <= allowed; i++)
+      await create(db, `o${i}`, 'solo', `n${i}@solo.test`, billedOutreach);
+    await expect(
+      create(db, 'over', 'solo', 'over@solo.test', billedOutreach),
+    ).rejects.toBeInstanceOf(MailboxLimitError);
     await pg.close();
   });
 

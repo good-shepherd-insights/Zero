@@ -143,11 +143,7 @@ export const AddConnectionDialog = ({
           </div>
         )}
         {mode === 'mail-type' ? (
-          <MailTypeStep
-            // A type goes on to its provider's mailbox form, if this dialog has one and it's offered.
-            canOpen={(connect) => connect !== 'oauth' && offers(connect)}
-            onContinue={setMode}
-          />
+          <MailTypeStep onContinue={setMode} />
         ) : mode === 'hosted' ? (
           <CloudflareMailboxForm
             onBack={() => setMode('providers')}

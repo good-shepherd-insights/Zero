@@ -1,24 +1,22 @@
 /**
  * The signup step "What kind of email will you send?": the mail types with their plan's limits
- * and price, and how its provider's mailbox is connected. Provider ids stay on the server.
+ * and price, and the mailbox step each opens (its provider's connect kind), or null where this
+ * deployment offers none. Provider ids stay on the server.
  */
-import { mailProvider } from '../../lib/mail-providers';
+import { isOffered, mailProvider } from '../../lib/mail-providers';
 import { privateProcedure, router } from '../trpc';
 import { MAIL_TYPES } from '../../lib/mail-types';
-import { planCatalog } from '../../lib/usage';
+import { env } from '../../env';
 
 export const mailTypesRouter = router({
-  list: privateProcedure.query(() => {
-    const plans = planCatalog.plans();
-    return MAIL_TYPES.map(({ provider, plan: id, ...type }) => {
-      const plan = plans[id];
-      if (!plan) throw new Error(`Mail type ${type.id} names a plan not in the catalog: ${id}`);
-      const { name, price, daily, monthly } = plan;
+  list: privateProcedure.query(() =>
+    MAIL_TYPES.map(({ provider: id, plan: { name, price, daily, monthly }, ...type }) => {
+      const provider = mailProvider(id);
       return {
         ...type,
-        connect: mailProvider(provider).capabilities.connect,
+        step: isOffered(provider, env) ? provider.capabilities.connect : null,
         plan: { name, price, daily, monthly },
       };
-    });
-  }),
+    }),
+  ),
 });

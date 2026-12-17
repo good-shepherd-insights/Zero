@@ -4,8 +4,9 @@
  * never names one. A new kind is one entry here.
  */
 import type { MailProviderId } from './mail-providers/ids';
+import { planCatalog } from './usage/plans';
 
-interface MailType {
+interface MailTypeEntry {
   id: string;
   label: string;
   blurb: string;
@@ -23,7 +24,7 @@ interface MailType {
   notFor?: string;
 }
 
-export const MAIL_TYPES: readonly MailType[] = [
+const ENTRIES: readonly MailTypeEntry[] = [
   {
     id: 'business',
     label: 'Business email',
@@ -50,3 +51,10 @@ export const MAIL_TYPES: readonly MailType[] = [
     unsubscribeLink: true,
   },
 ];
+
+/** The mail types with their catalog plans; a type naming no plan fails the Worker's startup. */
+export const MAIL_TYPES = ENTRIES.map((type) => {
+  const plan = planCatalog.plans()[type.plan];
+  if (!plan) throw new Error(`Mail type ${type.id} names a plan not in the catalog: ${type.plan}`);
+  return { ...type, plan };
+});

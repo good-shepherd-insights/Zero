@@ -3,9 +3,9 @@
  * outside any business is its own pool. A pool's plan sets its limits. Drivers see only the
  * SendPool interface, so a central billing service can own the pool later.
  */
-import { and, asc, count, eq, exists, gte, inArray, lt, sql } from 'drizzle-orm';
 import { connection, sendUsage, sendUsageSender } from '../../db/schema';
 import { allowanceOf, planCatalog, UNLIMITED, type Plan } from './plans';
+import { and, asc, count, eq, exists, gte, lt, sql } from 'drizzle-orm';
 import type { MailProviderId } from '../mail-providers/ids';
 import { MAIL_TYPES } from '../mail-types';
 import { memberBusiness } from '../teams';
@@ -32,8 +32,8 @@ export interface SendPool {
   usage(): Promise<SendUsage>;
 }
 
-/** Who holds a plan: a send pool, or a user outside any business (for their mailboxes). */
-export type PlanHolder = PoolId | `user:${string}`;
+/** Who holds a plan: a business, or a user outside any business (for all their mailboxes). */
+export type PlanHolder = `business:${string}` | `user:${string}`;
 
 /**
  * Decides which plan a holder is on; its plan's mailbox allowances are then enforced. Adding one
@@ -45,39 +45,53 @@ export interface BillingProvider {
 
 const billingProviders: Record<string, BillingProvider> = {};
 
-/** The configured billing provider, if any; a name nothing registered is a config error. */
-const billing = (): BillingProvider | undefined => {
-  const id = env.BILLING_PROVIDER;
-  if (!id) return undefined;
-  const provider = billingProviders[id];
-  if (!provider) throw new Error(`Billing provider not registered: ${id}`);
-  return provider;
-};
+// Read at startup: a BILLING_PROVIDER nothing registered fails the deploy, not the first send.
+const billing = env.BILLING_PROVIDER ? billingProviders[env.BILLING_PROVIDER] : undefined;
+if (env.BILLING_PROVIDER && !billing)
+  throw new Error(`Billing provider not registered: ${env.BILLING_PROVIDER}`);
 
-/** Decides a pool's plan, read through `db`. */
-type PlanOf = (db: Pick<DB, 'select'>, pool: PoolId) => Plan | Promise<Plan>;
+/** Decides a holder's plan, read through `db`. */
+type PlanOf = (
+  db: Pick<DB, 'select' | 'selectDistinct'>,
+  holder: PlanHolder,
+) => Plan | Promise<Plan>;
+
+const idOf = (value: PlanHolder | PoolId) => value.slice(value.indexOf(':') + 1);
+
+/** The connections of `organizationId`'s members on its domains. */
+const inBusiness = (db: Pick<DB, 'select'>, organizationId: string) =>
+  exists(
+    memberBusiness(db, { userId: connection.userId, email: connection.email, organizationId }),
+  );
+
+/** The connections a holder's plan covers: its business's members', or the user's own. */
+const heldBy = (db: Pick<DB, 'select'>, holder: PlanHolder) =>
+  holder.startsWith('business:')
+    ? inBusiness(db, idOf(holder))
+    : eq(connection.userId, idOf(holder));
+
+/** The holder of a mailbox's pool's plan: its business, else the mailbox's owner. */
+const holderOf = (pool: PoolId, mailbox: PoolMailbox): PlanHolder =>
+  pool.startsWith('business:') ? `business:${idOf(pool)}` : `user:${mailbox.userId}`;
 
 /**
- * With no billing provider, a pool is on the dearest plan of the mail types (lib/mail-types) it
- * holds a mailbox of, so holding a type's mailbox puts its business on that type's plan; holding
- * none, it is on the catalog's default.
+ * With no billing provider, as the catalog's `withoutBilling` says: the default plan, or the
+ * highest-ranked plan of the mail types whose provider the holder has a mailbox of.
  */
-const unbilledPlanOf: PlanOf = async (db, pool) => {
-  const ids = await poolMailboxes(db, pool);
-  const held = ids.length
-    ? await db
-        .select({ providerId: connection.providerId })
-        .from(connection)
-        .where(inArray(connection.id, ids))
-    : [];
-  const plans = planCatalog.plans();
+const unbilledPlanOf: PlanOf = async (db, holder) => {
+  const fallback = planCatalog.defaultPlan();
+  if (planCatalog.withoutBilling() === 'default') return fallback;
+  const held = await db
+    .selectDistinct({ providerId: connection.providerId })
+    .from(connection)
+    .where(heldBy(db, holder));
   return MAIL_TYPES.filter((type) => held.some((h) => h.providerId === type.provider))
-    .flatMap((type) => plans[type.plan] ?? [])
-    .reduce((a, b) => (b.price.amount > a.price.amount ? b : a), planCatalog.defaultPlan());
+    .map((type) => type.plan)
+    .reduce((a, b) => (b.rank > a.rank ? b : a), fallback);
 };
 
-/** The plan a pool is on: the billing provider's, else the one its mailboxes' types give it. */
-const planOf: PlanOf = (db, pool) => billing()?.planOf(pool) ?? unbilledPlanOf(db, pool);
+/** The plan a holder is on: the billing provider's, else the unbilled one. */
+const planOf: PlanOf = (db, holder) => billing?.planOf(holder) ?? unbilledPlanOf(db, holder);
 
 type WithDb = <T>(run: (db: DB) => Promise<T>) => Promise<T>;
 
@@ -104,18 +118,7 @@ const poolOf = async (db: Pick<DB, 'select'>, mailbox: PoolMailbox): Promise<Poo
 export const poolMailboxes = async (db: Pick<DB, 'select'>, pool: PoolId) => {
   const { kind, id } = parsePool(pool);
   if (kind === 'mailbox') return [id];
-  const rows = await db
-    .select({ id: connection.id })
-    .from(connection)
-    .where(
-      exists(
-        memberBusiness(db, {
-          userId: connection.userId,
-          email: connection.email,
-          organizationId: id,
-        }),
-      ),
-    );
+  const rows = await db.select({ id: connection.id }).from(connection).where(inBusiness(db, id));
   return rows.map((r) => r.id);
 };
 
@@ -137,8 +140,7 @@ export const assertMailboxAllowance = async (
   mailbox: { userId: string; email: string; providerId: MailProviderId },
   plan?: (holder: PlanHolder) => Plan | Promise<Plan>,
 ) => {
-  const provider = billing();
-  const planFor = plan ?? (provider && ((holder: PlanHolder) => provider.planOf(holder)));
+  const planFor = plan ?? (billing && ((holder: PlanHolder) => billing.planOf(holder)));
   if (!planFor) return;
   const [business] = await memberBusiness(tx, mailbox);
   const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;
@@ -150,20 +152,7 @@ export const assertMailboxAllowance = async (
   const [held] = await tx
     .select({ count: count() })
     .from(connection)
-    .where(
-      and(
-        eq(connection.providerId, mailbox.providerId),
-        business
-          ? exists(
-              memberBusiness(tx, {
-                userId: connection.userId,
-                email: connection.email,
-                organizationId: business.id,
-              }),
-            )
-          : eq(connection.userId, mailbox.userId),
-      ),
-    );
+    .where(and(eq(connection.providerId, mailbox.providerId), heldBy(tx, holder)));
   if ((held?.count ?? 0) >= allowed) throw new MailboxLimitError();
 };
 
@@ -241,7 +230,7 @@ export const postgresSendPool = (
           await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${pool}))`);
           await guard?.(tx);
           const sent = await used(tx, pool, day);
-          const limits = await plan(tx, pool);
+          const limits = await plan(tx, holderOf(pool, mailbox));
           if (sent.today + recipients > limits.daily) return 'day' as const;
           if (sent.month + recipients > limits.monthly) return 'month' as const;
           await tx
@@ -309,7 +298,7 @@ export const postgresSendPool = (
       withDb(async (db) => {
         const pool = await poolOf(db, mailbox);
         const sent = await used(db, pool, today());
-        const limits = await plan(db, pool);
+        const limits = await plan(db, holderOf(pool, mailbox));
         return {
           plan: { name: limits.name, price: limits.price },
           sentToday: sent.today,
@@ -326,7 +315,11 @@ export const postgresSendPool = (
  * limits use), and each sending mailbox's share (send_usage_sender) with its address if it still
  * exists.
  */
-export const poolReport = async (db: Pick<DB, 'select'>, pool: PoolId, plan: PlanOf = planOf) => {
+export const poolReport = async (
+  db: Pick<DB, 'select' | 'selectDistinct'>,
+  pool: `business:${string}`,
+  plan: PlanOf = planOf,
+) => {
   const day = today();
   const monthStart = day.slice(0, 8) + '01';
   const [days, senders] = await Promise.all([
