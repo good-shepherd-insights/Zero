@@ -1,0 +1,2 @@
+# Any type error blocks the push (the default heap runs out on mail).
+NODE_OPTIONS=--max-old-space-size=12288 pnpm typecheck
