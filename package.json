@@ -17,7 +17,7 @@
     "lint": "turbo run lint",
     "format": "prettier --write apps/**/*.{ts,tsx} --log-level silent",
     "check": "pnpm run check:format && pnpm run lint && pnpm run typecheck && pnpm run check:react",
-    "typecheck": "pnpm --filter @zero/server exec tsc --noEmit && pnpm --filter @zero/mail exec react-router typegen && pnpm --filter @zero/mail exec tsc --noEmit",
+    "typecheck": "pnpm --filter @zero/server types && pnpm --filter @zero/server exec tsc --noEmit && pnpm --filter @zero/mail types && pnpm --filter @zero/mail exec react-router typegen && pnpm --filter @zero/mail exec tsc --noEmit",
     "check:format": "prettier . --check",
     "check:react": "react-doctor apps/mail --yes --no-telemetry --no-warnings --blocking error",
     "check:react:json": "react-doctor apps/mail --yes --no-telemetry --blocking error --json",
