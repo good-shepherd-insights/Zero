@@ -1,10 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { UsageMeter } from '@/components/usage/usage-meter';
-import { useLayoutEffect, useRef, useState } from 'react';
 import type { UserSettings } from '@zero/server/schemas';
 import { isMac } from '@/lib/hotkeys/use-hotkey-utils';
 import { useTRPC } from '@/providers/query-provider';
-import { fitStep, type RowFit } from '@/lib/row-fit';
 import { useSettings } from '@/hooks/use-settings';
 import type { Outputs } from '@zero/server/trpc';
 import { useStats } from '@/hooks/use-stats';
@@ -110,35 +108,14 @@ export function MailHome() {
   );
 }
 
-/** Whether a row's content fits without overflowing; `key` names the content (see fitStep).
- * Measured before paint and on every resize, so an overflowing row is never drawn. */
-function useFits<T extends HTMLElement>(key: string) {
-  const ref = useRef<T>(null);
-  const [fit, setFit] = useState<RowFit>({ key, fits: true, needed: 0 });
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const check = () => setFit((prev) => fitStep(prev, key, el.clientWidth, el.scrollWidth));
-    check();
-    const observer = new ResizeObserver(check);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [key, fit.fits]);
-  return [ref, fit.fits] as const;
-}
-
-/** The vendor's products along the foot of the reading pane. Pitches show only while the whole row
- * fits, whatever the products are; otherwise names only (pitches stay for screen readers).
+/** The vendor's products, by name, along the foot of the reading pane.
  * Always shown while the server's product list has entries (marketing, not dismissible); the right
  * padding keeps the row clear of the fixed AI button in the corner. */
 function ProductStrip({ vendor, products }: Outputs['products']['list']) {
-  const [rowRef, fits] = useFits<HTMLDivElement>(
-    products.map((product) => `${product.name}\u0000${product.pitch}`).join('\u0000'),
-  );
   return (
     <div className="text-muted-foreground mt-auto flex h-11 shrink-0 items-center gap-5 whitespace-nowrap border-t pl-4 pr-20 text-xs">
-      <div ref={rowRef} className="flex min-w-0 flex-1 items-center gap-5 overflow-hidden">
-        <span className={fits ? 'shrink-0' : 'min-w-0 truncate'}>{vendor}</span>
+      <div className="flex min-w-0 flex-1 items-center gap-5 overflow-hidden">
+        <span className="min-w-0 shrink-[4] truncate">{vendor}</span>
         {products.map((product) => (
           <a
             key={product.name}
@@ -157,7 +134,6 @@ function ProductStrip({ vendor, products }: Outputs['products']['list']) {
             <span className="text-foreground/70 group-hover:text-foreground shrink-0">
               {product.name}
             </span>
-            <span className={fits ? undefined : 'sr-only'}>{product.pitch}</span>
             <span className="sr-only"> (opens in new tab)</span>
           </a>
         ))}
