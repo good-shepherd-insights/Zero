@@ -15,6 +15,7 @@ const env = {
   CLOUDFLARE_MAIL_ROUTING_TOKEN: 'token',
   CLOUDFLARE_MAIL_WORKER: 'zero-server-dev',
   CLOUDFLARE_SENDING_EVENTS_QUEUE: 'events-q',
+  CLOUDFLARE_SENDING_EVENTS_TOKEN: 'events-token',
 } as unknown as ZeroEnv;
 
 const signed = async (body: string, t = Math.floor(Date.now() / 1000), key = secret) => {
@@ -174,6 +175,25 @@ describe('enableHostedMail', () => {
     queueNames = ['events-q-other'];
     await expect(enableHostedMail(env, 'z1', 'acme.test')).rejects.toThrow('not found');
     expect(calls).not.toContain('POST /accounts/a1/event_subscriptions/subscriptions');
+  });
+
+  it('keeps the routing token on zones and the events token on queues and subscriptions', async () => {
+    await enableHostedMail(env, 'z1', 'acme.test');
+    const tokens = vi
+      .mocked(fetch)
+      .mock.calls.map(([url, init]) => [
+        String(url).includes('/accounts/'),
+        new Headers(init?.headers).get('Authorization'),
+      ]);
+    for (const [account, auth] of tokens)
+      expect(auth).toBe(account ? 'Bearer events-token' : 'Bearer token');
+  });
+
+  it('refuses to run without the sending-events token', async () => {
+    await expect(
+      enableHostedMail({ ...env, CLOUDFLARE_SENDING_EVENTS_TOKEN: undefined }, 'z1', 'acme.test'),
+    ).rejects.toThrow('_TOKEN');
+    expect(calls).toEqual([]);
   });
 
   it('refuses to run without a sending-events queue', async () => {

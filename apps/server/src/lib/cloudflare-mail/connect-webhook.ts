@@ -41,14 +41,20 @@ export const enableHostedMail = async (env: ZeroEnv, zoneId: string, domain: str
   const token = env.CLOUDFLARE_MAIL_ROUTING_TOKEN;
   const worker = env.CLOUDFLARE_MAIL_WORKER;
   const queueName = env.CLOUDFLARE_SENDING_EVENTS_QUEUE;
-  if (!token || !worker || !queueName)
+  const eventsToken = env.CLOUDFLARE_SENDING_EVENTS_TOKEN;
+  if (!token || !worker || !queueName || !eventsToken)
     throw new Error(
-      'Mail routing is not configured (CLOUDFLARE_MAIL_ROUTING_TOKEN / _WORKER / CLOUDFLARE_SENDING_EVENTS_QUEUE)',
+      'Mail routing is not configured (CLOUDFLARE_MAIL_ROUTING_TOKEN / _WORKER / CLOUDFLARE_SENDING_EVENTS_QUEUE / _TOKEN)',
     );
   // connect gives up on the webhook after 10 s and retries; the whole run doesn't outlive that.
   const signal = AbortSignal.timeout(8_000);
-  const call = <T>(path: string, schema: z.ZodType<T>, init?: RequestInit) =>
-    cloudflareApi(token, path, schema, { ...init, signal });
+  const callWith =
+    (bearer: string) =>
+    <T>(path: string, schema: z.ZodType<T>, init?: RequestInit) =>
+      cloudflareApi(bearer, path, schema, { ...init, signal });
+  const call = callWith(token);
+  // Queues and event subscriptions use their own token, so the routing token stays zone-scoped.
+  const events = callWith(eventsToken);
   const zone = `/zones/${zoneId}/email`;
   const api = <T>(path: string, schema: z.ZodType<T>, init?: RequestInit) =>
     call(`${zone}${path}`, schema, init);
@@ -86,7 +92,7 @@ export const enableHostedMail = async (env: ZeroEnv, zoneId: string, domain: str
     z.object({ account: z.object({ id: z.string() }) }),
   );
   const accountPath = `/accounts/${account.id}`;
-  const [queue] = await call(
+  const [queue] = await events(
     `${accountPath}/queues?name=${encodeURIComponent(queueName)}`,
     z.array(z.object({ queue_id: z.string(), queue_name: z.string() })),
   ).then((queues) => queues.filter((q) => q.queue_name === queueName));
@@ -103,7 +109,7 @@ export const enableHostedMail = async (env: ZeroEnv, zoneId: string, domain: str
   });
   let found: z.infer<typeof subscription> | undefined;
   for (let page = 1; !found; page++) {
-    const listed = await call(
+    const listed = await events(
       `${subscriptions}?per_page=${PAGE_SIZE}&page=${page}`,
       z.array(subscription),
     );
@@ -117,7 +123,7 @@ export const enableHostedMail = async (env: ZeroEnv, zoneId: string, domain: str
     events: SUBSCRIBED_EVENTS,
   };
   if (!existing) {
-    await call(subscriptions, z.unknown(), {
+    await events(subscriptions, z.unknown(), {
       method: 'POST',
       body: JSON.stringify({
         name: `${queueName} ${domain}`,
@@ -132,7 +138,7 @@ export const enableHostedMail = async (env: ZeroEnv, zoneId: string, domain: str
     existing.destination.queue_id === queue.queue_id &&
     SUBSCRIBED_EVENTS.every((e) => existing.events.includes(e));
   if (!current)
-    await call(`${subscriptions}/${existing.id}`, z.unknown(), {
+    await events(`${subscriptions}/${existing.id}`, z.unknown(), {
       method: 'PATCH',
       body: JSON.stringify(wanted),
     });

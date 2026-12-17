@@ -15,6 +15,11 @@ declare module './types' {
   interface ProviderEnv {
     /** The queue Email Sending's event subscription delivers to, e.g. `zero-mail-sending-events-dev`. */
     CLOUDFLARE_SENDING_EVENTS_QUEUE?: string;
+    /**
+     * Account token with Queues Write only: finds that queue and subscribes each customer
+     * domain's bounces and complaints to it (enableHostedMail).
+     */
+    CLOUDFLARE_SENDING_EVENTS_TOKEN?: string;
   }
 }
 
