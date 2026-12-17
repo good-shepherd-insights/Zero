@@ -29,7 +29,12 @@ export const settingsRouter = router({
     const existingSettings = await db.findUserSettings();
 
     if (existingSettings) {
-      const newSettings = { ...(existingSettings.settings as UserSettings), ...input };
+      // Parsing drops keys the schema no longer has; settings that fail it are kept as they are.
+      const stored = userSettingsSchema.safeParse(existingSettings.settings);
+      const newSettings = {
+        ...(stored.success ? stored.data : (existingSettings.settings as UserSettings)),
+        ...input,
+      };
       await db.updateUserSettings(newSettings);
     } else {
       await db.insertUserSettings({ ...defaultUserSettings, ...input });

@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { productVendor, products, type Product } from '@/lib/products';
 import { UsageMeter } from '@/components/usage/usage-meter';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { UserSettings } from '@zero/server/schemas';
@@ -7,6 +6,7 @@ import { isMac } from '@/lib/hotkeys/use-hotkey-utils';
 import { useTRPC } from '@/providers/query-provider';
 import { fitStep, type RowFit } from '@/lib/row-fit';
 import { useSettings } from '@/hooks/use-settings';
+import type { Outputs } from '@zero/server/trpc';
 import { useStats } from '@/hooks/use-stats';
 import { Eye, EyeOff } from 'lucide-react';
 import { FOLDERS } from '@/lib/utils';
@@ -19,6 +19,7 @@ export function MailHome() {
   const { data: stats } = useStats();
   const { data: waiting } = useQuery(trpc.mail.waitingOnReply.queryOptions());
   const { data: sending } = useQuery(trpc.mail.sendingStatus.queryOptions());
+  const { data: offer } = useQuery(trpc.products.list.queryOptions());
   const { mutate: save } = useMutation(trpc.settings.save.mutationOptions());
 
   const quiet = settings?.settings.homeQuiet ?? false;
@@ -104,7 +105,7 @@ export function MailHome() {
         </>
       )}
       {/* outside the quiet block: quieting hides the metrics, never the strip */}
-      {products.length > 0 && <ProductStrip products={products} />}
+      {offer && offer.products.length > 0 && <ProductStrip {...offer} />}
     </div>
   );
 }
@@ -128,16 +129,16 @@ function useFits<T extends HTMLElement>(key: string) {
 
 /** The vendor's products along the foot of the reading pane. Pitches show only while the whole row
  * fits, whatever the products are; otherwise names only (pitches stay for screen readers).
- * Always shown while the product registry has entries (marketing, not dismissible); the right
+ * Always shown while the server's product list has entries (marketing, not dismissible); the right
  * padding keeps the row clear of the fixed AI button in the corner. */
-function ProductStrip({ products }: { products: Product[] }) {
+function ProductStrip({ vendor, products }: Outputs['products']['list']) {
   const [rowRef, fits] = useFits<HTMLDivElement>(
     products.map((product) => `${product.name}\u0000${product.pitch}`).join('\u0000'),
   );
   return (
     <div className="text-muted-foreground mt-auto flex h-11 shrink-0 items-center gap-5 whitespace-nowrap border-t pl-4 pr-20 text-xs">
       <div ref={rowRef} className="flex min-w-0 flex-1 items-center gap-5 overflow-hidden">
-        <span className={fits ? 'shrink-0' : 'min-w-0 truncate'}>{productVendor.name}</span>
+        <span className={fits ? 'shrink-0' : 'min-w-0 truncate'}>{vendor}</span>
         {products.map((product) => (
           <a
             key={product.name}
