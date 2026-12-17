@@ -34,6 +34,7 @@ let routingEnabled: boolean;
 let routedTo: string | null;
 let sendingNames: string[];
 let subscribedDomains: string[];
+let queueNames: string[];
 let failPath: string | null;
 const calls: string[] = [];
 beforeEach(() => {
@@ -41,6 +42,7 @@ beforeEach(() => {
   routedTo = null;
   sendingNames = [];
   subscribedDomains = [];
+  queueNames = ['events-q'];
   failPath = null;
   calls.length = 0;
   vi.stubGlobal(
@@ -67,15 +69,17 @@ beforeEach(() => {
       if (path.startsWith('/accounts/a1/queues?'))
         return Response.json({
           success: true,
-          result: [{ queue_id: 'q1', queue_name: 'events-q' }],
+          result: queueNames.map((queue_name) => ({ queue_id: 'q1', queue_name })),
         });
-      if (path.startsWith('/accounts/a1/event_subscriptions/subscriptions?'))
+      if (path.startsWith('/accounts/a1/event_subscriptions/subscriptions?')) {
+        const page = Number(new URLSearchParams(path.split('?')[1]).get('page'));
         return Response.json({
           success: true,
-          result: subscribedDomains.map((domain) => ({
-            source: { type: 'email.sending', domain },
-          })),
+          result: subscribedDomains
+            .slice((page - 1) * 50, page * 50)
+            .map((domain) => ({ source: { type: 'email.sending', domain } })),
         });
+      }
       return Response.json({ success: true, result: {} });
     }),
   );
@@ -119,6 +123,28 @@ describe('enableHostedMail', () => {
     subscribedDomains = ['other.test', 'acme.test'];
     await enableHostedMail(env, 'z1', 'acme.test');
     expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
+  });
+
+  it('finds a subscription past the first page, and adds only what is missing', async () => {
+    routingEnabled = true;
+    routedTo = 'zero-server-dev';
+    sendingNames = ['acme.test'];
+    subscribedDomains = [...Array.from({ length: 50 }, (_, i) => `d${i}.test`), 'acme.test'];
+    await enableHostedMail(env, 'z1', 'acme.test');
+    expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([]);
+    expect(calls.filter((c) => c.includes('subscriptions?'))).toHaveLength(2);
+    subscribedDomains = [];
+    calls.length = 0;
+    await enableHostedMail(env, 'z1', 'acme.test');
+    expect(calls.filter((c) => !c.startsWith('GET'))).toEqual([
+      'POST /accounts/a1/event_subscriptions/subscriptions',
+    ]);
+  });
+
+  it('fails when the sending-events queue does not exist', async () => {
+    queueNames = ['events-q-other'];
+    await expect(enableHostedMail(env, 'z1', 'acme.test')).rejects.toThrow('not found');
+    expect(calls).not.toContain('POST /accounts/a1/event_subscriptions/subscriptions');
   });
 
   it('refuses to run without a sending-events queue', async () => {
@@ -296,8 +322,12 @@ describe('connectWebhook', () => {
     calls.length = 0;
     expect((await connectWebhook(await post(live), env, already.withDb, auth)).status).toBe(204);
     expect(openMailbox).not.toHaveBeenCalled();
-    // A repeat delivery for a live domain finishes setup steps it is missing.
+    // A repeat delivery for a live domain finishes setup steps it is missing, and asks connect
+    // to retry while one fails.
     expect(calls).toContain('POST /accounts/a1/event_subscriptions/subscriptions');
+    failPath = '/event_subscriptions/subscriptions';
+    expect((await connectWebhook(await post(live), env, already.withDb, auth)).status).toBe(502);
+    expect(already.updates).toEqual([]);
   });
 
   it('ignores a session with no owner reference', async () => {

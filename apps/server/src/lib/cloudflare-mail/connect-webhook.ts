@@ -42,9 +42,10 @@ export const enableHostedMail = async (env: ZeroEnv, zoneId: string, domain: str
     throw new Error(
       'Mail routing is not configured (CLOUDFLARE_MAIL_ROUTING_TOKEN / _WORKER / CLOUDFLARE_SENDING_EVENTS_QUEUE)',
     );
-  // connect gives up on the webhook after 10 s and retries; don't outlive that.
+  // connect gives up on the webhook after 10 s and retries; the whole run doesn't outlive that.
+  const signal = AbortSignal.timeout(8_000);
   const call = <T>(path: string, schema: z.ZodType<T>, init?: RequestInit) =>
-    cloudflareApi(token, path, schema, { ...init, signal: AbortSignal.timeout(8_000) });
+    cloudflareApi(token, path, schema, { ...init, signal });
   const zone = `/zones/${zoneId}/email`;
   const api = <T>(path: string, schema: z.ZodType<T>, init?: RequestInit) =>
     call(`${zone}${path}`, schema, init);
@@ -145,11 +146,11 @@ export const connectWebhook = async (
     console.warn('[cloudflare-mail] domain belongs to another account', { domain });
     return new Response(null, { status: 204 });
   }
-  if (event.session.zone?.host !== 'cloudflare')
-    return new Response('Unsupported DNS host', { status: 422 });
+  const zone = event.session.zone;
+  if (zone?.host !== 'cloudflare') return new Response('Unsupported DNS host', { status: 422 });
   // Also for a live domain: a repeat delivery finishes any step added since it went live.
   try {
-    await enableHostedMail(env, event.session.zone.id, domain);
+    await enableHostedMail(env, zone.id, domain);
   } catch (error) {
     logError(`cloudflare-mail enabling hosted mail for ${domain}`, error);
     return new Response('Setup failed', { status: 502 });
@@ -163,7 +164,7 @@ export const connectWebhook = async (
         .set({
           userId: owner,
           state: 'live',
-          details: { zoneId: event.session.zone!.id },
+          details: { zoneId: zone.id },
           updatedAt: new Date(),
         })
         .where(and(eq(cloudflareMailDomain.domain, domain), ne(cloudflareMailDomain.state, 'live')))
