@@ -4,6 +4,7 @@ import {
   recordDeliveryProblem,
   suspendAfterProblems,
   sweepDeliveryEvents,
+  deliveryEventRetentionDays,
   transitionMailbox,
   type MailboxStatus,
 } from './mailboxes';
@@ -12,6 +13,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../../db/schema';
 import type { DB } from '../../db';
+import { env } from '../../env';
 
 vi.mock('../../env', () => ({ env: {} }));
 
@@ -84,6 +86,10 @@ describe('mailbox status', () => {
   it('keeps the event id when the mailbox is gone, counting nothing', async () => {
     await pg.exec('DELETE FROM mail0_cloudflare_mailbox');
     expect(await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', 'ev2')).toBe(false);
+    const kept = await pg.query(
+      "SELECT 1 FROM mail0_cloudflare_delivery_event WHERE event_id = 'ev2'",
+    );
+    expect(kept.rows).toHaveLength(1);
   });
 
   it('sweeps event ids past the retention only', async () => {
@@ -94,6 +100,14 @@ describe('mailbox status', () => {
       'SELECT event_id FROM mail0_cloudflare_delivery_event',
     );
     expect(left.rows.map((r) => r.event_id)).toEqual(['new']);
+  });
+
+  it('never sweeps everything on a zero or negative retention', async () => {
+    for (const days of ['0', '-3']) {
+      env.HOSTED_DELIVERY_EVENT_RETENTION_DAYS = days;
+      expect(deliveryEventRetentionDays()).toBe(14);
+    }
+    delete env.HOSTED_DELIVERY_EVENT_RETENTION_DAYS;
   });
 
   // PGlite is one connection, so the two run one after the other: this checks the
