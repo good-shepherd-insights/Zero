@@ -3,6 +3,7 @@ import {
   reactivateMailbox,
   recordDeliveryProblem,
   suspendAfterProblems,
+  sweepDeliveryEvents,
   transitionMailbox,
   type MailboxStatus,
 } from './mailboxes';
@@ -27,14 +28,15 @@ const problems = async () =>
 beforeAll(async () => {
   pg = new PGlite();
   await pg.exec(
-    `CREATE TABLE mail0_cloudflare_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());`,
+    `CREATE TABLE mail0_cloudflare_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
+    CREATE TABLE mail0_cloudflare_delivery_event (event_id text PRIMARY KEY, created_at timestamp NOT NULL);`,
   );
   db = drizzle(pg, { schema }) as unknown as DB;
 });
 
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  await pg.exec(`DELETE FROM mail0_cloudflare_mailbox;
+  await pg.exec(`DELETE FROM mail0_cloudflare_mailbox; DELETE FROM mail0_cloudflare_delivery_event;
     INSERT INTO mail0_cloudflare_mailbox (address, connection_id, domain) VALUES ('me@biz.test', 'c1', 'biz.test');`);
 });
 
@@ -59,6 +61,25 @@ describe('mailbox status', () => {
     await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE');
     expect(await mailboxStatus(db, 'c1')).toBe('active');
     expect(await problems()).toBe(1);
+  });
+
+  it('counts a redelivered event once, and an event without an id each time', async () => {
+    await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', 'ev1');
+    await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', 'ev1');
+    expect(await problems()).toBe(1);
+    await recordDeliveryProblem(db, 'c1', 'E_SUPPRESSED');
+    await recordDeliveryProblem(db, 'c1', 'E_SUPPRESSED');
+    expect(await problems()).toBe(3);
+  });
+
+  it('sweeps event ids past the retention only', async () => {
+    await pg.exec(`INSERT INTO mail0_cloudflare_delivery_event VALUES
+      ('old', now() - interval '15 days'), ('new', now() - interval '13 days')`);
+    await sweepDeliveryEvents(db);
+    const left = await pg.query<{ event_id: string }>(
+      'SELECT event_id FROM mail0_cloudflare_delivery_event',
+    );
+    expect(left.rows.map((r) => r.event_id)).toEqual(['new']);
   });
 
   // PGlite is one connection, so the two run one after the other: this checks the

@@ -1,7 +1,7 @@
 /** Postgres access for Cloudflare-hosted mailboxes (tenant records). */
 import type { CloudflareMailboxSettings, HostedMailboxHooks } from '../driver/cloudflare';
-import { and, eq, gte, inArray, sql, type SQL } from 'drizzle-orm';
-import { cloudflareMailbox, connection } from '../../db/schema';
+import { cloudflareDeliveryEvent, cloudflareMailbox, connection } from '../../db/schema';
+import { and, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm';
 import { CLOUDFLARE_TOKEN_MARKER } from '../connection-status';
 import type { MailProviderId } from '../mail-providers/ids';
 import { assertMailboxAllowance } from '../usage';
@@ -170,17 +170,34 @@ export const transitionMailbox = async <From extends MailboxStatus>(
 
 /**
  * Counts a delivery problem; suspends sending once the mailbox reaches the threshold. True when
- * this problem suspended it.
+ * this problem suspended it. A problem with an `eventId` already counted counts nothing.
  */
-export const recordDeliveryProblem = async (db: DB, connectionId: string, code: string) => {
-  const [row] = await db
-    .update(cloudflareMailbox)
-    .set({
-      deliveryProblems: sql`${cloudflareMailbox.deliveryProblems} + 1`,
-      updatedAt: new Date(),
-    })
-    .where(eq(cloudflareMailbox.connectionId, connectionId))
-    .returning({ problems: cloudflareMailbox.deliveryProblems });
+export const recordDeliveryProblem = async (
+  db: DB,
+  connectionId: string,
+  code: string,
+  eventId?: string,
+) => {
+  // The event id and the count commit together: a redelivery after either finds both or neither.
+  const row = await db.transaction(async (tx) => {
+    if (eventId) {
+      const [fresh] = await tx
+        .insert(cloudflareDeliveryEvent)
+        .values({ eventId, createdAt: new Date() })
+        .onConflictDoNothing()
+        .returning({ eventId: cloudflareDeliveryEvent.eventId });
+      if (!fresh) return undefined;
+    }
+    const [counted] = await tx
+      .update(cloudflareMailbox)
+      .set({
+        deliveryProblems: sql`${cloudflareMailbox.deliveryProblems} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(cloudflareMailbox.connectionId, connectionId))
+      .returning({ problems: cloudflareMailbox.deliveryProblems });
+    return counted;
+  });
   const limit = suspendAfterProblems();
   if (!row || row.problems < limit) return false;
   // Re-checks the count: a reactivation since the increment reset it and must stand.
@@ -190,6 +207,17 @@ export const recordDeliveryProblem = async (db: DB, connectionId: string, code: 
   if (suspended) console.warn('[cloudflare-mail] sending suspended', { connectionId, code });
   return suspended;
 };
+
+/** Forgets counted delivery event ids older than the retention; run by the daily sweep. */
+export const sweepDeliveryEvents = (db: Pick<DB, 'delete'>) =>
+  db
+    .delete(cloudflareDeliveryEvent)
+    .where(
+      lt(
+        cloudflareDeliveryEvent.createdAt,
+        new Date(Date.now() - envInt(env.HOSTED_DELIVERY_EVENT_RETENTION_DAYS, 14) * 86_400_000),
+      ),
+    );
 
 /**
  * Lets a suspended mailbox send again with a clean problem count. Returns false, changing

@@ -11,11 +11,16 @@ import { z } from 'zod';
 export const sendingEventSchema = z.object({
   type: z.string(),
   payload: z.object({
+    /** Cloudflare's id for the event; a redelivery carries the same one. */
+    eventId: z.string().optional(),
     sender: z.string().optional(),
     bounce: z.object({ type: z.string().optional() }).optional(),
   }),
 });
 type SendingEvent = z.infer<typeof sendingEventSchema>;
+
+/** An Email Sending event's `type` is this prefix and its short name. */
+const EVENT_PREFIX = 'cf.email.sending.';
 
 /**
  * The Email Sending events that count against the sender, by short name (what a domain's
@@ -29,8 +34,10 @@ const problems = new Map<string, (event: SendingEvent) => string | null>([
 export const SUBSCRIBED_EVENTS = [...problems.keys()];
 
 /** The problem code an event counts as, or null when it says nothing about the sender. */
-export const problemCode = (event: SendingEvent) =>
-  problems.get(event.type.replace(/^cf\.email\.sending\./, ''))?.(event) ?? null;
+export const problemCode = (event: SendingEvent) => {
+  if (!event.type.startsWith(EVENT_PREFIX)) return null;
+  return problems.get(event.type.slice(EVENT_PREFIX.length))?.(event) ?? null;
+};
 
 /** `onSuspended` hears of a mailbox this event suspended. */
 export const handleSendingEvent = async (
@@ -42,7 +49,7 @@ export const handleSendingEvent = async (
   if (!code || !event.payload.sender) return;
   const mailbox = await findMailboxByAddress(db, addressOf(event.payload.sender));
   if (!mailbox) return;
-  if (await recordDeliveryProblem(db, mailbox.connectionId, code))
+  if (await recordDeliveryProblem(db, mailbox.connectionId, code, event.payload.eventId))
     onSuspended(mailbox.connectionId);
   console.log('[cloudflare-mail] delivery problem', { connectionId: mailbox.connectionId, code });
 };

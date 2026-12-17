@@ -14,6 +14,8 @@ describe('problemCode', () => {
     expect(problemCode(event('bounced', 'hard'))).toBe('E_HARD_BOUNCE');
     expect(problemCode(event('bounced', 'soft'))).toBeNull();
     expect(problemCode(event('delivered'))).toBeNull();
+    // Only Email Sending's own event types count.
+    expect(problemCode({ type: 'message.complained', payload: {} })).toBeNull();
   });
 });
 

@@ -274,6 +274,15 @@ export const cloudflareMailbox = createTable(
 );
 
 /**
+ * Sending-provider event ids already counted against a mailbox (recordDeliveryProblem), so a
+ * redelivered event counts once. Swept after HOSTED_DELIVERY_EVENT_RETENTION_DAYS.
+ */
+export const cloudflareDeliveryEvent = createTable('cloudflare_delivery_event', {
+  eventId: text('event_id').primaryKey(),
+  createdAt: timestamp('created_at').notNull(),
+});
+
+/**
  * A customer domain being set up for hosted mail. `state` is written by the domain setup
  * provider (see lib/cloudflare-mail/domains.ts); mailboxes can only be created once `live`.
  */

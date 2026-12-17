@@ -27,6 +27,7 @@ import { WorkerEntrypoint, DurableObject, RpcTarget } from 'cloudflare:workers';
 import { EProviders, type ISubscribeBatch, type IThreadBatch } from './types';
 import { getZeroClient, getZeroDB, getZeroAgent } from './lib/server-utils';
 import { AI_DISABLED_MESSAGE, isAiEnabledForUser } from './lib/ai-access';
+import { sweepDeliveryEvents } from './lib/cloudflare-mail/mailboxes';
 import { authorizeAgentRequest } from './lib/agent-socket-auth';
 import { oAuthDiscoveryMetadata } from 'better-auth/plugins';
 import { IMAP_TOKEN_MARKER } from './lib/connection-status';
@@ -993,9 +994,10 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
     if (controller.cron === this.env.USAGE_SWEEP_CRON) {
       const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
       // Idempotent: a missed day is caught up by the next run.
-      await sweepSendUsage(db)
-        .catch((error) => logError('usage sweep', error))
-        .finally(() => conn.end());
+      await Promise.all([
+        sweepSendUsage(db).catch((error) => logError('usage sweep', error)),
+        sweepDeliveryEvents(db).catch((error) => logError('delivery event sweep', error)),
+      ]).finally(() => conn.end());
       return;
     }
     console.log('[SCHEDULED] Checking for expired subscriptions...');

@@ -34,6 +34,8 @@ declare module './types' {
   interface ProviderEnv {
     /** Delivery problems (bounces, complaints) before a hosted mailbox stops sending (default 5). */
     HOSTED_SUSPEND_AFTER_PROBLEMS?: string;
+    /** Days a counted delivery event's id is kept to ignore a redelivery of it (default 14). */
+    HOSTED_DELIVERY_EVENT_RETENTION_DAYS?: string;
     /** Hosted mailboxes' search-field backfill: messages read per pass (default 25). */
     HOSTED_SEARCH_BACKFILL_BATCH?: string;
     /** Least milliseconds between its passes (default 3000). */
