@@ -51,5 +51,10 @@ export const handleSendingEvent = async (
   if (!mailbox) return;
   if (await recordDeliveryProblem(db, mailbox.connectionId, code, event.payload.eventId))
     onSuspended(mailbox.connectionId);
-  console.log('[cloudflare-mail] delivery problem', { connectionId: mailbox.connectionId, code });
+  // A redelivery logs again; its eventId shows it is the same event.
+  console.log('[cloudflare-mail] delivery problem', {
+    connectionId: mailbox.connectionId,
+    code,
+    eventId: event.payload.eventId,
+  });
 };

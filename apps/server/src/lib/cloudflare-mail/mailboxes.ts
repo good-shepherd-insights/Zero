@@ -11,6 +11,9 @@ import { env } from '../../env';
 
 /** Delivery problems (bounces, complaints, suppressions) before sending is suspended. */
 export const suspendAfterProblems = () => envInt(env.HOSTED_SUSPEND_AFTER_PROBLEMS, 5);
+/** Days a counted delivery event's id is kept, to ignore a redelivery of it. */
+export const deliveryEventRetentionDays = () =>
+  envInt(env.HOSTED_DELIVERY_EVENT_RETENTION_DAYS, 14);
 
 export type MailboxStatus = (typeof cloudflareMailbox.$inferSelect)['status'];
 
@@ -179,28 +182,26 @@ export const recordDeliveryProblem = async (
   eventId?: string,
 ) => {
   // The event id and the count commit together: a redelivery after either finds both or neither.
-  const row = await db.transaction(async (tx) => {
+  await db.transaction(async (tx) => {
     if (eventId) {
       const [fresh] = await tx
         .insert(cloudflareDeliveryEvent)
         .values({ eventId, createdAt: new Date() })
         .onConflictDoNothing()
         .returning({ eventId: cloudflareDeliveryEvent.eventId });
-      if (!fresh) return undefined;
+      if (!fresh) return;
     }
-    const [counted] = await tx
+    await tx
       .update(cloudflareMailbox)
       .set({
         deliveryProblems: sql`${cloudflareMailbox.deliveryProblems} + 1`,
         updatedAt: new Date(),
       })
-      .where(eq(cloudflareMailbox.connectionId, connectionId))
-      .returning({ problems: cloudflareMailbox.deliveryProblems });
-    return counted;
+      .where(eq(cloudflareMailbox.connectionId, connectionId));
   });
+  // Also after a redelivery: the run that counted may have died before this step. Matches only
+  // at the limit, so a reactivation since the increment (which reset the count) stands.
   const limit = suspendAfterProblems();
-  if (!row || row.problems < limit) return false;
-  // Re-checks the count: a reactivation since the increment reset it and must stand.
   const suspended = await transitionMailbox(db, connectionId, 'active', 'suspended', {
     when: gte(cloudflareMailbox.deliveryProblems, limit),
   });
@@ -215,7 +216,7 @@ export const sweepDeliveryEvents = (db: Pick<DB, 'delete'>) =>
     .where(
       lt(
         cloudflareDeliveryEvent.createdAt,
-        new Date(Date.now() - envInt(env.HOSTED_DELIVERY_EVENT_RETENTION_DAYS, 14) * 86_400_000),
+        new Date(Date.now() - deliveryEventRetentionDays() * 86_400_000),
       ),
     );
 

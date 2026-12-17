@@ -72,6 +72,20 @@ describe('mailbox status', () => {
     expect(await problems()).toBe(3);
   });
 
+  it('suspends on a redelivery when the run that counted died before suspending', async () => {
+    await pg.exec(
+      `UPDATE mail0_cloudflare_mailbox SET delivery_problems = ${suspendAfterProblems()};
+       INSERT INTO mail0_cloudflare_delivery_event VALUES ('ev9', now())`,
+    );
+    expect(await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', 'ev9')).toBe(true);
+    expect(await problems()).toBe(suspendAfterProblems());
+  });
+
+  it('keeps the event id when the mailbox is gone, counting nothing', async () => {
+    await pg.exec('DELETE FROM mail0_cloudflare_mailbox');
+    expect(await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', 'ev2')).toBe(false);
+  });
+
   it('sweeps event ids past the retention only', async () => {
     await pg.exec(`INSERT INTO mail0_cloudflare_delivery_event VALUES
       ('old', now() - interval '15 days'), ('new', now() - interval '13 days')`);
