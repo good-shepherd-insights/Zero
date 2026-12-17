@@ -4,6 +4,7 @@
  * a provider reports "domain is live" by returning `state: 'live'` (and persisting it).
  */
 import { cloudflareMailDomain } from '../../db/schema';
+import type { ZeroEnv } from '../../env';
 import { eq, ne } from 'drizzle-orm';
 import type { DB } from '../../db';
 import { z } from 'zod';
@@ -37,19 +38,19 @@ export interface DomainSetupProvider {
   begin?(user: { id: string; email: string; name?: string }): Promise<{ setupUrl: string }>;
 }
 
-interface DomainSetupEnv {
-  /** connect service (domain setup for all our products): base URL, API key, webhook secret. */
-  CONNECT_URL?: string;
-  CONNECT_API_KEY?: string;
-  CONNECT_WEBHOOK_SECRET?: string;
-  /** Where the connect flow returns the customer. */
-  VITE_PUBLIC_APP_URL?: string;
-  CLOUDFLARE_MAIL_SHARED_DOMAINS?: string;
-  /** API token with Zone Read + Email Routing Rules Write on the shared domains' zones. */
-  CLOUDFLARE_MAIL_ROUTING_TOKEN?: string;
-  /** Worker that handles inbound mail (this one). */
-  CLOUDFLARE_MAIL_WORKER?: string;
-}
+/** The settings domain setup reads, each optional; documented on ZeroEnv. */
+type DomainSetupEnv = Partial<
+  Pick<
+    ZeroEnv,
+    | 'CONNECT_URL'
+    | 'CONNECT_API_KEY'
+    | 'CONNECT_WEBHOOK_SECRET'
+    | 'VITE_PUBLIC_APP_URL'
+    | 'CLOUDFLARE_MAIL_SHARED_DOMAINS'
+    | 'CLOUDFLARE_MAIL_ROUTING_TOKEN'
+    | 'CLOUDFLARE_MAIL_WORKER'
+  >
+>;
 
 /** The numeric `errors[].code`s of a Cloudflare-style error body; its message text is left out. */
 export const errorCodesOf = (body: unknown): number[] => {
