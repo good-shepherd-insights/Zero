@@ -13,10 +13,7 @@ export interface Product {
   tile: string;
 }
 
-/**
- * Maryland Insights products offered on the mail home screen. Pitches, marks and tile colours
- * follow the Products menu on marylandinsights.com (the products have no separate logo files).
- */
+/** Pitches, marks and tile colours follow the Products menu on marylandinsights.com. */
 const products: Product[] = [
   {
     name: 'Beacon',
