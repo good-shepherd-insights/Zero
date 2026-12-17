@@ -101,7 +101,16 @@ async function scopedMailTools(connectionId: string) {
   };
 }
 
-export async function assistantTools(): Promise<CloudTool[]> {
+// shortcut: @onkeiki/agents 0.1.3 does not type these policy fields (0.1.7 does) but sends tools verbatim; drop on upgrade.
+type AssistantTool = CloudTool & {
+  policy?: {
+    approvalProof?: 'any' | 'verified';
+    approvalFallback?: 'refuse' | 'tool';
+    preflight?: boolean;
+  };
+};
+
+export async function assistantTools(): Promise<AssistantTool[]> {
   const tools = await scopedMailTools('schema-only');
   return [
     {
@@ -128,7 +137,7 @@ export async function assistantTools(): Promise<CloudTool[]> {
       policy: { requiredScopes: ['mail:read'] },
     },
     ...Object.entries(tools).map(
-      ([name, tool]): CloudTool => ({
+      ([name, tool]): AssistantTool => ({
         name: cloudName(name),
         description: `${
           name === Tools.GetThread
