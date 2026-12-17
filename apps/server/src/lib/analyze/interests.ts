@@ -14,7 +14,7 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 
-import { env } from 'cloudflare:workers';
+import { env } from '../../env';
 import { miniModel } from '../ai-models';
 import { generateObject } from 'ai';
 import { z } from 'zod';
