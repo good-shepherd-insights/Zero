@@ -44,7 +44,7 @@ export const enableHostedMail = async (env: ZeroEnv, zoneId: string, domain: str
   const eventsToken = env.CLOUDFLARE_SENDING_EVENTS_TOKEN;
   if (!token || !worker || !queueName || !eventsToken)
     throw new Error(
-      'Mail routing is not configured (CLOUDFLARE_MAIL_ROUTING_TOKEN / _WORKER / CLOUDFLARE_SENDING_EVENTS_QUEUE / _TOKEN)',
+      'Mail routing is not configured (CLOUDFLARE_MAIL_ROUTING_TOKEN, CLOUDFLARE_MAIL_WORKER, CLOUDFLARE_SENDING_EVENTS_QUEUE, CLOUDFLARE_SENDING_EVENTS_TOKEN)',
     );
   // connect gives up on the webhook after 10 s and retries; the whole run doesn't outlive that.
   const signal = AbortSignal.timeout(8_000);

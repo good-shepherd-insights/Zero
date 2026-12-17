@@ -185,6 +185,7 @@ describe('enableHostedMail', () => {
         String(url).includes('/accounts/'),
         new Headers(init?.headers).get('Authorization'),
       ]);
+    expect(new Set(tokens.map(([account]) => account))).toEqual(new Set([true, false]));
     for (const [account, auth] of tokens)
       expect(auth).toBe(account ? 'Bearer events-token' : 'Bearer token');
   });
@@ -192,7 +193,7 @@ describe('enableHostedMail', () => {
   it('refuses to run without the sending-events token', async () => {
     await expect(
       enableHostedMail({ ...env, CLOUDFLARE_SENDING_EVENTS_TOKEN: undefined }, 'z1', 'acme.test'),
-    ).rejects.toThrow('_TOKEN');
+    ).rejects.toThrow('CLOUDFLARE_SENDING_EVENTS_TOKEN');
     expect(calls).toEqual([]);
   });
 
