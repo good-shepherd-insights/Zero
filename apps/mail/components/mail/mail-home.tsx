@@ -1,16 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { UserSettings } from '@zero/server/schemas';
 import { productVendor, products, type Product } from '@/lib/products';
+import { UsageMeter } from '@/components/usage/usage-meter';
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { UserSettings } from '@zero/server/schemas';
 import { isMac } from '@/lib/hotkeys/use-hotkey-utils';
 import { useTRPC } from '@/providers/query-provider';
-import { useSettings } from '@/hooks/use-settings';
-import { Button } from '@/components/ui/button';
-import { Eye, EyeOff, X } from 'lucide-react';
-import { UsageMeter } from '@/components/usage/usage-meter';
-import { useStats } from '@/hooks/use-stats';
-import { FOLDERS } from '@/lib/utils';
 import { fitStep, type RowFit } from '@/lib/row-fit';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useSettings } from '@/hooks/use-settings';
+import { useStats } from '@/hooks/use-stats';
+import { Eye, EyeOff } from 'lucide-react';
+import { FOLDERS } from '@/lib/utils';
 
 /** The reading pane when no email is open: what needs a reply today, or nothing at all. */
 export function MailHome() {
@@ -23,7 +22,6 @@ export function MailHome() {
   const { mutate: save } = useMutation(trpc.settings.save.mutationOptions());
 
   const quiet = settings?.settings.homeQuiet ?? false;
-  const hideProducts = settings?.settings.hideProducts ?? false;
   const unread = stats?.find((s) => s.label?.toLowerCase() === FOLDERS.INBOX)?.count;
 
   const update = (patch: Partial<UserSettings>) => {
@@ -104,7 +102,7 @@ export function MailHome() {
             </div>
           </div>
 
-          {!hideProducts && <ProductStrip products={products} onHide={() => update({ hideProducts: true })} />}
+          {products.length > 0 && <ProductStrip products={products} />}
         </>
       )}
     </div>
@@ -130,8 +128,9 @@ function useFits<T extends HTMLElement>(key: string) {
 
 /** The vendor's products along the foot of the reading pane. Pitches show only while the whole row
  * fits, whatever the products are; otherwise names only (pitches stay for screen readers).
- * The right padding keeps the Hide button clear of the fixed AI button in the corner. */
-function ProductStrip({ products, onHide }: { products: Product[]; onHide: () => void }) {
+ * Always shown while the product registry has entries (marketing, not dismissible); the right
+ * padding keeps the row clear of the fixed AI button in the corner. */
+function ProductStrip({ products }: { products: Product[] }) {
   const [rowRef, fits] = useFits<HTMLDivElement>(
     products.map((product) => `${product.name}\u0000${product.pitch}`).join('\u0000'),
   );
@@ -162,16 +161,6 @@ function ProductStrip({ products, onHide }: { products: Product[]; onHide: () =>
           </a>
         ))}
       </div>
-      <Button
-        type="button"
-        variant="ghost"
-        onClick={onHide}
-        aria-label={`Hide ${productVendor.name} products`}
-        title="Hide"
-        className="text-muted-foreground size-7 shrink-0 rounded-md p-0 [&_svg]:size-3.5"
-      >
-        <X />
-      </Button>
     </div>
   );
 }

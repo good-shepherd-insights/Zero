@@ -337,6 +337,13 @@
       "when": 1797388118856,
       "tag": "0046_send_usage_sender",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797521785047,
+      "tag": "0047_user_settings_no_hide_products",
+      "breakpoints": true
     }
   ]
 }
