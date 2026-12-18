@@ -40,11 +40,10 @@ const catalogSchema = z
   })
   .transform(({ default: id, withoutBilling, plans }, ctx) => {
     const defaultPlan = plans[id];
-    if (!defaultPlan)
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `default names no plan: ${id}` });
+    if (!defaultPlan) ctx.addIssue({ code: 'custom', message: `default names no plan: ${id}` });
     const ranks = Object.values(plans).map((plan) => plan.rank);
     if (new Set(ranks).size !== ranks.length)
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'two plans share a rank' });
+      ctx.addIssue({ code: 'custom', message: 'two plans share a rank' });
     return defaultPlan ? { plans, defaultPlan, withoutBilling } : z.NEVER;
   });
 

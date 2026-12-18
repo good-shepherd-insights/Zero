@@ -64,7 +64,11 @@ export const getEmbeddingVector = async (text: string) => {
       { text: text.trim() },
       { gateway: { id: 'vectorize-save' } },
     );
-    const vector = 'data' in embedding && Array.isArray(embedding.data) ? embedding.data[0] : null;
+    const data =
+      typeof embedding === 'object' && embedding !== null && 'data' in embedding
+        ? embedding.data
+        : null;
+    const vector = Array.isArray(data) ? data[0] : null;
     return Array.isArray(vector) && vector.every((n) => typeof n === 'number') ? vector : null;
   } catch (error) {
     log('[getEmbeddingVector] failed', error);

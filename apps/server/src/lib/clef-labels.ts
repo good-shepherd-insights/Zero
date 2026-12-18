@@ -24,7 +24,7 @@ export type ClefLabelRequest = {
 
 /** Clef's answers; an answer or field of another shape is dropped, never trusted. */
 const clefResponse = z
-  .object({ answers: z.record(z.object({ noul: z.number() }).partial().catch({})) })
+  .object({ answers: z.record(z.string(), z.object({ noul: z.number() }).partial().catch({})) })
   .partial()
   .catch({});
 

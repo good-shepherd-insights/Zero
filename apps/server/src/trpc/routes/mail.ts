@@ -1,4 +1,3 @@
-import { logError } from '../../lib/log-error';
 import {
   IGetThreadResponseSchema,
   IGetThreadsResponseSchema,
@@ -7,7 +6,6 @@ import {
 import { updateWritingStyleMatrix } from '../../services/writing-style-service';
 import { activeDriverProcedure, router, privateProcedure } from '../trpc';
 import { pickForwardedAttachments } from '../../lib/forward-attachments';
-import { mailProvider } from '../../lib/mail-providers';
 import { withThreadListSummaries } from '../../lib/thread-list-page';
 import { isConnectionActive } from '../../lib/connection-status';
 import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
@@ -17,6 +15,8 @@ import { defaultPageSize, FOLDERS } from '../../lib/utils';
 import { isAiEnabledForUser } from '../../lib/ai-access';
 import { serializedFileSchema } from '../../lib/schemas';
 import type { DeleteAllSpamResponse } from '../../types';
+import { mailProvider } from '../../lib/mail-providers';
+import { logError } from '../../lib/log-error';
 import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -39,7 +39,8 @@ export const mailRouter = router({
   syncStatus: activeDriverProcedure.query(async ({ ctx }) => {
     const agent = await getZeroAgent(ctx.activeConnection.id);
     const progress = await agent.syncProgress();
-    const quota = (await mailProvider(ctx.activeConnection.providerId).quota?.(ctx.activeConnection)) ?? null;
+    const quota =
+      (await mailProvider(ctx.activeConnection.providerId).quota?.(ctx.activeConnection)) ?? null;
     return { ...progress, quota };
   }),
   labelSyncStatus: activeDriverProcedure.query(async ({ ctx }) => {
@@ -484,7 +485,7 @@ export const mailRouter = router({
         subject: z.string(),
         message: z.string(),
         attachments: z.array(serializedFileSchema).optional().default([]),
-        headers: z.record(z.string()).optional().default({}),
+        headers: z.record(z.string(), z.string()).optional().default({}),
         cc: z.array(senderSchema).optional(),
         bcc: z.array(senderSchema).optional(),
         threadId: z.string().optional(),
