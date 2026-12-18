@@ -334,8 +334,6 @@ export const aiInbxSending = (
   const address = addressIn(settings.address);
   const ours = (from: string) => addressIn(from) === address;
 
-  // Its first shape, never deployed with data worth keeping.
-  storage.exec('DROP TABLE IF EXISTS aiinbx_pacing');
   storage.exec(`CREATE TABLE IF NOT EXISTS aiinbx_held (
     email_id TEXT PRIMARY KEY, kind TEXT NOT NULL, rule_id TEXT NOT NULL,
     estimated_send_at TEXT, recorded_at INTEGER NOT NULL

@@ -71,8 +71,6 @@ export interface SendingCapabilities {
   attachmentText: boolean;
   /** Bounces, complaints and opt-outs are skipped on later sends. */
   suppressions: boolean;
-  /** A new domain's limit is raised step by step. */
-  warmup: boolean;
 }
 
 /** What a mailbox's Durable Object gives a provider when it opens the mailbox. */

@@ -27,7 +27,6 @@ declare module './types' {
 
 /** Email Sending's delivery events (bounces, complaints) for hosted mailboxes. */
 const sendingEvents = async (batch: MessageBatch<unknown>) => {
-  // shortcut: events are not deduplicated by payload.eventId; store seen ids if repeats show up.
   await withDb(async (db) => {
     for (const msg of batch.messages) {
       const event = sendingEventSchema.safeParse(msg.body);

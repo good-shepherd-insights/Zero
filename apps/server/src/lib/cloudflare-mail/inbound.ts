@@ -8,9 +8,6 @@ import { getZeroAgent } from '../server-utils';
 import type { ZeroEnv } from '../../env';
 import { createDb } from '../../db';
 
-/** Cloudflare Email Routing accepts messages up to 25 MiB. */
-const MAX_MESSAGE_BYTES = 25 * 1024 * 1024;
-
 export const handleInboundEmail = async (
   message: ForwardableEmailMessage,
   env: ZeroEnv,
@@ -24,10 +21,6 @@ export const handleInboundEmail = async (
     await conn.end();
   }
   if (!mailbox) return false;
-  if (message.rawSize > MAX_MESSAGE_BYTES) {
-    message.setReject('Message too large');
-    return true;
-  }
   const raw = new Uint8Array(await new Response(message.raw).arrayBuffer());
   const agent = await getZeroAgent(mailbox.connectionId);
   const result = await agent.deliverMail(raw);
