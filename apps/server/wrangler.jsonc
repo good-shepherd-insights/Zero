@@ -4,13 +4,6 @@
   "compatibility_date": "2025-05-01",
   "compatibility_flags": ["nodejs_compat"],
   "main": "src/main.ts",
-  // Dependencies the app never calls, kept out of the bundle (see src/unbundled).
-  "alias": {
-    "@modelcontextprotocol/client": "./src/unbundled/mcp-client.ts",
-    "@modelcontextprotocol/client/validators/cf-worker": "./src/unbundled/mcp-client.ts",
-    "capnweb": "./src/unbundled/capnweb.ts",
-    "@ai-sdk/gateway": "./src/unbundled/ai-gateway.ts",
-  },
   "env": {
     // Shared dev deployment for hosted (Cloudflare) mailboxes, Maryland Insights account.
     "dev": {
