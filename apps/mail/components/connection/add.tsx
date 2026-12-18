@@ -106,7 +106,7 @@ export const AddConnectionDialog = ({
             {mode === 'mail-type'
               ? m['pages.settings.connections.mailType.title']()
               : mode === 'hosted'
-                ? 'Create your email address'
+                ? m['hostedMailbox.title']()
                 : mode === 'server-settings'
                   ? preset
                     ? m['pages.settings.connections.imap.connectProvider']({
@@ -119,7 +119,7 @@ export const AddConnectionDialog = ({
             {mode === 'mail-type'
               ? m['pages.settings.connections.mailType.description']()
               : mode === 'hosted'
-                ? 'Pick the address people will send mail to.'
+                ? m['hostedMailbox.description']()
                 : mode === 'server-settings'
                   ? m['pages.settings.connections.imap.description']()
                   : m['pages.settings.connections.connectEmailDescription']()}
@@ -182,7 +182,7 @@ export const AddConnectionDialog = ({
                   onClick={() => setMode('hosted')}
                 >
                   <Building2 className="size-6!" />
-                  <span className="text-xs">Business email</span>
+                  <span className="text-xs">{m['hostedMailbox.option']()}</span>
                 </Button>
               </motion.div>
             )}

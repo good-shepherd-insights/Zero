@@ -1148,14 +1148,16 @@ export const MailList = memo(
             ) : !items || items.length === 0 ? (
               <div className="flex w-full flex-col items-center gap-1 px-6 pt-24 text-center">
                 {activeFilters.length > 0 ? (
-                  <p className="text-muted-foreground text-sm">No mail matches your search.</p>
+                  <p className="text-muted-foreground text-sm">{m['common.mail.noSearchMatches']()}</p>
                 ) : (
                   <>
                     <p className="text-sm font-medium">
-                      {folderFlags.isFolderInbox ? 'Your inbox is empty' : 'Nothing here yet'}
+                      {folderFlags.isFolderInbox
+                        ? m['common.mail.inboxEmpty']()
+                        : m['common.mail.folderEmpty']()}
                     </p>
                     {folderFlags.isFolderInbox && (
-                      <p className="text-muted-foreground text-sm">Waiting for new mail.</p>
+                      <p className="text-muted-foreground text-sm">{m['common.mail.waitingForMail']()}</p>
                     )}
                   </>
                 )}

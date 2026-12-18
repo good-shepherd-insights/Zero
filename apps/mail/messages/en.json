@@ -378,7 +378,11 @@
       "failedToUnmute": "Failed to unmute",
       "archived": "Archived",
       "failedToArchive": "Failed to archive",
-      "openInNewTab": "Open in new tab"
+      "openInNewTab": "Open in new tab",
+      "noSearchMatches": "No mail matches your search.",
+      "inboxEmpty": "Your inbox is empty",
+      "folderEmpty": "Nothing here yet",
+      "waitingForMail": "Waiting for new mail."
     },
     "units": {
       "mb": "{amount} MB"
@@ -1037,6 +1041,32 @@
     "addRecords": "Add these DNS records at your domain host. Submit again once they are in place.",
     "back": "Back",
     "create": "Create mailbox",
-    "connectDomain": "Connect your domain"
+    "connectDomain": "Connect your domain",
+    "title": "Create your email address",
+    "description": "Pick the address people will send mail to.",
+    "option": "Business email"
+  },
+  "auth": {
+    "name": "Your name",
+    "email": "Email",
+    "password": "Password",
+    "failed": "Something went wrong",
+    "signIn": "Sign in",
+    "createAccount": "Create account",
+    "toSignIn": "Have an account? Sign in",
+    "toSignUp": "New here? Create an account",
+    "invite": {
+      "expired": "This invite has expired",
+      "askInviter": "Ask {inviter} to send you a new one.",
+      "askAnyone": "Ask whoever invited you to send a new one.",
+      "title": "Join {business}",
+      "invitedBy": "{inviter} invited you.",
+      "joinToOpen": "Join to open your inbox.",
+      "passwordToOpen": "Choose a password to open your inbox.",
+      "address": "Your email address",
+      "passwordHint": "At least 8 characters. You'll sign in with {address}.",
+      "submit": "Join and open my inbox",
+      "notYou": "Not you? You can ignore this invite."
+    }
   }
 }

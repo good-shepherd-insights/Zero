@@ -5,6 +5,7 @@ import { useSession } from '@/lib/auth-client';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { INBOX_PATH } from '@/lib/constants';
+import { m } from '@/paraglide/messages';
 import { useParams } from 'react-router';
 import { useState } from 'react';
 
@@ -27,23 +28,23 @@ export default function InvitePage() {
       <div className="w-full max-w-[440px]">
         {isLoading ? null : !invite?.open ? (
           <>
-            <h1 className="text-center text-4xl font-medium">This invite has expired</h1>
+            <h1 className="text-center text-4xl font-medium">{m['auth.invite.expired']()}</h1>
             <p className="mt-3 text-center text-base text-[#B7B7B7]">
               {invite
-                ? `Ask ${invite.inviter} to send you a new one.`
-                : 'Ask whoever invited you to send a new one.'}
+                ? m['auth.invite.askInviter']({ inviter: invite.inviter })
+                : m['auth.invite.askAnyone']()}
             </p>
           </>
         ) : (
           <>
             <h1 className="text-center text-4xl font-medium leading-tight md:text-5xl">
-              Join {invite.business}
+              {m['auth.invite.title']({ business: invite.business })}
             </h1>
             <p className="mx-auto mt-3 max-w-sm text-center text-base text-[#B7B7B7]">
-              {invite.inviter} invited you.{' '}
+              {m['auth.invite.invitedBy']({ inviter: invite.inviter })}{' '}
               {signedInAsInvitee
-                ? 'Join to open your inbox.'
-                : 'Choose a password to open your inbox.'}
+                ? m['auth.invite.joinToOpen']()
+                : m['auth.invite.passwordToOpen']()}
             </p>
             <form
               className="mt-8 space-y-4 rounded-2xl border border-[#2A2A2A] bg-[#1E1E1E] p-4 sm:p-6"
@@ -61,14 +62,14 @@ export default function InvitePage() {
               }}
             >
               <div className="space-y-1.5">
-                <span className="text-[13px] text-[#B7B7B7]">Your email address</span>
+                <span className="text-[13px] text-[#B7B7B7]">{m['auth.invite.address']()}</span>
                 <div className="flex h-10 items-center rounded-lg bg-[#262626] px-3 text-sm">
                   {invite.address}
                 </div>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="invite-name" className="text-[13px] text-[#B7B7B7]">
-                  Your name
+                  {m['auth.name']()}
                 </Label>
                 <Input
                   id="invite-name"
@@ -82,7 +83,7 @@ export default function InvitePage() {
               {!signedInAsInvitee && (
                 <div className="space-y-1.5">
                   <Label htmlFor="invite-password" className="text-[13px] text-[#B7B7B7]">
-                    Password
+                    {m['auth.password']()}
                   </Label>
                   <Input
                     id="invite-password"
@@ -95,7 +96,7 @@ export default function InvitePage() {
                     onChange={(e) => setPassword(e.target.value)}
                   />
                   <p className="text-[13px] text-[#8A8A8A]">
-                    At least 8 characters. You&apos;ll sign in with {invite.address}.
+                    {m['auth.invite.passwordHint']({ address: invite.address })}
                   </p>
                 </div>
               )}
@@ -109,11 +110,11 @@ export default function InvitePage() {
                 disabled={accept.isPending}
                 className="h-11 w-full rounded-lg bg-white font-medium text-black hover:bg-white/90"
               >
-                Join and open my inbox
+                {m['auth.invite.submit']()}
               </Button>
             </form>
             <p className="mt-4 text-center text-[13px] text-[#8A8A8A]">
-              Not you? You can ignore this invite.
+              {m['auth.invite.notYou']()}
             </p>
           </>
         )}
