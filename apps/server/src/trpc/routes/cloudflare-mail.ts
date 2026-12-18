@@ -38,12 +38,15 @@ const ROLE_ADDRESSES =
  * Addresses no user may take on a shared domain: role addresses (RFC 2142) and the welcome
  * sender. CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS (comma-separated) replaces the role list.
  */
-const reservedLocalParts = () => [
-  ...(env.CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS ?? ROLE_ADDRESSES)
+export const reservedLocalParts = ({
+  CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS,
+  CLOUDFLARE_MAIL_WELCOME_FROM,
+}: Pick<typeof env, 'CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS' | 'CLOUDFLARE_MAIL_WELCOME_FROM'>) => [
+  ...(CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS ?? ROLE_ADDRESSES)
     .split(',')
     .map((p) => p.trim().toLowerCase()),
-  ...(env.CLOUDFLARE_MAIL_WELCOME_FROM
-    ? [env.CLOUDFLARE_MAIL_WELCOME_FROM.split('@')[0]!.toLowerCase()]
+  ...(CLOUDFLARE_MAIL_WELCOME_FROM
+    ? [CLOUDFLARE_MAIL_WELCOME_FROM.split('@')[0]!.toLowerCase()]
     : []),
 ];
 
@@ -106,7 +109,7 @@ export const cloudflareMailRouter = router({
           code: 'PRECONDITION_FAILED',
           message: 'This domain is not set up yet',
         });
-      if (status.shared && reservedLocalParts().includes(input.localPart))
+      if (status.shared && reservedLocalParts(env).includes(input.localPart))
         throw new TRPCError({ code: 'CONFLICT', message: 'This address is already taken' });
       try {
         return await openMailbox(withDb, env, {

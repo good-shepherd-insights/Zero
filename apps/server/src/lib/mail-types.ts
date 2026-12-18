@@ -33,6 +33,7 @@ export const MAIL_TYPES = z
   .parse(entries)
   .map((type) => {
     const plan = planCatalog.plans()[type.plan];
-    if (!plan) throw new Error(`Mail type ${type.id} names a plan not in the catalog: ${type.plan}`);
+    if (!plan)
+      throw new Error(`Mail type ${type.id} names a plan not in the catalog: ${type.plan}`);
     return { ...type, plan };
   });
