@@ -261,7 +261,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
         };
       }).pipe(
         Effect.catchAll((error) => {
-          logError('summarize message', error, undefined, { path: message.id });
+          logError('summarize message', error, undefined, { id: message.id });
           return Effect.succeed(null);
         }),
       );
@@ -301,7 +301,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
 
   checkExistingSummary: async (context) => {
     console.log('[WORKFLOW_FUNCTIONS] Getting existing thread summary for:', context.threadId);
-    const threadSummary = await env.VECTORIZE.getByIds([context.threadId.toString()]);
+    const threadSummary = await env.VECTORIZE.getByIds([context.threadId]);
     if (!threadSummary.length) {
       console.log('[WORKFLOW_FUNCTIONS] No existing thread summary found');
       return { existingSummary: null };
@@ -374,10 +374,10 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     const newestMessage = context.thread.messages[context.thread.messages.length - 1];
     await env.VECTORIZE.upsert([
       {
-        id: context.threadId.toString(),
+        id: context.threadId,
         metadata: {
           connection: context.connectionId,
-          thread: context.threadId.toString(),
+          thread: context.threadId,
           summary: summaryResult.summary,
           lastMsg: newestMessage?.id,
         },
@@ -513,7 +513,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
         });
         // Persisted per provider (Gmail labels, IMAP keywords, else app-kept), so the
         // labels survive re-imports and later changes to the thread.
-        await agent.applyAiLabels(context.threadId.toString(), labelsToAdd, labelsToRemove);
+        await agent.applyAiLabels(context.threadId, labelsToAdd, labelsToRemove);
         console.log('[WORKFLOW_FUNCTIONS] Successfully modified thread labels');
         return { applied: true, added: labelsToAdd.length, removed: labelsToRemove.length };
       } else {
@@ -557,7 +557,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     );
     if (!category) return { skipped: 'unparsed', answer };
     const agent = await getZeroAgent(context.connectionId);
-    await agent.setThreadCategory(context.threadId.toString(), category, 'ai');
+    await agent.setThreadCategory(context.threadId, category, 'ai');
     return { category };
   },
 };
@@ -643,7 +643,7 @@ const summarizeThread = async (
     }
   } catch (error) {
     logError(existingSummary ? 're-summarize thread' : 'summarize thread', error, undefined, {
-      path: connectionId,
+      id: connectionId,
     });
     return null;
   }

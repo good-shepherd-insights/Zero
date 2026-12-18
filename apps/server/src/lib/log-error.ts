@@ -55,6 +55,8 @@ export const requestIdOf = (c?: Context<HonoContext>) => c?.req.header('cf-ray')
 interface LogErrorOptions {
   /** The route, procedure or URL the error came from; scrubbed. */
   path?: string;
+  /** The record the failed work was about (message, thread or connection id). */
+  id?: string;
   /** The client build that reported the error. */
   release?: string;
   /** `warn` for failures the caller recovers from. */
@@ -69,13 +71,14 @@ export const logError = (
   where: string,
   err: unknown,
   c?: Context<HonoContext>,
-  { path, release, level = 'error' }: LogErrorOptions = {},
+  { path, id, release, level = 'error' }: LogErrorOptions = {},
 ) => {
   const requestId = requestIdOf(c);
   const error = err instanceof Error ? err : new Error(String(err));
   console[level](`Error in ${scrub(where)} handler`, {
     requestId,
     path: path && scrub(path),
+    id,
     release,
     name: error.name,
     message: scrub(error.message),
