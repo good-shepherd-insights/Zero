@@ -285,9 +285,9 @@ export class CloudflareMailManager implements MailManager {
     const existing = this.store.message(key);
     if (existing?.locations.some((location) => location.folder === folder))
       return { key, threadId: existing.threadId, created: false, category: existing.category };
-    const deps = await this.depsPromise;
-    // Bytes first: an index row must never point at a missing message.
-    await deps.blobs.put(this.rawKey(key), raw);
+    // Bytes first: an index row must never point at a missing message. A stored message's bytes
+    // are never replaced: its Message-ID is the sender's choice, so anyone could reuse it.
+    if (!existing) await (await this.depsPromise).blobs.put(this.rawKey(key), raw);
     const result = this.store.upsertMessage({
       folder,
       uidValidity: UID_VALIDITY,
@@ -835,13 +835,14 @@ export class CloudflareMailManager implements MailManager {
     return this.withErrorHandler(
       'createDraft',
       async () => {
-        const existing = data.id ? this.store.message(data.id) : null;
+        // Only a draft is rewritten in place; any other id starts a new draft.
+        const existing = data.id && this.draftLocations(data.id).length ? this.store.message(data.id) : null;
         const messageId = existing?.messageId ? `<${existing.messageId}>` : this.messageIdFor();
         const raw = encoder.encode(
           crlf(await buildDraftMime(data, { from: this.email, messageId })),
         );
         const key = stableId('m', messageId.slice(1, -1));
-        // Same Message-ID, same key: replace the old location, then overwrite the bytes.
+        // Same Message-ID, same key: dropping its only location frees the key for the new bytes.
         const old = this.draftLocations(key).map((location) => location.uid);
         if (old.length) this.store.removeLocations(FOLDERS.DRAFT, old);
         await this.file(raw, FOLDERS.DRAFT, ['\\Draft', '\\Seen']);

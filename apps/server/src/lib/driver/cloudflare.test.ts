@@ -392,6 +392,18 @@ describe('CloudflareMailManager', () => {
     expect((await driver.listDrafts({})).threads).toHaveLength(0);
   });
 
+  it('never lets mail reusing a stored Message-ID replace that message, nor a draft write over mail', async () => {
+    const { driver } = setup();
+    const original = await driver.deliver(raw({ From: 'a@else.test', 'Message-ID': '<x@else.test>' }, 'original'));
+    await driver.modifyLabels([original.threadId], { addLabels: ['ARCHIVE'], removeLabels: [] });
+    await driver.deliver(raw({ From: 'evil@else.test', 'Message-ID': '<x@else.test>' }, 'forged'));
+    const read = async () => (await driver.get(original.threadId)).messages[0]!.decodedBody;
+    expect(await read()).toContain('original');
+    const [message] = (await driver.get(original.threadId)).messages;
+    await driver.createDraft({ id: message!.id, to: 'b@else.test', subject: 'D', message: '<p>draft</p>' } as never);
+    expect(await read()).toContain('original');
+  });
+
   it('filters list queries from the index by address fields, subject, words, dates, OR and labels', async () => {
     const { driver, blobs } = setup();
     const canva = await driver.deliver(
