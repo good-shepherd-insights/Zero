@@ -66,7 +66,7 @@
     },
     "commandPalette": {
       "title": "명령 팔레트",
-      "description": "Mail-0에 대한 빠른 탐색 및 동작",
+      "description": "{brand}에 대한 빠른 탐색 및 동작",
       "placeholder": "명령어 입력 또는 검색...",
       "noResults": "검색 결과 없음",
       "groups": {
@@ -446,8 +446,8 @@
         "customPromptPlaceholder": "AI를 위한 맞춤 프롬프트를 입력하세요...",
         "customPromptDescription": "AI가 이메일 답장을 작성하는 방식을 맞춤설정하세요. 이것은 기본 프롬프트에 추가됩니다.",
         "noResultsFound": "검색 결과 없음",
-        "zeroSignature": "Zero 서명",
-        "zeroSignatureDescription": "이메일에 Zero 서명을 추가합니다.",
+        "zeroSignature": "{brand} 서명",
+        "zeroSignatureDescription": "이메일에 {brand} 서명을 추가합니다.",
         "defaultEmailAlias": "기본 이메일 별칭",
         "selectDefaultEmail": "기본 이메일 선택",
         "defaultEmailDescription": "이 이메일은 새 이메일 작성 시 기본 '보낸 사람' 주소로 사용됩니다",
@@ -458,7 +458,7 @@
       },
       "connections": {
         "title": "이메일 연결",
-        "description": "이메일 계정을 Zero에 연결합니다.",
+        "description": "이메일 계정을 {brand}에 연결합니다.",
         "disconnectTitle": "이메일 계정 연결 해제",
         "disconnectDescription": "이 이메일의 연결을 해제하시겠습니까?",
         "cancel": "취소",
@@ -591,7 +591,7 @@
     "createEmail": {
       "invalidEmail": "유효하지 않은 이메일 주소",
       "body": "본문",
-      "example": "zero@0.email",
+      "example": "name@example.com",
       "attachments": "첨부 파일",
       "addMore": "더 추가하기",
       "dropFilesToAttach": "첨부할 파일 끌어놓기",
@@ -646,6 +646,6 @@
   "errorMessages": {
     "required_scopes_missing": "완전한 경험을 제공하는 데 필요한 권한이 부족합니다. 다시 로그인하여 요청된 접근 권한을 허용해 주세요.",
     "early_access_required": "로그인하려면 얼리 액세스가 필요합니다",
-    "unauthorized": "Zero가 제3자 제공업체에서 데이터를 불러올 수 없습니다. 다시 시도해 주세요."
+    "unauthorized": "{brand}가 제3자 제공업체에서 데이터를 불러올 수 없습니다. 다시 시도해 주세요."
   }
 }

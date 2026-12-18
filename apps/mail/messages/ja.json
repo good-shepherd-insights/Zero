@@ -66,7 +66,7 @@
     },
     "commandPalette": {
       "title": "コマンド パレット",
-      "description": "Mail-0のクイックナビゲーションとアクション",
+      "description": "{brand}のクイックナビゲーションとアクション",
       "placeholder": "コマンドを入力するか検索...",
       "noResults": "何も見つかりませんでした",
       "groups": {
@@ -446,8 +446,8 @@
         "customPromptPlaceholder": "AIのカスタムプロンプトを入力...",
         "customPromptDescription": "AIがメールの返信を書く方法をカスタマイズします。これはベースプロンプトに追加されます。",
         "noResultsFound": "結果が見つかりませんでした",
-        "zeroSignature": "Zero署名",
-        "zeroSignatureDescription": "メールにZero署名を追加します。",
+        "zeroSignature": "{brand}署名",
+        "zeroSignatureDescription": "メールに{brand}署名を追加します。",
         "defaultEmailAlias": "デフォルトのメールエイリアス",
         "selectDefaultEmail": "デフォルトのメールを選択",
         "defaultEmailDescription": "このメールは新しいメールを作成する際のデフォルトの「差出人」アドレスとして使用されます",
@@ -458,7 +458,7 @@
       },
       "connections": {
         "title": "メールの接続",
-        "description": "メールアカウントをZeroに接続します。",
+        "description": "メールアカウントを{brand}に接続します。",
         "disconnectTitle": "メールアカウントを切断する",
         "disconnectDescription": "このメールアドレスを切断してもよろしいですか？",
         "cancel": "キャンセル",
@@ -591,7 +591,7 @@
     "createEmail": {
       "invalidEmail": "無効なメールアドレスです",
       "body": "本文",
-      "example": "zero@0.email",
+      "example": "name@example.com",
       "attachments": "添付ファイル",
       "addMore": "さらに追加",
       "dropFilesToAttach": "添付するファイルをドロップ",
@@ -646,6 +646,6 @@
   "errorMessages": {
     "required_scopes_missing": "完全な体験を提供するために必要な権限が不足しています。もう一度サインインして、リクエストされたアクセスを許可してください。",
     "early_access_required": "ログインするにはアーリーアクセスが必要です",
-    "unauthorized": "Zeroは第三者プロバイダーからデータを読み込めませんでした。もう一度お試しください。"
+    "unauthorized": "{brand}は第三者プロバイダーからデータを読み込めませんでした。もう一度お試しください。"
   }
 }

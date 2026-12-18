@@ -12,6 +12,7 @@ import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
 import { useEffect, useState } from 'react';
 
+import { sentViaSignature } from '@/lib/site-config';
 import { sendWithUndo } from '@/lib/undo-send';
 import type { Attachment } from '@/types';
 import { m } from '@/paraglide/messages';
@@ -107,9 +108,7 @@ export function CreateEmail({
     const sendFrom = connections?.connections.find((c) => c.email === fromEmail);
     const fromName = sendFrom?.name ?? userName;
 
-    const zeroSignature = settings?.settings.zeroSignature
-      ? '<p style="color: #666; font-size: 12px;">Sent via <a href="https://0.email/" style="color: #0066cc; text-decoration: none;">Zero</a></p>'
-      : '';
+    const zeroSignature = settings?.settings.zeroSignature ? sentViaSignature : '';
 
     const payload = {
       to: data.to.map((email) => ({ email, name: email?.split('@')[0] || email })),

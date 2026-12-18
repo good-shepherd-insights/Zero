@@ -33,6 +33,7 @@ import { Badge } from '@/components/ui/badge';
 import { CSS } from '@dnd-kit/utilities';
 import {} from '@/components/ui/select';
 import React from 'react';
+import { brand } from '@zero/server/brand';
 
 interface SortableCategoryItemProps {
   cat: CategorySetting;
@@ -307,7 +308,7 @@ export default function CategoriesSettingsPage() {
     <div className="mx-auto grid max-w-[900px] gap-6">
       <SettingsCard
         title="Mail Categories"
-        description="Customise how Zero shows the category tabs in your inbox. Drag and drop to reorder."
+        description={`Customise how ${brand.name} shows the category tabs in your inbox. Drag and drop to reorder.`}
         footer={
           <div className="px-6">
             <Button type="button" disabled={isPending} onClick={handleSave}>

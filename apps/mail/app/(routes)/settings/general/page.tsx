@@ -47,6 +47,7 @@ import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import * as z from 'zod';
+import { brand } from '@zero/server/brand';
 
 const TimezoneSelect = memo(
   ({ field }: { field: ControllerRenderProps<z.infer<typeof userSettingsSchema>, 'timezone'> }) => {
@@ -323,8 +324,8 @@ export default function GeneralPage() {
               name="zeroSignature"
               render={({ field }) => (
                 <SwitchRow
-                  title={m['pages.settings.general.zeroSignature']()}
-                  description={m['pages.settings.general.zeroSignatureDescription']()}
+                  title={m['pages.settings.general.zeroSignature']({ brand: brand.name })}
+                  description={m['pages.settings.general.zeroSignatureDescription']({ brand: brand.name })}
                   checked={field.value}
                   onCheckedChange={field.onChange}
                 />

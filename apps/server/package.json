@@ -22,7 +22,8 @@
     "./trpc": "./src/trpc/index.ts",
     "./auth": "./src/lib/auth.ts",
     "./auth-providers": "./src/lib/auth-providers.ts",
-    "./schemas": "./src/lib/schemas.ts"
+    "./schemas": "./src/lib/schemas.ts",
+    "./brand": "./src/lib/brand.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "1.2.12",

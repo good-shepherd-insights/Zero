@@ -20,6 +20,7 @@ import { NavUser } from './nav-user';
 import { SendingNav, useSendingCapabilities } from '@/components/outreach/sending-nav';
 import { NavMain } from './nav-main';
 import { useQueryState } from 'nuqs';
+import { brand } from '@zero/server/brand';
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { isPro, isLoading } = useBilling();
@@ -125,7 +126,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 <div className="flex-1 space-y-1">
                   <div className="flex items-center gap-2">
                     <h3 className="text-sm font-semibold text-black dark:text-white/90">
-                      Get Zero Pro
+                      Get {brand.name} Pro
                     </h3>
                   </div>
                   <p className="text-[13px] leading-snug text-black dark:text-white/50">

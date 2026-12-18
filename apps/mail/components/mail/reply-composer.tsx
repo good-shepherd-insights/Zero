@@ -30,6 +30,7 @@ import type { ParsedMessage } from '@/types';
 import { useQueryState } from 'nuqs';
 import posthog from 'posthog-js';
 import { sendWithUndo } from '@/lib/undo-send';
+import { sentViaSignature } from '@/lib/site-config';
 
 /** Don't hold the composer back forever if aliases are slow; fall back to the account address. */
 const ALIAS_WAIT_MS = 1500;
@@ -356,7 +357,7 @@ function ReplyComposerBody({
     const fromEmail = userName.trim() ? `${userName} <${fromAddress}>` : fromAddress;
 
     const zeroSignature = settings?.settings.zeroSignature
-      ? '<p style="color: #666; font-size: 12px;">Sent via <a href="https://0.email/" style="color: #0066cc; text-decoration: none;">Zero</a></p>'
+      ? sentViaSignature
       : '';
     const originalDate = original.receivedOn
       ? new Date(original.receivedOn).toLocaleString(undefined, {

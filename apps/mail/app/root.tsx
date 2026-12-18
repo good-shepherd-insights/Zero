@@ -18,6 +18,7 @@ import type { AppRouter } from '@zero/server/trpc';
 import { Button } from '@/components/ui/button';
 import { getLocale } from '@/paraglide/runtime';
 import { siteConfig } from '@/lib/site-config';
+import { brand } from '@zero/server/brand';
 import { signOut } from '@/lib/auth-client';
 import type { Route } from './+types/root';
 import { AlertCircle } from 'lucide-react';
@@ -47,10 +48,9 @@ export const meta: MetaFunction = () => {
     { name: 'description', content: siteConfig.description },
     { property: 'og:title', content: siteConfig.title },
     { property: 'og:description', content: siteConfig.description },
-    { property: 'og:image', content: siteConfig.openGraph.images[0].url },
-    { property: 'og:url', content: siteConfig.alternates.canonical },
+    { property: 'og:image', content: siteConfig.ogImage },
+    { property: 'og:url', content: siteConfig.canonical },
     { property: 'og:type', content: 'website' },
-    { rel: 'manifest', href: '/manifest.webmanifest' },
   ];
 };
 
@@ -62,7 +62,8 @@ export function Layout({ children }: PropsWithChildren) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)" />
         <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-        <link rel="manifest" href="/manifest.json" />
+        <link rel="manifest" href="/manifest.webmanifest" />
+        <link rel="icon" href={brand.favicon} />
         <Meta />
         {import.meta.env.REACT_SCAN && (
           <script crossOrigin="anonymous" src="//unpkg.com/react-scan/dist/auto.global.js" />

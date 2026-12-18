@@ -1,4 +1,3 @@
-import { logError, scrub } from '../../lib/log-error';
 /*
  * Licensed to Zero Email Inc. under one or more contributor license agreements.
  * You may not use this file except in compliance with the Apache License, Version 2.0 (the "License").
@@ -20,8 +19,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { composeEmail } from '../../trpc/routes/ai/compose';
 import { getCurrentDateContext } from '../../lib/prompts';
 import { getZeroAgent } from '../../lib/server-utils';
+import { logError, scrub } from '../../lib/log-error';
 import { connection } from '../../db/schema';
 import { FOLDERS } from '../../lib/utils';
+import { brand } from '../../lib/brand';
 import { eq, and } from 'drizzle-orm';
 import { McpAgent } from 'agents/mcp';
 import { createDb } from '../../db';
@@ -30,9 +31,9 @@ import z from 'zod';
 
 export class ZeroMCP extends McpAgent<typeof env, Record<string, unknown>, { userId: string }> {
   server = new McpServer({
-    name: 'zero-mcp',
+    name: brand.name,
     version: '1.0.0',
-    description: 'Zero MCP',
+    description: `${brand.name} MCP`,
   });
 
   activeConnectionId: string | undefined;
@@ -290,7 +291,8 @@ export class ZeroMCP extends McpAgent<typeof env, Record<string, unknown>, { use
         } catch (error) {
           logError('mcp sendEmail', error);
           throw new Error(
-            'Failed to send email: ' + scrub(error instanceof Error ? error.message : String(error)),
+            'Failed to send email: ' +
+              scrub(error instanceof Error ? error.message : String(error)),
           );
         }
       },

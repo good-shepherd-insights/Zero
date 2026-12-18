@@ -1,6 +1,7 @@
 import { assistantAppPresentation } from './assistant-approval';
 import type { AssistantContext } from './assistant';
 import { describe, expect, it } from 'vitest';
+import { brand } from './brand';
 
 const id = 'a'.repeat(64);
 const url = `https://zero.test/assistant/action/${id}`;
@@ -16,7 +17,7 @@ describe('Keiki app presentation requests', () => {
       type: 'app',
       id,
       url,
-      caption: 'Review Zero action',
+      caption: `Review ${brand.name} action`,
       subcaption: 'Sign in to review and approve',
     });
     expect(assistantAppPresentation(context(), id, url)).not.toHaveProperty('live');

@@ -66,7 +66,7 @@
     },
     "commandPalette": {
       "title": "Command Palette",
-      "description": "Quick navigation and actions for Mail-0",
+      "description": "Quick navigation and actions for {brand}",
       "placeholder": "Type a command or search...",
       "noResults": "No results found",
       "groups": {
@@ -462,8 +462,8 @@
         "customPromptPlaceholder": "Enter your custom prompt for the AI...",
         "customPromptDescription": "Customize how the AI writes your email replies. This will be added to the base prompt.",
         "noResultsFound": "No results found",
-        "zeroSignature": "Zero Signature",
-        "zeroSignatureDescription": "Add a Zero signature to your emails.",
+        "zeroSignature": "{brand} Signature",
+        "zeroSignatureDescription": "Add a {brand} signature to your emails.",
         "defaultEmailAlias": "Default Email Alias",
         "selectDefaultEmail": "Select default email",
         "defaultEmailDescription": "This email will be used as the default 'From' address when composing new emails",
@@ -477,7 +477,7 @@
       },
       "connections": {
         "title": "Email Connections",
-        "description": "Connect your email accounts to Zero.",
+        "description": "Connect your email accounts to {brand}.",
         "disconnectTitle": "Disconnect Email Account",
         "disconnectDescription": "Are you sure you want to disconnect this email?",
         "cancel": "Cancel",
@@ -661,7 +661,7 @@
       },
       "ai": {
         "title": "AI",
-        "description": "Choose what Zero does with new mail, which labels it applies, and how it writes."
+        "description": "Choose what {brand} does with new mail, which labels it applies, and how it writes."
       },
       "usage": {
         "title": "Usage",
@@ -760,7 +760,7 @@
     "createEmail": {
       "invalidEmail": "Invalid email address",
       "body": "Body",
-      "example": "zero@0.email",
+      "example": "name@example.com",
       "attachments": "Attachments ({count})",
       "addMore": "Add more",
       "dropFilesToAttach": "Drop files to attach",
@@ -815,7 +815,7 @@
   "errorMessages": {
     "required_scopes_missing": "We're missing the permissions needed to craft your full experience. Please sign in again and allow the requested access.",
     "early_access_required": "Early access is required to log in",
-    "unauthorized": "Zero could not load your data from the 3rd party provider. Please try again."
+    "unauthorized": "{brand} could not load your data from the 3rd party provider. Please try again."
   },
   "sending": {
     "title": "Sending",
@@ -892,11 +892,11 @@
     "hoursNone": "No sending hours yet: mail goes out whenever it is sent.",
     "hoursMany": [
       {
-        "declarations": ["input count", "local countPlural = count: plural"],
+        "declarations": ["input count", "input brand", "local countPlural = count: plural"],
         "selectors": ["countPlural"],
         "match": {
-          "countPlural=one": "These hours have {count} window, set outside Zero. They can't be edited here.",
-          "countPlural=other": "These hours have {count} windows, set outside Zero. They can't be edited here."
+          "countPlural=one": "These hours have {count} window, set outside {brand}. They can't be edited here.",
+          "countPlural=other": "These hours have {count} windows, set outside {brand}. They can't be edited here."
         }
       }
     ],

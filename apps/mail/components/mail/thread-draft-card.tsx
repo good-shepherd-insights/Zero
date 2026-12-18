@@ -10,6 +10,7 @@ import { cn, formatDate } from '@/lib/utils';
 import type { ParsedMessage } from '@/types';
 import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
+import { brand } from '@zero/server/brand';
 
 /**
  * The reply composer chunk (tiptap etc.). Shared with thread-display's `lazy()` so warming it
@@ -118,7 +119,7 @@ export function ThreadDraftCard({
   const preview = previewOf(draft);
   const edited = draft.receivedOn ? formatDate(draft.receivedOn) : '';
   const canAct = !!draftId;
-  const label = isSuggestion ? 'Suggested by Zero' : 'Draft';
+  const label = isSuggestion ? `Suggested by ${brand.name}` : 'Draft';
 
   const handleOpen = () => {
     if (!draftId) {

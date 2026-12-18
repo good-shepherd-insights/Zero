@@ -66,7 +66,7 @@
     },
     "commandPalette": {
       "title": "لوحة الأوامر",
-      "description": "التنقل السريع والإجراءات لـ Mail-0",
+      "description": "التنقل السريع والإجراءات لـ {brand}",
       "placeholder": "اكتب أمرًا أو ابحث...",
       "noResults": "لم يتم العثور على نتائج",
       "groups": {
@@ -446,8 +446,8 @@
         "customPromptPlaceholder": "أدخل توجيهك المخصص للذكاء الاصطناعي...",
         "customPromptDescription": "خصص كيفية كتابة الذكاء الاصطناعي لردود بريدك الإلكتروني. سيتم إضافة هذا إلى التوجيه الأساسي.",
         "noResultsFound": "لم يتم العثور على نتائج",
-        "zeroSignature": "توقيع Zero",
-        "zeroSignatureDescription": "إضافة توقيع Zero إلى رسائل البريد الإلكتروني الخاصة بك.",
+        "zeroSignature": "توقيع {brand}",
+        "zeroSignatureDescription": "إضافة توقيع {brand} إلى رسائل البريد الإلكتروني الخاصة بك.",
         "defaultEmailAlias": "الاسم المستعار الافتراضي للبريد الإلكتروني",
         "selectDefaultEmail": "اختر البريد الإلكتروني الافتراضي",
         "defaultEmailDescription": "سيتم استخدام هذا البريد الإلكتروني كعنوان \"من\" الافتراضي عند إنشاء رسائل إلكترونية جديدة",
@@ -458,7 +458,7 @@
       },
       "connections": {
         "title": "اتصالات البريد الإلكتروني",
-        "description": "قم بربط حسابات بريدك الإلكتروني بـ Zero.",
+        "description": "قم بربط حسابات بريدك الإلكتروني بـ {brand}.",
         "disconnectTitle": "فصل حساب البريد الإلكتروني",
         "disconnectDescription": "هل أنت متأكد من رغبتك في فصل هذا البريد الإلكتروني؟",
         "cancel": "إلغاء",
@@ -591,7 +591,7 @@
     "createEmail": {
       "invalidEmail": "عنوان البريد الإلكتروني غير صالح",
       "body": "المحتوى",
-      "example": "zero@0.email",
+      "example": "name@example.com",
       "attachments": "المرفقات ({count})",
       "addMore": "إضافة المزيد",
       "dropFilesToAttach": "أسقط الملفات لإرفاقها",
@@ -646,6 +646,6 @@
   "errorMessages": {
     "required_scopes_missing": "تنقصنا الأذونات اللازمة لإنشاء تجربتك الكاملة. يرجى تسجيل الدخول مرة أخرى والسماح بالوصول المطلوب.",
     "early_access_required": "الوصول المبكر مطلوب لتسجيل الدخول",
-    "unauthorized": "لم يتمكن Zero من تحميل بياناتك من مزود الطرف الثالث. يرجى المحاولة مرة أخرى."
+    "unauthorized": "لم يتمكن {brand} من تحميل بياناتك من مزود الطرف الثالث. يرجى المحاولة مرة أخرى."
   }
 }

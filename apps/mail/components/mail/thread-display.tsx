@@ -59,6 +59,7 @@ import { useQueryState } from 'nuqs';
 import { format } from 'date-fns';
 import { useAtom } from 'jotai';
 import { toast } from 'sonner';
+import { brand } from '@zero/server/brand';
 
 // Reply composer pulls in the full email composer (tiptap); load it only when replying.
 const LazyReplyCompose = lazy(loadReplyComposer);
@@ -835,7 +836,7 @@ export function ThreadDisplay() {
                         <Sparkles className="mr-1 h-3.5 w-3.5 fill-[#959595]" />
                         <div className="flex items-center justify-center gap-2.5 px-0.5">
                           <div className="text-base-gray-950 justify-start text-sm leading-none">
-                            Zero chat
+                            {brand.name} chat
                           </div>
                         </div>
                       </button>

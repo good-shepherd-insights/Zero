@@ -66,7 +66,7 @@
     },
     "commandPalette": {
       "title": "Parancspaletta",
-      "description": "Gyors navigáció és műveletek a Mail-0 számára",
+      "description": "Gyors navigáció és műveletek a {brand} számára",
       "placeholder": "Írj be egy parancsot vagy keress...",
       "noResults": "Nincs találat",
       "groups": {
@@ -446,8 +446,8 @@
         "customPromptPlaceholder": "Írd be az egyéni utasításodat az AI számára...",
         "customPromptDescription": "Szabd testre, hogyan írja az AI az e-mail válaszaidat. Ez hozzáadódik az alap utasításhoz.",
         "noResultsFound": "Nincs találat",
-        "zeroSignature": "Zero aláírás",
-        "zeroSignatureDescription": "Zero aláírás hozzáadása az e-mailjeihez.",
+        "zeroSignature": "{brand} aláírás",
+        "zeroSignatureDescription": "{brand} aláírás hozzáadása az e-mailjeihez.",
         "defaultEmailAlias": "Alapértelmezett e-mail álnév",
         "selectDefaultEmail": "Alapértelmezett e-mail kiválasztása",
         "defaultEmailDescription": "Ez az e-mail lesz az alapértelmezett 'Feladó' cím új e-mailek írásakor",
@@ -458,7 +458,7 @@
       },
       "connections": {
         "title": "E-mail kapcsolatok",
-        "description": "Kapcsold össze e-mail fiókjaidat a Zero-val.",
+        "description": "Kapcsold össze e-mail fiókjaidat a {brand}-val.",
         "disconnectTitle": "E-mail fiók leválasztása",
         "disconnectDescription": "Biztosan le szeretnéd választani ezt az e-mail fiókot?",
         "cancel": "Mégsem",
@@ -591,7 +591,7 @@
     "createEmail": {
       "invalidEmail": "Érvénytelen e-mail cím",
       "body": "Törzs",
-      "example": "zero@0.email",
+      "example": "name@example.com",
       "attachments": "Mellékletek ({count})",
       "addMore": "További hozzáadása",
       "dropFilesToAttach": "Húzza ide a fájlokat a csatoláshoz",
@@ -646,6 +646,6 @@
   "errorMessages": {
     "required_scopes_missing": "Hiányoznak a teljes élményhez szükséges engedélyek. Kérjük, jelentkezz be újra és engedélyezd a kért hozzáféréseket.",
     "early_access_required": "A bejelentkezéshez korai hozzáférés szükséges",
-    "unauthorized": "A Zero nem tudta betölteni az adataidat a harmadik féltől származó szolgáltatótól. Kérjük, próbáld újra."
+    "unauthorized": "A {brand} nem tudta betölteni az adataidat a harmadik féltől származó szolgáltatótól. Kérjük, próbáld újra."
   }
 }

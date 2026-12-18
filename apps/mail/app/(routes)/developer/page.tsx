@@ -1,6 +1,7 @@
 import { Github, Book, Users, Terminal, Code2, Webhook, ArrowRight, ArrowLeft } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { brand } from '@zero/server/brand';
 import { useNavigate } from 'react-router';
 
 const developerResources = [
@@ -87,7 +88,7 @@ export default function DeveloperPage() {
             <div className="space-y-4">
               <h1 className="text-2xl font-bold sm:text-3xl">Developer Resources</h1>
               <p className="text-muted-foreground text-base sm:text-lg">
-                Everything you need to build with 0.email&apos;s APIs and tools.
+                Everything you need to build with {brand.name}&apos;s APIs and tools.
               </p>
             </div>
           </div>

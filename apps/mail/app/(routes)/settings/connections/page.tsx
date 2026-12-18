@@ -34,6 +34,7 @@ import { emailProviders } from '@/lib/constants';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
 import { useEffect, useState } from 'react';
+import { brand } from '@zero/server/brand';
 import { useNavigate } from 'react-router';
 import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
@@ -93,7 +94,7 @@ export default function ConnectionsPage() {
   return (
     <SettingsCard
       title={m['pages.settings.connections.title']()}
-      description={m['pages.settings.connections.description']()}
+      description={m['pages.settings.connections.description']({ brand: brand.name })}
       action={
         isPro ? (
           <AddConnectionDialog initialMode={addParam === 'mailbox' ? 'mail-type' : undefined}>

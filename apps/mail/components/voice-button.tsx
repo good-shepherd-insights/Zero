@@ -2,6 +2,7 @@ import { Mic, MicOff, Loader2, WavesIcon } from 'lucide-react';
 import { ComposerIconButton } from './ai-chat/chat-composer';
 import { useVoice } from '@/providers/voice-provider';
 import { useSession } from '@/lib/auth-client';
+import { brand } from '@zero/server/brand';
 import { useQueryState } from 'nuqs';
 
 export function VoiceButton() {
@@ -14,7 +15,7 @@ export function VoiceButton() {
   if (status !== 'connected') {
     return (
       <ComposerIconButton
-        title="Talk to Zero"
+        title={`Talk to ${brand.name}`}
         onClick={() =>
           startConversation({ hasOpenEmail: !!threadId, currentThreadId: threadId || null })
         }

@@ -1,7 +1,8 @@
-import { scrub } from './log-error';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { env } from 'cloudflare:workers';
 import { McpAgent } from 'agents/mcp';
+import { scrub } from './log-error';
+import { brand } from './brand';
 import z from 'zod';
 
 interface ThoughtData {
@@ -177,9 +178,9 @@ export class SequentialThinkingProcessor {
 export class ThinkingMCP extends McpAgent<typeof env> {
   thinkingServer = new SequentialThinkingProcessor();
   server = new McpServer({
-    name: 'thinking-mcp',
+    name: `${brand.name} thinking`,
     version: '1.0.0',
-    description: 'Thinking MCP',
+    description: `${brand.name} thinking MCP`,
   });
 
   async init(): Promise<void> {

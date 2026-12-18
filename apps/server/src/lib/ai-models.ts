@@ -1,4 +1,5 @@
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
+import { brand } from './brand';
 import { env } from '../env';
 
 /**
@@ -21,8 +22,8 @@ const openrouter = () => {
     apiKey: env.OPENROUTER_API_KEY,
     compatibility: 'strict',
     headers: {
-      'HTTP-Referer': env.VITE_PUBLIC_APP_URL || 'https://0.email',
-      'X-Title': 'Zero',
+      'HTTP-Referer': env.VITE_PUBLIC_APP_URL || brand.url,
+      'X-Title': brand.name,
     },
   });
 };

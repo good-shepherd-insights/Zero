@@ -14,6 +14,7 @@ import { TextShimmer } from '../ui/text-shimmer';
 import { ZeroMark } from '../ai-chat/thinking';
 import { VoiceButton } from '../voice-button';
 import { EditorContent } from '@tiptap/react';
+import { brand } from '@zero/server/brand';
 import { motion } from 'motion/react';
 import { Button } from '../ui/button';
 import { useQueryState } from 'nuqs';
@@ -68,7 +69,7 @@ export function AIChat({
     chatMessages.enabled && hasContent && !files.isUploading && !(isLoading && queue.isFull);
 
   const editor = useComposeEditor({
-    placeholder: 'Ask Zero to do anything...',
+    placeholder: `Ask ${brand.name} to do anything...`,
     onLengthChange: () => setHasText(editor.getText().trim().length > 0),
     onKeydown(event) {
       if (event.key === '0' && event.metaKey) return toggleOpen();
@@ -153,7 +154,7 @@ export function AIChat({
             className="absolute inset-0 flex cursor-pointer flex-col items-center justify-center px-6"
           >
             <TextShimmer className="text-center text-xl font-medium">
-              Upgrade to Zero Pro for unlimited AI chat
+              {`Upgrade to ${brand.name} Pro for unlimited AI chat`}
             </TextShimmer>
             <Button className="mt-2 h-8 w-52">Start 7 day free trial</Button>
           </div>
@@ -183,7 +184,7 @@ export function AIChat({
         )}
       </div>
 
-      <div className={cn('flex shrink-0 flex-col gap-2 px-3 pt-1 pb-3', isFullScreen && 'px-0')}>
+      <div className={cn('flex shrink-0 flex-col gap-2 px-3 pb-3 pt-1', isFullScreen && 'px-0')}>
         <QueuedMessageStack
           items={queue.queue}
           onDismiss={queue.remove}
@@ -220,7 +221,7 @@ export function AIChat({
 
 function EmptyState({ onQueryClick }: { onQueryClick: (query: string) => void }) {
   return (
-    <div className="flex min-h-full flex-col items-center justify-center py-8 select-none">
+    <div className="flex min-h-full select-none flex-col items-center justify-center py-8">
       <div className="flex w-full max-w-md flex-col">
         <motion.div
           className="flex items-center gap-2"
@@ -248,7 +249,7 @@ function EmptyState({ onQueryClick }: { onQueryClick: (query: string) => void })
           <div className="px-3 py-2">
             <span className="text-neutral-subtle text-copy font-medium">Suggested</span>
           </div>
-          <div className="bg-surface flex flex-col gap-0.5 rounded-[10px] p-0.5 shadow-xs">
+          <div className="bg-surface shadow-xs flex flex-col gap-0.5 rounded-[10px] p-0.5">
             {SUGGESTED_QUERIES.map((query) => (
               <button
                 key={query}

@@ -66,7 +66,7 @@
     },
     "commandPalette": {
       "title": "Komandu palete",
-      "description": "Ātrā navigācija un darbības Mail-0",
+      "description": "Ātrā navigācija un darbības {brand}",
       "placeholder": "Ieraksti komandu vai meklē...",
       "noResults": "Netika atrasts neviens rezultāts",
       "groups": {
@@ -446,8 +446,8 @@
         "customPromptPlaceholder": "Ievadi savu pielāgoto norādījumu AI...",
         "customPromptDescription": "Pielāgot, kā AI raksta jūsu e-pasta atbildes. Jūsu norādījumi tiks pievienoti AI noklusējuma instrukcijām.",
         "noResultsFound": "Netika atrasts neviens rezultāts",
-        "zeroSignature": "Zero paraksts",
-        "zeroSignatureDescription": "Pievienot Zero parakstu saviem e-pastiem.",
+        "zeroSignature": "{brand} paraksts",
+        "zeroSignatureDescription": "Pievienot {brand} parakstu saviem e-pastiem.",
         "defaultEmailAlias": "Noklusējuma e-pasta aizstājvārds",
         "selectDefaultEmail": "Izvēlieties noklusējuma e-pastu",
         "defaultEmailDescription": "Šis e-pasts tiks izmantots kā noklusējuma 'No' adrese, rakstot jaunus e-pastus",
@@ -458,7 +458,7 @@
       },
       "connections": {
         "title": "E-pasta savienojumi",
-        "description": "Savieno savus e-pasta kontus ar Zero.",
+        "description": "Savieno savus e-pasta kontus ar {brand}.",
         "disconnectTitle": "Atvienot e-pasta kontu",
         "disconnectDescription": "Vai tiešām vēlies atvienot šo e-pastu?",
         "cancel": "Atcelt",
@@ -591,7 +591,7 @@
     "createEmail": {
       "invalidEmail": "Nederīga e-pasta adrese",
       "body": "Saturs",
-      "example": "zero@0.email",
+      "example": "name@example.com",
       "attachments": "Pielikumi",
       "addMore": "Pievienot vēl",
       "dropFilesToAttach": "Ievelciet failus, lai pievienotu",
@@ -646,6 +646,6 @@
   "errorMessages": {
     "required_scopes_missing": "Mums trūkst nepieciešamo atļauju, lai nodrošinātu pilnvērtīgu pieredzi. Lūdzu, piesakieties vēlreiz un atļaujiet pieprasīto piekļuvi.",
     "early_access_required": "Lai pieteiktos, nepieciešama agrīnā piekļuve",
-    "unauthorized": "Zero nevarēja ielādēt jūsu datus no trešās puses pakalpojuma sniedzēja. Lūdzu, mēģiniet vēlreiz."
+    "unauthorized": "{brand} nevarēja ielādēt jūsu datus no trešās puses pakalpojuma sniedzēja. Lūdzu, mēģiniet vēlreiz."
   }
 }

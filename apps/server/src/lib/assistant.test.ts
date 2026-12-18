@@ -97,6 +97,7 @@ import {
   ownedMailbox,
 } from './assistant';
 import { assistantApi, assistantHooks } from '../routes/assistant';
+import { brand } from './brand';
 
 const pg = new PGlite();
 const app = new Hono<HonoContext>()
@@ -1075,7 +1076,7 @@ describe('one Keiki agent with account-scoped conversation principals', () => {
       return Response.json({
         deployment: {
           externalRef: 'zero-shared-gateway',
-          agent: { id: settings.KEIKI_AGENT_ID, name: 'Zero Shared Gateway' },
+          agent: { id: settings.KEIKI_AGENT_ID, name: `${brand.name} Shared Gateway` },
           channels: [],
         },
       });
@@ -1373,7 +1374,7 @@ describe('one Keiki agent with account-scoped conversation principals', () => {
           type: 'app',
           id: result.id,
           url: `https://zero.test/assistant/action/${result.id}`,
-          caption: 'Review Zero action',
+          caption: `Review ${brand.name} action`,
           subcaption: 'Sign in to review and approve',
         },
         instructions: expect.stringContaining('presentationDelivery.state = accepted'),

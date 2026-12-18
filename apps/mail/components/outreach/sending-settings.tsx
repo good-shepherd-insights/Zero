@@ -25,6 +25,7 @@ import type { Window } from '@/lib/outreach/hours';
 import { Button } from '@/components/ui/button';
 import { SendingUsage } from './sending-usage';
 import { Input } from '@/components/ui/input';
+import { brand } from '@zero/server/brand';
 import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
@@ -188,7 +189,7 @@ function SendingHours({
         title={m['sending.hoursTitle']()}
         description={
           many
-            ? m['sending.hoursMany']({ count: current?.windows.length ?? 0 })
+            ? m['sending.hoursMany']({ count: current?.windows.length ?? 0, brand: brand.name })
             : current
               ? m['sending.hoursSet']({ start: clock(minutes(start)), end: clock(minutes(end)) })
               : m['sending.hoursNone']()
