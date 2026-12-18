@@ -8,10 +8,10 @@ import type { ChatAttachment } from '../ai-chat/chat-parts';
 import { VoiceProvider } from '@/providers/voice-provider';
 import useComposeEditor from '@/hooks/use-compose-editor';
 import { ChatComposer } from '../ai-chat/chat-composer';
+import { BrandLogo } from '@/components/brand-logo';
 import type { useAgentChat } from 'agents/ai-react';
 import { useBilling } from '@/hooks/use-billing';
 import { TextShimmer } from '../ui/text-shimmer';
-import { ZeroMark } from '../ai-chat/thinking';
 import { VoiceButton } from '../voice-button';
 import { EditorContent } from '@tiptap/react';
 import { brand } from '@zero/server/brand';
@@ -229,7 +229,7 @@ function EmptyState({ onQueryClick }: { onQueryClick: (query: string) => void })
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, ease: 'easeOut' }}
         >
-          <ZeroMark className="text-neutral size-5" />
+          <BrandLogo alt="" className="text-neutral size-5" />
         </motion.div>
         <motion.h2
           className="mt-4 text-xl leading-snug"

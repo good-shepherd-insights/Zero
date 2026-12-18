@@ -5,7 +5,8 @@ import { brand } from '@zero/server/brand';
 import confetti from 'canvas-confetti';
 
 /** A tour image, when the brand hosts them. */
-const tourMedia = (file: string) => brand.tourMediaUrl && `${brand.tourMediaUrl}/${file}`;
+const tourMedia = (file: string) =>
+  brand.tourMediaUrl && `${brand.tourMediaUrl.replace(/\/+$/, '')}/${file}`;
 
 const steps = [
   {

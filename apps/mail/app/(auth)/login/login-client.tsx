@@ -13,7 +13,7 @@ import { signIn } from '@/lib/auth-client';
 import { motion } from 'motion/react';
 import { useQueryState } from 'nuqs';
 import { toast } from 'sonner';
-import { brand } from '@zero/server/brand';
+import { BrandLogo } from '@/components/brand-logo';
 
 interface EnvVarStatus {
   name: string;
@@ -51,22 +51,7 @@ const getProviderIcon = (providerId: string, className?: string): ReactNode => {
 
     case 'zero':
       return (
-        <>
-          <img
-            src={brand.logo.dark}
-            alt={brand.name}
-            width={15}
-            height={15}
-            className="mr-2 hidden dark:block"
-          />
-          <img
-            src={brand.logo.light}
-            alt={brand.name}
-            width={15}
-            height={15}
-            className="mr-2 block dark:hidden"
-          />
-        </>
+        <BrandLogo size={15} className="mr-2 block" />
       );
     default:
       return null;
@@ -152,7 +137,7 @@ function LoginClientContent({ providers, isProd, emailPassword }: LoginClientPro
       <header className="relative z-10 flex w-full justify-center px-4 pt-6">
         <nav className="flex w-full max-w-4xl items-center justify-between rounded-xl border-t border-[#2A2A2A] bg-[#1E1E1E] p-3 px-6">
           <Link to="/" className="relative bottom-0.5 flex items-center gap-2">
-            <img src={brand.logo.dark} alt={brand.name} width={22} height={22} />
+            <BrandLogo on="dark" size={22} />
           </Link>
           <Link
             to="/"

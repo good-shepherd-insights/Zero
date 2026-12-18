@@ -11,16 +11,7 @@ import { getToolLabel, type AIStatus, type ToolCall } from './chat-parts';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
-
-/** Zero's mark, drawn with currentColor so it can spin as the loader. */
-export const ZeroMark = ({ className }: { className?: string }) => (
-  <svg viewBox="0 0 191 191" fill="none" aria-hidden className={className}>
-    <path
-      d="M38.125 190.625V152.5H0V38.125H38.125V0H152.5V38.125H190.625V152.5H152.5V190.625H38.125ZM38.125 114.375H76.25V150.975H152.5V76.25H114.375V114.375H76.25V76.25H114.375V39.65H38.125V114.375Z"
-      fill="currentColor"
-    />
-  </svg>
-);
+import { BrandLogo } from '@/components/brand-logo';
 
 export function statusDotClass(status: AIStatus): string {
   switch (status) {
@@ -180,7 +171,7 @@ export function ThinkingGroup({
         )}
         onClick={() => hasChildren && setOpen((v) => !v)}
       >
-        {!isComplete && <ZeroMark className="text-neutral-subtle size-3 animate-spin" />}
+        {!isComplete && <BrandLogo alt="" className="text-neutral-subtle size-3 animate-spin" />}
         <span className="relative overflow-hidden">
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.span

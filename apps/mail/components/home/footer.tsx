@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { Button } from '../ui/button';
 import { Link } from 'react-router';
 import { useRef } from 'react';
-import { brand } from '@zero/server/brand';
+import { BrandLogo } from '@/components/brand-logo';
 
 const socialLinks = [
   {
@@ -86,7 +86,7 @@ export default function Footer() {
           <div className="inline-flex flex-col items-start justify-between self-stretch">
             <div className="inline-flex w-8 items-center justify-start gap-3">
               <a href="/">
-                <img src={brand.logo.dark} alt="logo" width={100} height={100} />
+                <BrandLogo on="dark" size={100} />
               </a>
             </div>
             <div className="inline-flex items-center justify-start gap-4">

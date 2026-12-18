@@ -1,8 +1,8 @@
 import { FileText, Image as ImageIcon, Paperclip, X } from 'lucide-react';
 import type { PendingAttachment } from './use-chat-attachments';
 import type { ChatAttachment } from './chat-parts';
-import { ZeroMark } from './thinking';
 import { cn } from '@/lib/utils';
+import { BrandLogo } from '@/components/brand-logo';
 
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -38,7 +38,7 @@ export function AttachmentChip({
   const body = (
     <>
       {isPending ? (
-        <ZeroMark className="text-neutral-subtle size-3 shrink-0 animate-spin" />
+        <BrandLogo alt="" className="text-neutral-subtle size-3 shrink-0 animate-spin" />
       ) : (
         <Icon className="text-neutral-subtle size-3.5 shrink-0" />
       )}
@@ -150,7 +150,7 @@ function ImageThumb({
       />
       {isPending && (
         <div className="absolute inset-0 grid place-items-center">
-          <ZeroMark className="text-neutral size-3.5 animate-spin" />
+          <BrandLogo alt="" className="text-neutral size-3.5 animate-spin" />
         </div>
       )}
       <button
