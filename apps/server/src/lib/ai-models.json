@@ -1,0 +1,16 @@
+{
+  "compose": { "provider": "openrouter", "model": "openai/gpt-4.1" },
+  "subject": { "provider": "openrouter", "model": "openai/gpt-4.1-mini" },
+  "voice": { "provider": "openrouter", "model": "openai/gpt-4.1" },
+  "assistant": { "provider": "keiki", "model": "openai/gpt-4.1" },
+  "searchQuery": { "provider": "openrouter", "model": "openai/gpt-4.1-mini" },
+  "webSearch": { "provider": "openrouter", "model": "openai/gpt-4.1-mini" },
+  "shortSummary": { "provider": "openrouter", "model": "openai/gpt-4.1-mini" },
+  "interests": { "provider": "openrouter", "model": "openai/gpt-4.1-mini" },
+  "writingStyle": { "provider": "openrouter", "model": "openai/gpt-4.1-mini" },
+  "messageSummary": { "provider": "workers-ai", "model": "@cf/meta/llama-4-scout-17b-16e-instruct" },
+  "threadSummary": { "provider": "workers-ai", "model": "@cf/meta/llama-4-scout-17b-16e-instruct" },
+  "category": { "provider": "workers-ai", "model": "@cf/meta/llama-4-scout-17b-16e-instruct" },
+  "labels": { "provider": "workers-ai", "model": "@cf/cloudflare/clef" },
+  "embeddings": { "provider": "workers-ai", "model": "@cf/baai/bge-large-en-v1.5" }
+}

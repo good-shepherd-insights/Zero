@@ -1,5 +1,3 @@
-export const LABEL_MODEL = '@cf/cloudflare/clef';
-
 /** Minimum yes-probability for a label to be applied. */
 export const LABEL_THRESHOLD = 0.5;
 /** Matches the previous prompt's "up to 3 labels" rule. */

@@ -1,12 +1,8 @@
-import {
-  LABEL_MODEL,
-  buildLabelRequest,
-  pickLabels,
-  type ClefLabelResponse,
-} from '../lib/clef-labels';
+import { buildLabelRequest, pickLabels, type ClefLabelResponse } from '../lib/clef-labels';
 import { appendSecurePrompt, getEmbeddingVector } from '../pipelines.effect';
 import { EPrompts, defaultLabels, type ParsedMessage } from '../types';
 import { analyzeEmailIntent, generateAutomaticDraft } from './index';
+import { workersAiModel, workersAiText } from '../lib/ai-models';
 import { messageToXML, threadToXML } from './workflow-utils';
 import type { WorkflowContext } from './workflow-engine';
 import { mailProvider } from '../lib/mail-providers';
@@ -231,17 +227,11 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
           await getPrompt(context.connectionId, EPrompts.SummarizeMessage),
         );
 
-        const messages = [
+        const summary = await workersAiText('messageSummary', [
           { role: 'system', content: SummarizeMessagePrompt },
           { role: 'user', content: prompt },
-        ];
-
-        const response = await env.AI.run('@cf/meta/llama-4-scout-17b-16e-instruct', {
-          messages,
-        });
-
-        const summary = 'response' in response ? response.response : response;
-        if (!summary || typeof summary !== 'string') {
+        ]);
+        if (!summary) {
           throw new Error(`Invalid summary response for message ${message.id}`);
         }
 
@@ -430,7 +420,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     }
 
     const labelsResponse = (await env.AI.run(
-      LABEL_MODEL as Parameters<typeof env.AI.run>[0],
+      workersAiModel('labels'),
       request as unknown as Parameters<typeof env.AI.run>[1],
     )) as ClefLabelResponse;
 
@@ -537,8 +527,8 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     const summary = getWorkflowResult(context, 'generate-thread-summary')?.summary;
     if (!summary) return { skipped: 'no_summary' };
     const latest = context.thread.messages[context.thread.messages.length - 1];
-    const response = await env.AI.run('@cf/meta/llama-4-scout-17b-16e-instruct', {
-      messages: [
+    const answer = (
+      (await workersAiText('category', [
         {
           role: 'system',
           content: CATEGORY_CLASSIFIER_PROMPT,
@@ -547,9 +537,8 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
           role: 'user',
           content: `From: ${latest?.sender?.name ?? ''} <${latest?.sender?.email ?? ''}>\nSubject: ${latest?.subject ?? ''}\nSummary: ${summary}`,
         },
-      ],
-    });
-    const answer = String('response' in response ? response.response : '')
+      ])) ?? ''
+    )
       .trim()
       .toLowerCase();
     const category = (['personal', 'promotions', 'updates'] as const).find((value) =>
@@ -608,39 +597,16 @@ const summarizeThread = async (
       return null;
     }
 
-    if (existingSummary) {
-      const ReSummarizeThreadPrompt = appendSecurePrompt(
-        await getPrompt(connectionId, EPrompts.ReSummarizeThread),
-      );
-      const promptMessages = [
-        { role: 'system', content: ReSummarizeThreadPrompt },
-        {
-          role: 'user',
-          content: prompt,
-        },
-      ];
-      const response = await env.AI.run('@cf/meta/llama-4-scout-17b-16e-instruct', {
-        messages: promptMessages,
-      });
-      const summary = response.response;
-      return typeof summary === 'string' ? summary : null;
-    } else {
-      const SummarizeThreadPrompt = appendSecurePrompt(
-        await getPrompt(connectionId, EPrompts.SummarizeThread),
-      );
-      const promptMessages = [
-        { role: 'system', content: SummarizeThreadPrompt },
-        {
-          role: 'user',
-          content: prompt,
-        },
-      ];
-      const response = await env.AI.run('@cf/meta/llama-4-scout-17b-16e-instruct', {
-        messages: promptMessages,
-      });
-      const summary = response.response;
-      return typeof summary === 'string' ? summary : null;
-    }
+    const system = appendSecurePrompt(
+      await getPrompt(
+        connectionId,
+        existingSummary ? EPrompts.ReSummarizeThread : EPrompts.SummarizeThread,
+      ),
+    );
+    return await workersAiText('threadSummary', [
+      { role: 'system', content: system },
+      { role: 'user', content: prompt },
+    ]);
   } catch (error) {
     logError(existingSummary ? 're-summarize thread' : 'summarize thread', error, undefined, {
       id: connectionId,

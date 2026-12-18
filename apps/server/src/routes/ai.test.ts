@@ -20,7 +20,7 @@ vi.mock('../lib/ai-access', () => ({
   AI_DISABLED_MESSAGE: 'off',
   isAiEnabledForUser: async () => true,
 }));
-vi.mock('../lib/ai-models', () => ({ chatModel: () => ({}) }));
+vi.mock('../lib/ai-models', () => ({ modelFor: () => ({}) }));
 const logError = vi.fn(() => 'req');
 vi.mock('../lib/log-error', () => ({ logError }));
 vi.mock('../services/call-service/system-prompt', () => ({ systemPrompt: '' }));

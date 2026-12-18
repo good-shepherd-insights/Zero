@@ -21,7 +21,7 @@ vi.mock('./server-utils', () => ({
   },
 }));
 vi.mock('./context-dev', () => ({ searchWeb: vi.fn() }));
-vi.mock('./ai-models', () => ({ miniModel: vi.fn() }));
+vi.mock('./ai-models', () => ({ modelFor: vi.fn() }));
 vi.mock('./thread-short-summary', () => ({
   getShortThreadSummary: vi.fn(),
   shortSummaryDepsFromEnv: vi.fn(),

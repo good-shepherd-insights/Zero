@@ -2,7 +2,7 @@ import { AI_DISABLED_MESSAGE, isAiEnabledForUser } from '../lib/ai-access';
 import { systemPrompt } from '../services/call-service/system-prompt';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { sameSecret } from '../lib/same-secret';
-import { chatModel } from '../lib/ai-models';
+import { modelFor } from '../lib/ai-models';
 import { logError } from '../lib/log-error';
 import type { HonoContext } from '../ctx';
 import { tools } from './agent/tools';
@@ -107,7 +107,7 @@ aiRouter.post('/call', async (c) => {
 
   const toolset = await tools(connection.id);
   const { text } = await generateText({
-    model: chatModel(),
+    model: modelFor('voice'),
     system: systemPrompt,
     prompt: data.query,
     tools: toolset,

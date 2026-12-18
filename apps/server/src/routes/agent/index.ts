@@ -92,7 +92,7 @@ import { withRetry } from '../../lib/gmail-rate-limit';
 import { ConversationStore } from './conversations';
 import { AIChatAgent } from 'agents/ai-chat-agent';
 import type { gmail_v1 } from '@googleapis/gmail';
-import { miniModel } from '../../lib/ai-models';
+import { modelFor } from '../../lib/ai-models';
 import { Agent, type Connection } from 'agents';
 import { env, type ZeroEnv } from '../../env';
 import type { WSMessage } from 'partyserver';
@@ -3110,7 +3110,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
     const genQueryEffect = Effect.tryPromise(() =>
       generateText({
-        model: miniModel(),
+        model: modelFor('searchQuery'),
         system: searchAssistantSystemPrompt(mailProvider(this.providerId).capabilities.searchSyntax),
         prompt: params.query,
       }).then((response) => response.text),

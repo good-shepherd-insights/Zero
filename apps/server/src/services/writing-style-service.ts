@@ -2,7 +2,7 @@ import { mapToObj, pipe, entries, sortBy, take, fromEntries } from 'remeda';
 
 import { writingStyleMatrix } from '../db/schema';
 
-import { miniModel } from '../lib/ai-models';
+import { modelFor } from '../lib/ai-models';
 import { jsonrepair } from 'jsonrepair';
 import { generateObject } from 'ai';
 import { eq } from 'drizzle-orm';
@@ -338,7 +338,7 @@ const extractStyleMatrix = async (emailBody: string) => {
   }
 
   const { object: result } = await generateObject({
-    model: miniModel(),
+    model: modelFor('writingStyle'),
     schema,
     temperature: 0,
     maxTokens: 600,

@@ -15,7 +15,7 @@
  */
 
 import { env } from '../../env';
-import { miniModel } from '../ai-models';
+import { modelFor } from '../ai-models';
 import { generateObject } from 'ai';
 import { z } from 'zod';
 
@@ -96,7 +96,7 @@ ${sample.join('\n')}`;
 
   try {
     const { object } = await generateObject({
-      model: miniModel(),
+      model: modelFor('interests'),
       schema,
       system: systemPrompt,
       prompt: userPrompt,

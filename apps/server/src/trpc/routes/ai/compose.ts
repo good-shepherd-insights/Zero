@@ -3,7 +3,7 @@ import {
   type WritingStyleMatrix,
 } from '../../../services/writing-style-service';
 import { escapeXml } from '../../../thread-workflow-utils/workflow-utils';
-import { chatModel, miniModel } from '../../../lib/ai-models';
+import { modelFor } from '../../../lib/ai-models';
 import { webSearch } from '../../../routes/agent/tools';
 import { aiConnectionProcedure } from '../../trpc';
 import { getPrompt } from '../../../lib/prompt-store';
@@ -92,7 +92,7 @@ export async function composeEmail(input: ComposeEmailInput) {
         ];
 
   const { text } = await generateText({
-    model: chatModel(),
+    model: modelFor('compose'),
     messages: [
       {
         role: 'system',
@@ -281,7 +281,7 @@ const generateSubject = async (message: string, styleProfile?: WritingStyleMatri
   );
 
   const { text } = await generateText({
-    model: miniModel(),
+    model: modelFor('subject'),
     messages: [
       {
         role: 'system',

@@ -15,6 +15,7 @@ import { getZeroAgent } from './server-utils';
 import { createDb, type DB } from '../db';
 import { and, eq } from 'drizzle-orm';
 import { Tools } from '../types';
+import { modelId } from './ai-models';
 import { brand } from './brand';
 import { env } from '../env';
 import { z } from 'zod';
@@ -205,7 +206,7 @@ export async function configureAssistant() {
     externalRef: 'zero-shared-gateway',
     agent: {
       name: `${brand.name} Shared Gateway`,
-      model: env.KEIKI_MODEL || 'openai/gpt-4.1',
+      model: modelId('assistant', 'keiki'),
       max_steps: 10,
       history_limit: 40,
       features: { imessageApps: true },

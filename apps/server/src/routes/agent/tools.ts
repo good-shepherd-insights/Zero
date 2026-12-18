@@ -7,7 +7,7 @@ import { composeEmail } from '../../trpc/routes/ai/compose';
 import { userSettingsSchema } from '../../lib/schemas';
 import { connection, user } from '../../db/schema';
 import { searchWeb } from '../../lib/context-dev';
-import { miniModel } from '../../lib/ai-models';
+import { modelFor } from '../../lib/ai-models';
 import { colors } from '../../lib/prompts';
 import { generateText, tool } from 'ai';
 import { Tools } from '../../types';
@@ -352,7 +352,7 @@ const buildGmailSearchQuery = (connectionId: string) =>
 
       const providerId = await connectionProviderId(connectionId).catch(() => 'google');
       const result = await generateText({
-        model: miniModel(),
+        model: modelFor('searchQuery'),
         system: searchAssistantSystemPrompt(mailProvider(providerId).capabilities.searchSyntax),
         prompt: params.query,
       });

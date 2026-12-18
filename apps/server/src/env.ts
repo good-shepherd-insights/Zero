@@ -15,7 +15,6 @@ export type ZeroEnv = ProviderEnv & {
   /** Public callback origin, e.g. a dev tunnel; defaults to the backend URL. */
   KEIKI_CALLBACK_URL?: string;
   KEIKI_WEBHOOK_SECRET?: string;
-  KEIKI_MODEL?: string;
   KEIKI_PHOTON_LINE?: string;
   GMAIL_QUOTA: DurableObjectNamespace<GmailQuota>;
   RATE_LIMITER: DurableObjectNamespace<RateLimiter>;
@@ -87,8 +86,6 @@ export type ZeroEnv = ProviderEnv & {
   VOICE_SECRET?: string;
   ARCADE_API_KEY: string;
   OPENROUTER_API_KEY: string;
-  OPENROUTER_MODEL?: string;
-  OPENROUTER_MINI_MODEL?: string;
   CONTEXT_DEV_API_KEY: string;
   GOOGLE_S_ACCOUNT: string;
   GOOGLE_SERVICE_ACCOUNT?: string;

@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 
+import { workersAiModel } from './lib/ai-models';
 import dedent from 'dedent';
 import { env } from './env';
 
@@ -58,17 +59,16 @@ export const getEmbeddingVector = async (text: string) => {
       return null;
     }
 
-    const embeddingResponse = await env.AI.run(
-      '@cf/baai/bge-large-en-v1.5',
+    const embeddingResponse = (await env.AI.run(
+      workersAiModel('embeddings'),
       { text: text.trim() },
       {
         gateway: {
           id: 'vectorize-save',
         },
       },
-    );
-    const embeddingVector = 'data' in embeddingResponse ? embeddingResponse.data?.[0] : undefined;
-    return embeddingVector ?? null;
+    )) as { data?: number[][] };
+    return embeddingResponse.data?.[0] ?? null;
   } catch (error) {
     log('[getEmbeddingVector] failed', error);
     return null;
