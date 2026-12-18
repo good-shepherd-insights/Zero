@@ -22,13 +22,12 @@ import {
   verifyGmailPushToken,
 } from './lib/gmail-push';
 import { assertMailboxAllowance, MailboxLimitError, sweepSendUsage } from './lib/usage';
+import { authorizeAgentRequest, authorizeMcpRequest } from './lib/agent-socket-auth';
 import { getServiceAccount } from './lib/factories/google-subscription.factory';
 import { WorkerEntrypoint, DurableObject, RpcTarget } from 'cloudflare:workers';
 import { EProviders, type ISubscribeBatch, type IThreadBatch } from './types';
 import { getZeroClient, getZeroDB, getZeroAgent } from './lib/server-utils';
-import { AI_DISABLED_MESSAGE, isAiEnabledForUser } from './lib/ai-access';
 import { sweepDeliveryEvents } from './lib/cloudflare-mail/mailboxes';
-import { authorizeAgentRequest } from './lib/agent-socket-auth';
 import { oAuthDiscoveryMetadata } from 'better-auth/plugins';
 import { IMAP_TOKEN_MARKER } from './lib/connection-status';
 import { eq, and, desc, asc, inArray } from 'drizzle-orm';
@@ -782,22 +781,9 @@ const app = new Hono<HonoContext>()
   .mount(
     '/sse',
     async (request, env, ctx) => {
-      const authBearer = request.headers.get('Authorization');
-      if (!authBearer) {
-        console.log('No auth provided');
-        return new Response('Unauthorized', { status: 401 });
-      }
-      const auth = createAuth();
-      const session = await auth.api.getMcpSession({ headers: request.headers });
-      if (!session) {
-        console.log('Invalid auth provided', Array.from(request.headers.entries()));
-        return new Response('Unauthorized', { status: 401 });
-      }
-      if (!(await isAiEnabledForUser(session.userId)))
-        return new Response(AI_DISABLED_MESSAGE, { status: 403 });
-      ctx.props = {
-        userId: session?.userId,
-      };
+      const user = await authorizeMcpRequest(request);
+      if (user instanceof Response) return user;
+      ctx.props = user;
       return ZeroMCP.serveSSE('/sse', { binding: 'ZERO_MCP' }).fetch(request, env, ctx);
     },
     { replaceRequest: false },
@@ -805,6 +791,8 @@ const app = new Hono<HonoContext>()
   .mount(
     '/mcp/thinking/sse',
     async (request, env, ctx) => {
+      const user = await authorizeMcpRequest(request);
+      if (user instanceof Response) return user;
       return ThinkingMCP.serveSSE('/mcp/thinking/sse', { binding: 'THINKING_MCP' }).fetch(
         request,
         env,
@@ -816,21 +804,9 @@ const app = new Hono<HonoContext>()
   .mount(
     '/mcp',
     async (request, env, ctx) => {
-      const authBearer = request.headers.get('Authorization');
-      if (!authBearer) {
-        return new Response('Unauthorized', { status: 401 });
-      }
-      const auth = createAuth();
-      const session = await auth.api.getMcpSession({ headers: request.headers });
-      if (!session) {
-        console.log('Invalid auth provided', Array.from(request.headers.entries()));
-        return new Response('Unauthorized', { status: 401 });
-      }
-      if (!(await isAiEnabledForUser(session.userId)))
-        return new Response(AI_DISABLED_MESSAGE, { status: 403 });
-      ctx.props = {
-        userId: session?.userId,
-      };
+      const user = await authorizeMcpRequest(request);
+      if (user instanceof Response) return user;
+      ctx.props = user;
       return ZeroMCP.serve('/mcp', { binding: 'ZERO_MCP' }).fetch(request, env, ctx);
     },
     { replaceRequest: false },

@@ -1,3 +1,4 @@
+import { AI_DISABLED_MESSAGE, isAiEnabledForUser } from './ai-access';
 import { connection } from '../db/schema';
 import { createAuth } from './auth';
 import { eq } from 'drizzle-orm';
@@ -72,4 +73,19 @@ export async function authorizeAgentRequest(
   if (!userId) return deny(401);
   if (isMailboxRoom && ownerId !== userId) return deny(403);
   return undefined;
+}
+
+/**
+ * Gate for the MCP routes: a valid MCP bearer token, and AI not turned off by its user.
+ * Returns a Response to reject the request, or the user to serve.
+ */
+export async function authorizeMcpRequest(req: Request): Promise<Response | { userId: string }> {
+  if (!req.headers.get('Authorization')) return deny(401);
+  const session = await createAuth()
+    .api.getMcpSession({ headers: req.headers })
+    .catch(() => null);
+  if (!session) return deny(401);
+  if (!(await isAiEnabledForUser(session.userId)))
+    return new Response(AI_DISABLED_MESSAGE, { status: 403 });
+  return { userId: session.userId };
 }
