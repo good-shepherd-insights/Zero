@@ -16,7 +16,7 @@ export const webSearch = aiDriverProcedure
       system:
         'Answer the question using only the web search results provided. Be precise and concise. NEVER include sources or source references. NEVER use markdown formatting.',
       prompt: `Question: ${input.query}\n\nSearch results:\n${context || '(no results)'}`,
-      maxTokens: 1024,
+      maxOutputTokens: 1024,
     });
     const sources = results.map((r, i) => ({
       id: String(i + 1),

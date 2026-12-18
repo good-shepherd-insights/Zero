@@ -4,12 +4,12 @@ import { QueuedMessageStack } from '../ai-chat/queued-message-stack';
 import { useAIFullScreen, useAISidebar } from '../ui/ai-sidebar';
 import { useMessageQueue } from '../ai-chat/use-message-queue';
 import { ChatConversation } from '../ai-chat/message-renderer';
+import type { useAgentChat } from '@cloudflare/ai-chat/react';
 import type { ChatAttachment } from '../ai-chat/chat-parts';
 import { VoiceProvider } from '@/providers/voice-provider';
 import useComposeEditor from '@/hooks/use-compose-editor';
 import { ChatComposer } from '../ai-chat/chat-composer';
 import { BrandLogo } from '@/components/brand-logo';
-import type { useAgentChat } from 'agents/ai-react';
 import { useBilling } from '@/hooks/use-billing';
 import { TextShimmer } from '../ui/text-shimmer';
 import { VoiceButton } from '../voice-button';
@@ -33,11 +33,11 @@ const SUGGESTED_QUERIES = [
 
 export function AIChat({
   messages,
-  append,
+  sendMessage,
   error,
   status,
   stop,
-  reload,
+  regenerate,
 }: ReturnType<typeof useAgentChat>): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
   const { chatMessages } = useBilling();
@@ -57,11 +57,7 @@ export function AIChat({
 
   const queue = useMessageQueue<QueuedPayload, ComposerState>({
     isProcessing: isLoading,
-    send: ({ text, attachments }) =>
-      append(
-        { role: 'user', content: text },
-        attachments.length ? { experimental_attachments: attachments } : undefined,
-      ),
+    send: ({ text, attachments }) => sendMessage({ text, files: attachments }),
     stop,
   });
 
@@ -89,7 +85,7 @@ export function AIChat({
     const queued = queue.enqueue({
       id: crypto.randomUUID(),
       payload: { text, attachments },
-      preview: text || attachments.map((a) => a.name).join(', '),
+      preview: text || attachments.map((a) => a.filename).join(', '),
       attachmentCount: attachments.length,
       composerState: { text, attachments: files.snapshot() },
       restoreIndex: restoreIndexRef.current,
@@ -173,7 +169,7 @@ export function AIChat({
                 <span className="text-copy text-neutral-subtle">Something went wrong.</span>
                 <button
                   type="button"
-                  onClick={() => reload()}
+                  onClick={() => regenerate()}
                   className="text-copy text-neutral cursor-pointer underline-offset-2 hover:underline"
                 >
                   Retry

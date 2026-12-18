@@ -7,7 +7,8 @@ import { env } from '../env';
 /**
  * Gate for the public `/agents/:party/:room` route (WebSocket upgrades and HTTP).
  *
- * `routeAgentRequest` exposes every Durable Object binding by kebab-cased name, so
+ * `routeAgentRequest` exposes every Durable Object binding by kebab-cased name (the route
+ * names it by its env binding), so
  * without this any internal object (zero-driver, zero-db, ...) is reachable.
  * Only the chat/sync agent is public, and only for the mailbox owner.
  *
@@ -16,9 +17,8 @@ import { env } from '../env';
  * path) and connection ownership, which never changes, is memoized per isolate.
  */
 
-const PUBLIC_PARTY = 'zero-agent';
-/** Room the client joins before a mailbox is selected; it holds no mailbox data. */
-const NO_MAILBOX_ROOM = 'general';
+/** The env binding of the one public agent, as the agents router names a route. */
+const PUBLIC_BINDING = 'ZERO_AGENT';
 
 const OWNER_CACHE_MAX = 5_000;
 /** Owners never change (ids are random UUIDs); the TTL only bounds access after a delete. */
@@ -55,21 +55,21 @@ const deny = (status: 401 | 403 | 404) =>
 /** Returns a Response to reject the request, or undefined to let it through. */
 export async function authorizeAgentRequest(
   req: Request,
-  { party, name }: { party: string | number; name: string },
+  { className, name }: { className: string; name: string },
 ): Promise<Response | undefined> {
-  if (party !== PUBLIC_PARTY) return deny(404);
+  if (className !== PUBLIC_BINDING) return deny(404);
   if (!req.headers.get('Cookie')) return deny(401);
 
-  const isMailboxRoom = name !== NO_MAILBOX_ROOM;
+  // Every room is one mailbox; a name that is no mailbox of the user's (e.g. 'general') is refused.
   const [session, ownerId] = await Promise.all([
     createAuth()
       .api.getSession({ headers: req.headers })
       .catch(() => null),
-    isMailboxRoom ? lookupConnectionOwner(name).catch(() => undefined) : undefined,
+    lookupConnectionOwner(name).catch(() => undefined),
   ]);
 
   const userId = session?.user?.id;
   if (!userId) return deny(401);
-  if (isMailboxRoom && ownerId !== userId) return deny(403);
+  if (ownerId !== userId) return deny(403);
   return undefined;
 }

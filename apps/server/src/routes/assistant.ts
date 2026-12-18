@@ -24,8 +24,10 @@ import { assistantAction, assistantIdentity, assistantLink, connection } from '.
 import { verifyWebhook, type IdentityWebhookAnswer } from '@onkeiki/agents/cloud';
 import { assistantAppPresentation } from '../lib/assistant-approval';
 import { and, eq, gt, isNull, sql, count } from 'drizzle-orm';
+import { validateToolInput } from '../lib/execute-tool';
 import { isAiEnabledForUser } from '../lib/ai-access';
 import type { Context, ErrorHandler } from 'hono';
+import { isRecord } from '../lib/client-error';
 import type { HonoContext } from '../ctx';
 import { brand } from '../lib/brand';
 import { env } from '../env';
@@ -41,6 +43,11 @@ const senderSchema = z.object({
   text: z.string().max(32_000),
   isDirect: z.boolean(),
 });
+/** The sender a draft tool's input may override, read without trusting the rest of it. */
+const senderOverride = z.object({
+  overrides: z.object({ senderConnectionId: z.string().optional() }).optional(),
+});
+
 const linkUrl = (token: string) =>
   `${env.VITE_PUBLIC_APP_URL}/assistant/connect?token=${encodeURIComponent(token)}`;
 const actionUrl = (id: string) =>
@@ -49,7 +56,8 @@ const actionUrl = (id: string) =>
 const handleAssistantError: ErrorHandler<HonoContext> = (error, c) => {
   if (error instanceof AssistantToolError)
     return c.json({ error: error.message, code: error.code }, error.status);
-  if (error instanceof z.ZodError)
+  // Tool input is checked by the AI SDK's validator, which raises zod's core error class.
+  if (error instanceof z.core.$ZodError)
     return c.json(
       {
         error: 'Invalid tool input. Correct the listed fields and retry using the tool schema.',
@@ -428,10 +436,9 @@ export const assistantHooks = new Hono<HonoContext>()
     let mailbox = await ownedMailbox(userId, input.connectionId);
     const sourceMailbox = mailbox;
     const resolved = await resolveMailTool(name, mailbox.id);
-    const args = (resolved.tool.parameters as z.ZodTypeAny).parse(input.input) as Record<
-      string,
-      unknown
-    >;
+    const args = await validateToolInput(resolved.tool, input.input);
+    if (!isRecord(args))
+      throw new AssistantToolError('Tool input must be an object', 'invalid_tool_input', 400);
     if (writeTools.has(resolved.name)) {
       if (!parsed.data.context.principal?.scopes.includes('mail:request_action'))
         return c.json({ error: 'Not authorized' }, 403);
@@ -444,8 +451,8 @@ export const assistantHooks = new Hono<HonoContext>()
           400,
         );
       if (sourceDraftTools.has(resolved.name)) {
-        const senderConnectionId = (args.overrides as { senderConnectionId?: string } | undefined)
-          ?.senderConnectionId;
+        const senderConnectionId =
+          senderOverride.safeParse(args).data?.overrides?.senderConnectionId;
         if (senderConnectionId) mailbox = await ownedMailbox(userId, senderConnectionId);
       }
       // Keiki checks the call before asking the owner to approve it: everything above
@@ -526,7 +533,8 @@ export const assistantHooks = new Hono<HonoContext>()
           : 'This action was already requested. Do not claim it is awaiting approval or request it again. Use get_action_status to check its current status.',
       });
     }
-    return c.json(await executeMailTool(userId, mailbox.id, name, args));
+    // Tool outputs are arbitrary JSON; Response.json avoids typing every tool through Hono.
+    return Response.json(await executeMailTool(userId, mailbox.id, name, args));
   })
   .onError(handleAssistantError);
 

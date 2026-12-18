@@ -50,7 +50,7 @@ import * as z from 'zod';
 import { brand } from '@zero/server/brand';
 
 const TimezoneSelect = memo(
-  ({ field }: { field: ControllerRenderProps<z.infer<typeof userSettingsSchema>, 'timezone'> }) => {
+  ({ field }: { field: ControllerRenderProps<z.input<typeof userSettingsSchema>, 'timezone'> }) => {
     const [open, setOpen] = useState(false);
     const [timezoneSearch, setTimezoneSearch] = useState('');
 
@@ -162,7 +162,7 @@ export default function GeneralPage() {
   //   );
   //   const { revalidate } = useRevalidator();
 
-  const form = useForm<z.infer<typeof userSettingsSchema>>({
+  const form = useForm<z.input<typeof userSettingsSchema>, unknown, z.output<typeof userSettingsSchema>>({
     resolver: zodResolver(userSettingsSchema),
     defaultValues: {
       language: locale,

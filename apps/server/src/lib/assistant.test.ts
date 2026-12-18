@@ -54,12 +54,21 @@ vi.mock('./server-utils', () => ({
 }));
 vi.mock('../routes/agent/tools', async () => {
   const { z } = await import('zod');
+  const sendEmailInput = z.object({
+    to: z.array(z.object({ email: z.string(), name: z.string().optional() })),
+    subject: z.string(),
+    message: z.string(),
+    threadId: z.string().optional(),
+    draftId: z.string().optional(),
+  });
   return {
+    sendEmailInput,
+    getEmail: () => ({ inputSchema: z.object({ id: z.string() }) }),
     tools: async (connectionId: string) => ({
-      getThread: { parameters: z.object({ id: z.string() }) },
+      getThread: { inputSchema: z.object({ id: z.string() }) },
       getThreadSummary: {
         description: 'fixture read',
-        parameters: z.object({ id: z.string() }),
+        inputSchema: z.object({ id: z.string() }),
         execute: async (input: unknown) => {
           state.execute(connectionId, input);
           return { connectionId };
@@ -67,11 +76,7 @@ vi.mock('../routes/agent/tools', async () => {
       },
       sendEmail: {
         description: 'fixture write',
-        parameters: z.object({
-          to: z.array(z.object({ email: z.string(), name: z.string().optional() })),
-          subject: z.string(),
-          message: z.string(),
-        }),
+        inputSchema: sendEmailInput,
         execute: async (input: unknown) => {
           state.execute(connectionId, input);
           return { success: true };
@@ -79,7 +84,7 @@ vi.mock('../routes/agent/tools', async () => {
       },
       composeEmail: {
         description: 'fixture compose',
-        parameters: z.object({ prompt: z.string() }),
+        inputSchema: z.object({ prompt: z.string() }),
         execute: async (input: unknown) => {
           state.execute(connectionId, input);
           return { newBody: 'Hi!' };

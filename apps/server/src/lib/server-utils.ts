@@ -31,7 +31,7 @@ export const getZeroClient = async (connectionId: string, executionCtx: Executio
     configs: [{ name: connectionId }],
   }).stub;
 
-  await agent.setName(connectionId);
+  await agent.rememberName(connectionId);
   await agent.setupAuth();
 
   return agent;
@@ -57,11 +57,8 @@ export const getZeroAgent = async (
   return client;
 };
 
-export const getZeroSocketAgent = async (connectionId: string) => {
-  const stub = env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId));
-  await stub.setName(connectionId);
-  return stub;
-};
+export const getZeroSocketAgent = async (connectionId: string) =>
+  env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId));
 
 export const getActiveConnection = async () => {
   const c = getContext<HonoContext>();

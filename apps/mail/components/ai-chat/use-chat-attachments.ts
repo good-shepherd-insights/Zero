@@ -106,8 +106,12 @@ export function useChatAttachments() {
 
 export function toChatAttachments(items: PendingAttachment[]): ChatAttachment[] {
   return items
-    .filter((item) => item.status === 'ready' && item.url)
-    .map((item) => ({ name: item.name, contentType: item.contentType, url: item.url! }));
+    .filter((item) => item.status === 'ready')
+    .flatMap((item): ChatAttachment[] =>
+      item.url
+        ? [{ type: 'file', filename: item.name, mediaType: item.contentType, url: item.url }]
+        : [],
+    );
 }
 
 export type ChatAttachments = ReturnType<typeof useChatAttachments>;

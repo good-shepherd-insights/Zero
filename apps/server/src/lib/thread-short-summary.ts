@@ -72,7 +72,7 @@ export function shortSummaryDepsFromEnv(env: {
         system:
           'Condense the email thread summary you are given into one or two plain sentences. Output only the condensed summary.',
         prompt: text,
-        maxTokens: 120,
+        maxOutputTokens: 120,
       });
       return short.trim() || undefined;
     },

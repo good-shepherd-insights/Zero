@@ -1,4 +1,8 @@
-import { useChatConversations, type ConversationSummary } from './use-conversations';
+import {
+  useChatConversations,
+  type ChatControls,
+  type ConversationSummary,
+} from './use-conversations';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { Button } from '@/components/ui/button';
@@ -10,14 +14,16 @@ import { BrandLogo } from '@/components/brand-logo';
 /** Header button that lists past chats so they can be reopened or deleted. */
 export function ChatHistoryButton({
   connectionId,
+  chat,
   onOpen,
 }: {
   connectionId: string | undefined;
-  /** Called after a chat is opened, so the caller can reset the composer. */
+  chat: ChatControls;
+  /** Called when a chat is opened, so the caller can reset the composer. */
   onOpen: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const { list, open, remove } = useChatConversations(connectionId, isOpen);
+  const { list, open, remove } = useChatConversations(connectionId, isOpen, chat);
   const conversations = list.data?.conversations ?? [];
 
   return (

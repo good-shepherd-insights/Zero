@@ -15,7 +15,15 @@ vi.mock('../db', () => ({
     conn: { end: async () => {} },
   }),
 }));
-vi.mock('./agent/tools', () => ({ tools: async () => ({ getThread: { execute } }) }));
+vi.mock('./agent/tools', async () => {
+  const { tool } = await import('ai');
+  const { z } = await import('zod');
+  return {
+    tools: async () => ({
+      getThread: tool({ inputSchema: z.object({ id: z.string() }), execute }),
+    }),
+  };
+});
 vi.mock('../lib/ai-access', () => ({
   AI_DISABLED_MESSAGE: 'off',
   isAiEnabledForUser: async () => true,
@@ -24,15 +32,22 @@ vi.mock('../lib/ai-models', () => ({ modelFor: () => ({}) }));
 const logError = vi.fn(() => 'req');
 vi.mock('../lib/log-error', () => ({ logError }));
 vi.mock('../services/call-service/system-prompt', () => ({ systemPrompt: '' }));
-vi.mock('ai', () => ({ generateText: async () => ({ text: 'spoken answer' }) }));
+vi.mock('ai', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('ai')>()),
+  generateText: async () => ({ text: 'spoken answer' }),
+}));
 
 const { aiRouter } = await import('./ai');
 const PHONE = '+15550100';
-const post = (path: string, headers: Record<string, string> = {}) =>
+const post = (
+  path: string,
+  headers: Record<string, string> = {},
+  body: unknown = path.startsWith('/do/') ? { id: 'thread-1' } : { query: 'hi' },
+) =>
   aiRouter.request(path, {
     method: 'POST',
     headers: { 'X-Caller': PHONE, 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify({ query: 'hi' }),
+    body: JSON.stringify(body),
   });
 
 describe('voice routes', () => {
@@ -69,6 +84,13 @@ describe('voice routes', () => {
     const headers = { 'X-Voice-Secret': 'voice-secret' };
     expect((await post('/do/getThread', headers)).status).toBe(400);
     expect((await post('/call', headers)).status).toBe(400);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("refuses input that does not match the tool's schema before running it", async () => {
+    const headers = { 'X-Voice-Secret': 'voice-secret' };
+    expect((await post('/do/getThread', headers, { id: 42 })).status).toBe(400);
+    expect((await post('/do/getThread', headers, {})).status).toBe(400);
     expect(execute).not.toHaveBeenCalled();
   });
 

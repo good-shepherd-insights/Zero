@@ -17,7 +17,6 @@
  *   pnpm tsx scripts/register-elevenlabs-tools-v2.ts
  */
 
-import { zodToJsonSchema } from 'zod-to-json-schema';
 import { Tools } from '../apps/server/src/types';
 import { z } from 'zod';
 
@@ -528,12 +527,10 @@ async function main() {
 
   for (const toolDef of toolDefinitions) {
     // Extract parameters schema from Zod
-    let parametersSchema = { type: 'object', properties: {} };
+    let parametersSchema: z.core.JSONSchema.BaseSchema = { type: 'object', properties: {} };
 
     try {
-      parametersSchema = zodToJsonSchema(toolDef.parameters as any, {
-        $refStrategy: 'none',
-      }) as any;
+      parametersSchema = z.toJSONSchema(toolDef.parameters, { io: 'input' });
     } catch (error) {
       console.warn(`⚠️ Failed to convert schema for ${toolDef.name}:`, error);
     }

@@ -1,12 +1,13 @@
 import { AI_DISABLED_MESSAGE, isAiEnabledForUser } from '../lib/ai-access';
 import { systemPrompt } from '../services/call-service/system-prompt';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { executeTool } from '../lib/execute-tool';
 import { sameSecret } from '../lib/same-secret';
-import { modelFor } from '../lib/ai-models';
+import { generateText, isStepCount } from 'ai';
 import { logError } from '../lib/log-error';
+import { modelFor } from '../lib/ai-models';
 import type { HonoContext } from '../ctx';
 import { tools } from './agent/tools';
-import { generateText } from 'ai';
 import { Tools } from '../types';
 import { createDb } from '../db';
 import { env } from '../env';
@@ -83,10 +84,7 @@ aiRouter.post('/do/:action', async (c) => {
       return c.json({ success: false, error: `Tool '${action}' not found` }, 404);
     }
 
-    const result = await tool.execute?.(body || {}, {
-      toolCallId: crypto.randomUUID(),
-      messages: [],
-    });
+    const result = await executeTool(tool, body || {});
     return c.json({ success: true, result });
   } catch (error) {
     const requestId = logError(`ai tool ${c.req.param('action')}`, error, c);
@@ -111,7 +109,7 @@ aiRouter.post('/call', async (c) => {
     system: systemPrompt,
     prompt: data.query,
     tools: toolset,
-    maxSteps: 10,
+    stopWhen: isStepCount(10),
   });
 
   return new Response(text, {

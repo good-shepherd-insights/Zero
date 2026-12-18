@@ -8,7 +8,7 @@ interface ClientError {
 
 const RELEASE = /^[\w.+-]{1,64}$/;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');

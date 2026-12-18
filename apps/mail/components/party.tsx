@@ -107,7 +107,9 @@ export const NotificationProvider = () => {
 
   usePartySocket({
     party: 'zero-agent',
-    room: activeConnection?.id ? String(activeConnection.id) : 'general',
+    room: activeConnection?.id ? String(activeConnection.id) : '',
+    // Every room is one mailbox; with none selected there is nothing to sync.
+    enabled: !!activeConnection?.id,
     prefix: 'agents',
     maxRetries: 3,
     host: import.meta.env.VITE_PUBLIC_BACKEND_URL!,

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { tools } from '../routes/agent/tools';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
+import { executeTool } from './execute-tool';
 import { Tools } from '../types';
 
 const state = vi.hoisted(() => ({
@@ -49,8 +50,7 @@ async function compose(
   input: Record<string, unknown> = { prompt: 'Say hi' },
 ) {
   const tool = (await tools(connectionId, true))[Tools.ComposeEmail];
-  const args = tool.parameters.parse(input);
-  return tool.execute!(args, { toolCallId: 'compose-test', messages: [], abortSignal: undefined });
+  return executeTool(tool, input);
 }
 
 describe('email composition sender identity', () => {

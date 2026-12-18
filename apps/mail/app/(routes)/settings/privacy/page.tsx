@@ -39,7 +39,11 @@ export default function PrivacyPage() {
   const trpc = useTRPC();
   const { mutateAsync: saveUserSettings } = useMutation(trpc.settings.save.mutationOptions());
 
-  const form = useForm<z.infer<typeof userSettingsSchema>>({
+  const form = useForm<
+    z.input<typeof userSettingsSchema>,
+    unknown,
+    z.output<typeof userSettingsSchema>
+  >({
     resolver: zodResolver(userSettingsSchema),
   });
 

@@ -341,7 +341,7 @@ const extractStyleMatrix = async (emailBody: string) => {
     model: modelFor('writingStyle'),
     schema,
     temperature: 0,
-    maxTokens: 600,
+    maxOutputTokens: 600,
     maxRetries: 5,
     system: StyleMatrixExtractorPrompt(),
     prompt: emailBody.trim(),

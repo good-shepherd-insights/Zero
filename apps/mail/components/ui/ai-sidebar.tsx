@@ -1,7 +1,4 @@
-import {
-  fetchCurrentChatMessages,
-  useChatConversations,
-} from '@/components/ai-chat/use-conversations';
+import { useChatConversations } from '@/components/ai-chat/use-conversations';
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip';
 import { useState, useEffect, useCallback, lazy, Suspense, type ComponentProps } from 'react';
 import { AiSettingsDialog } from '@/components/ai-settings/ai-settings-dialog';
@@ -14,17 +11,15 @@ import { ResizablePanel } from '@/components/ui/resizable';
 import { useSearchValue } from '@/hooks/use-search-value';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
-import { Tools } from '../../../server/src/types';
 import { useBilling } from '@/hooks/use-billing';
 import { Button } from '@/components/ui/button';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useLabels } from '@/hooks/use-labels';
 
-import { useAgentChat } from 'agents/ai-react';
+import { useAgentChat } from '@cloudflare/ai-chat/react';
 import { X, Expand, Plus } from 'lucide-react';
 import { Gauge } from '@/components/ui/gauge';
 import { useParams } from 'react-router';
-import type { Message } from 'ai';
 
 import { useAgent } from 'agents/react';
 import { useQueryState } from 'nuqs';
@@ -404,7 +399,7 @@ function AISidebar(props: AISidebarProps) {
 function AISidebarPanel({ className }: AISidebarProps) {
   const { open, setOpen, isFullScreen, setIsFullScreen, toggleViewMode, isSidebar, isPopup } =
     useAISidebar();
-  const { isPro, track, refetch: refetchBilling } = useBilling();
+  const { isPro } = useBilling();
   const queryClient = useQueryClient();
   const trpc = useTRPC();
   const [threadId] = useQueryState('threadId');
@@ -413,30 +408,27 @@ function AISidebarPanel({ className }: AISidebarProps) {
   const [searchValue] = useSearchValue();
   const { data: activeConnection } = useActiveConnection();
 
+  const connectionId = activeConnection?.id ? String(activeConnection.id) : undefined;
   const agent = useAgent({
     agent: 'ZeroAgent',
-    name: activeConnection?.id ? String(activeConnection.id) : 'general',
+    // Every room is one mailbox; with none selected there is nothing to connect to.
+    name: connectionId ?? '',
+    enabled: !!connectionId,
     host: `${import.meta.env.VITE_PUBLIC_BACKEND_URL}`,
     onError: (e) => console.log(e),
   });
 
-  const connectionId = activeConnection?.id ? String(activeConnection.id) : undefined;
-  const { startNew } = useChatConversations(connectionId, false);
   // Bumped when switching chats so the composer, queue and attachments reset.
   const [chatKey, setChatKey] = useState(0);
 
   const chatState = useAgentChat({
-    getInitialMessages: ({ name }) =>
-      fetchCurrentChatMessages(name === 'general' ? undefined : name) as Promise<Message[]>,
     agent,
-    maxSteps: 10,
-    // Batch streamed updates; one render per chunk can exceed React's update depth.
-    experimental_throttle: 50,
-    body: {
+    credentials: 'include',
+    body: () => ({
       threadId: threadId ?? undefined,
       currentFolder: folder ?? undefined,
       currentFilter: searchValue.value ?? undefined,
-    },
+    }),
     onError(error) {
       console.error('Error in useChat', error);
       posthog.capture('AI Chat Error', {
@@ -444,65 +436,17 @@ function AISidebarPanel({ className }: AISidebarProps) {
         threadId: threadId ?? undefined,
         currentFolder: folder ?? undefined,
         currentFilter: searchValue.value ?? undefined,
-        messages: chatState.messages,
       });
       toast.error('Error, please try again later');
     },
-    onResponse: (response) => {
-      posthog.capture('AI Chat Response', {
-        response,
-        threadId: threadId ?? undefined,
-        currentFolder: folder ?? undefined,
-        currentFilter: searchValue.value ?? undefined,
-        messages: chatState.messages,
-      });
-      if (!response.ok) {
-        throw new Error('Failed to send message');
-      }
-    },
     async onFinish() {
-      // Cloud tools execute server-side, so there may be no client tool event.
+      // Keiki runs mail tools on its side, so refresh what they may have changed.
       await queryClient.invalidateQueries({ queryKey: trpc.mail.pathKey() });
       await refetchLabels();
     },
-    async onToolCall({ toolCall }) {
-      console.warn('toolCall', toolCall);
-      posthog.capture('AI Chat Tool Call', {
-        toolCall,
-        threadId: threadId ?? undefined,
-        currentFolder: folder ?? undefined,
-        currentFilter: searchValue.value ?? undefined,
-        messages: chatState.messages,
-      });
-      switch (toolCall.toolName) {
-        case Tools.CreateLabel:
-        case Tools.DeleteLabel:
-          await refetchLabels();
-          break;
-        case Tools.SendEmail:
-          await queryClient.invalidateQueries({
-            queryKey: trpc.mail.listThreads.queryKey({ folder: 'sent' }),
-          });
-          break;
-        case Tools.MarkThreadsRead:
-        case Tools.MarkThreadsUnread:
-        case Tools.ModifyLabels:
-        case Tools.BulkDelete:
-          console.log('modifyLabels', toolCall.args);
-          await refetchLabels();
-          await Promise.all(
-            (toolCall.args as { threadIds: string[] }).threadIds.map((id) =>
-              queryClient.invalidateQueries({
-                queryKey: trpc.mail.get.queryKey({ id }),
-              }),
-            ),
-          );
-          break;
-      }
-      await track({ featureId: 'chat-messages', value: 1 });
-      await refetchBilling();
-    },
   });
+
+  const { list, startNew } = useChatConversations(connectionId, true, chatState);
 
   useHotkeys('Meta+0', () => {
     setOpen(!open);
@@ -510,19 +454,21 @@ function AISidebarPanel({ className }: AISidebarProps) {
 
   // Archives the open chat on the server; it stays in history.
   const handleNewChat = useCallback(() => {
-    chatState.stop();
     setChatKey((k) => k + 1);
     if (connectionId) startNew.mutate();
-    else chatState.setMessages([]);
-  }, [chatState, connectionId, startNew]);
+  }, [connectionId, startNew]);
+
+  // A chat left open from before the chat upgrade can't continue; it is archived, not lost.
+  const legacyOpenChat = list.data?.legacyOpenChat;
+  useEffect(() => {
+    if (legacyOpenChat && startNew.isIdle) handleNewChat();
+  }, [legacyOpenChat, startNew.isIdle, handleNewChat]);
 
   const history = (
     <ChatHistoryButton
       connectionId={connectionId}
-      onOpen={() => {
-        chatState.stop();
-        setChatKey((k) => k + 1);
-      }}
+      chat={chatState}
+      onOpen={() => setChatKey((k) => k + 1)}
     />
   );
 

@@ -2,6 +2,7 @@ import {
   DISPLAY_TOOL_NAMES,
   getMessageSources,
   getToolStatusLabel,
+  isFilePart,
   isReasoningPart,
   isTextPart,
   isToolPart,
@@ -22,6 +23,7 @@ import { MessageAttachments } from './attachments';
 import { ToolResult } from './tool-results';
 import { MessageSources } from './sources';
 import { Response } from './response';
+import { getToolOrDynamicToolName } from 'ai';
 import { cn } from '@/lib/utils';
 
 const USER_TEXT_MAX_LENGTH = 320;
@@ -67,7 +69,7 @@ function pairMessages(messages: ChatMessage[]): Pair[] {
       if (current) pairs.push(current);
       current = { user: message };
     } else if (message.role === 'assistant' && current) {
-      if (current.assistant && !message.parts?.length) continue;
+      if (current.assistant && !message.parts.length) continue;
       current.assistant = message;
     }
   }
@@ -120,22 +122,16 @@ export function ChatMessageView({
   message: ChatMessage;
   isLoading: boolean;
 }) {
-  const parts = useMemo(() => message.parts ?? [], [message.parts]);
+  const { parts } = message;
 
-  if (message.role === 'user')
-    return <UserMessage parts={parts} attachments={message.experimental_attachments ?? []} />;
+  if (message.role === 'user') return <UserMessage parts={parts} />;
   if (message.role !== 'assistant') return null;
   return <AssistantMessage id={message.id} parts={parts} isLoading={isLoading} />;
 }
 
-function UserMessage({
-  parts,
-  attachments,
-}: {
-  parts: ChatPart[];
-  attachments: NonNullable<ChatMessage['experimental_attachments']>;
-}) {
+function UserMessage({ parts }: { parts: ChatPart[] }) {
   const [expanded, setExpanded] = useState(false);
+  const attachments = parts.filter(isFilePart);
   const text = parts
     .filter(isTextPart)
     .map((p) => p.text)
@@ -216,8 +212,8 @@ function getActiveLabel(parts: ChatPart[]): string {
       if (i === parts.length - 1) return THINKING_LABEL;
       continue;
     }
-    if (isToolPart(part) && part.toolInvocation.state !== 'result') {
-      return getToolStatusLabel(part.toolInvocation.toolName);
+    if (isToolPart(part) && part.state !== 'output-available') {
+      return getToolStatusLabel(getToolOrDynamicToolName(part));
     }
   }
   return THINKING_LABEL;
@@ -269,13 +265,13 @@ function renderParts(parts: ChatPart[], messageId: string, isLoading: boolean) {
 
     if (isReasoningPart(part)) {
       const isComplete = !isLoading || index < parts.length - 1;
-      if (part.reasoning || !isComplete) {
+      if (part.text || !isComplete) {
         thinkingItems.push(
           <ThinkingBlock
             // Message parts are append-only, so a part's position is its stable identity.
             // eslint-disable-next-line react/no-array-index-key
             key={`${messageId}-reasoning-${index}`}
-            content={part.reasoning}
+            content={part.text}
             isComplete={isComplete}
           />,
         );

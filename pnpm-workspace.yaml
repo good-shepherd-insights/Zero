@@ -4,7 +4,11 @@ packages:
   - scripts/*
 
 catalog:
-  zod: ^3.25.42
+  zod: ^4.6.7
+  ai: ^7.1.15
+  agents: 0.37.1
+  '@cloudflare/ai-chat': 0.13.0
+  '@ai-sdk/react': ^4.0.211
   better-auth: ^1.2.9
   autumn-js: ^0.0.48
   superjson: ^2.2.2
@@ -34,4 +38,3 @@ patchedDependencies:
   queryable-object@0.0.8: patches/queryable-object@0.0.8.patch
   remote-sql-cursor@0.1.9: patches/remote-sql-cursor@0.1.9.patch
   transferable-object@0.0.22: patches/transferable-object@0.0.22.patch
-  agents@0.0.106: patches/agents@0.0.106.patch

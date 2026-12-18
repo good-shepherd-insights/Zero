@@ -9,7 +9,7 @@ import { aiConnectionProcedure } from '../../trpc';
 import { getPrompt } from '../../../lib/prompt-store';
 import { stripHtml } from 'string-strip-html';
 import { EPrompts } from '../../../types';
-import { generateText } from 'ai';
+import { generateText, isStepCount } from 'ai';
 import { z } from 'zod';
 
 type ComposeEmailInput = {
@@ -104,8 +104,8 @@ export async function composeEmail(input: ComposeEmailInput) {
         content: userPrompt,
       },
     ],
-    maxSteps: 10,
-    maxTokens: 2_000,
+    stopWhen: isStepCount(10),
+    maxOutputTokens: 2_000,
     temperature: 0.35,
     frequencyPenalty: 0.2,
     presencePenalty: 0.1,
@@ -293,7 +293,7 @@ const generateSubject = async (message: string, styleProfile?: WritingStyleMatri
         content: parts.join('\n\n'),
       },
     ],
-    maxTokens: 50,
+    maxOutputTokens: 50,
     temperature: 0.3,
     frequencyPenalty: 0.1,
     presencePenalty: 0.1,

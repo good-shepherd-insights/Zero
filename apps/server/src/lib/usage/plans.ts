@@ -24,7 +24,7 @@ const planSchema = z.object({
   /** Attachment pages each mailbox may turn into text a month. */
   attachmentPages: count,
   /** Mailboxes it may hold per provider; a provider left out may hold none. */
-  mailboxes: z.record(z.enum(MAIL_PROVIDER_IDS), z.union([count, z.literal(UNLIMITED)])),
+  mailboxes: z.partialRecord(z.enum(MAIL_PROVIDER_IDS), z.union([count, z.literal(UNLIMITED)])),
 });
 
 const catalogSchema = z
