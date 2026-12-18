@@ -1,31 +1,23 @@
 /**
  * The products shown along the foot of the mail home screen, served to the client by the
- * products router. Marketing: users cannot hide them; an empty list removes the strip.
+ * products router. Marketing: users cannot hide them; an empty list removes the strip. The
+ * offer is products.json, checked at startup, so a deployment changes it without code.
  */
+import offer from './products.json';
+import { z } from 'zod';
 
-/** A product offered on the mail home screen. */
-export interface Product {
-  name: string;
-  url: string;
-  logo: string;
+const productSchema = z.object({
+  name: z.string().min(1),
+  url: z.string().url(),
+  /** A path or URL of the product's mark. */
+  logo: z.string().min(1),
   /** Background behind the logo. */
-  tile: string;
-}
+  tile: z.string().regex(/^#[0-9a-f]{6}$/i),
+});
 
-/** Marks and tile colours follow the Products menu on marylandinsights.com. */
-const products: Product[] = [
-  {
-    name: 'Beacon',
-    url: 'https://marylandinsights.com/products/beacon',
-    logo: '/brand/beacon.svg',
-    tile: '#FFC20E',
-  },
-  {
-    name: 'Waypoint',
-    url: 'https://marylandinsights.com/products/waypoint',
-    logo: '/brand/waypoint.svg',
-    tile: '#FFFFFF',
-  },
-];
+export type Product = z.infer<typeof productSchema>;
 
-export const productOffer = { vendor: 'Maryland Insights', products };
+// An invalid file fails the Worker's startup, so a bad offer never deploys.
+export const productOffer = z
+  .object({ vendor: z.string(), products: z.array(productSchema) })
+  .parse(offer);
