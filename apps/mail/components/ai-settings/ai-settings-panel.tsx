@@ -155,7 +155,6 @@ const DISABLED_FEATURES = [
   'Smart search',
   'Thread summaries and sender research',
   'Auto labels and reply drafts on new mail',
-  'MCP access for AI assistants',
 ];
 
 /** Master switch: turns off every AI feature in the app and on the server. */

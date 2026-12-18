@@ -1,4 +1,4 @@
-import type { ThinkingMCP, WorkflowRunner, ZeroDB, ZeroMCP } from './main';
+import type { WorkflowRunner, ZeroDB } from './main';
 import type { ProviderEnv } from './lib/mail-providers/types';
 import type { ZeroAgent, ZeroDriver } from './routes/agent';
 import type { RateLimiter } from './routes/rate-limiter';
@@ -30,8 +30,6 @@ export type ZeroEnv = ProviderEnv & {
   ZERO_DRIVER: DurableObjectNamespace<ZeroDriver & QueryableHandler>;
   ZERO_DB: DurableObjectNamespace<ZeroDB>;
   ZERO_AGENT: DurableObjectNamespace<ZeroAgent>;
-  ZERO_MCP: DurableObjectNamespace<ZeroMCP & QueryableHandler>;
-  THINKING_MCP: DurableObjectNamespace<ThinkingMCP & QueryableHandler>;
   WORKFLOW_RUNNER: DurableObjectNamespace<WorkflowRunner & QueryableHandler>;
   HYPERDRIVE: { connectionString: string };
   snoozed_emails: KVNamespace;
@@ -87,8 +85,6 @@ export type ZeroEnv = ProviderEnv & {
   MICROSOFT_CLIENT_ID: string;
   MICROSOFT_CLIENT_SECRET: string;
   VOICE_SECRET?: string;
-  /** 'true' opens the MCP server and its OAuth endpoints (lib/mcp-access). */
-  MCP_ENABLED?: string;
   ARCADE_API_KEY: string;
   OPENROUTER_API_KEY: string;
   OPENROUTER_MODEL?: string;

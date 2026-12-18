@@ -7,7 +7,7 @@ import {
   SuperSearchEmail,
   WelcomeEmail,
 } from './react-emails/email-sequences';
-import { createAuthMiddleware, phoneNumber, jwt, bearer, mcp } from 'better-auth/plugins';
+import { createAuthMiddleware, phoneNumber, jwt, bearer } from 'better-auth/plugins';
 import { type Account, betterAuth, type BetterAuthOptions } from 'better-auth';
 import { getBrowserTimezone, isValidTimezone } from './timezones';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
@@ -170,9 +170,6 @@ export const createAuth = () => {
     plugins: [
       dubAnalytics({
         dubClient: new Dub(),
-      }),
-      mcp({
-        loginPage: env.VITE_PUBLIC_APP_URL + '/login',
       }),
       jwt(),
       bearer(),

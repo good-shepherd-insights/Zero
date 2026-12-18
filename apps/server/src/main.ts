@@ -22,16 +22,14 @@ import {
   verifyGmailPushToken,
 } from './lib/gmail-push';
 import { assertMailboxAllowance, MailboxLimitError, sweepSendUsage } from './lib/usage';
-import { authorizeAgentRequest, authorizeMcpRequest } from './lib/agent-socket-auth';
+import { authorizeAgentRequest } from './lib/agent-socket-auth';
 import { getServiceAccount } from './lib/factories/google-subscription.factory';
 import { WorkerEntrypoint, DurableObject, RpcTarget } from 'cloudflare:workers';
 import { EProviders, type ISubscribeBatch, type IThreadBatch } from './types';
 import { getZeroClient, getZeroDB, getZeroAgent } from './lib/server-utils';
 import { sweepDeliveryEvents } from './lib/cloudflare-mail/mailboxes';
-import { oAuthDiscoveryMetadata } from 'better-auth/plugins';
 import { IMAP_TOKEN_MARKER } from './lib/connection-status';
 import { eq, and, desc, asc, inArray } from 'drizzle-orm';
-import { ThinkingMCP } from './lib/sequential-thinking';
 import { handleAuthRequest } from './lib/auth-recovery';
 import { withServerTiming } from './lib/server-timing';
 import { ZeroAgent, ZeroDriver } from './routes/agent';
@@ -42,10 +40,8 @@ import { provisionMailboxPush } from './lib/brain';
 import { getNotificationsUrl } from './lib/utils';
 import { trpcServer } from '@hono/trpc-server';
 import { agentsMiddleware } from 'hono-agents';
-import { ZeroMCP } from './routes/agent/mcp';
 import { publicRouter } from './routes/auth';
 import { WorkflowRunner } from './pipelines';
-import { mcpGate } from './lib/mcp-access';
 export { GmailQuota } from './routes/gmail-quota';
 import { findMailProvider, mailProviders } from './lib/mail-providers';
 export { RateLimiter } from './routes/rate-limiter';
@@ -754,10 +750,6 @@ const api = new Hono<HonoContext>()
 const app = new Hono<HonoContext>()
   .use(
     '*',
-    mcpGate(() => env.MCP_ENABLED),
-  )
-  .use(
-    '*',
     cors({
       origin: (origin) => {
         if (!origin) return null;
@@ -778,43 +770,6 @@ const app = new Hono<HonoContext>()
       allowHeaders: ['Content-Type', 'Authorization'],
       exposeHeaders: ['X-Zero-Redirect', 'Server-Timing'],
     }),
-  )
-  .get('.well-known/oauth-authorization-server', async (c) => {
-    const auth = createAuth();
-    return oAuthDiscoveryMetadata(auth)(c.req.raw);
-  })
-  .mount(
-    '/sse',
-    async (request, env, ctx) => {
-      const user = await authorizeMcpRequest(request);
-      if (user instanceof Response) return user;
-      ctx.props = user;
-      return ZeroMCP.serveSSE('/sse', { binding: 'ZERO_MCP' }).fetch(request, env, ctx);
-    },
-    { replaceRequest: false },
-  )
-  .mount(
-    '/mcp/thinking/sse',
-    async (request, env, ctx) => {
-      const user = await authorizeMcpRequest(request);
-      if (user instanceof Response) return user;
-      return ThinkingMCP.serveSSE('/mcp/thinking/sse', { binding: 'THINKING_MCP' }).fetch(
-        request,
-        env,
-        ctx,
-      );
-    },
-    { replaceRequest: false },
-  )
-  .mount(
-    '/mcp',
-    async (request, env, ctx) => {
-      const user = await authorizeMcpRequest(request);
-      if (user instanceof Response) return user;
-      ctx.props = user;
-      return ZeroMCP.serve('/mcp', { binding: 'ZERO_MCP' }).fetch(request, env, ctx);
-    },
-    { replaceRequest: false },
   )
   .route('/api/assistant/hooks', assistantHooks)
   .route('/api', api)
@@ -1092,4 +1047,5 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
   }
 }
 
-export { ZeroAgent, ZeroMCP, ZeroDB, ZeroDriver, ThinkingMCP, WorkflowRunner };
+export { ZeroAgent, ZeroDB, ZeroDriver, WorkflowRunner };
+export { ZeroMCP, ThinkingMCP } from './lib/retired-durable-objects';

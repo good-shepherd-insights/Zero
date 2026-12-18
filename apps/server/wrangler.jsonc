@@ -20,10 +20,8 @@
       "durable_objects": {
         "bindings": [
           { "name": "ZERO_AGENT", "class_name": "ZeroAgent" },
-          { "name": "ZERO_MCP", "class_name": "ZeroMCP" },
           { "name": "ZERO_DB", "class_name": "ZeroDB" },
           { "name": "ZERO_DRIVER", "class_name": "ZeroDriver" },
-          { "name": "THINKING_MCP", "class_name": "ThinkingMCP" },
           { "name": "WORKFLOW_RUNNER", "class_name": "WorkflowRunner" },
           { "name": "GMAIL_QUOTA", "class_name": "GmailQuota" },
           { "name": "RATE_LIMITER", "class_name": "RateLimiter" },
@@ -116,20 +114,12 @@
             "class_name": "ZeroAgent",
           },
           {
-            "name": "ZERO_MCP",
-            "class_name": "ZeroMCP",
-          },
-          {
             "name": "ZERO_DB",
             "class_name": "ZeroDB",
           },
           {
             "name": "ZERO_DRIVER",
             "class_name": "ZeroDriver",
-          },
-          {
-            "name": "THINKING_MCP",
-            "class_name": "ThinkingMCP",
           },
           {
             "name": "WORKFLOW_RUNNER",
@@ -266,20 +256,12 @@
             "class_name": "ZeroAgent",
           },
           {
-            "name": "ZERO_MCP",
-            "class_name": "ZeroMCP",
-          },
-          {
             "name": "ZERO_DB",
             "class_name": "ZeroDB",
           },
           {
             "name": "ZERO_DRIVER",
             "class_name": "ZeroDriver",
-          },
-          {
-            "name": "THINKING_MCP",
-            "class_name": "ThinkingMCP",
           },
           {
             "name": "WORKFLOW_RUNNER",
@@ -431,20 +413,12 @@
             "class_name": "ZeroAgent",
           },
           {
-            "name": "ZERO_MCP",
-            "class_name": "ZeroMCP",
-          },
-          {
             "name": "ZERO_DB",
             "class_name": "ZeroDB",
           },
           {
             "name": "ZERO_DRIVER",
             "class_name": "ZeroDriver",
-          },
-          {
-            "name": "THINKING_MCP",
-            "class_name": "ThinkingMCP",
           },
           {
             "name": "WORKFLOW_RUNNER",
