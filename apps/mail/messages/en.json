@@ -1001,5 +1001,42 @@
     "viewList": "View list",
     "hideList": "Hide list",
     "optOutEntry": "{reason} · {date}"
+  },
+  "mailHome": {
+    "showSummary": "Show the summary",
+    "quiet": "Quiet this screen",
+    "unread": "{count} unread",
+    "sendingPaused": "Sending paused",
+    "nothingWaiting": "Nothing is waiting on your reply",
+    "waiting": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} email is waiting on your reply",
+          "countPlural=other": "{count} emails are waiting on your reply"
+        }
+      }
+    ],
+    "newEmail": "New email",
+    "search": "Search",
+    "opensInNewTab": "(opens in new tab)"
+  },
+  "hostedMailbox": {
+    "ready": "{address} is ready",
+    "createFailed": "Could not create the mailbox",
+    "namePlaceholder": "Your name (shown to recipients)",
+    "name": "Your name",
+    "address": "Address",
+    "domain": "Domain",
+    "unexpectedSetupAddress": "Domain setup returned an unexpected address",
+    "setupFailed": "Could not start domain setup",
+    "connectOwnDomain": "Connect my own domain",
+    "useFreeAddress": "Use a free address instead",
+    "useOwnDomain": "Use my own domain",
+    "addRecords": "Add these DNS records at your domain host. Submit again once they are in place.",
+    "back": "Back",
+    "create": "Create mailbox",
+    "connectDomain": "Connect your domain"
   }
 }

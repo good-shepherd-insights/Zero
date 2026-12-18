@@ -7,6 +7,7 @@ import { useSettings } from '@/hooks/use-settings';
 import type { Outputs } from '@zero/server/trpc';
 import { useStats } from '@/hooks/use-stats';
 import { Eye, EyeOff } from 'lucide-react';
+import { m } from '@/paraglide/messages';
 import { FOLDERS } from '@/lib/utils';
 
 /** The reading pane when no email is open: what needs a reply today, or nothing at all. */
@@ -31,16 +32,22 @@ export function MailHome() {
   };
 
   const facts = [
-    unread !== undefined && `${unread} unread`,
-    sending && !sending.active && 'Sending paused',
+    unread !== undefined && m['mailHome.unread']({ count: unread }),
+    sending && !sending.active && m['mailHome.sendingPaused'](),
   ].filter(Boolean);
   const now = new Date();
+  const month = now.toLocaleDateString(undefined, { month: 'long' });
   const meters = sending?.active
     ? [
-        { label: 'Today', aria: 'Sent today', used: sending.sentToday, limit: sending.dailyLimit },
         {
-          label: now.toLocaleDateString(undefined, { month: 'long' }),
-          aria: `Sent in ${now.toLocaleDateString(undefined, { month: 'long' })}`,
+          label: m['sending.today'](),
+          aria: m['sending.sentToday'](),
+          used: sending.sentToday,
+          limit: sending.dailyLimit,
+        },
+        {
+          label: month,
+          aria: m['sending.sentIn']({ month }),
           used: sending.sentThisMonth,
           limit: sending.monthlyLimit,
         },
@@ -52,9 +59,9 @@ export function MailHome() {
       <button
         type="button"
         onClick={() => update({ homeQuiet: !quiet })}
-        aria-label={quiet ? 'Show the summary' : 'Quiet this screen'}
+        aria-label={quiet ? m['mailHome.showSummary']() : m['mailHome.quiet']()}
         aria-pressed={quiet}
-        title={quiet ? 'Show the summary' : 'Quiet this screen'}
+        title={quiet ? m['mailHome.showSummary']() : m['mailHome.quiet']()}
         className="text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2"
       >
         {quiet ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -73,8 +80,8 @@ export function MailHome() {
             {waiting !== undefined && (
               <h2 className="mt-3.5 text-[22px] font-medium leading-snug tracking-tight">
                 {waiting === 0
-                  ? 'Nothing is waiting on your reply'
-                  : `${waiting} ${waiting === 1 ? 'email is' : 'emails are'} waiting on your reply`}
+                  ? m['mailHome.nothingWaiting']()
+                  : m['mailHome.waiting']({ count: waiting })}
               </h2>
             )}
             {facts.length > 0 && (
@@ -90,13 +97,13 @@ export function MailHome() {
             <div className="text-muted-foreground mt-7 flex gap-[18px]">
               <span className="flex items-center gap-2">
                 <kbd className="bg-muted rounded-md px-1.5 py-0.5 text-xs">C</kbd>
-                New email
+                {m['mailHome.newEmail']()}
               </span>
               <span className="flex items-center gap-2">
                 <kbd className="bg-muted rounded-md px-1.5 py-0.5 text-xs">
                   {isMac ? '⌘K' : 'Ctrl K'}
                 </kbd>
-                Search
+                {m['mailHome.search']()}
               </span>
             </div>
           </div>
@@ -134,7 +141,7 @@ function ProductStrip({ vendor, products }: Outputs['products']['list']) {
             <span className="text-foreground/70 group-hover:text-foreground shrink-0">
               {product.name}
             </span>
-            <span className="sr-only"> (opens in new tab)</span>
+            <span className="sr-only"> {m['mailHome.opensInNewTab']()}</span>
           </a>
         ))}
       </div>

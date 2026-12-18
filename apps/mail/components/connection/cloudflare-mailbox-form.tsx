@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 import { useCallback, useEffect, useState } from 'react';
 import { useTRPC } from '@/providers/query-provider';
 import { INBOX_PATH } from '@/lib/constants';
+import { m } from '@/paraglide/messages';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { toast } from 'sonner';
@@ -54,11 +55,11 @@ export function CloudflareMailboxForm({
         domain: chosenDomain,
         name: name || undefined,
       });
-      toast.success(`${result.address} is ready`);
+      toast.success(m['hostedMailbox.ready']({ address: result.address }));
       await queryClient.invalidateQueries({ queryKey: trpc.connections.list.queryKey() });
       onDone?.(result.id);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not create the mailbox');
+      toast.error(error instanceof Error ? error.message : m['hostedMailbox.createFailed']());
     }
   };
 
@@ -67,8 +68,8 @@ export function CloudflareMailboxForm({
       <Input
         value={name}
         onChange={(event) => setName(event.target.value)}
-        placeholder="Your name (shown to recipients)"
-        aria-label="Your name"
+        placeholder={m['hostedMailbox.namePlaceholder']()}
+        aria-label={m['hostedMailbox.name']()}
       />
       <div className="flex items-center gap-2">
         <Input
@@ -76,7 +77,7 @@ export function CloudflareMailboxForm({
           onChange={(event) => setLocalPart(event.target.value)}
           required
           placeholder="you"
-          aria-label="Address"
+          aria-label={m['hostedMailbox.address']()}
           className="min-w-0 flex-1"
         />
         {usingOwnDomain ? (
@@ -87,7 +88,7 @@ export function CloudflareMailboxForm({
               onChange={(event) => setDomain(event.target.value)}
               required
               placeholder="yourbusiness.com"
-              aria-label="Domain"
+              aria-label={m['hostedMailbox.domain']()}
               className="min-w-0 flex-1"
             />
           </>
@@ -105,14 +106,16 @@ export function CloudflareMailboxForm({
               const url = new URL((await connectDomain.mutateAsync()).setupUrl);
               // Only the configured setup site may be framed.
               if (url.protocol !== 'https:' || url.origin !== options?.domainSetupOrigin)
-                throw new Error('Domain setup returned an unexpected address');
+                throw new Error(m['hostedMailbox.unexpectedSetupAddress']());
               setSetupUrl(url.href);
             } catch (error) {
-              toast.error(error instanceof Error ? error.message : 'Could not start domain setup');
+              toast.error(
+                error instanceof Error ? error.message : m['hostedMailbox.setupFailed'](),
+              );
             }
           }}
         >
-          Connect my own domain
+          {m['hostedMailbox.connectOwnDomain']()}
         </button>
       ) : (
         !noSharedDomains && (
@@ -125,15 +128,13 @@ export function CloudflareMailboxForm({
               setRecords(null);
             }}
           >
-            {ownDomain ? 'Use a free address instead' : 'Use my own domain'}
+            {ownDomain ? m['hostedMailbox.useFreeAddress']() : m['hostedMailbox.useOwnDomain']()}
           </button>
         )
       )}
       {records && (
         <div className="rounded-md border p-3 text-sm">
-          <p className="mb-2">
-            Add these DNS records at your domain host. Submit again once they are in place.
-          </p>
+          <p className="mb-2">{m['hostedMailbox.addRecords']()}</p>
           <ul className="space-y-1 font-mono text-xs">
             {records.map((record) => (
               <li key={`${record.type}${record.name}${record.value}`}>
@@ -147,11 +148,11 @@ export function CloudflareMailboxForm({
       <div className="flex justify-between gap-2">
         {onBack && (
           <Button type="button" variant="ghost" onClick={onBack}>
-            Back
+            {m['hostedMailbox.back']()}
           </Button>
         )}
         <Button type="submit" disabled={startDomain.isPending || createMailbox.isPending}>
-          Create mailbox
+          {m['hostedMailbox.create']()}
         </Button>
       </div>
     </form>
@@ -180,10 +181,10 @@ function DomainSetupOverlay({ url, onClose }: { url: string; onClose: () => void
         showOverlay
         className="h-[100dvh] max-w-none overflow-hidden rounded-none border-0 p-0 sm:h-[680px] sm:max-w-[480px] sm:rounded-[28px]"
       >
-        <DialogTitle className="sr-only">Connect your domain</DialogTitle>
+        <DialogTitle className="sr-only">{m['hostedMailbox.connectDomain']()}</DialogTitle>
         <iframe
           src={url}
-          title="Connect your domain"
+          title={m['hostedMailbox.connectDomain']()}
           className="h-full w-full border-0"
           allow="clipboard-write"
         />
