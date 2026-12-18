@@ -86,9 +86,7 @@ describe('mailbox status', () => {
   it('keeps the event id when the mailbox is gone, counting nothing', async () => {
     await pg.exec('DELETE FROM mail0_hosted_mailbox');
     expect(await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', 'ev2')).toBe(false);
-    const kept = await pg.query(
-      "SELECT 1 FROM mail0_hosted_delivery_event WHERE event_id = 'ev2'",
-    );
+    const kept = await pg.query("SELECT 1 FROM mail0_hosted_delivery_event WHERE event_id = 'ev2'");
     expect(kept.rows).toHaveLength(1);
   });
 
@@ -113,9 +111,7 @@ describe('mailbox status', () => {
   // PGlite is one connection, so the two run one after the other: this checks the
   // `WHERE status = 'suspended'` guard turns the second into a no-op, not real concurrency.
   it('reactivates once when asked twice (the status guard makes the second a no-op)', async () => {
-    await pg.exec(
-      "UPDATE mail0_hosted_mailbox SET status = 'suspended', delivery_problems = 7",
-    );
+    await pg.exec("UPDATE mail0_hosted_mailbox SET status = 'suspended', delivery_problems = 7");
     const results = await Promise.all([reactivateMailbox(db, 'c1'), reactivateMailbox(db, 'c1')]);
     expect(results.sort()).toEqual([false, true]);
     expect(await mailboxStatus(db, 'c1')).toBe('active');

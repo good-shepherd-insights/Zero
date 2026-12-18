@@ -1,4 +1,10 @@
-import { ConnectDomainSetup, ManualDomainSetup, domainSetup, errorCodesOf } from './domains';
+import {
+  ConnectDomainSetup,
+  ManualDomainSetup,
+  domainSetup,
+  errorCodesOf,
+  isReservedAddress,
+} from './domains';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const env = {
@@ -97,5 +103,27 @@ describe('errorCodesOf', () => {
     expect(errorCodesOf({ errors })).toEqual([10000]);
     expect(errorCodesOf({ errors: 'x' })).toEqual([]);
     expect(errorCodesOf(null)).toEqual([]);
+  });
+});
+
+describe('isReservedAddress', () => {
+  const env = {
+    CLOUDFLARE_MAIL_SHARED_DOMAINS: 'shared.test',
+    CLOUDFLARE_MAIL_WELCOME_FROM: 'Welcome@shared.test',
+  };
+  it('reserves role addresses and the welcome sender on shared domains only', () => {
+    for (const address of ['postmaster@shared.test', 'Abuse@Shared.test', 'welcome@shared.test'])
+      expect(isReservedAddress(env, address), address).toBe(true);
+    expect(isReservedAddress(env, 'ann@shared.test')).toBe(false);
+    expect(isReservedAddress(env, 'postmaster@customer.test')).toBe(false);
+  });
+  it('adds configured names to the roles, never replacing them, and ignores blanks', () => {
+    const more = { ...env, CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS: ' Boss ,, ' };
+    expect(isReservedAddress(more, 'boss@shared.test')).toBe(true);
+    expect(isReservedAddress(more, 'abuse@shared.test')).toBe(true);
+    expect(
+      isReservedAddress({ ...env, CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS: '' }, 'abuse@shared.test'),
+    ).toBe(true);
+    expect(isReservedAddress(more, '@shared.test')).toBe(false);
   });
 });

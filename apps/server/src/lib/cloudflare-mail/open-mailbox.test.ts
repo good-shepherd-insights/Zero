@@ -5,8 +5,14 @@ const deliverMail = vi.fn();
 const logError = vi.fn();
 
 vi.mock('../../env', () => ({ env: {} }));
-vi.mock('./mailboxes', () => ({ createHostedMailbox: () => createHostedMailbox() }));
-vi.mock('./domains', () => ({ domainSetup: vi.fn() }));
+vi.mock('./mailboxes', () => ({
+  createHostedMailbox: () => createHostedMailbox(),
+  MailboxTakenError: class extends Error {},
+}));
+vi.mock('./domains', async (actual) => ({
+  ...(await actual<typeof import('./domains')>()),
+  domainSetup: vi.fn(),
+}));
 vi.mock('../log-error', () => ({ logError: (...args: unknown[]) => logError(...args) }));
 vi.mock('../server-utils', () => ({
   getZeroDB: async () => ({
@@ -16,7 +22,7 @@ vi.mock('../server-utils', () => ({
   getZeroAgent: async () => ({ retryMailboxSync: vi.fn(), deliverMail }),
 }));
 
-const { openHostedMailbox } = await import('./open-mailbox');
+const { openHostedMailbox, openMailbox } = await import('./open-mailbox');
 
 const env = {
   CLOUDFLARE_MAIL_WELCOME_FROM: 'hi@brand.test',
@@ -56,5 +62,16 @@ describe('openHostedMailbox', () => {
       }),
     ).rejects.toBe(routeError);
     expect(logError).toHaveBeenCalledWith(expect.stringContaining('cleanup'), cleanupError);
+  });
+
+  it('refuses a reserved address on a shared domain before creating anything', async () => {
+    const shared = { ...(env as object), CLOUDFLARE_MAIL_SHARED_DOMAINS: 'hosted.test' } as never;
+    await expect(
+      openMailbox((run) => run({} as never), shared, {
+        ...input,
+        address: 'postmaster@hosted.test',
+      }),
+    ).rejects.toThrow('already taken');
+    expect(createHostedMailbox).not.toHaveBeenCalled();
   });
 });

@@ -174,6 +174,15 @@ const headerBlock = (raw: Uint8Array) => {
   return end === -1 ? text : text.slice(0, end);
 };
 
+/** A Message-ID made from the content, for mail without one (or reusing another's). */
+const contentId = async (raw: Uint8Array) => {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', raw));
+  return `${[...digest].map((b) => b.toString(16).padStart(2, '0')).join('')}@cloudflare-mail.invalid`;
+};
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) =>
+  a.length === b.length && a.every((byte, i) => byte === b[i]);
+
 const isComplete = (deps?: Partial<CloudflareDriverDeps>): deps is CloudflareDriverDeps =>
   !!deps?.blobs && !!deps.transport;
 const defaultDeps = async (): Promise<CloudflareDriverDeps> => {
@@ -285,17 +294,25 @@ export class CloudflareMailManager implements MailManager {
   private async file(raw: Uint8Array, folder: string, flags: string[], internalDate?: number) {
     const headers = headersFromBlock(headerBlock(raw));
     // Without a Message-ID, key on the content so a redelivery is still recognized.
-    if (!headers.messageId) {
-      const digest = await crypto.subtle.digest('SHA-256', raw);
-      headers.messageId = `${[...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')}@cloudflare-mail.invalid`;
+    headers.messageId ||= await contentId(raw);
+    let key = stableId('m', headers.messageId);
+    let existing = this.store.message(key);
+    const deps = await this.depsPromise;
+    // The Message-ID is the sender's choice: other bytes under a stored one are another message,
+    // kept apart under its content, never written over the stored one nor filed as it.
+    if (existing && !existing.locations.some((location) => location.folder === folder)) {
+      const stored = await deps.blobs.get(this.rawKey(key));
+      if (stored && !sameBytes(stored, raw)) {
+        console.warn('[Cloudflare Driver] Message-ID reused by different mail', { folder });
+        headers.messageId = await contentId(raw);
+        key = stableId('m', headers.messageId);
+        existing = this.store.message(key);
+      }
     }
-    const key = stableId('m', headers.messageId);
-    const existing = this.store.message(key);
     if (existing?.locations.some((location) => location.folder === folder))
       return { key, threadId: existing.threadId, created: false, category: existing.category };
-    // Bytes first: an index row must never point at a missing message. A stored message's bytes
-    // are never replaced: its Message-ID is the sender's choice, so anyone could reuse it.
-    if (!existing) await (await this.depsPromise).blobs.put(this.rawKey(key), raw);
+    // Bytes first: an index row must never point at a missing message.
+    if (!existing) await deps.blobs.put(this.rawKey(key), raw);
     const result = this.store.upsertMessage({
       folder,
       uidValidity: UID_VALIDITY,

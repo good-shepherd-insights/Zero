@@ -135,6 +135,51 @@ const MAIL_RECORDS: DnsRecord[] = [
 
 export const normalizeDomain = (domain: string) => domain.trim().toLowerCase().replace(/\.$/, '');
 
+/** Role addresses (RFC 2142) and other system names: reserved on every shared domain. */
+const ROLE_LOCAL_PARTS = [
+  'abuse',
+  'admin',
+  'administrator',
+  'hostmaster',
+  'info',
+  'marketing',
+  'noc',
+  'postmaster',
+  'root',
+  'sales',
+  'security',
+  'support',
+  'webmaster',
+  'www',
+  'mailer-daemon',
+  'no-reply',
+  'noreply',
+];
+
+/**
+ * Whether no user may take `address` on its domain: a shared domain's role addresses, the
+ * welcome sender, and CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS (comma-separated, added to the roles).
+ */
+export const isReservedAddress = (
+  env: Pick<
+    ZeroEnv,
+    | 'CLOUDFLARE_MAIL_SHARED_DOMAINS'
+    | 'CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS'
+    | 'CLOUDFLARE_MAIL_WELCOME_FROM'
+  >,
+  address: string,
+) => {
+  const [localPart = '', domain = ''] = address.toLowerCase().split('@');
+  if (!domainList(env.CLOUDFLARE_MAIL_SHARED_DOMAINS).includes(normalizeDomain(domain)))
+    return false;
+  const configured = (env.CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS ?? '').split(',');
+  const welcome = env.CLOUDFLARE_MAIL_WELCOME_FROM?.split('@')[0] ?? '';
+  return [...ROLE_LOCAL_PARTS, ...configured, welcome]
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(localPart);
+};
+
 /** A comma-separated domain list from config, normalized, blanks dropped. */
 export const domainList = (value: string | undefined) =>
   (value ?? '').split(',').map(normalizeDomain).filter(Boolean);

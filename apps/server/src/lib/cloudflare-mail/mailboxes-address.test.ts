@@ -1,9 +1,9 @@
+import { findMailboxesByAddress } from './mailboxes';
+import { describe, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
-import { describe, expect, it, vi } from 'vitest';
 import * as schema from '../../db/schema';
 import type { DB } from '../../db';
-import { findMailboxesByAddress } from './mailboxes';
 
 vi.mock('../../env', () => ({ env: {} }));
 
@@ -17,7 +17,10 @@ describe('findMailboxesByAddress', () => {
     const db = drizzle(pg, { schema }) as unknown as DB;
     const both = ['me@hosted.test', 'me@cold.test'];
 
-    expect((await findMailboxesByAddress(db, both)).map((m) => m.connectionId).sort()).toEqual(['ai', 'cf']);
+    expect((await findMailboxesByAddress(db, both)).map((m) => m.connectionId).sort()).toEqual([
+      'ai',
+      'cf',
+    ]);
     expect(await findMailboxesByAddress(db, both, 'aiinbx')).toEqual([
       { address: 'me@cold.test', connectionId: 'ai' },
     ]);

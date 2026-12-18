@@ -3,14 +3,14 @@
  * welcome message. Used by the signup forms and by the connect webhook, which opens the mailbox
  * the customer asked for once their domain goes live.
  */
+import { createHostedMailbox, MailboxTakenError } from './mailboxes';
 import type { MailProviderId } from '../mail-providers/ids';
+import { domainSetup, isReservedAddress } from './domains';
 import { getZeroAgent, getZeroDB } from '../server-utils';
 import { welcomeConfig, welcomeMessage } from './welcome';
-import { createHostedMailbox } from './mailboxes';
 import { connection } from '../../db/schema';
 import type { ZeroEnv } from '../../env';
 import { logError } from '../log-error';
-import { domainSetup } from './domains';
 import type { DB } from '../../db';
 import { eq } from 'drizzle-orm';
 
@@ -62,17 +62,21 @@ export const openHostedMailbox = async (
 };
 
 /** A Cloudflare mailbox, routed by Email Routing on its live domain. */
-export const openMailbox = (
+export const openMailbox = async (
   withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>,
   env: ZeroEnv,
   input: OpenInput,
-) =>
-  openHostedMailbox(withDb, env, {
+) => {
+  // Every way a Cloudflare mailbox is opened (signup, team invite, domain webhook) passes here.
+  if (isReservedAddress(env, input.address))
+    throw new MailboxTakenError('This address is already taken');
+  return openHostedMailbox(withDb, env, {
     ...input,
     providerId: 'cloudflare',
     welcome: true,
     register: (db, address) => domainSetup(db, env).registerAddress(address),
   });
+};
 
 /** First sync, so folders exist before mail arrives, then the welcome message. Never throws. */
 const welcomeMailbox = async (

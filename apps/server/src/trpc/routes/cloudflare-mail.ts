@@ -31,25 +31,6 @@ const visible = (
   };
 };
 
-const ROLE_ADDRESSES =
-  'abuse,admin,administrator,hostmaster,info,marketing,noc,postmaster,root,sales,security,support,webmaster,www,mailer-daemon,no-reply,noreply';
-
-/**
- * Addresses no user may take on a shared domain: role addresses (RFC 2142) and the welcome
- * sender. CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS (comma-separated) replaces the role list.
- */
-export const reservedLocalParts = ({
-  CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS,
-  CLOUDFLARE_MAIL_WELCOME_FROM,
-}: Pick<typeof env, 'CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS' | 'CLOUDFLARE_MAIL_WELCOME_FROM'>) => [
-  ...(CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS ?? ROLE_ADDRESSES)
-    .split(',')
-    .map((p) => p.trim().toLowerCase()),
-  ...(CLOUDFLARE_MAIL_WELCOME_FROM
-    ? [CLOUDFLARE_MAIL_WELCOME_FROM.split('@')[0]!.toLowerCase()]
-    : []),
-];
-
 export const cloudflareMailRouter = router({
   /** What the add-mailbox screen can offer: shared domains and hosted domain setup. */
   options: privateProcedure.query(() => ({
@@ -109,8 +90,6 @@ export const cloudflareMailRouter = router({
           code: 'PRECONDITION_FAILED',
           message: 'This domain is not set up yet',
         });
-      if (status.shared && reservedLocalParts(env).includes(input.localPart))
-        throw new TRPCError({ code: 'CONFLICT', message: 'This address is already taken' });
       try {
         return await openMailbox(withDb, env, {
           userId,

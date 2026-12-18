@@ -406,9 +406,20 @@ describe('CloudflareMailManager', () => {
     const { driver } = setup();
     const original = await driver.deliver(raw({ From: 'a@else.test', 'Message-ID': '<x@else.test>' }, 'original'));
     await driver.modifyLabels([original.threadId], { addLabels: ['ARCHIVE'], removeLabels: [] });
-    await driver.deliver(raw({ From: 'evil@else.test', 'Message-ID': '<x@else.test>' }, 'forged'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const forged = raw({ From: 'evil@else.test', 'Message-ID': '<x@else.test>' }, 'forged');
+    await driver.deliver(forged);
+    // A redelivery of the other mail files nothing more.
+    expect((await driver.deliver(forged)).created).toBe(false);
+    warn.mockRestore();
     const read = async () => (await driver.get(original.threadId)).messages[0]!.decodedBody;
     expect(await read()).toContain('original');
+    // Both are kept: the other mail in the inbox under its own key, the original only archived.
+    const inbox = (await driver.list({ folder: 'inbox' })).threads;
+    expect(inbox).toHaveLength(1);
+    const inboxBodies = (await driver.get(inbox[0]!.id)).messages.map((message) => message.decodedBody);
+    expect(inboxBodies.join()).toContain('forged');
+    expect(inboxBodies.join()).not.toContain('original');
     const [message] = (await driver.get(original.threadId)).messages;
     await driver.createDraft({ id: message!.id, to: 'b@else.test', subject: 'D', message: '<p>draft</p>' } as never);
     expect(await read()).toContain('original');
