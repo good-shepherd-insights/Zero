@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
+import { errorText } from '@/lib/error-text';
 import { INBOX_PATH } from '@/lib/constants';
 import { m } from '@/paraglide/messages';
 import { useParams } from 'react-router';
@@ -102,7 +103,7 @@ export default function InvitePage() {
               )}
               {accept.error && (
                 <p role="alert" className="text-[13px] text-[#F87171]">
-                  {accept.error.message}
+                  {errorText(accept.error)}
                 </p>
               )}
               <Button

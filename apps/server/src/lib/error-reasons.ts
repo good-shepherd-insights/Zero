@@ -1,0 +1,112 @@
+import { TRPCError } from '@trpc/server';
+
+type Code = ConstructorParameters<typeof TRPCError>[0]['code'];
+
+/**
+ * Every refusal the app explains to the user, with its tRPC code. The server sends the reason, never
+ * prose: the client shows `errors.<reason>` from apps/mail/messages in the user's language.
+ */
+export const ERROR_REASONS = {
+  unexpected: 'INTERNAL_SERVER_ERROR',
+  rateLimited: 'TOO_MANY_REQUESTS',
+  requestUnidentified: 'BAD_REQUEST',
+  connectionUnavailable: 'BAD_REQUEST',
+  connectionExpired: 'UNAUTHORIZED',
+  scopesMissing: 'BAD_REQUEST',
+  connectionLimit: 'FORBIDDEN',
+  aiDisabled: 'FORBIDDEN',
+  aiFailed: 'SERVICE_UNAVAILABLE',
+  mailboxNotFound: 'NOT_FOUND',
+  mailboxLimit: 'FORBIDDEN',
+  mailboxLacksFeature: 'FORBIDDEN',
+  ruleUnsupported: 'BAD_REQUEST',
+  notThisMailbox: 'NOT_FOUND',
+  ownersAndAdminsOnly: 'FORBIDDEN',
+  providerRefused: 'BAD_REQUEST',
+  scheduleUnsupported: 'BAD_REQUEST',
+  scheduleOutOfRange: 'BAD_REQUEST',
+  forwardAttachmentsMissing: 'PRECONDITION_FAILED',
+  invalidEmailAddress: 'BAD_REQUEST',
+  addressTaken: 'CONFLICT',
+  addressAlreadyYours: 'CONFLICT',
+  addressOnOtherProvider: 'CONFLICT',
+  domainOwnedElsewhere: 'FORBIDDEN',
+  domainSetupUnavailable: 'PRECONDITION_FAILED',
+  domainNotLive: 'PRECONDITION_FAILED',
+  domainNotBusiness: 'BAD_REQUEST',
+  notAiInbxDomain: 'BAD_REQUEST',
+  notDomainMember: 'FORBIDDEN',
+  templateNameTooLong: 'BAD_REQUEST',
+  templateSubjectTooLong: 'BAD_REQUEST',
+  templateBodyTooLong: 'BAD_REQUEST',
+  templateNameTaken: 'BAD_REQUEST',
+  imapDisabled: 'FORBIDDEN',
+  imapLoginFailed: 'UNAUTHORIZED',
+  smtpLoginFailed: 'UNAUTHORIZED',
+  imapConnectionFailed: 'BAD_REQUEST',
+  smtpConnectionFailed: 'BAD_REQUEST',
+  accountRefused: 'BAD_REQUEST',
+  ownerOnlyChangesAdmin: 'FORBIDDEN',
+  cannotRemoveSelf: 'BAD_REQUEST',
+  accountKept: 'CONFLICT',
+  inviteNeedsCurrentAddress: 'BAD_REQUEST',
+  inviteFromOwnAddress: 'PRECONDITION_FAILED',
+  inviteGone: 'NOT_FOUND',
+  inviteAddressRegistered: 'CONFLICT',
+  passwordRequired: 'UNAUTHORIZED',
+  addressHasAccount: 'UNAUTHORIZED',
+} as const satisfies Record<string, Code>;
+
+export type ErrorReason = keyof typeof ERROR_REASONS;
+
+/** The values a reason's text shows, by reason; a reason not listed shows none. */
+type ReasonParams = {
+  scheduleOutOfRange: { days: number };
+  inviteFromOwnAddress: { domain: string };
+  templateNameTaken: { name: string };
+  templateNameTooLong: { max: number };
+  templateSubjectTooLong: { max: number };
+  templateBodyTooLong: { max: number };
+};
+type NoParams = Record<string, never>;
+export type ParamsOf<R extends ErrorReason> = R extends keyof ReasonParams
+  ? ReasonParams[R]
+  : NoParams;
+
+type Options = { code?: Code; detail?: string; cause?: unknown };
+
+/**
+ * A refusal the client explains, with the values its text shows (required for a reason that has
+ * them). `detail` is another system's own text (a provider's refusal), shown untranslated after
+ * it; `code` overrides the reason's when that system's status decides it.
+ */
+export class ReasonError<R extends ErrorReason = ErrorReason> extends TRPCError {
+  readonly reason: R;
+  readonly params?: ParamsOf<R>;
+  readonly detail?: string;
+  constructor(
+    reason: R,
+    ...[options = {}]: ParamsOf<R> extends NoParams
+      ? [Options?]
+      : [Options & { params: ParamsOf<R> }]
+  ) {
+    super({ code: options.code ?? ERROR_REASONS[reason], message: reason, cause: options.cause });
+    this.reason = reason;
+    if ('params' in options) this.params = options.params;
+    this.detail = options.detail;
+  }
+}
+
+// A bare `instanceof` on the generic class would narrow to ReasonError<any>.
+const isReasonError = (error: TRPCError): error is ReasonError => error instanceof ReasonError;
+
+/** What a failed call tells the client; an unexpected error's message can carry internals. */
+export const errorShapeOf = (error: TRPCError, message: string) => {
+  if (isReasonError(error)) {
+    const { reason, params = {}, detail } = error;
+    return { message: reason, reason, params, detail };
+  }
+  const reason: ErrorReason | undefined =
+    error.code === 'INTERNAL_SERVER_ERROR' ? 'unexpected' : undefined;
+  return { message: reason ?? message, reason, params: {}, detail: undefined };
+};

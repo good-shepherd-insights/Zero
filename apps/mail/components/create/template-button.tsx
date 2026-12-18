@@ -20,8 +20,9 @@ import { FileText, Save, Trash2 } from 'lucide-react';
 import { useTRPC } from '@/providers/query-provider';
 import { useTemplates } from '@/hooks/use-templates';
 import { Button } from '@/components/ui/button';
-import { TRPCClientError } from '@trpc/client';
 import { Input } from '@/components/ui/input';
+import { errorText } from '@/lib/error-text';
+import { m } from '@/paraglide/messages';
 import { Editor } from '@tiptap/react';
 import { toast } from 'sonner';
 
@@ -107,11 +108,7 @@ const TemplateButtonComponent: React.FC<TemplateButtonProps> = ({
       setTemplateName('');
       setSaveDialogOpen(false);
     } catch (error) {
-      if (error instanceof TRPCClientError) {
-        toast.error(error.message);
-      } else {
-        toast.error('Failed to save template');
-      }
+      toast.error(errorText(error, m['common.templates.saveFailed']()));
     } finally {
       setIsSaving(false);
     }
@@ -140,11 +137,7 @@ const TemplateButtonComponent: React.FC<TemplateButtonProps> = ({
         });
         toast.success('Template deleted');
       } catch (err) {
-        if (err instanceof TRPCClientError) {
-          toast.error(err.message);
-        } else {
-          toast.error('Failed to delete template');
-        }
+        toast.error(errorText(err, m['common.templates.deleteFailed']()));
       }
     },
     [deleteTemplateMutation, queryClient, trpc.templates.list],

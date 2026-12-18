@@ -46,6 +46,7 @@ export type AppRouter = typeof appRouter;
 
 export type Inputs = inferRouterInputs<AppRouter>;
 export type Outputs = inferRouterOutputs<AppRouter>;
+export type { ErrorReason, ParamsOf } from '../lib/error-reasons';
 
 export const serverTrpc = () => {
   const c = getContext<HonoContext>();

@@ -10,7 +10,7 @@ import {
   hashKey,
 } from '@tanstack/react-query';
 import { createTRPCContext } from '@trpc/tanstack-react-query';
-import { createTRPCClient, httpBatchLink } from '@trpc/client';
+import { createTRPCClient, httpBatchLink, isTRPCClientError } from '@trpc/client';
 import { trimPersistedClient } from '@/lib/persist-trim';
 import { useMemo, type PropsWithChildren } from 'react';
 import type { AppRouter } from '@zero/server/trpc';
@@ -116,7 +116,7 @@ export const makeQueryClient = (connectionId: string | null) =>
         if (meta && meta.noGlobalError === true) return;
         if (meta && typeof meta.customError === 'string') console.error(meta.customError);
         else if (
-          err.message === 'Required scopes missing' ||
+          (isTRPCClientError<AppRouter>(err) && err.data?.reason === 'scopesMissing') ||
           err.message.includes('Invalid connection')
         ) {
           signOut({

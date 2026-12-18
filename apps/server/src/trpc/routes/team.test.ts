@@ -96,7 +96,7 @@ describe('team.remove', () => {
   it('refuses an admin removing another admin: only the owner may', async () => {
     await expect(as('ann').remove({ organizationId: 'biz', memberId: '5' })).rejects.toMatchObject({
       code: 'FORBIDDEN',
-      message: 'Only the owner can change an admin',
+      reason: 'ownerOnlyChangesAdmin',
     });
     // The owner passes that check (it fails later here, on tables this test doesn't make).
     await expect(
@@ -107,7 +107,7 @@ describe('team.remove', () => {
   });
 
   it('refuses an admin demoting or promoting an admin, so demote-then-remove is closed too', async () => {
-    const owner = { code: 'FORBIDDEN', message: 'Only the owner can change an admin' };
+    const owner = { code: 'FORBIDDEN', reason: 'ownerOnlyChangesAdmin' };
     await expect(
       as('ann').updateRole({ organizationId: 'biz', memberId: '5', role: 'member' }),
     ).rejects.toMatchObject(owner);

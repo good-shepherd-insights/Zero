@@ -68,8 +68,7 @@ export const openMailbox = async (
   input: OpenInput,
 ) => {
   // Every way a Cloudflare mailbox is opened (signup, team invite, domain webhook) passes here.
-  if (isReservedAddress(env, input.address))
-    throw new MailboxTakenError('This address is already taken');
+  if (isReservedAddress(env, input.address)) throw new MailboxTakenError('addressTaken');
   return openHostedMailbox(withDb, env, {
     ...input,
     providerId: 'cloudflare',

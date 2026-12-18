@@ -9,6 +9,7 @@ import { CredentialCipher } from '../../lib/crypto/credentials';
 import { IMAP_TOKEN_MARKER } from '../../lib/connection-status';
 import { discoverMailSettings } from '../../lib/imap/discovery';
 import { testImapSmtpSettings } from '../../lib/driver/imap';
+import { ReasonError } from '../../lib/error-reasons';
 import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -43,8 +44,7 @@ const settingsSchema = z.object({
 });
 
 const assertEnabled = () => {
-  if (env.IMAP_ENABLED !== 'true')
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'IMAP connections are not enabled' });
+  if (env.IMAP_ENABLED !== 'true') throw new ReasonError('imapDisabled');
 };
 
 const cipher = () => {
@@ -67,16 +67,11 @@ const testOrThrow = async (input: z.infer<typeof settingsSchema>) => {
     cloudflareSocketFactory,
   );
   if (!result.imap.ok || !result.smtp.ok) {
-    const failed = !result.imap.ok ? 'IMAP' : 'SMTP';
+    const failed = !result.imap.ok ? 'imap' : 'smtp';
     const detail = !result.imap.ok ? result.imap : result.smtp;
-    throw new TRPCError({
-      code: detail.kind === 'auth' ? 'UNAUTHORIZED' : 'BAD_REQUEST',
-      message:
-        detail.kind === 'auth'
-          ? `${failed} login failed. Check the username and password (many providers require an app password).`
-          : `${failed} connection failed: ${detail.error ?? 'unknown error'}`,
-      cause: result,
-    });
+    throw detail.kind === 'auth'
+      ? new ReasonError(`${failed}LoginFailed`, { cause: result })
+      : new ReasonError(`${failed}ConnectionFailed`, { detail: detail.error, cause: result });
   }
   return result;
 };
@@ -130,10 +125,7 @@ export const imapConnectionsRouter = router({
         (connection) => connection.email === input.email,
       );
       if (existing && existing.providerId !== 'imap')
-        throw new TRPCError({
-          code: 'CONFLICT',
-          message: 'This address is already connected with another provider',
-        });
+        throw new ReasonError('addressOnOtherProvider');
 
       if (!existing) {
         try {
@@ -141,8 +133,7 @@ export const imapConnectionsRouter = router({
             customer_id: sessionUser.id,
             feature_id: 'connections',
           });
-          if (check?.data && check.data.allowed === false)
-            throw new TRPCError({ code: 'FORBIDDEN', message: 'Connection limit reached' });
+          if (check?.data && check.data.allowed === false) throw new ReasonError('connectionLimit');
         } catch (error) {
           if (error instanceof TRPCError) throw error;
           // Billing unavailable: the client enforces the limit too.
@@ -176,7 +167,7 @@ export const imapConnectionsRouter = router({
         },
       });
 
-      if ('refused' in result) throw new TRPCError({ code: 'FORBIDDEN', message: result.refused });
+      if ('refused' in result) throw new ReasonError('mailboxLimit');
       const user = await db.findUser();
       if (!user?.defaultConnectionId) await db.updateUser({ defaultConnectionId: result.id });
 

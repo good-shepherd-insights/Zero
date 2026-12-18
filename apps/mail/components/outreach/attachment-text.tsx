@@ -1,6 +1,7 @@
 import { useSendingCapabilities } from './sending-nav';
 import { useTRPC } from '@/providers/query-provider';
 import { useQuery } from '@tanstack/react-query';
+import { errorText } from '@/lib/error-text';
 import { m } from '@/paraglide/messages';
 import { useState } from 'react';
 
@@ -56,7 +57,7 @@ function TextOf({ messageId, attachmentId }: { messageId: string; attachmentId: 
   );
   if (isPending)
     return <p className="text-muted-foreground text-xs">{m['sending.loadingText']()}</p>;
-  if (isError) return <p className="text-destructive text-xs">{error.message}</p>;
+  if (isError) return <p className="text-destructive text-xs">{errorText(error)}</p>;
   if (!data) return <p className="text-muted-foreground text-xs">{m['sending.noText']()}</p>;
   return (
     <div className="rounded-lg border">

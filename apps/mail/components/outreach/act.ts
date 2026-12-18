@@ -1,4 +1,4 @@
-import { errorText } from '@/lib/outreach/rules';
+import { errorText } from '@/lib/error-text';
 import { toast } from 'sonner';
 
 /** Runs a change and toasts how it went. */

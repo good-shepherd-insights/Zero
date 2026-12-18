@@ -5,6 +5,7 @@ import {
   type RateLimitStore,
 } from '../lib/rate-limit-store';
 import { getActiveConnection, getZeroDB } from '../lib/server-utils';
+import { errorShapeOf, ReasonError } from '../lib/error-reasons';
 import type { HonoContext, HonoVariables } from '../ctx';
 import { withServerTiming } from '../lib/server-timing';
 import { getConnInfo } from 'hono/cloudflare-workers';
@@ -31,12 +32,15 @@ type TrpcContext = {
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
   isDev: false,
-  // An unexpected error's message can carry internals; the log has it, under requestId.
-  errorFormatter: ({ shape, error, ctx }) => ({
-    ...shape,
-    message: error.code === 'INTERNAL_SERVER_ERROR' ? 'Something went wrong' : shape.message,
-    data: { ...shape.data, requestId: requestIdOf(ctx?.c) },
-  }),
+  // The log has the full error, under requestId.
+  errorFormatter: ({ shape, error, ctx }) => {
+    const { message, ...reason } = errorShapeOf(error, shape.message);
+    return {
+      ...shape,
+      message,
+      data: { ...shape.data, ...reason, requestId: requestIdOf(ctx?.c) },
+    };
+  },
 });
 
 export const router = t.router;
@@ -62,11 +66,7 @@ export const activeConnectionProcedure = privateProcedure.use(async ({ ctx, next
     return next({ ctx: { ...ctx, activeConnection } });
   } catch (err) {
     await ctx.c.var.auth.api.signOut({ headers: ctx.c.req.raw.headers });
-    throw new TRPCError({
-      code: 'BAD_REQUEST',
-      message: 'Failed to get active connection',
-      cause: err,
-    });
+    throw new ReasonError('connectionUnavailable', { cause: err });
   }
 });
 
@@ -84,11 +84,7 @@ export const activeDriverProcedure = activeConnectionProcedure.use(async ({ ctx,
     );
 
     if (isPermissionError) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Required scopes missing',
-        cause: res.error,
-      });
+      throw new ReasonError('scopesMissing', { cause: res.error });
     }
 
     // Handle token expiration/refresh issues
@@ -105,11 +101,7 @@ export const activeDriverProcedure = activeConnectionProcedure.use(async ({ ctx,
           `/settings/connections?disconnectedConnectionId=${activeConnection.id}`,
         );
       }
-      throw new TRPCError({
-        code: 'UNAUTHORIZED',
-        message: 'Connection expired. Please reconnect.',
-        cause: res.error,
-      });
+      throw new ReasonError('connectionExpired', { cause: res.error });
     }
   }
 
@@ -172,10 +164,7 @@ export const routeLimiter = (
     };
     const who = ctx.sessionUser?.id ?? getConnInfo(ctx.c).remote.address;
     // Never pooled into one shared key: that would let one client lock everyone else out.
-    if (!who)
-      return unchecked(
-        new TRPCError({ code: 'BAD_REQUEST', message: 'This request could not be identified' }),
-      );
+    if (!who) return unchecked(new ReasonError('requestUnidentified'));
     const mine = await checkCaller(who).catch((error: Error) => error);
     if (mine instanceof Error) return unchecked(mine);
     // The global count is spent only on a request that passes its own.
@@ -190,10 +179,7 @@ export const routeLimiter = (
 
     if (!mine.success || everyone?.success === false) {
       console.log(`Rate limit exceeded: ${name}`);
-      throw new TRPCError({
-        code: 'TOO_MANY_REQUESTS',
-        message: 'Too many requests. Please try again later.',
-      });
+      throw new ReasonError('rateLimited');
     }
 
     return next();

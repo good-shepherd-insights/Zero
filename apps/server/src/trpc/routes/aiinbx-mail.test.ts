@@ -86,9 +86,7 @@ describe('connections.aiinbx.createMailbox', () => {
   });
 
   it('reports a taken address as a conflict', async () => {
-    createHostedMailbox.mockRejectedValueOnce(
-      new MailboxTakenError('This address is already taken'),
-    );
+    createHostedMailbox.mockRejectedValueOnce(new MailboxTakenError('addressTaken'));
     await expect(
       caller.createMailbox({ localPart: 'sales', domain: 'cold.test' }),
     ).rejects.toMatchObject({

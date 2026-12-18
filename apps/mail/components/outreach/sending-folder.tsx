@@ -1,9 +1,10 @@
-import { errorText, limitText, localInput, scheduleBounds, when } from '@/lib/outreach/rules';
+import { limitText, localInput, scheduleBounds, when } from '@/lib/outreach/rules';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSendingCapabilities } from './sending-nav';
 import { useTRPC } from '@/providers/query-provider';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { errorText } from '@/lib/error-text';
 import { m } from '@/paraglide/messages';
 import { useState } from 'react';
 import { act } from './act';

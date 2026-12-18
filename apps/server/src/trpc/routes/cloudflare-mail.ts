@@ -6,10 +6,10 @@ import { connectOrigin, domainList, domainSetup } from '../../lib/cloudflare-mai
 import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
 import { openMailbox } from '../../lib/cloudflare-mail/open-mailbox';
 import { domainSchema, localPartSchema } from '../../lib/schemas';
+import { ReasonError } from '../../lib/error-reasons';
 import { MailboxLimitError } from '../../lib/usage';
 import { privateProcedure, router } from '../trpc';
 import { withDb } from '../../lib/server-utils';
-import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
 import { z } from 'zod';
 
@@ -21,7 +21,7 @@ const visible = (
   if (!status.shared && status.ownerId !== userId) {
     // Someone else's pending claim is no claim: this user may start setup over it.
     if (status.state !== 'live') return null;
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'This domain belongs to another account' });
+    throw new ReasonError('domainOwnedElsewhere');
   }
   return {
     domain: status.domain,
@@ -43,11 +43,7 @@ export const cloudflareMailRouter = router({
   connectDomain: privateProcedure.mutation(({ ctx }) =>
     withDb(async (db) => {
       const setup = domainSetup(db, env);
-      if (!setup.begin)
-        throw new TRPCError({
-          code: 'PRECONDITION_FAILED',
-          message: 'Domain setup is not available',
-        });
+      if (!setup.begin) throw new ReasonError('domainSetupUnavailable');
       const { id, email, name } = ctx.sessionUser;
       return setup.begin({ id, email, name });
     }),
@@ -85,11 +81,7 @@ export const cloudflareMailRouter = router({
       const status = await withDb(async (db) =>
         visible(await domainSetup(db, env).status(input.domain), userId),
       );
-      if (status?.state !== 'live')
-        throw new TRPCError({
-          code: 'PRECONDITION_FAILED',
-          message: 'This domain is not set up yet',
-        });
+      if (status?.state !== 'live') throw new ReasonError('domainNotLive');
       try {
         return await openMailbox(withDb, env, {
           userId,
@@ -98,10 +90,8 @@ export const cloudflareMailRouter = router({
           name: input.name,
         });
       } catch (error) {
-        if (error instanceof MailboxTakenError)
-          throw new TRPCError({ code: 'CONFLICT', message: error.message });
-        if (error instanceof MailboxLimitError)
-          throw new TRPCError({ code: 'FORBIDDEN', message: error.message });
+        if (error instanceof MailboxTakenError) throw new ReasonError(error.reason);
+        if (error instanceof MailboxLimitError) throw new ReasonError('mailboxLimit');
         throw error;
       }
     }),

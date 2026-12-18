@@ -16,6 +16,7 @@ import { type Label as LabelType } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Bin } from '@/components/icons/icons';
 import { useLabels } from '@/hooks/use-labels';
+import { errorText } from '@/lib/error-text';
 import { Plus, Pencil } from 'lucide-react';
 import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
@@ -94,7 +95,7 @@ export default function LabelsPage() {
           ))}
         </SettingsGroup>
       ) : error ? (
-        <SettingsEmpty>{error.message}</SettingsEmpty>
+        <SettingsEmpty>{errorText(error)}</SettingsEmpty>
       ) : !labels?.length ? (
         <SettingsEmpty>{m['common.mail.noLabelsAvailable']()}</SettingsEmpty>
       ) : (

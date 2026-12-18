@@ -8,7 +8,7 @@ vi.mock('./server-utils', () => ({
 vi.mock('../db', () => ({ createDb: vi.fn() }));
 vi.mock('../env', () => ({ env: {} }));
 
-const { AI_DISABLED_MESSAGE, AI_FAILED_MESSAGE, guardAi } = await import('./ai-access');
+const { guardAi } = await import('./ai-access');
 
 const t = initTRPC.create();
 const ai = t.procedure.use(({ next }) => guardAi('user-1', next));
@@ -25,10 +25,10 @@ const caller = t
   .createCaller({});
 
 describe('guardAi', () => {
-  it('turns a failed model call into one plain message, keeping the cause', async () => {
+  it('turns a failed model call into the aiFailed reason, keeping the cause', async () => {
     await expect(caller.modelDown()).rejects.toMatchObject({
       code: 'SERVICE_UNAVAILABLE',
-      message: AI_FAILED_MESSAGE,
+      reason: 'aiFailed',
       cause: expect.objectContaining({ message: expect.stringContaining('OpenRouter 502') }),
     });
   });
@@ -46,7 +46,7 @@ describe('guardAi', () => {
     try {
       await expect(caller.works()).rejects.toMatchObject({
         code: 'FORBIDDEN',
-        message: AI_DISABLED_MESSAGE,
+        reason: 'aiDisabled',
       });
     } finally {
       settings.value = null;

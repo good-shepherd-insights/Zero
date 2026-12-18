@@ -1,6 +1,9 @@
+import { ReasonError } from './error-reasons';
 import { getZeroDB } from './server-utils';
-import { TRPCError } from '@trpc/server';
 import { randomUUID } from 'node:crypto';
+
+/** The longest a template's parts may be, in characters. */
+const MAX = { name: 100, subject: 500, body: 50_000 };
 
 type EmailTemplate = {
   id: string;
@@ -33,25 +36,16 @@ export class TemplatesManager {
       bcc?: string[] | null;
     },
   ) {
-    if (payload.name.length > 100) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Template name must be at most 100 characters',
-      });
+    if (payload.name.length > MAX.name) {
+      throw new ReasonError('templateNameTooLong', { params: { max: MAX.name } });
     }
 
-    if (payload.subject && payload.subject.length > 500) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Template subject must be at most 500 characters',
-      });
+    if (payload.subject && payload.subject.length > MAX.subject) {
+      throw new ReasonError('templateSubjectTooLong', { params: { max: MAX.subject } });
     }
 
-    if (payload.body && payload.body.length > 50000) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: 'Template body must be at most 50,000 characters',
-      });
+    if (payload.body && payload.body.length > MAX.body) {
+      throw new ReasonError('templateBodyTooLong', { params: { max: MAX.body } });
     }
 
     const db = await getZeroDB(userId);
@@ -62,10 +56,7 @@ export class TemplatesManager {
     );
 
     if (nameExists) {
-      throw new TRPCError({
-        code: 'BAD_REQUEST',
-        message: `A template named "${payload.name}" already exists. Please choose a different name.`,
-      });
+      throw new ReasonError('templateNameTaken', { params: { name: payload.name } });
     }
 
     const id = payload.id ?? randomUUID();

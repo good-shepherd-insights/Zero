@@ -10,7 +10,6 @@ import {
 import {
   clock,
   days as dayNames,
-  errorText,
   limitText,
   PERIODS,
   scopeText,
@@ -25,6 +24,7 @@ import type { Window } from '@/lib/outreach/hours';
 import { Button } from '@/components/ui/button';
 import { SendingUsage } from './sending-usage';
 import { Input } from '@/components/ui/input';
+import { errorText } from '@/lib/error-text';
 import { brand } from '@zero/server/brand';
 import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';

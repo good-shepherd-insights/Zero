@@ -19,6 +19,7 @@ import { connection, handover, invitation, member, organization, user } from '..
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
 import { findMailProvider } from '../../lib/mail-providers';
 import { inviteEmail } from '../../lib/teams/invite-email';
+import { ReasonError } from '../../lib/error-reasons';
 import { localPartSchema } from '../../lib/schemas';
 import { and, eq, inArray, lt } from 'drizzle-orm';
 import { poolReport } from '../../lib/usage';
@@ -42,9 +43,9 @@ const toTrpc =
         ? error.status
         : 'BAD_REQUEST';
     const known = Object.values<string>(auth.$ERROR_CODES).includes(error.message);
-    throw new TRPCError({
+    throw new ReasonError('accountRefused', {
       code,
-      message: known ? error.message : 'That did not work',
+      detail: known ? error.message : undefined,
       cause: error,
     });
   };
@@ -116,8 +117,7 @@ const findAdminBusiness = async (db: DB, organizationId: string, userId: string)
 
 /** Making, changing or removing an admin is the owner's alone: admins manage members only. */
 const ownerOnly = (business: { callerRole: string }) => {
-  if (business.callerRole !== 'owner')
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the owner can change an admin' });
+  if (business.callerRole !== 'owner') throw new ReasonError('ownerOnlyChangesAdmin');
 };
 
 /** How long Better Auth's verification links work when not configured (its own default). */
@@ -236,15 +236,10 @@ export const teamRouter = router({
         // Before the address check, so it tells nothing to people who can't invite.
         const business = await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
         const at = await findBusiness(db, input.domain);
-        if (at?.business.id !== business.id)
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: "That domain isn't this business's",
-          });
+        if (at?.business.id !== business.id) throw new ReasonError('domainNotBusiness');
         const address = `${input.localPart}@${input.domain}`;
         const taken = await onAddress(db, address, await verifiedSignIn(ctx.c.var.auth));
-        if (taken.account || taken.mailbox)
-          throw new TRPCError({ code: 'CONFLICT', message: 'This address is already taken' });
+        if (taken.account || taken.mailbox) throw new ReasonError('addressTaken');
         // The inviter's own mailbox on this domain, hosted by the domain's provider.
         const from = (
           await db.query.connection.findMany({ where: eq(connection.userId, ctx.sessionUser.id) })
@@ -255,16 +250,9 @@ export const teamRouter = router({
         );
         return { business, address, from };
       });
-      if (input.sendTo === address)
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'Send the invite to an address they use today',
-        });
+      if (input.sendTo === address) throw new ReasonError('inviteNeedsCurrentAddress');
       if (!from)
-        throw new TRPCError({
-          code: 'PRECONDITION_FAILED',
-          message: `Invites are sent from your own address on ${input.domain}`,
-        });
+        throw new ReasonError('inviteFromOwnAddress', { params: { domain: input.domain } });
 
       // The plugin checks the caller may invite with this role; `resend` lets it invite again.
       const invite = await ctx.c.var.auth.api
@@ -317,8 +305,7 @@ export const teamRouter = router({
     .input(z.object({ organizationId: z.string(), memberId: z.string() }))
     .mutation(async ({ ctx, input }) => {
       const target = await findMember(input.organizationId, input.memberId);
-      if (target.userId === ctx.sessionUser.id)
-        throw new TRPCError({ code: 'BAD_REQUEST', message: "You can't remove yourself" });
+      if (target.userId === ctx.sessionUser.id) throw new ReasonError('cannotRemoveSelf');
       // Checked here too, because the handover runs first so a failed removal can be retried.
       if (target.role === 'owner') throw new TRPCError({ code: 'FORBIDDEN' });
       const business = await withDb((db) =>
@@ -393,10 +380,7 @@ export const teamRouter = router({
         if (!held) throw new TRPCError({ code: 'NOT_FOUND' });
         // Only the account removed with it; its id clears when that account is gone.
         if (held.removedUserId && !(await deleteAccountWithoutMail(db, held.removedUserId)))
-          throw new TRPCError({
-            code: 'CONFLICT',
-            message: 'Their account still has another mailbox or team, so it was kept',
-          });
+          throw new ReasonError('accountKept');
       });
     }),
 
@@ -508,10 +492,7 @@ export const teamRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const row = await findInvite(input.id, ctx.c.var.auth);
-      const gone = new TRPCError({
-        code: 'NOT_FOUND',
-        message: 'This invite has expired or was canceled',
-      });
+      const gone = new ReasonError('inviteGone');
       if (!row?.open) throw gone;
       const { invite, business, domain } = row;
       const provider = findMailProvider(row.mailProvider);
@@ -520,16 +501,12 @@ export const teamRouter = router({
       // Not public sign-up: the address has no mailbox yet, so nothing is mailed to it, and
       // opening the emailed link proves they hold the address the invite went to.
       const auth = await ctx.c.var.auth.$context;
-      const registered = new TRPCError({
-        code: 'CONFLICT',
-        message: 'Someone else registered this address. Ask whoever invited you to look into it.',
-      });
+      const registered = new ReasonError('inviteAddressRegistered');
       const linkSeconds = auth.options.emailVerification?.expiresIn ?? VERIFY_LINK_DEFAULT_SECONDS;
       // Signed in as the address's own account (e.g. Google only): that is the proof; no password.
       const session = !!ctx.sessionUser && ctx.sessionUser.id === row.account?.id;
       const password = () => {
-        if (!input.password)
-          throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sign in, or choose a password' });
+        if (!input.password) throw new ReasonError('passwordRequired');
         return input.password;
       };
       if (!session) password(); // before anything changes, the stray below included
@@ -572,11 +549,7 @@ export const teamRouter = router({
           body: { email: invite.email, password: password() },
           asResponse: true,
         });
-        if (!signedIn.ok)
-          throw new TRPCError({
-            code: 'UNAUTHORIZED',
-            message: 'This address already has an account: sign in to it, or use its password',
-          });
+        if (!signedIn.ok) throw new ReasonError('addressHasAccount');
         cookies = signedIn.headers.getSetCookie();
         headers = new Headers({ cookie: cookies.map((c: string) => c.split(';')[0]).join('; ') });
       }

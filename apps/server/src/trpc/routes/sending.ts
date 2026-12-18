@@ -7,8 +7,8 @@ import { RATE_LIMIT_SCOPES, type SendingCapabilities } from '../../lib/mail-prov
 import { getZeroAgent, withDb } from '../../lib/server-utils';
 import { findMailProvider } from '../../lib/mail-providers';
 import { activeDriverProcedure, router } from '../trpc';
+import { ReasonError } from '../../lib/error-reasons';
 import { memberBusiness } from '../../lib/teams';
-import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 const minute = z.number().int().min(0).max(1440);
@@ -43,8 +43,7 @@ const ruleSchema = z.discriminatedUnion('kind', [
 const capable = (need: (sending: SendingCapabilities) => unknown) =>
   activeDriverProcedure.use(async ({ ctx, next }) => {
     const sending = findMailProvider(ctx.activeConnection.providerId)?.capabilities.sending;
-    if (!sending || !need(sending))
-      throw new TRPCError({ code: 'FORBIDDEN', message: 'This mailbox does not offer this' });
+    if (!sending || !need(sending)) throw new ReasonError('mailboxLacksFeature');
     return next({ ctx: { sending } });
   });
 
@@ -54,21 +53,21 @@ const refusal = (error: unknown): never => {
   const match = /(?:failed|refused) \((\d{3})\): ([\s\S]*)$/.exec(message);
   if (match) {
     const status = Number(match[1]);
-    throw new TRPCError({
+    throw new ReasonError('providerRefused', {
       code:
         status === 404
           ? 'NOT_FOUND'
           : status === 402 || status === 403
             ? 'FORBIDDEN'
             : 'BAD_REQUEST',
-      message: match[2]!,
+      detail: match[2]!,
       cause: error,
     });
   }
   if (/^Not this (mailbox|business)/.test(message))
-    throw new TRPCError({ code: 'NOT_FOUND', message, cause: error });
+    throw new ReasonError('notThisMailbox', { cause: error });
   if (/^Only owners and admins/.test(message))
-    throw new TRPCError({ code: 'FORBIDDEN', message, cause: error });
+    throw new ReasonError('ownersAndAdminsOnly', { cause: error });
   throw error;
 };
 
@@ -122,10 +121,7 @@ export const sendingRouter = router({
           ? !sending.sendingHours
           : !sending.rateLimits?.scopes.includes(input.scope)
       )
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'This mailbox does not offer this rule',
-        });
+        throw new ReasonError('ruleUnsupported');
       return (await agentOf(ctx))
         .outreach('saveRule', input, await managesBusiness(ctx))
         .catch(refusal);

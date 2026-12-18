@@ -5,6 +5,7 @@ import { useTRPC } from '@/providers/query-provider';
 import { EPrompts } from '../../../server/src/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
+import { errorText } from '@/lib/error-text';
 import { useForm } from 'react-hook-form';
 import { useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
@@ -56,7 +57,7 @@ export function PromptsEditor() {
         queryClient.invalidateQueries({ queryKey: trpc.brain.getPrompts.queryKey() });
       },
       onError: (error) => {
-        toast.error(error.message ?? 'Failed to update prompt');
+        toast.error(errorText(error));
       },
     }),
   );

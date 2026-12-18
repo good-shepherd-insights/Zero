@@ -20,7 +20,10 @@ const caller = connectionsRouter.createCaller({ sessionUser: { id: 'user-1' } } 
 
 describe('connections.delete', () => {
   it("refuses another user's mailbox and leaves its chat data alone", async () => {
-    await expect(caller.delete({ connectionId: 'theirs' })).rejects.toThrow('Mailbox not found');
+    await expect(caller.delete({ connectionId: 'theirs' })).rejects.toHaveProperty(
+      'reason',
+      'mailboxNotFound',
+    );
     expect(deleteConnection).not.toHaveBeenCalled();
     expect(clearMailboxChatData).not.toHaveBeenCalled();
   });

@@ -4,6 +4,7 @@ import { hostedDeliveryEvent, hostedMailbox, connection } from '../../db/schema'
 import { and, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm';
 import { HOSTED_TOKEN_MARKER } from '../connection-status';
 import type { MailProviderId } from '../mail-providers/ids';
+import type { ErrorReason } from '../error-reasons';
 import { assertMailboxAllowance } from '../usage';
 import { envInt } from '../env-values';
 import type { DB } from '../../db';
@@ -25,7 +26,14 @@ const MAILBOX_TRANSITIONS = {
 
 type MailboxTransition<From extends MailboxStatus> = (typeof MAILBOX_TRANSITIONS)[From][number];
 
-export class MailboxTakenError extends Error {}
+/** The address can't be opened; `reason` says why, for the user. */
+export class MailboxTakenError extends Error {
+  readonly reason: Extract<ErrorReason, 'addressTaken' | 'addressAlreadyYours'>;
+  constructor(reason: MailboxTakenError['reason']) {
+    super(reason);
+    this.reason = reason;
+  }
+}
 
 export const createHostedMailbox = async (
   db: DB,
@@ -45,11 +53,11 @@ export const createHostedMailbox = async (
     const taken = await tx.query.hostedMailbox.findFirst({
       where: eq(hostedMailbox.address, address),
     });
-    if (taken) throw new MailboxTakenError('This address is already taken');
+    if (taken) throw new MailboxTakenError('addressTaken');
     const clash = await tx.query.connection.findFirst({
       where: and(eq(connection.userId, input.userId), eq(connection.email, address)),
     });
-    if (clash) throw new MailboxTakenError('This address is already connected to your account');
+    if (clash) throw new MailboxTakenError('addressAlreadyYours');
     await assertMailboxAllowance(tx, { userId: input.userId, email: address, providerId });
     const id = crypto.randomUUID();
     await tx.insert(connection).values({
@@ -78,7 +86,7 @@ export const createHostedMailbox = async (
   });
   // Two creates racing past the checks above: the address key refuses the second.
   return created.catch((error) => {
-    if (isUniqueViolation(error)) throw new MailboxTakenError('This address is already taken');
+    if (isUniqueViolation(error)) throw new MailboxTakenError('addressTaken');
     throw error;
   });
 };

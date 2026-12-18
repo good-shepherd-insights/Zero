@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 import { useCallback, useEffect, useState } from 'react';
 import { useTRPC } from '@/providers/query-provider';
+import { errorText } from '@/lib/error-text';
 import { INBOX_PATH } from '@/lib/constants';
 import { m } from '@/paraglide/messages';
 import { Button } from '../ui/button';
@@ -59,7 +60,7 @@ export function CloudflareMailboxForm({
       await queryClient.invalidateQueries({ queryKey: trpc.connections.list.queryKey() });
       onDone?.(result.id);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : m['hostedMailbox.createFailed']());
+      toast.error(errorText(error, m['hostedMailbox.createFailed']()));
     }
   };
 
@@ -105,13 +106,11 @@ export function CloudflareMailboxForm({
             try {
               const url = new URL((await connectDomain.mutateAsync()).setupUrl);
               // Only the configured setup site may be framed.
-              if (url.protocol !== 'https:' || url.origin !== options?.domainSetupOrigin)
-                throw new Error(m['hostedMailbox.unexpectedSetupAddress']());
-              setSetupUrl(url.href);
+              if (url.protocol === 'https:' && url.origin === options?.domainSetupOrigin)
+                setSetupUrl(url.href);
+              else toast.error(m['hostedMailbox.unexpectedSetupAddress']());
             } catch (error) {
-              toast.error(
-                error instanceof Error ? error.message : m['hostedMailbox.setupFailed'](),
-              );
+              toast.error(errorText(error, m['hostedMailbox.setupFailed']()));
             }
           }}
         >

@@ -72,6 +72,3 @@ export const scheduleBounds = (maxDays: number) => ({
   min: localInput(Date.now()),
   max: localInput(addDays(Date.now(), maxDays).getTime()),
 });
-
-export const errorText = (error: unknown) =>
-  error instanceof Error ? error.message : m['sending.error']();

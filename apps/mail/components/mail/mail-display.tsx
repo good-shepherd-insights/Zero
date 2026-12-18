@@ -50,6 +50,7 @@ import { TextShimmer } from '../ui/text-shimmer';
 import { useThread } from '@/hooks/use-threads';
 import { BimiAvatar } from '../ui/bimi-avatar';
 import { RenderLabels } from './render-labels';
+import { errorText } from '@/lib/error-text';
 import { MailContent } from './mail-content';
 import { m } from '@/paraglide/messages';
 import { useParams } from 'react-router';
@@ -594,7 +595,7 @@ const MoreAboutPerson = ({
           ) : data ? (
             <StreamingText text={replaceSourcesInText(data.text)} />
           ) : error ? (
-            <p>Error: {error.message}</p>
+            <p>{errorText(error)}</p>
           ) : (
             <Loader2 className="animate-spin" />
           )}
@@ -667,7 +668,7 @@ const MoreAboutQuery = ({
           ) : data ? (
             <StreamingText text={replaceSourcesInText(data.text)} />
           ) : error ? (
-            <p>Error: {error.message}</p>
+            <p>{errorText(error)}</p>
           ) : (
             <Loader2 className="animate-spin" />
           )}

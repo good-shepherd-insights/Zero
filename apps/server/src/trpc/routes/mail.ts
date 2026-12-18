@@ -16,6 +16,7 @@ import { isAiEnabledForUser } from '../../lib/ai-access';
 import { serializedFileSchema } from '../../lib/schemas';
 import type { DeleteAllSpamResponse } from '../../types';
 import { mailProvider } from '../../lib/mail-providers';
+import { ReasonError } from '../../lib/error-reasons';
 import { logError } from '../../lib/log-error';
 import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
@@ -510,19 +511,14 @@ export const mailRouter = router({
         connectionId && connectionId !== ctx.activeConnection.id
           ? await (await getZeroDB(ctx.sessionUser.id)).findUserConnection(connectionId)
           : ctx.activeConnection;
-      if (!sendFrom || !isConnectionActive(sendFrom))
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'Mailbox not found' });
+      if (!sendFrom || !isConnectionActive(sendFrom)) throw new ReasonError('mailboxNotFound');
       if (mail.scheduledAt) {
         const maxDays = mailProvider(sendFrom.providerId).capabilities.sending?.schedule?.maxDays;
         const ahead = Date.parse(mail.scheduledAt) - Date.now();
         if (maxDays === undefined || ahead <= 0 || ahead > maxDays * 86_400_000)
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message:
-              maxDays === undefined
-                ? 'This mailbox cannot schedule mail'
-                : `Pick a time in the next ${maxDays} days`,
-          });
+          throw maxDays === undefined
+            ? new ReasonError('scheduleUnsupported')
+            : new ReasonError('scheduleOutOfRange', { params: { days: maxDays } });
       }
       const agent = await getZeroAgent(sendFrom.id);
 
@@ -530,10 +526,7 @@ export const mailRouter = router({
         const original = await agent.getMessageAttachments(mail.replyToMessageId);
         const carried = pickForwardedAttachments(original ?? [], forwardAttachments);
         if (carried.length < forwardAttachments.length) {
-          throw new TRPCError({
-            code: 'PRECONDITION_FAILED',
-            message: 'Some attachments of the original message could not be loaded',
-          });
+          throw new ReasonError('forwardAttachmentsMissing');
         }
         mail.attachments = [
           ...mail.attachments,

@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
 import { RemoveDialog } from './remove-dialog';
 import { InviteDialog } from './invite-dialog';
+import { errorText } from '@/lib/error-text';
 import { m } from '@/paraglide/messages';
 import { Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -65,8 +66,8 @@ export default function TeamPage() {
         void refetch();
         return true;
       })
-      .catch((error: Error) => {
-        toast.error(error.message);
+      .catch((error: unknown) => {
+        toast.error(errorText(error));
         return false;
       });
   const send = (input: Invite) =>

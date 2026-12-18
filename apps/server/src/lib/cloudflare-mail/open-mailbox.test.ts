@@ -71,7 +71,7 @@ describe('openHostedMailbox', () => {
         ...input,
         address: 'postmaster@hosted.test',
       }),
-    ).rejects.toThrow('already taken');
+    ).rejects.toThrow('addressTaken');
     expect(createHostedMailbox).not.toHaveBeenCalled();
   });
 });
