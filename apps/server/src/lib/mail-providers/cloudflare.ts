@@ -20,6 +20,8 @@ declare module './types' {
      * domain's bounces and complaints to it (enableHostedMail).
      */
     CLOUDFLARE_SENDING_EVENTS_TOKEN?: string;
+    /** Local parts no user may take on a shared domain, comma-separated (default: role addresses). */
+    CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS?: string;
   }
 }
 
