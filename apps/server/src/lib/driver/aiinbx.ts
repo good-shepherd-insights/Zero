@@ -22,7 +22,7 @@ import {
 import {
   CloudflareMailManager,
   type CloudflareDriverDeps,
-  type CloudflareMailboxSettings,
+  type HostedMailboxSettings,
 } from './cloudflare';
 import { parseRawMessage, toBase64 } from '../imap/message';
 import type { LabelStorage } from '../mail-label-store';
@@ -33,7 +33,7 @@ import type { Address } from 'postal-mime';
 const AIINBX_API = 'https://api.aiinbx.com/api/v2';
 
 /** The record of an AI Inbx mailbox: a hosted mailbox plus the AI Inbx key it sends with. */
-interface AiInbxMailboxSettings extends CloudflareMailboxSettings {
+interface AiInbxMailboxSettings extends HostedMailboxSettings {
   /** A `sending` (or `full`) scope key of the AI Inbx workspace that owns the address. */
   apiKey: string;
   /** Active custom pace rules the AI Inbx plan allows (config), for the message at the cap. */

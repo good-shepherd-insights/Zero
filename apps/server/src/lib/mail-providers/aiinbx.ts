@@ -2,7 +2,7 @@
  * AI Inbx mailboxes (cold email). A hosted mailbox whose mail goes out and comes in through
  * AI Inbx instead of Cloudflare: its record, limits and local delivery are the hosted ones.
  */
-import { cloudflareSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/mailboxes';
+import { hostedSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/mailboxes';
 import { aiInbxEmailToRaw, AiInbxMailManager, fetchAiInbxEmail } from '../driver/aiinbx';
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted } from './hosted';
 import { RATE_LIMIT_SCOPES, tokenAuth, type MailProvider } from './types';
@@ -104,7 +104,7 @@ export const aiinbx = {
   async open(conn, { db, storage }) {
     const apiKey = env.AIINBX_API_KEY;
     if (!apiKey) throw new Error('AIINBX_API_KEY is not set');
-    const settings = await cloudflareSettingsFor(db, conn, hostedMailboxHooks(conn));
+    const settings = await hostedSettingsFor(db, conn, hostedMailboxHooks(conn));
     if (!settings) throw new Error('AI Inbx mailbox record is missing');
     const [business] = await memberBusiness(db, { userId: conn.userId, email: conn.email });
     return new AiInbxMailManager({

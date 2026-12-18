@@ -40,13 +40,13 @@ beforeAll(async () => {
     CREATE TABLE mail0_send_usage (pool_id text NOT NULL, day text NOT NULL, sent integer NOT NULL, PRIMARY KEY (pool_id, day));
     CREATE TABLE mail0_send_usage_sender (pool_id text NOT NULL, day text NOT NULL, mailbox_id text NOT NULL, count integer NOT NULL, PRIMARY KEY (pool_id, day, mailbox_id));
     CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, provider_id text NOT NULL);
-    CREATE TABLE mail0_cloudflare_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());`);
+    CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());`);
 });
 
 beforeEach(() => {
   broadcastChatMessage.mockClear();
-  return pg.exec(`DELETE FROM mail0_send_usage; DELETE FROM mail0_send_usage_sender; DELETE FROM mail0_cloudflare_mailbox;
-    INSERT INTO mail0_cloudflare_mailbox (address, connection_id, domain) VALUES ('me@solo.test', 'c1', 'solo.test');`);
+  return pg.exec(`DELETE FROM mail0_send_usage; DELETE FROM mail0_send_usage_sender; DELETE FROM mail0_hosted_mailbox;
+    INSERT INTO mail0_hosted_mailbox (address, connection_id, domain) VALUES ('me@solo.test', 'c1', 'solo.test');`);
 });
 
 afterAll(() => pg.close());
@@ -54,9 +54,9 @@ afterAll(() => pg.close());
 describe('hostedMailboxHooks send pool guard', () => {
   it('counts a send only while the mailbox is active, and fails closed without a record', async () => {
     expect(await reserve()).toBe('counted');
-    await pg.exec("UPDATE mail0_cloudflare_mailbox SET status = 'suspended'");
+    await pg.exec("UPDATE mail0_hosted_mailbox SET status = 'suspended'");
     expect(await reserve()).toBe('E_MAILBOX_SUSPENDED');
-    await pg.exec('DELETE FROM mail0_cloudflare_mailbox');
+    await pg.exec('DELETE FROM mail0_hosted_mailbox');
     expect(await reserve()).toBe('E_MAILBOX_MISSING');
     expect(await counted()).toBe(1);
     expect(await hooks.readStatus()).toBeNull();
@@ -65,7 +65,7 @@ describe('hostedMailboxHooks send pool guard', () => {
   // PGlite is one connection, so transactions run one after another here: this proves the
   // guard and the count share a transaction, not how Postgres row locks interleave.
   it('counts no send once the suspending problem has committed', async () => {
-    await pg.exec('UPDATE mail0_cloudflare_mailbox SET delivery_problems = 4');
+    await pg.exec('UPDATE mail0_hosted_mailbox SET delivery_problems = 4');
     const inFlight = [reserve(), reserve(), hooks.onDeliveryProblem!('E_HARD_BOUNCE'), reserve()];
     const results = await Promise.all(inFlight);
     expect(await hooks.readStatus()).toBe('suspended');
@@ -76,7 +76,7 @@ describe('hostedMailboxHooks send pool guard', () => {
   });
 
   it('tells the mailbox when a problem suspends it, and only then', async () => {
-    await pg.exec('UPDATE mail0_cloudflare_mailbox SET delivery_problems = 3');
+    await pg.exec('UPDATE mail0_hosted_mailbox SET delivery_problems = 3');
     await hooks.onDeliveryProblem!('E_HARD_BOUNCE');
     await hooks.onDeliveryProblem!('E_HARD_BOUNCE');
     await hooks.onDeliveryProblem!('E_HARD_BOUNCE');

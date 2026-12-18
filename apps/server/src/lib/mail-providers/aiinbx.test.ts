@@ -16,7 +16,7 @@ vi.mock('./cloudflare', () => ({
 }));
 vi.mock('../cloudflare-mail/mailboxes', () => ({
   findMailboxesByAddress: (...args: unknown[]) => findMailboxesByAddress(...args),
-  cloudflareSettingsFor: vi.fn(),
+  hostedSettingsFor: vi.fn(),
 }));
 vi.mock('../driver/aiinbx', async (actual) => ({
   ...(await actual<typeof import('../driver/aiinbx')>()),

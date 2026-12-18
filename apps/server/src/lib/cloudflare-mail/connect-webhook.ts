@@ -4,7 +4,7 @@
  * the domain, marks it live, and opens the owner's first mailbox on it. A non-2xx reply makes
  * connect retry; each step picks up where a failed attempt stopped.
  */
-import { cloudflareMailbox, cloudflareMailDomain, user } from '../../db/schema';
+import { hostedMailbox, cloudflareMailDomain, user } from '../../db/schema';
 import { claimPending, cloudflareApi, normalizeDomain } from './domains';
 import { verifyWebhookSignature } from '../webhook-signature';
 import { MailboxTakenError } from './mailboxes';
@@ -220,8 +220,8 @@ export const connectWebhook = async (
   try {
     const account = await withDb(async (db) => ({
       user: await db.query.user.findFirst({ where: eq(user.id, owner) }),
-      has: await db.query.cloudflareMailbox.findFirst({
-        where: eq(cloudflareMailbox.domain, domain),
+      has: await db.query.hostedMailbox.findFirst({
+        where: eq(hostedMailbox.domain, domain),
       }),
     }));
     if (account.user && !account.has)

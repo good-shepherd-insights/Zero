@@ -1,8 +1,8 @@
-/** Postgres access for Cloudflare-hosted mailboxes (tenant records). */
-import type { CloudflareMailboxSettings, HostedMailboxHooks } from '../driver/cloudflare';
-import { cloudflareDeliveryEvent, cloudflareMailbox, connection } from '../../db/schema';
+/** Postgres access for hosted mailboxes' tenant records, whichever provider carries their mail. */
+import type { HostedMailboxSettings, HostedMailboxHooks } from '../driver/cloudflare';
+import { hostedDeliveryEvent, hostedMailbox, connection } from '../../db/schema';
 import { and, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm';
-import { CLOUDFLARE_TOKEN_MARKER } from '../connection-status';
+import { HOSTED_TOKEN_MARKER } from '../connection-status';
 import type { MailProviderId } from '../mail-providers/ids';
 import { assertMailboxAllowance } from '../usage';
 import { envInt } from '../env-values';
@@ -15,7 +15,7 @@ export const suspendAfterProblems = () => envInt(env.HOSTED_SUSPEND_AFTER_PROBLE
 export const deliveryEventRetentionDays = () =>
   envInt(env.HOSTED_DELIVERY_EVENT_RETENTION_DAYS, 14);
 
-export type MailboxStatus = (typeof cloudflareMailbox.$inferSelect)['status'];
+export type MailboxStatus = (typeof hostedMailbox.$inferSelect)['status'];
 
 /** Each mailbox status and the statuses it may move to; nothing else is a legal transition. */
 const MAILBOX_TRANSITIONS = {
@@ -42,8 +42,8 @@ export const createHostedMailbox = async (
   const now = new Date();
   const address = input.address.toLowerCase();
   const created = db.transaction(async (tx) => {
-    const taken = await tx.query.cloudflareMailbox.findFirst({
-      where: eq(cloudflareMailbox.address, address),
+    const taken = await tx.query.hostedMailbox.findFirst({
+      where: eq(hostedMailbox.address, address),
     });
     if (taken) throw new MailboxTakenError('This address is already taken');
     const clash = await tx.query.connection.findFirst({
@@ -59,15 +59,15 @@ export const createHostedMailbox = async (
       name: input.name,
       picture: null,
       providerId,
-      accessToken: CLOUDFLARE_TOKEN_MARKER,
-      refreshToken: CLOUDFLARE_TOKEN_MARKER,
+      accessToken: HOSTED_TOKEN_MARKER,
+      refreshToken: HOSTED_TOKEN_MARKER,
       scope: providerId,
       // Never expires: there is no token to refresh.
       expiresAt: new Date('9999-12-31T00:00:00Z'),
       createdAt: now,
       updatedAt: now,
     });
-    await tx.insert(cloudflareMailbox).values({
+    await tx.insert(hostedMailbox).values({
       address,
       connectionId: id,
       domain: input.domain,
@@ -96,29 +96,29 @@ const isUniqueViolation = (error: unknown): boolean =>
  */
 export const findMailboxesByAddress = (db: DB, addresses: string[], providerId?: string) =>
   db
-    .select({ address: cloudflareMailbox.address, connectionId: cloudflareMailbox.connectionId })
-    .from(cloudflareMailbox)
-    .innerJoin(connection, eq(connection.id, cloudflareMailbox.connectionId))
+    .select({ address: hostedMailbox.address, connectionId: hostedMailbox.connectionId })
+    .from(hostedMailbox)
+    .innerJoin(connection, eq(connection.id, hostedMailbox.connectionId))
     .where(
       and(
-        inArray(cloudflareMailbox.address, addresses),
+        inArray(hostedMailbox.address, addresses),
         providerId === undefined ? undefined : eq(connection.providerId, providerId),
       ),
     );
 
 export const findMailboxByAddress = (db: DB, address: string) =>
-  db.query.cloudflareMailbox.findFirst({
-    where: eq(cloudflareMailbox.address, address.toLowerCase()),
+  db.query.hostedMailbox.findFirst({
+    where: eq(hostedMailbox.address, address.toLowerCase()),
   });
 
 /** Driver settings for a connection, or null when it has no mailbox record. */
-export const cloudflareSettingsFor = async (
+export const hostedSettingsFor = async (
   db: DB,
   conn: typeof connection.$inferSelect,
   hooks: HostedMailboxHooks,
-): Promise<CloudflareMailboxSettings | null> => {
-  const row = await db.query.cloudflareMailbox.findFirst({
-    where: eq(cloudflareMailbox.connectionId, conn.id),
+): Promise<HostedMailboxSettings | null> => {
+  const row = await db.query.hostedMailbox.findFirst({
+    where: eq(hostedMailbox.connectionId, conn.id),
   });
   if (!row) return null;
   return {
@@ -135,9 +135,9 @@ export const cloudflareSettingsFor = async (
  */
 export const mailboxStatus = async (db: Pick<DB, 'select'>, connectionId: string) => {
   const [row] = await db
-    .select({ status: cloudflareMailbox.status })
-    .from(cloudflareMailbox)
-    .where(eq(cloudflareMailbox.connectionId, connectionId))
+    .select({ status: hostedMailbox.status })
+    .from(hostedMailbox)
+    .where(eq(hostedMailbox.connectionId, connectionId))
     .for('share');
   return row?.status ?? null;
 };
@@ -158,16 +158,16 @@ export const transitionMailbox = async <From extends MailboxStatus>(
   const allowed: readonly MailboxStatus[] | undefined = MAILBOX_TRANSITIONS[from];
   if (!allowed?.includes(to)) throw new Error(`A mailbox cannot go from ${from} to ${to}`);
   const rows = await db
-    .update(cloudflareMailbox)
+    .update(hostedMailbox)
     .set({ ...options.set, status: to, updatedAt: new Date() })
     .where(
       and(
-        eq(cloudflareMailbox.connectionId, connectionId),
-        eq(cloudflareMailbox.status, from),
+        eq(hostedMailbox.connectionId, connectionId),
+        eq(hostedMailbox.status, from),
         options.when,
       ),
     )
-    .returning({ connectionId: cloudflareMailbox.connectionId });
+    .returning({ connectionId: hostedMailbox.connectionId });
   return rows.length > 0;
 };
 
@@ -185,25 +185,25 @@ export const recordDeliveryProblem = async (
   await db.transaction(async (tx) => {
     if (eventId) {
       const [fresh] = await tx
-        .insert(cloudflareDeliveryEvent)
+        .insert(hostedDeliveryEvent)
         .values({ eventId, createdAt: new Date() })
         .onConflictDoNothing()
-        .returning({ eventId: cloudflareDeliveryEvent.eventId });
+        .returning({ eventId: hostedDeliveryEvent.eventId });
       if (!fresh) return;
     }
     await tx
-      .update(cloudflareMailbox)
+      .update(hostedMailbox)
       .set({
-        deliveryProblems: sql`${cloudflareMailbox.deliveryProblems} + 1`,
+        deliveryProblems: sql`${hostedMailbox.deliveryProblems} + 1`,
         updatedAt: new Date(),
       })
-      .where(eq(cloudflareMailbox.connectionId, connectionId));
+      .where(eq(hostedMailbox.connectionId, connectionId));
   });
   // Also after a redelivery: the run that counted may have died before this step. Matches only
   // at the limit, so a reactivation since the increment (which reset the count) stands.
   const limit = suspendAfterProblems();
   const suspended = await transitionMailbox(db, connectionId, 'active', 'suspended', {
-    when: gte(cloudflareMailbox.deliveryProblems, limit),
+    when: gte(hostedMailbox.deliveryProblems, limit),
   });
   if (suspended) console.warn('[cloudflare-mail] sending suspended', { connectionId, code });
   return suspended;
@@ -212,10 +212,10 @@ export const recordDeliveryProblem = async (
 /** Forgets counted delivery event ids older than the retention; run by the daily sweep. */
 export const sweepDeliveryEvents = (db: Pick<DB, 'delete'>) =>
   db
-    .delete(cloudflareDeliveryEvent)
+    .delete(hostedDeliveryEvent)
     .where(
       lt(
-        cloudflareDeliveryEvent.createdAt,
+        hostedDeliveryEvent.createdAt,
         new Date(Date.now() - deliveryEventRetentionDays() * 86_400_000),
       ),
     );

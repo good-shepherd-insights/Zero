@@ -1,9 +1,9 @@
 import { handleInboundEmail } from './inbound';
 import { describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ mailbox: undefined as { connectionId: string } | undefined }));
+const mocks = vi.hoisted(() => ({ find: vi.fn(async () => [] as { connectionId: string }[]) }));
 vi.mock('../../db', () => ({ createDb: () => ({ db: {}, conn: { end: async () => {} } }) }));
-vi.mock('./mailboxes', () => ({ findMailboxByAddress: async () => mocks.mailbox }));
+vi.mock('./mailboxes', () => ({ findMailboxesByAddress: mocks.find }));
 vi.mock('../server-utils', () => ({ getZeroAgent: vi.fn() }));
 
 const message = () =>
@@ -14,5 +14,7 @@ describe('Cloudflare inbound email', () => {
     const email = message();
     expect(await handleInboundEmail(email, { HYPERDRIVE: { connectionString: '' } } as never)).toBe(false);
     expect(email.setReject).not.toHaveBeenCalled();
+    // Only Cloudflare mailboxes take Routing mail: another provider's at the address gets none.
+    expect(mocks.find).toHaveBeenCalledWith({}, ['nobody@biz.test'], 'cloudflare');
   });
 });

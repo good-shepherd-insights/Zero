@@ -23,23 +23,23 @@ let db: DB;
 const problems = async () =>
   (
     await pg.query<{ delivery_problems: number }>(
-      "SELECT delivery_problems FROM mail0_cloudflare_mailbox WHERE connection_id = 'c1'",
+      "SELECT delivery_problems FROM mail0_hosted_mailbox WHERE connection_id = 'c1'",
     )
   ).rows[0]!.delivery_problems;
 
 beforeAll(async () => {
   pg = new PGlite();
   await pg.exec(
-    `CREATE TABLE mail0_cloudflare_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
-    CREATE TABLE mail0_cloudflare_delivery_event (event_id text PRIMARY KEY, created_at timestamp NOT NULL);`,
+    `CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
+    CREATE TABLE mail0_hosted_delivery_event (event_id text PRIMARY KEY, created_at timestamp NOT NULL);`,
   );
   db = drizzle(pg, { schema }) as unknown as DB;
 });
 
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  await pg.exec(`DELETE FROM mail0_cloudflare_mailbox; DELETE FROM mail0_cloudflare_delivery_event;
-    INSERT INTO mail0_cloudflare_mailbox (address, connection_id, domain) VALUES ('me@biz.test', 'c1', 'biz.test');`);
+  await pg.exec(`DELETE FROM mail0_hosted_mailbox; DELETE FROM mail0_hosted_delivery_event;
+    INSERT INTO mail0_hosted_mailbox (address, connection_id, domain) VALUES ('me@biz.test', 'c1', 'biz.test');`);
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -76,28 +76,28 @@ describe('mailbox status', () => {
 
   it('suspends on a redelivery when the run that counted died before suspending', async () => {
     await pg.exec(
-      `UPDATE mail0_cloudflare_mailbox SET delivery_problems = ${suspendAfterProblems()};
-       INSERT INTO mail0_cloudflare_delivery_event VALUES ('ev9', now())`,
+      `UPDATE mail0_hosted_mailbox SET delivery_problems = ${suspendAfterProblems()};
+       INSERT INTO mail0_hosted_delivery_event VALUES ('ev9', now())`,
     );
     expect(await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', 'ev9')).toBe(true);
     expect(await problems()).toBe(suspendAfterProblems());
   });
 
   it('keeps the event id when the mailbox is gone, counting nothing', async () => {
-    await pg.exec('DELETE FROM mail0_cloudflare_mailbox');
+    await pg.exec('DELETE FROM mail0_hosted_mailbox');
     expect(await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', 'ev2')).toBe(false);
     const kept = await pg.query(
-      "SELECT 1 FROM mail0_cloudflare_delivery_event WHERE event_id = 'ev2'",
+      "SELECT 1 FROM mail0_hosted_delivery_event WHERE event_id = 'ev2'",
     );
     expect(kept.rows).toHaveLength(1);
   });
 
   it('sweeps event ids past the retention only', async () => {
-    await pg.exec(`INSERT INTO mail0_cloudflare_delivery_event VALUES
+    await pg.exec(`INSERT INTO mail0_hosted_delivery_event VALUES
       ('old', now() - interval '15 days'), ('new', now() - interval '13 days')`);
     await sweepDeliveryEvents(db);
     const left = await pg.query<{ event_id: string }>(
-      'SELECT event_id FROM mail0_cloudflare_delivery_event',
+      'SELECT event_id FROM mail0_hosted_delivery_event',
     );
     expect(left.rows.map((r) => r.event_id)).toEqual(['new']);
   });
@@ -114,7 +114,7 @@ describe('mailbox status', () => {
   // `WHERE status = 'suspended'` guard turns the second into a no-op, not real concurrency.
   it('reactivates once when asked twice (the status guard makes the second a no-op)', async () => {
     await pg.exec(
-      "UPDATE mail0_cloudflare_mailbox SET status = 'suspended', delivery_problems = 7",
+      "UPDATE mail0_hosted_mailbox SET status = 'suspended', delivery_problems = 7",
     );
     const results = await Promise.all([reactivateMailbox(db, 'c1'), reactivateMailbox(db, 'c1')]);
     expect(results.sort()).toEqual([false, true]);
@@ -122,7 +122,7 @@ describe('mailbox status', () => {
   });
 
   it('changes nothing when the mailbox is not in the state the transition starts from', async () => {
-    await pg.exec('UPDATE mail0_cloudflare_mailbox SET delivery_problems = 3');
+    await pg.exec('UPDATE mail0_hosted_mailbox SET delivery_problems = 3');
     expect(await reactivateMailbox(db, 'c1')).toBe(false);
     expect(await problems()).toBe(3);
     expect(await reactivateMailbox(db, 'missing')).toBe(false);

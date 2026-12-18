@@ -1,7 +1,7 @@
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted, tellPool } from './hosted';
 import { handleSendingEvent, sendingEventSchema } from '../cloudflare-mail/events';
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
-import { cloudflareSettingsFor } from '../cloudflare-mail/mailboxes';
+import { hostedSettingsFor } from '../cloudflare-mail/mailboxes';
 import { connectWebhook } from '../cloudflare-mail/connect-webhook';
 import { handleInboundEmail } from '../cloudflare-mail/inbound';
 import { openMailbox } from '../cloudflare-mail/open-mailbox';
@@ -51,7 +51,7 @@ export const cloudflare = {
   id: 'cloudflare' as const,
   capabilities: hostedCapabilities,
   async open(conn, { db, storage }) {
-    const settings = await cloudflareSettingsFor(db, conn, hostedMailboxHooks(conn));
+    const settings = await hostedSettingsFor(db, conn, hostedMailboxHooks(conn));
     if (!settings) throw new Error('Cloudflare mailbox record is missing');
     return new CloudflareMailManager({ auth: tokenAuth(conn), settings, storage });
   },

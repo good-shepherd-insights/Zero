@@ -1,9 +1,9 @@
 /**
  * Email Routing handler: routes each inbound message to its mailbox's ZeroDriver DO, which
  * stores and indexes it (idempotently, as Cloudflare may redeliver). Returns false when no
- * hosted mailbox has the address; any other failure throws, so the sending server retries later.
+ * Cloudflare mailbox has the address (another provider's mailbox never takes Routing mail); any other failure throws, so the sending server retries later.
  */
-import { findMailboxByAddress } from './mailboxes';
+import { findMailboxesByAddress } from './mailboxes';
 import { getZeroAgent } from '../server-utils';
 import type { ZeroEnv } from '../../env';
 import { createDb } from '../../db';
@@ -14,9 +14,9 @@ export const handleInboundEmail = async (
 ): Promise<boolean> => {
   const recipient = message.to.trim().toLowerCase();
   const { db, conn } = createDb(env.HYPERDRIVE.connectionString);
-  let mailbox: Awaited<ReturnType<typeof findMailboxByAddress>>;
+  let mailbox: Awaited<ReturnType<typeof findMailboxesByAddress>>[number] | undefined;
   try {
-    mailbox = await findMailboxByAddress(db, recipient);
+    [mailbox] = await findMailboxesByAddress(db, [recipient], 'cloudflare');
   } finally {
     await conn.end();
   }

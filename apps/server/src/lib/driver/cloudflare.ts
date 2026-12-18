@@ -70,8 +70,8 @@ export interface BlobStore {
 const unsentOf = (error: unknown, tried: number) =>
   error instanceof MailSendError && error.delivered !== undefined ? tried - error.delivered : 0;
 
-/** The tenant record of a hosted mailbox (see mail0_cloudflare_mailbox). */
-export interface CloudflareMailboxSettings {
+/** The tenant record of a hosted mailbox (see mail0_hosted_mailbox). */
+export interface HostedMailboxSettings {
   connectionId: string;
   address: string;
   displayName?: string | null;
@@ -108,7 +108,7 @@ export interface SearchBackfillLimits {
 
 /** What a hosted mailbox's provider supplies the driver: everything but the record itself. */
 export type HostedMailboxHooks = Pick<
-  CloudflareMailboxSettings,
+  HostedMailboxSettings,
   | 'readStatus'
   | 'onDeliveryProblem'
   | 'local'
@@ -201,7 +201,7 @@ export class CloudflareMailManager implements MailManager {
   /** Mail arrives by push (`deliver`); the mailbox never needs a polling alarm. */
   readonly pushOnly = true;
   protected store: ImapIndexStore;
-  protected readonly settings: CloudflareMailboxSettings;
+  protected readonly settings: HostedMailboxSettings;
   private depsPromise: Promise<CloudflareDriverDeps>;
   /** Failed passes over the current search-backfill batch. */
   private searchBackfillFailures = 0;
@@ -209,7 +209,7 @@ export class CloudflareMailManager implements MailManager {
   private searchBackfillAt = 0;
 
   constructor(
-    public config: ManagerConfig<CloudflareMailboxSettings>,
+    public config: ManagerConfig<HostedMailboxSettings>,
     deps?: Partial<CloudflareDriverDeps>,
   ) {
     if (!config.settings) throw new Error('Hosted mailbox settings are required');

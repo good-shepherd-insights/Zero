@@ -246,11 +246,11 @@ export const connectionImap = createTable('connection_imap', {
 });
 
 /**
- * Tenant record of a mailbox hosted on Cloudflare (`providerId = 'cloudflare'`). Inbound mail
- * is routed by `address`; sending limits and abuse state live here.
+ * Tenant record of a mailbox hosted here, whichever provider carries its mail (the connection's
+ * `providerId`). Inbound mail is routed by `address`; abuse state lives here.
  */
-export const cloudflareMailbox = createTable(
-  'cloudflare_mailbox',
+export const hostedMailbox = createTable(
+  'hosted_mailbox',
   {
     /** Full lowercase address; unique across all tenants. */
     address: text('address').primaryKey(),
@@ -270,14 +270,14 @@ export const cloudflareMailbox = createTable(
     createdAt: timestamp('created_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),
   },
-  (t) => [index('cloudflare_mailbox_domain_idx').on(t.domain)],
+  (t) => [index('hosted_mailbox_domain_idx').on(t.domain)],
 );
 
 /**
  * Sending-provider event ids already counted against a mailbox (recordDeliveryProblem), so a
  * redelivered event counts once. Swept after HOSTED_DELIVERY_EVENT_RETENTION_DAYS.
  */
-export const cloudflareDeliveryEvent = createTable('cloudflare_delivery_event', {
+export const hostedDeliveryEvent = createTable('hosted_delivery_event', {
   eventId: text('event_id').primaryKey(),
   createdAt: timestamp('created_at').notNull(),
 });

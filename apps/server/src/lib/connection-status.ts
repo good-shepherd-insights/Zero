@@ -8,8 +8,8 @@ import type { connection } from '../db/schema';
  */
 export const IMAP_TOKEN_MARKER = 'imap:managed';
 
-/** Cloudflare-hosted mailboxes have no credentials at all; their token columns hold this. */
-export const CLOUDFLARE_TOKEN_MARKER = 'cloudflare:hosted';
+/** Hosted mailboxes have no credentials at all; their token columns hold this (value kept for existing rows). */
+export const HOSTED_TOKEN_MARKER = 'cloudflare:hosted';
 
 type ConnectionTokens = Pick<
   typeof connection.$inferSelect,

@@ -225,7 +225,7 @@ describe('connectWebhook', () => {
         user: {
           findFirst: async () => ({ id: row?.userId, email: 'Ann.Lee+x@example.com', name: 'Ann' }),
         },
-        cloudflareMailbox: { findFirst: async () => (hasMailbox ? {} : undefined) },
+        hostedMailbox: { findFirst: async () => (hasMailbox ? {} : undefined) },
       },
       insert: () => ({
         values: (v: Row) => ({

@@ -351,6 +351,13 @@
       "when": 1797540895708,
       "tag": "0048_cloudflare_delivery_event",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797540896708,
+      "tag": "0049_hosted_mailbox_names",
+      "breakpoints": true
     }
   ]
 }

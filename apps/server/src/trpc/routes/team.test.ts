@@ -24,7 +24,7 @@ const as = (id: string) => teamRouter.createCaller({ sessionUser: { id } } as ne
 const status = async () =>
   (
     await pg.query<{ status: string; delivery_problems: number }>(
-      "SELECT status, delivery_problems FROM mail0_cloudflare_mailbox WHERE connection_id = 'bo-box'",
+      "SELECT status, delivery_problems FROM mail0_hosted_mailbox WHERE connection_id = 'bo-box'",
     )
   ).rows[0];
 
@@ -33,17 +33,17 @@ beforeAll(async () => {
     CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
     CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
     CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, name text, picture text, access_token text, refresh_token text, scope text NOT NULL DEFAULT '', provider_id text NOT NULL, expires_at timestamp NOT NULL DEFAULT now(), created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
-    CREATE TABLE mail0_cloudflare_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
+    CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
     INSERT INTO mail0_organization (id, name, slug) VALUES ('biz', 'acme.test', 'acme.test'), ('other', 'else.test', 'else.test');
     INSERT INTO mail0_organization_domain (domain, organization_id, mail_provider) VALUES ('acme.test', 'biz', 'cloudflare'), ('else.test', 'other', 'cloudflare');
     INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'admin'), ('2', 'biz', 'bo', 'member'), ('3', 'biz', 'cy', 'member'), ('4', 'other', 'dee', 'owner'), ('5', 'biz', 'ed', 'admin'), ('6', 'biz', 'oz', 'owner');
     INSERT INTO mail0_connection (id, user_id, email, provider_id) VALUES ('bo-box', 'bo', 'bo@acme.test', 'cloudflare');
-    INSERT INTO mail0_cloudflare_mailbox (address, connection_id, domain) VALUES ('bo@acme.test', 'bo-box', 'acme.test');`);
+    INSERT INTO mail0_hosted_mailbox (address, connection_id, domain) VALUES ('bo@acme.test', 'bo-box', 'acme.test');`);
 });
 
 beforeEach(async () => {
   told.length = 0;
-  await pg.exec("UPDATE mail0_cloudflare_mailbox SET status = 'suspended', delivery_problems = 6");
+  await pg.exec("UPDATE mail0_hosted_mailbox SET status = 'suspended', delivery_problems = 6");
 });
 
 afterAll(() => pg.close());
@@ -85,7 +85,7 @@ describe('team.reactivateMailbox', () => {
   });
 
   it('returns false and changes nothing when the mailbox is not suspended', async () => {
-    await pg.exec("UPDATE mail0_cloudflare_mailbox SET status = 'active', delivery_problems = 2");
+    await pg.exec("UPDATE mail0_hosted_mailbox SET status = 'active', delivery_problems = 2");
     expect(await as('ann').reactivateMailbox({ connectionId: 'bo-box' })).toBe(false);
     expect(told).toEqual([]);
     expect(await status()).toEqual({ status: 'active', delivery_problems: 2 });
