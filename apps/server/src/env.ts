@@ -86,7 +86,7 @@ export type ZeroEnv = ProviderEnv & {
   REACT_SCAN: string;
   MICROSOFT_CLIENT_ID: string;
   MICROSOFT_CLIENT_SECRET: string;
-  VOICE_SECRET: string;
+  VOICE_SECRET?: string;
   ARCADE_API_KEY: string;
   OPENROUTER_API_KEY: string;
   OPENROUTER_MODEL?: string;

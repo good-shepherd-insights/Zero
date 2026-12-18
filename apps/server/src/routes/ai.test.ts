@@ -1,0 +1,73 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const env: Record<string, unknown> = { HYPERDRIVE: { connectionString: '' } };
+const execute = vi.fn(async () => 'done');
+const findUser = vi.fn();
+vi.mock('../env', () => ({ env }));
+vi.mock('../db', () => ({
+  createDb: () => ({
+    db: {
+      query: {
+        user: { findFirst: findUser },
+        connection: { findFirst: async () => ({ id: 'conn-1' }) },
+      },
+    },
+    conn: { end: async () => {} },
+  }),
+}));
+vi.mock('./agent/tools', () => ({ tools: async () => ({ getThread: { execute } }) }));
+vi.mock('../lib/ai-access', () => ({
+  AI_DISABLED_MESSAGE: 'off',
+  isAiEnabledForUser: async () => true,
+}));
+vi.mock('../lib/ai-models', () => ({ chatModel: () => ({}) }));
+vi.mock('../lib/log-error', () => ({ logError: () => 'req' }));
+vi.mock('../services/call-service/system-prompt', () => ({ systemPrompt: '' }));
+vi.mock('ai', () => ({ generateText: async () => ({ text: 'spoken answer' }) }));
+
+const { aiRouter } = await import('./ai');
+const PHONE = '+15550100';
+const post = (path: string, headers: Record<string, string> = {}) =>
+  aiRouter.request(path, {
+    method: 'POST',
+    headers: { 'X-Caller': PHONE, 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ query: 'hi' }),
+  });
+
+describe('voice routes', () => {
+  beforeEach(() => {
+    env.VOICE_SECRET = 'voice-secret';
+    env.DISABLE_CALLS = '';
+    execute.mockClear();
+    findUser.mockReset().mockResolvedValue({ id: 'u1', defaultConnectionId: 'conn-1' });
+  });
+
+  it('refuses every call while the secret is unset', async () => {
+    env.VOICE_SECRET = undefined;
+    expect((await post('/do/getThread')).status).toBe(401);
+    expect((await post('/call')).status).toBe(401);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('refuses a wrong secret', async () => {
+    expect((await post('/do/getThread', { 'X-Voice-Secret': 'guess' })).status).toBe(401);
+    expect(findUser).not.toHaveBeenCalled();
+  });
+
+  it('stays shut while calls are disabled, tools included', async () => {
+    env.DISABLE_CALLS = 'true';
+    const headers = { 'X-Voice-Secret': 'voice-secret' };
+    expect((await post('/do/getThread', headers)).status).toBe(400);
+    expect((await post('/call', headers)).status).toBe(400);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('runs the tool for a verified caller with the secret, without logging the number', async () => {
+    const log = vi.spyOn(console, 'log');
+    const headers = { 'X-Voice-Secret': 'voice-secret' };
+    expect((await post('/do/getThread', headers)).status).toBe(200);
+    expect(await (await post('/call', headers)).text()).toBe('spoken answer');
+    expect(execute).toHaveBeenCalledOnce();
+    expect(JSON.stringify(log.mock.calls)).not.toContain(PHONE);
+  });
+});
