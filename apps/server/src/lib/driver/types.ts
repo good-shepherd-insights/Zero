@@ -138,6 +138,8 @@ export interface MailManager {
   count(): Promise<{ count?: number; label?: string; labelId?: string }[]>;
   /** Providers that meter sending report it here; others leave it out. */
   sendingStatus?(): Promise<SendingStatus>;
+  /** Addresses the provider files mail from itself (e.g. a welcome), which waits on no reply. */
+  automatedSenders?(): string[];
   /** Outreach sending, implemented by providers that declare `capabilities.sending`. */
   sending?: OutreachSending;
   getTokens(

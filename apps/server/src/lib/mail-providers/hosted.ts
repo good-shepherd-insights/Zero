@@ -80,6 +80,9 @@ const hostedAmong = async (recipients: string[]) => {
  */
 export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
   readStatus: () => withDb((db) => mailboxStatus(db, conn.id)),
+  automatedSenders: env.CLOUDFLARE_MAIL_WELCOME_FROM
+    ? [env.CLOUDFLARE_MAIL_WELCOME_FROM.toLowerCase()]
+    : [],
   searchBackfill: {
     batch: envInt(env.HOSTED_SEARCH_BACKFILL_BATCH, 25),
     intervalMs: envInt(env.HOSTED_SEARCH_BACKFILL_INTERVAL_MS, 3000),

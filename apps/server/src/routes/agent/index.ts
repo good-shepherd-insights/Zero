@@ -376,6 +376,16 @@ const AUTOMATED_SENDERS = [
       `CREATE INDEX IF NOT EXISTS threads_thread_id ON threads(thread_id)`,
       `CREATE INDEX IF NOT EXISTS threads_latest_received_on ON threads(latest_received_on)`,
     ],
+    // Bumped on any change to threads, so whole-table counts are redone only after one.
+    4: [
+      `CREATE TABLE IF NOT EXISTS threads_revision (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL)`,
+      `INSERT OR IGNORE INTO threads_revision VALUES (1, 0)`,
+      ...['INSERT', 'UPDATE', 'DELETE'].map(
+        (event) =>
+          `CREATE TRIGGER IF NOT EXISTS threads_revision_${event.toLowerCase()} AFTER ${event} ON threads
+          BEGIN UPDATE threads_revision SET revision = revision + 1 WHERE id = 1; END`,
+      ),
+    ],
   },
 })
 @Queryable()
@@ -390,6 +400,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   private unreadFlushInProgress = false;
   private lastSyncProgress: string | undefined;
   private lastSyncProgressAt = 0;
+  private waiting: { revision: number; count: number } | undefined;
   private messageLabelStore: MailLabelStore | undefined;
   private mailboxHistoryStore: MailHistoryStore | undefined;
   private mailboxCountStore: MailCountStore | undefined;
@@ -2469,12 +2480,21 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
   /**
    * Inbox threads whose latest message is from a person other than this mailbox: they wait on a
-   * reply. Our welcome sender and the usual automated addresses never do.
+   * reply. The provider's own senders and the usual automated addresses never do. Counting reads
+   * every thread, so the count is kept until a thread changes (threads_revision).
    */
   async waitingOnReply() {
+    const [row] = this.sql`SELECT revision FROM threads_revision WHERE id = 1`;
+    const revision = Number(row?.revision);
+    if (this.waiting?.revision === revision) return this.waiting.count;
+    const count = await this.countWaitingOnReply();
+    this.waiting = { revision, count };
+    return count;
+  }
+
+  private async countWaitingOnReply() {
     const own = (await this.getEmailAliases()).map((alias) => alias.email.toLowerCase());
-    const welcome = this.env.CLOUDFLARE_MAIL_WELCOME_FROM?.toLowerCase();
-    const notPeople = [...AUTOMATED_SENDERS, ...(welcome ? [welcome] : [])];
+    const notPeople = [...AUTOMATED_SENDERS, ...(this.driver?.automatedSenders?.() ?? [])];
     const [row] = this.sql`
       SELECT COUNT(*) AS waiting FROM threads
       WHERE EXISTS (SELECT 1 FROM json_each(latest_label_ids) WHERE value = 'INBOX')

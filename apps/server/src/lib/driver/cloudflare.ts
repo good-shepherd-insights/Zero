@@ -92,6 +92,8 @@ export interface CloudflareMailboxSettings {
     recipients: (recipients: string[]) => Promise<string[]>;
   };
   searchBackfill: SearchBackfillLimits;
+  /** Senders of mail filed by us, not people (see MailManager.automatedSenders). */
+  automatedSenders?: string[];
 }
 
 /** Bounds on the search-field backfill, which reads stored messages from the blob store. */
@@ -107,7 +109,12 @@ export interface SearchBackfillLimits {
 /** What a hosted mailbox's provider supplies the driver: everything but the record itself. */
 export type HostedMailboxHooks = Pick<
   CloudflareMailboxSettings,
-  'readStatus' | 'onDeliveryProblem' | 'local' | 'sendPool' | 'searchBackfill'
+  | 'readStatus'
+  | 'onDeliveryProblem'
+  | 'local'
+  | 'sendPool'
+  | 'searchBackfill'
+  | 'automatedSenders'
 >;
 
 /** Refuses a send from a mailbox that is suspended, or whose record is gone (fails closed). */
@@ -649,6 +656,10 @@ export class CloudflareMailManager implements MailManager {
   }
 
   // ---------------------------------------------------------------- sending
+
+  automatedSenders() {
+    return this.settings.automatedSenders ?? [];
+  }
 
   async sendingStatus() {
     const [status, usage] = await Promise.all([
