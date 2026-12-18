@@ -52,6 +52,14 @@ describe('v4 chat messages', () => {
     expect(fromV4Message(current)).toBeNull();
   });
 
+  it('falls back to content when a message has no usable parts', () => {
+    for (const parts of [undefined, [], [{ type: 'unknown-part' }]]) {
+      expect(fromV4Message({ id: 'u', role: 'user', content: 'Hello', parts })?.parts).toEqual([
+        { type: 'text', text: 'Hello' },
+      ]);
+    }
+  });
+
   it('settles a tool call saved without its result', () => {
     const message = fromV4Message({
       id: 'a',

@@ -106,10 +106,8 @@ export const fromV4Message = (raw: unknown): UIMessage | null => {
     filename: file.name,
     url: file.url,
   }));
-  const body = parts
-    ? parts.map(fromV4Part).filter((part) => part !== null)
-    : content
-      ? [{ type: 'text' as const, text: content }]
-      : [];
+  const converted = (parts ?? []).map(fromV4Part).filter((part) => part !== null);
+  // Messages saved before parts existed, or with none kept, still have their text in `content`.
+  const body: Part[] = converted.length || !content ? converted : [{ type: 'text', text: content }];
   return { id, role, parts: [...files, ...body] };
 };
