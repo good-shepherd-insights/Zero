@@ -249,14 +249,6 @@ export const postgresSendPool = (
               target: [sendUsageSender.poolId, sendUsageSender.day, sendUsageSender.mailboxId],
               set: { count: sql`${sendUsageSender.count} + ${recipients}` },
             });
-          // Only this month's days count.
-          const monthStart = day.slice(0, 8) + '01';
-          await tx
-            .delete(sendUsage)
-            .where(and(eq(sendUsage.poolId, pool), lt(sendUsage.day, monthStart)));
-          await tx
-            .delete(sendUsageSender)
-            .where(and(eq(sendUsageSender.poolId, pool), lt(sendUsageSender.day, monthStart)));
           // One line per send: the trail of what each pool used.
           console.info('[usage] send counted', {
             pool,

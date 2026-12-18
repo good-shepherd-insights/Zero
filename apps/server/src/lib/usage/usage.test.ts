@@ -73,7 +73,7 @@ describe('postgresSendPool', () => {
     expect(await bo.reserve(2, new Date())).toBeNull();
     expect(await ann.reserve(1, new Date())).toBe('day');
     expect(await solo.reserve(4, new Date())).toBeNull();
-    // Last month's days don't count, and are dropped.
+    // Last month's days don't count; the daily sweep removes them past the retention.
     expect(await bo.usage()).toEqual({
       plan: { name: 'Free', price: { amount: 0, currency: 'USD' } },
       sentToday: 4,
@@ -90,7 +90,12 @@ describe('postgresSendPool', () => {
           "SELECT day FROM mail0_send_usage WHERE pool_id = 'business:biz' ORDER BY day",
         )
       ).rows,
-    ).toEqual([{ day: '2026-12-01' }, { day: '2026-12-15' }, { day: '2026-12-16' }]);
+    ).toEqual([
+      { day: '2026-11-30' },
+      { day: '2026-12-01' },
+      { day: '2026-12-15' },
+      { day: '2026-12-16' },
+    ]);
     expect(await solo.usage()).toMatchObject({ sentToday: 0, sentThisMonth: 4 });
     // A send that never went out gives its recipients back, on the day it was counted.
     await ann.release(1, new Date('2026-12-15T23:00:00Z'));
@@ -193,8 +198,9 @@ describe('postgresSendPool', () => {
     expect(await bo.reserve(2, new Date())).toBe('day');
     // A refund comes off the sender who reserved it.
     await bo.release(1, new Date());
-    // Last month's rows went with the first count of this month.
+    // Last month's rows stay until the sweep; they count toward nothing.
     expect(await senders()).toEqual([
+      { day: '2026-11-30', mailbox_id: 'a', count: 7 },
       { day: '2026-12-01', mailbox_id: 'gone', count: 1 },
       { day: '2026-12-15', mailbox_id: 'a', count: 3 },
       { day: '2026-12-15', mailbox_id: 'b', count: 0 },
