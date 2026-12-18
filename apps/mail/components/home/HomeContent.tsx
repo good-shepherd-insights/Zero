@@ -37,6 +37,7 @@ import { motion } from 'motion/react';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 import Footer from './footer';
+import { brand } from '@zero/server/brand';
 
 const firstRowQueries: string[] = [
   'Show recent design feedback',
@@ -1200,7 +1201,7 @@ export default function HomeContent() {
                 </div>
                 <div className="relative flex h-full flex-1 flex-col items-center justify-between gap-8 self-stretch overflow-hidden px-5 py-4">
                   <img
-                    src="/white-icon.svg"
+                    src={brand.logo.dark}
                     alt="chat"
                     width={28}
                     height={28}

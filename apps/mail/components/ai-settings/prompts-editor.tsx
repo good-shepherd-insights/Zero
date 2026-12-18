@@ -1,6 +1,5 @@
 import {
   BookDashedIcon,
-  GitBranchPlus,
   MessageSquareIcon,
   RefreshCcwDotIcon,
   RotateCcwIcon,
@@ -20,7 +19,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { useForm } from 'react-hook-form';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -139,16 +137,6 @@ export function PromptsEditor() {
       <SectionHeader
         title="System prompts"
         description="We believe in open source, so our AI system prompts are open too."
-        action={
-          <Link
-            to="https://github.com/Mail-0/Zero.git"
-            target="_blank"
-            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[13px] transition-colors"
-          >
-            <GitBranchPlus className="size-3.5" />
-            Contribute
-          </Link>
-        }
       />
 
       <div role="tablist" aria-label="Prompt" className="flex flex-wrap gap-1.5">

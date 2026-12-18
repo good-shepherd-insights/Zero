@@ -2,8 +2,16 @@
   "name": "Maryland Insights",
   "description": "Email from Maryland Insights.",
   "url": "https://marylandinsights.com",
-  "logo": { "light": "/black-icon.svg", "dark": "/white-icon.svg" },
+  "logo": {
+    "light": "/black-icon.svg",
+    "dark": "/white-icon.svg"
+  },
   "favicon": "/favicon.ico",
   "appIcons": ["/icons-pwa/icon-512.png", "/icons-pwa/icon-192.png", "/icons-pwa/icon-180.png"],
-  "ogImage": "/og.png"
+  "ogImage": "/og.png",
+  "themeColor": {
+    "light": "#ffffff",
+    "dark": "#141414"
+  },
+  "appBackground": "#000000"
 }

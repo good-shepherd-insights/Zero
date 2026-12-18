@@ -10,11 +10,11 @@ export const loader = () =>
       scope: '/',
       start_url: '/mail/inbox',
       display: 'standalone',
-      background_color: '#000',
-      theme_color: '#fff',
+      background_color: brand.appBackground,
+      theme_color: brand.themeColor.light,
       icons: brand.appIcons.map((src) => {
         const size = src.match(/-(\d+)\.png$/)![1];
-        return { src, sizes: `${size}x${size}`, type: 'image/png', purpose: 'any maskable' };
+        return { src, sizes: `${size}x${size}`, type: 'image/png' };
       }),
     },
     { headers: { 'Content-Type': 'application/manifest+json' } },

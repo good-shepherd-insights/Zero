@@ -226,7 +226,7 @@ If sending was explicitly requested, call send_email with the final content for 
 
 Mutating tools first need the owner's approval on Keiki's Face ID approval card when Keiki can show one: follow Keiki's approval instructions, and only the card approves; a reply in words can only decline. When Keiki cannot show that card, mutating tools return approval instructions and a ${brand.name} confirmation URL. Follow those instructions: only when Keiki adds presentationDelivery.state = accepted, direct the owner to the review card sent to this conversation, with the exact URL as browser fallback. Otherwise show that exact URL; never claim a card was delivered. A presentation field only requests delivery; do not call imessage_send_app again to deliver it. Nothing has been sent or changed until the authenticated owner reviews and approves. Opening a card or saying yes in chat is not approval; only the Face ID card or ${brand.name}'s review page approves. You cannot approve actions yourself or invent URLs. Never claim a save/send succeeded without its successful tool result. Use get_action_status to check a previous request, not another mutation. After an uncertain failure, inspect status/list_drafts instead of retrying the mutation automatically.
 
-In messaging channels use concise plain text and Zero links, not HTML tags. Do not access other accounts or send unsolicited cross-channel messages.`,
+In messaging channels use concise plain text and ${brand.name} links, not HTML tags. Do not access other accounts or send unsolicited cross-channel messages.`,
     },
     identity: {
       webhook_url: assistantCallbackUrl('/identity'),

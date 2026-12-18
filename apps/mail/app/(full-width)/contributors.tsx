@@ -29,6 +29,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { brand } from '@zero/server/brand';
 
 interface Contributor {
   login: string;
@@ -396,13 +397,13 @@ export default function OpenPage() {
                 <a href="/">
                   <div className="relative h-8 w-8">
                     <img
-                      src="/black-icon.svg"
-                      alt="0.email Logo"
+                      src={brand.logo.light}
+                      alt={brand.name}
                       className="object-contain dark:hidden"
                     />
                     <img
-                      src="/white-icon.svg"
-                      alt="0.email Logo"
+                      src={brand.logo.dark}
+                      alt={brand.name}
                       className="hidden object-contain dark:block"
                     />
                   </div>

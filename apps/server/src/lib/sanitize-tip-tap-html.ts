@@ -2,6 +2,7 @@ import { Html } from '@react-email/components';
 import { render } from '@react-email/render';
 import sanitizeHtml from 'sanitize-html';
 import { v4 as uuidv4 } from 'uuid';
+import { brand } from './brand';
 import React from 'react';
 
 interface InlineImage {
@@ -18,7 +19,7 @@ export const sanitizeTipTapHtml = async (
   const processedHtml = html.replace(
     /<img[^>]+src=["']data:([^;]+);base64,([^"']+)["'][^>]*>/gi,
     (match, mimeType, base64Data) => {
-      const cid = `image_${uuidv4()}@0.email`;
+      const cid = `image_${uuidv4()}@${new URL(brand.url).hostname}`;
       inlineImages.push({
         cid,
         data: base64Data,

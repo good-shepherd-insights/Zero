@@ -24,6 +24,7 @@ import { Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import * as React from 'react';
+import { brand } from '@zero/server/brand';
 
 interface IconProps extends React.SVGProps<SVGSVGElement> {
   ref?: React.Ref<SVGSVGElement>;
@@ -195,15 +196,17 @@ export function NavMain({ items }: NavMainProps) {
               <OldPhone className="relative mr-2.5 h-2 w-2 fill-[#8F8F8F]" />
               <p className="relative bottom-0.5 mt-0.5 truncate text-[13px]">Live Support</p>
             </SidebarMenuButton>
-            <NavItem
-              key={'feedback'}
-              isActive={isUrlActive('https://feedback.0.email')}
-              href={'https://feedback.0.email'}
-              url={'https://feedback.0.email'}
-              icon={MessageSquare}
-              target={'_blank'}
-              title={m['navigation.sidebar.feedback']()}
-            />
+            {brand.feedbackUrl && (
+              <NavItem
+                key={'feedback'}
+                isActive={isUrlActive(brand.feedbackUrl)}
+                href={brand.feedbackUrl}
+                url={brand.feedbackUrl}
+                icon={MessageSquare}
+                target={'_blank'}
+                title={m['navigation.sidebar.feedback']()}
+              />
+            )}
           </>
         ) : null}
         {items.map((section) => (
