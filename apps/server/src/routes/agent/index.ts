@@ -400,7 +400,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   private unreadFlushInProgress = false;
   private lastSyncProgress: string | undefined;
   private lastSyncProgressAt = 0;
-  private waiting: { revision: number; count: number } | undefined;
+  private waiting: { revision: number; own: string; count: number } | undefined;
   private messageLabelStore: MailLabelStore | undefined;
   private mailboxHistoryStore: MailHistoryStore | undefined;
   private mailboxCountStore: MailCountStore | undefined;
@@ -2481,25 +2481,28 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   /**
    * Inbox threads whose latest message is from a person other than this mailbox: they wait on a
    * reply. The provider's own senders and the usual automated addresses never do. Counting reads
-   * every thread, so the count is kept until a thread changes (threads_revision).
+   * every thread, so the count is kept until a thread or the mailbox's aliases change
+   * (threads_revision, own). Aliases are read each time: providers change them without telling us.
    */
   async waitingOnReply() {
     const [row] = this.sql`SELECT revision FROM threads_revision WHERE id = 1`;
     const revision = Number(row?.revision);
-    if (this.waiting?.revision === revision) return this.waiting.count;
-    const count = await this.countWaitingOnReply();
-    this.waiting = { revision, count };
+    const own = JSON.stringify(
+      (await this.getEmailAliases()).map((alias) => alias.email.toLowerCase()).sort(),
+    );
+    if (this.waiting?.revision === revision && this.waiting.own === own) return this.waiting.count;
+    const count = this.countWaitingOnReply(own);
+    this.waiting = { revision, own, count };
     return count;
   }
 
-  private async countWaitingOnReply() {
-    const own = (await this.getEmailAliases()).map((alias) => alias.email.toLowerCase());
+  private countWaitingOnReply(own: string) {
     const notPeople = [...AUTOMATED_SENDERS, ...(this.driver?.automatedSenders?.() ?? [])];
     const [row] = this.sql`
       SELECT COUNT(*) AS waiting FROM threads
       WHERE EXISTS (SELECT 1 FROM json_each(latest_label_ids) WHERE value = 'INBOX')
         AND lower(json_extract(latest_sender, '$.email'))
-          NOT IN (SELECT value FROM json_each(${JSON.stringify(own)}))
+          NOT IN (SELECT value FROM json_each(${own}))
         AND NOT EXISTS (
           SELECT 1 FROM json_each(${JSON.stringify(notPeople)})
           WHERE lower(json_extract(latest_sender, '$.email')) GLOB value
