@@ -43,9 +43,9 @@ import { getNotificationsUrl } from './lib/utils';
 import { trpcServer } from '@hono/trpc-server';
 import { agentsMiddleware } from 'hono-agents';
 import { ZeroMCP } from './routes/agent/mcp';
-import { mcpClosed } from './lib/mcp-access';
 import { publicRouter } from './routes/auth';
 import { WorkflowRunner } from './pipelines';
+import { mcpGate } from './lib/mcp-access';
 export { GmailQuota } from './routes/gmail-quota';
 import { findMailProvider, mailProviders } from './lib/mail-providers';
 export { RateLimiter } from './routes/rate-limiter';
@@ -752,7 +752,10 @@ const api = new Hono<HonoContext>()
   });
 
 const app = new Hono<HonoContext>()
-  .use('*', async (c, next) => (mcpClosed(c.req.path, env.MCP_ENABLED) ? c.notFound() : next()))
+  .use(
+    '*',
+    mcpGate(() => env.MCP_ENABLED),
+  )
   .use(
     '*',
     cors({
