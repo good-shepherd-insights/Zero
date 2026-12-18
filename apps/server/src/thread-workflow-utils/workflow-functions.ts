@@ -227,7 +227,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
         }
 
         const SummarizeMessagePrompt = appendSecurePrompt(
-          await getPrompt(message.connectionId ?? '', EPrompts.SummarizeMessage),
+          await getPrompt(context.connectionId, EPrompts.SummarizeMessage),
         );
 
         const messages = [
@@ -252,7 +252,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
         return {
           id: message.id,
           metadata: {
-            connection: message.connectionId ?? '',
+            connection: context.connectionId,
             thread: message.threadId ?? '',
             summary,
           },

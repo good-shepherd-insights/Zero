@@ -92,7 +92,7 @@ export async function composeEmail(input: ComposeEmailInput) {
         ];
 
   const { text } = await generateText({
-    model: miniModel(),
+    model: chatModel(),
     messages: [
       {
         role: 'system',
@@ -281,7 +281,7 @@ const generateSubject = async (message: string, styleProfile?: WritingStyleMatri
   );
 
   const { text } = await generateText({
-    model: chatModel(),
+    model: miniModel(),
     messages: [
       {
         role: 'system',

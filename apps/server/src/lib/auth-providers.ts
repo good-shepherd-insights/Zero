@@ -15,16 +15,7 @@ export interface ProviderConfig {
   customRedirectPath?: string;
 }
 
-export const customProviders: ProviderConfig[] = [
-  // {
-  //   id: "zero",
-  //   name: "Zero",
-  //   requiredEnvVars: [],
-  //   config: {},
-  //   isCustom: true,
-  //   customRedirectPath: "/zero/signup"
-  // }
-];
+export const customProviders: ProviderConfig[] = [];
 
 export const authProviders = (env: Record<string, string>): ProviderConfig[] => [
   {
