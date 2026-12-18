@@ -8,8 +8,8 @@ import { getActiveConnection, getZeroDB } from '../lib/server-utils';
 import type { HonoContext, HonoVariables } from '../ctx';
 import { withServerTiming } from '../lib/server-timing';
 import { getConnInfo } from 'hono/cloudflare-workers';
-import { assertAiEnabled } from '../lib/ai-access';
 import { initTRPC, TRPCError } from '@trpc/server';
+import { guardAi } from '../lib/ai-access';
 
 import {
   RATE_LIMIT_TIMEOUT_MS,
@@ -116,16 +116,14 @@ export const activeDriverProcedure = activeConnectionProcedure.use(async ({ ctx,
   return res;
 });
 
-/** AI procedures: rejected with FORBIDDEN when the user has turned AI off. */
-export const aiConnectionProcedure = activeConnectionProcedure.use(async ({ ctx, next }) => {
-  await assertAiEnabled(ctx.sessionUser.id);
-  return next();
-});
+/** AI procedures: see guardAi. */
+export const aiConnectionProcedure = activeConnectionProcedure.use(({ ctx, next }) =>
+  guardAi(ctx.sessionUser.id, next),
+);
 
-export const aiDriverProcedure = activeDriverProcedure.use(async ({ ctx, next }) => {
-  await assertAiEnabled(ctx.sessionUser.id);
-  return next();
-});
+export const aiDriverProcedure = activeDriverProcedure.use(({ ctx, next }) =>
+  guardAi(ctx.sessionUser.id, next),
+);
 
 class RateLimitTimeoutError extends Error {
   constructor() {

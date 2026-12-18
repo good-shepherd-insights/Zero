@@ -12,6 +12,7 @@ import type { WorkflowContext } from './workflow-engine';
 import { mailProvider } from '../lib/mail-providers';
 import { getZeroAgent } from '../lib/server-utils';
 import { getPrompt } from '../lib/prompt-store';
+import { logError } from '../lib/log-error';
 import { Effect } from 'effect';
 import { env } from '../env';
 
@@ -253,17 +254,14 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
           id: message.id,
           metadata: {
             connection: context.connectionId,
-            thread: message.threadId ?? '',
+            thread: context.threadId,
             summary,
           },
           values: embeddingVector,
         };
       }).pipe(
         Effect.catchAll((error) => {
-          console.log('[WORKFLOW_FUNCTIONS] Failed to vectorize message:', {
-            messageId: message.id,
-            error: error instanceof Error ? error.message : String(error),
-          });
+          logError('summarize message', error, undefined, { path: message.id });
           return Effect.succeed(null);
         }),
       );
@@ -378,7 +376,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
       {
         id: context.threadId.toString(),
         metadata: {
-          connection: context.connectionId.toString(),
+          connection: context.connectionId,
           thread: context.threadId.toString(),
           summary: summaryResult.summary,
           lastMsg: newestMessage?.id,
@@ -644,11 +642,8 @@ const summarizeThread = async (
       return typeof summary === 'string' ? summary : null;
     }
   } catch (error) {
-    console.log('[SUMMARIZE_THREAD] Failed to summarize thread:', {
-      connectionId,
-      messageCount: messages?.length || 0,
-      hasExistingSummary: !!existingSummary,
-      error: error instanceof Error ? error.message : String(error),
+    logError(existingSummary ? 're-summarize thread' : 'summarize thread', error, undefined, {
+      path: connectionId,
     });
     return null;
   }

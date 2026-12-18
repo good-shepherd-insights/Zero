@@ -14,6 +14,8 @@ import { env } from '../env';
  */
 
 export const AI_DISABLED_MESSAGE = 'AI features are turned off in your settings.';
+/** What the user sees when a model call fails; the cause is logged under the request id. */
+export const AI_FAILED_MESSAGE = "The AI couldn't finish that. Try again in a moment.";
 
 /** A user's AI settings, with defaults applied. */
 export async function getUserAiSettings(userId: string): Promise<AiSettings> {
@@ -55,3 +57,22 @@ export async function assertAiEnabled(userId: string): Promise<void> {
   if (!(await isAiEnabledForUser(userId)))
     throw new TRPCError({ code: 'FORBIDDEN', message: AI_DISABLED_MESSAGE });
 }
+
+/**
+ * Wraps an AI procedure: FORBIDDEN when the user has turned AI off, and one plain message when a
+ * model call fails (the original error stays as the cause, which onError logs).
+ */
+export const guardAi = async <R extends { ok: boolean; error?: TRPCError }>(
+  userId: string,
+  next: () => Promise<R>,
+) => {
+  await assertAiEnabled(userId);
+  const res = await next();
+  if (!res.ok && res.error?.code === 'INTERNAL_SERVER_ERROR')
+    throw new TRPCError({
+      code: 'SERVICE_UNAVAILABLE',
+      message: AI_FAILED_MESSAGE,
+      cause: res.error.cause ?? res.error,
+    });
+  return res;
+};
