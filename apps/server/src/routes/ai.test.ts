@@ -21,7 +21,8 @@ vi.mock('../lib/ai-access', () => ({
   isAiEnabledForUser: async () => true,
 }));
 vi.mock('../lib/ai-models', () => ({ chatModel: () => ({}) }));
-vi.mock('../lib/log-error', () => ({ logError: () => 'req' }));
+const logError = vi.fn(() => 'req');
+vi.mock('../lib/log-error', () => ({ logError }));
 vi.mock('../services/call-service/system-prompt', () => ({ systemPrompt: '' }));
 vi.mock('ai', () => ({ generateText: async () => ({ text: 'spoken answer' }) }));
 
@@ -49,9 +50,18 @@ describe('voice routes', () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it('refuses a wrong secret', async () => {
-    expect((await post('/do/getThread', { 'X-Voice-Secret': 'guess' })).status).toBe(401);
+  it('refuses a wrong or empty secret on every route', async () => {
+    for (const path of ['/do/getThread', '/call'])
+      for (const secret of ['guess', ''])
+        expect((await post(path, { 'X-Voice-Secret': secret })).status, `${path} ${secret}`).toBe(
+          401,
+        );
     expect(findUser).not.toHaveBeenCalled();
+  });
+
+  it('runs only the tools themselves, not object built-ins', async () => {
+    const res = await post('/do/toString', { 'X-Voice-Secret': 'voice-secret' });
+    expect(res.status).toBe(404);
   });
 
   it('stays shut while calls are disabled, tools included', async () => {
@@ -63,11 +73,15 @@ describe('voice routes', () => {
   });
 
   it('runs the tool for a verified caller with the secret, without logging the number', async () => {
-    const log = vi.spyOn(console, 'log');
+    const logs = (['log', 'warn', 'error', 'info', 'debug'] as const).map((level) =>
+      vi.spyOn(console, level),
+    );
     const headers = { 'X-Voice-Secret': 'voice-secret' };
     expect((await post('/do/getThread', headers)).status).toBe(200);
     expect(await (await post('/call', headers)).text()).toBe('spoken answer');
     expect(execute).toHaveBeenCalledOnce();
-    expect(JSON.stringify(log.mock.calls)).not.toContain(PHONE);
+    expect(
+      JSON.stringify([...logs.map((log) => log.mock.calls), logError.mock.calls]),
+    ).not.toContain(PHONE);
   });
 });

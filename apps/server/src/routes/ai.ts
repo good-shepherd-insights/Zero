@@ -1,7 +1,7 @@
 import { AI_DISABLED_MESSAGE, isAiEnabledForUser } from '../lib/ai-access';
 import { systemPrompt } from '../services/call-service/system-prompt';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
-import { sameSecret } from '../lib/webhook-signature';
+import { sameSecret } from '../lib/same-secret';
 import { chatModel } from '../lib/ai-models';
 import { logError } from '../lib/log-error';
 import type { HonoContext } from '../ctx';
@@ -30,11 +30,12 @@ aiRouter.use('/do/*', async (c, next) => {
 });
 
 /**
- * The voice service's calls: shut while DISABLE_CALLS is set, and only with the shared
+ * The voice service's calls: shut while DISABLE_CALLS is 'true', and only with the shared
  * secret, so a caller's phone number alone opens nothing.
  */
 const voiceOnly: MiddlewareHandler<HonoContext> = async (c, next) => {
-  if (env.DISABLE_CALLS) return c.json({ success: false, error: 'Not implemented' }, 400);
+  if (env.DISABLE_CALLS === 'true')
+    return c.json({ success: false, error: 'Not implemented' }, 400);
   if (!(await sameSecret(env.VOICE_SECRET, c.req.header('X-Voice-Secret'))))
     return c.json({ success: false, error: 'Unauthorized' }, 401);
   return next();
@@ -76,7 +77,7 @@ aiRouter.post('/do/:action', async (c) => {
 
     // Get all tools for this connection
     const toolset: ToolsReturnType = await tools(connection.id, action === Tools.InboxRag);
-    const tool = toolset[action as keyof ToolsReturnType];
+    const tool = Object.hasOwn(toolset, action) ? toolset[action] : undefined;
 
     if (!tool) {
       return c.json({ success: false, error: `Tool '${action}' not found` }, 404);

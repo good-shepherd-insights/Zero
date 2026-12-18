@@ -1,4 +1,4 @@
-import { sameSecret, verifyWebhookSignature } from './webhook-signature';
+import { verifyWebhookSignature } from './webhook-signature';
 import { describe, expect, it } from 'vitest';
 
 describe('verifyWebhookSignature', () => {
@@ -37,15 +37,5 @@ describe('verifyWebhookSignature', () => {
     ).toBe(false);
     expect(await verifyWebhookSignature('whsec_new', `v1=${good}`, body, now)).toBe(false);
     expect(await verifyWebhookSignature('whsec_new', undefined, body, now)).toBe(false);
-  });
-});
-
-describe('sameSecret', () => {
-  it('matches only the configured secret, and nothing when none is set', async () => {
-    expect(await sameSecret('s3cret', 's3cret')).toBe(true);
-    expect(await sameSecret('s3cret', 's3cre')).toBe(false);
-    expect(await sameSecret('s3cret', undefined)).toBe(false);
-    expect(await sameSecret(undefined, undefined)).toBe(false);
-    expect(await sameSecret('', '')).toBe(false);
   });
 });
