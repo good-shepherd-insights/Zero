@@ -912,6 +912,24 @@ export class ImapIndexStore {
     ).map((row) => ({ threadId: String(row.thread_id), latest: Number(row.latest) }));
   }
 
+  /**
+   * Thread ids with a message matching `where` (SQL over `imap_messages m`), newest first: one
+   * statement, so a search reads each message row once instead of thread by thread.
+   */
+  threadsMatching(
+    where: { sql: string; params: (string | number)[] },
+    limit: number,
+    offset: number,
+  ) {
+    return this.rows(
+      `SELECT m.thread_id, (SELECT MAX(x.date) FROM imap_messages x WHERE x.thread_id = m.thread_id) AS latest
+       FROM imap_messages m WHERE ${where.sql} GROUP BY m.thread_id ORDER BY latest DESC LIMIT ? OFFSET ?`,
+      ...where.params,
+      limit,
+      offset,
+    ).map((row) => String(row.thread_id));
+  }
+
   /** All thread ids, newest first. */
   threadsByDate(limit: number, offset: number): string[] {
     return this.rows(

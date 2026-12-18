@@ -49,6 +49,7 @@ import {
 } from './types';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
+import { hostedSearchSql } from './hosted-search';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
 import { sanitizeContext, StandardizedError } from './errors';
@@ -532,8 +533,9 @@ export class CloudflareMailManager implements MailManager {
   }
 
   /**
-   * Scans the whole mailbox newest first for threads with a message that has every label in
-   * `labelIds` and matches `query` (see mail-search-query). Terms are decided from the index
+   * Threads with a message that has every label in `labelIds` and matches `query` (see
+   * mail-search-query), newest first: in one SQL query (./hosted-search) when it can express the
+   * query, else by scanning the mailbox. Terms are decided from the index
    * only, never from stored messages: labels, dates, subject:, from: and plain words (subject
    * or sender address), and to:/cc:/bcc: addresses and has:attachment. Operators the index
    * cannot answer (unsupported ones, or to:/cc:/bcc:/has:attachment until the search-field
@@ -544,6 +546,19 @@ export class CloudflareMailManager implements MailManager {
     const node = parseSearchQueryLenient(query);
     // Until every message has search fields, answering from some would be partial: ignore them.
     const searchIndexed = this.store.searchBackfill().complete;
+    // The database answers what it can express; the scan below covers the rest.
+    const where = hostedSearchSql(node, labelIds, {
+      email: this.email,
+      indexed: searchIndexed,
+      now: Date.now(),
+    });
+    if (where) {
+      const ids = this.store.threadsMatching(where, maxResults + 1, offset);
+      return {
+        threads: ids.slice(0, maxResults).map((id) => ({ id, historyId: null })),
+        nextPageToken: ids.length > maxResults ? String(offset + maxResults) : null,
+      };
+    }
     const ignored = new Set<string>();
     const matches = (message: StoredMessage) => {
       const labels = new Set(messageTags(this.store, message).tags.map((tag) => tag.id));

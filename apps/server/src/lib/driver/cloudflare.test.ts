@@ -11,6 +11,16 @@ import type { IOutgoingMessage } from '../../types';
 import { describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 
+// Off: search takes the in-memory scan, so the SQL path can be checked against it.
+const searchSql = vi.hoisted(() => ({ on: true }));
+vi.mock('./hosted-search', async (original) => {
+  const { hostedSearchSql } = await original<typeof import('./hosted-search')>();
+  return {
+    hostedSearchSql: (...args: Parameters<typeof hostedSearchSql>) =>
+      searchSql.on ? hostedSearchSql(...args) : null,
+  };
+});
+
 const storage = (): LabelStorage => {
   const db = new DatabaseSync(':memory:');
   return {
@@ -497,6 +507,85 @@ describe('CloudflareMailManager', () => {
     // Search never reads stored messages.
     expect(reads).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('answers search in SQL exactly as the in-memory scan does, labels and paging included', async () => {
+    const { driver } = setup();
+    const at = (day: number) => `Mon, ${day} Jun 2026 10:00:00 +0000`;
+    const ann = await driver.deliver(
+      raw({ From: 'Ann <ann@else.test>', To: 'me@biz.test', Subject: 'Invoice', 'Message-ID': '<a1@else.test>', Date: at(1) }),
+    );
+    const bob = await driver.deliver(
+      raw({ From: 'bob@else.test', To: 'me@biz.test', Cc: 'cc@else.test', Subject: 'Lunch', 'Message-ID': '<b1@else.test>', Date: 'Tue, 2 Jun 2026 00:00:00 +0000' }),
+    );
+    const spam = await driver.deliver(
+      raw({ From: 'spam@else.test', To: 'me@biz.test', Subject: 'Win', 'Message-ID': '<s1@else.test>', Date: at(3) }),
+    );
+    const sent = await driver.create(outgoing({ subject: 'Invoice follow-up' }));
+    await driver.createDraft({ to: 'x@else.test', subject: 'Draft note', message: '<p>d</p>' } as never);
+    await driver.createLabel({ name: 'Clients' });
+    const [clients] = await driver.getUserLabels();
+    await driver.applyTagLabels([ann.threadId, sent.threadId!], [clients!.id], []);
+    await driver.modifyLabels([bob.threadId], { addLabels: ['STARRED', 'IMPORTANT'], removeLabels: ['UNREAD'] });
+    await driver.modifyLabels([spam.threadId], { addLabels: ['SPAM'], removeLabels: [] });
+    // A sent copy marked unread is still not "unread".
+    await driver.markAsUnread([sent.threadId!]);
+    // Search fields complete, so to:/cc:/has: are answered too.
+    await driver.syncMailbox();
+
+    const cases: [string, string[]][] = [
+      ['', [clients!.id]],
+      ['is:unread', []],
+      ['is:read -in:spam', []],
+      ['is:starred OR is:important', []],
+      ['is:unstarred in:inbox', []],
+      ['in:sent', []],
+      ['is:draft', []],
+      ['in:spam', []],
+      ['invoice', []],
+      ['from:me@biz.test', []],
+      ['from:(ann else)', []],
+      ['-from:bob cc:else', []],
+      ['to:me@biz.test -subject:win', []],
+      ['after:2026/06/02 before:2026/06/03', []],
+      // Bob's mail is at midnight on the 2nd: after: includes it, before: does not.
+      ['after:2026/06/02', []],
+      ['before:2026/06/02', []],
+      ['newer_than:1d', []],
+      ['to:me', []],
+      ['invoice', [clients!.id]],
+      ['{from:ann subject:lunch} -has:attachment', []],
+    ];
+    const run = (query: string, labelIds: string[], pageToken?: string) =>
+      driver.list({ folder: 'inbox', query, labelIds, maxResults: 2, pageToken });
+    const pages = async (query: string, labelIds: string[]) => {
+      const ids: string[] = [];
+      for (let token: string | undefined, n = 0; n < 5; n++) {
+        const page = await run(query, labelIds, token);
+        ids.push(...page.threads.map((thread) => thread.id));
+        if (!page.nextPageToken) break;
+        token = page.nextPageToken;
+      }
+      return ids;
+    };
+    const viaSql = vi.spyOn(
+      (driver as unknown as { store: { threadsMatching: () => string[] } }).store,
+      'threadsMatching',
+    );
+    let found = 0;
+    for (const [query, labelIds] of cases) {
+      searchSql.on = true;
+      viaSql.mockClear();
+      const fromSql = await pages(query, labelIds);
+      expect(viaSql, query).toHaveBeenCalled();
+      found += fromSql.length;
+      searchSql.on = false;
+      expect(fromSql, `${query} ${labelIds}`).toEqual(await pages(query, labelIds));
+    }
+    searchSql.on = true;
+    // The cases match a fair share of mail, not nothing.
+    expect(found).toBeGreaterThan(cases.length);
+    expect(await pages('', [clients!.id])).toEqual([sent.threadId, ann.threadId]);
   });
 
   it('backfills search fields in bounded, resumable, idempotent passes', async () => {
