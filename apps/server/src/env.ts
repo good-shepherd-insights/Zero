@@ -87,6 +87,8 @@ export type ZeroEnv = ProviderEnv & {
   MICROSOFT_CLIENT_ID: string;
   MICROSOFT_CLIENT_SECRET: string;
   VOICE_SECRET?: string;
+  /** 'true' opens the MCP server and its OAuth endpoints (lib/mcp-access). */
+  MCP_ENABLED?: string;
   ARCADE_API_KEY: string;
   OPENROUTER_API_KEY: string;
   OPENROUTER_MODEL?: string;
