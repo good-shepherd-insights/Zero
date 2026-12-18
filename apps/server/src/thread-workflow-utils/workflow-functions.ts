@@ -1,9 +1,9 @@
-import { buildLabelRequest, pickLabels, type ClefLabelResponse } from '../lib/clef-labels';
 import { appendSecurePrompt, getEmbeddingVector } from '../pipelines.effect';
 import { EPrompts, defaultLabels, type ParsedMessage } from '../types';
 import { analyzeEmailIntent, generateAutomaticDraft } from './index';
-import { workersAiModel, workersAiText } from '../lib/ai-models';
+import { buildLabelRequest, pickLabels } from '../lib/clef-labels';
 import { messageToXML, threadToXML } from './workflow-utils';
+import { aiModels, workersAiText } from '../lib/ai-models';
 import type { WorkflowContext } from './workflow-engine';
 import { mailProvider } from '../lib/mail-providers';
 import { getZeroAgent } from '../lib/server-utils';
@@ -408,6 +408,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     });
 
     const request = buildLabelRequest(
+      aiModels.labels.model,
       summaryResult.summary,
       userLabels,
       (context.thread.labels ?? [])
@@ -419,10 +420,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
       return { labels: [], userLabelsUsed: userLabels };
     }
 
-    const labelsResponse = (await env.AI.run(
-      workersAiModel('labels'),
-      request as unknown as Parameters<typeof env.AI.run>[1],
-    )) as ClefLabelResponse;
+    const labelsResponse = await env.AI.run(aiModels.labels.model, request);
 
     const labels = pickLabels(userLabels, labelsResponse);
     console.log('[WORKFLOW_FUNCTIONS] Labels generated:', labels);

@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /** Minimum yes-probability for a label to be applied. */
 export const LABEL_THRESHOLD = 0.5;
 /** Matches the previous prompt's "up to 3 labels" rule. */
@@ -14,19 +16,24 @@ type NoulQuestion = {
 };
 
 export type ClefLabelRequest = {
-  model: 'clef';
+  /** The model selector: the Workers AI id's last part ("clef", "clef-flash"). */
+  model: string;
   state: { summary: string; currentLabels: string[] };
   questions: Record<string, NoulQuestion>;
 };
 
-type ClefAnswer = { type?: string; noul?: unknown };
-export type ClefLabelResponse = { answers?: Record<string, ClefAnswer | undefined> } | undefined;
+/** Clef's answers; an answer or field of another shape is dropped, never trusted. */
+const clefResponse = z
+  .object({ answers: z.record(z.object({ noul: z.number() }).partial().catch({})) })
+  .partial()
+  .catch({});
 
 /**
  * Builds one yes/no question per candidate label. Question ids are positional
  * (`label_0`, ...) because label names may contain characters Clef rejects in ids.
  */
 export function buildLabelRequest(
+  modelId: string,
   summary: string,
   labels: LabelCandidate[],
   currentLabels: string[],
@@ -47,18 +54,22 @@ export function buildLabelRequest(
       },
     };
   });
-  return { model: 'clef', state: { summary, currentLabels }, questions };
+  return {
+    model: modelId.slice(modelId.lastIndexOf('/') + 1),
+    state: { summary, currentLabels },
+    questions,
+  };
 }
 
 /** Picks the labels Clef is confident about, highest probability first. */
 export function pickLabels(
   labels: LabelCandidate[],
-  response: ClefLabelResponse,
+  response: unknown,
   threshold = LABEL_THRESHOLD,
   max = MAX_LABELS,
 ): string[] {
   const candidates = dedupe(labels).slice(0, MAX_QUESTIONS);
-  const answers = response?.answers ?? {};
+  const answers = clefResponse.parse(response).answers ?? {};
   return candidates
     .map((label, index) => ({ name: label.name, p: answers[`label_${index}`]?.noul }))
     .filter((entry): entry is { name: string; p: number } => typeof entry.p === 'number')

@@ -6,66 +6,80 @@ import { env } from '../env';
 import { z } from 'zod';
 
 /**
- * Which provider and model each AI task uses. ai-models.json is checked at startup, so a
- * deployment changes models without code. Every task has its own key, even when two share a
- * model, so changing one never moves another.
+ * Which provider and model each AI task uses. ai-models.json is checked at startup like
+ * brand.json: an unknown or missing task, or a provider a task's call can't use, fails at load.
+ * Every task has its own key, even when two share a model, so changing one never moves another.
  */
-const providers = ['openrouter', 'workers-ai', 'keiki'] as const;
-type ProviderId = (typeof providers)[number];
+const model = z.string().min(1);
+/** Tasks called through the AI SDK; a new SDK provider joins this union. */
+const sdk = z.object({ provider: z.literal('openrouter'), model });
+/** Tasks called with `env.AI.run`. */
+const workersAi = z.object({ provider: z.literal('workers-ai'), model: model.startsWith('@cf/') });
 
-const models = z
-  .record(z.object({ provider: z.enum(providers), model: z.string().min(1) }))
-  .parse(config) as Record<keyof typeof config, { provider: ProviderId; model: string }>;
+const schema = z
+  .object({
+    compose: sdk,
+    subject: sdk,
+    voice: sdk,
+    searchQuery: sdk,
+    webSearch: sdk,
+    shortSummary: sdk,
+    interests: sdk,
+    writingStyle: sdk,
+    /** Sent to Keiki, which runs the account assistant. */
+    assistant: z.object({ provider: z.literal('keiki'), model }),
+    messageSummary: workersAi,
+    threadSummary: workersAi,
+    category: workersAi,
+    /** A Clef decision model: the request names it by the id's last part. */
+    labels: workersAi.extend({
+      model: z.enum(['@cf/cloudflare/clef', '@cf/cloudflare/clef-flash']),
+    }),
+    embeddings: workersAi,
+  })
+  .strict();
 
-export type AiTask = keyof typeof models;
+export const parseAiModels = (raw: unknown) => schema.parse(raw);
+export const aiModels = parseAiModels(config);
+
+type Models = typeof aiModels;
+type TasksOf<P> = {
+  [K in keyof Models]: Models[K]['provider'] extends P ? K : never;
+}[keyof Models];
+export type SdkTask = TasksOf<z.infer<typeof sdk>['provider']>;
+export type WorkersAiTask = TasksOf<'workers-ai'>;
 
 /**
  * Uses the dedicated OpenRouter provider rather than `@ai-sdk/openai` with a custom baseURL: the
  * OpenAI provider treats any model id starting with "o" (including "openai/...") as a reasoning
  * model and forces strict tool schemas, which rejects tools with optional nested fields.
  */
-const openrouter = (model: string) => {
-  if (!env.OPENROUTER_API_KEY) throw new Error('OPENROUTER_API_KEY is not set');
-  return createOpenRouter({
-    apiKey: env.OPENROUTER_API_KEY,
-    compatibility: 'strict',
-    headers: { 'HTTP-Referer': env.VITE_PUBLIC_APP_URL || brand.url, 'X-Title': brand.name },
-  }).chat(model);
-};
-
-/** Providers the AI SDK calls directly. Workers AI and Keiki are called through their own APIs. */
-const sdkProviders: Partial<Record<ProviderId, (model: string) => LanguageModel>> = {
-  openrouter,
-};
-
-/** The model id a task runs on, for a call that must go through `provider`. */
-export const modelId = (task: AiTask, provider: ProviderId) => {
-  const entry = models[task];
-  if (entry.provider !== provider)
-    throw new Error(
-      `AI task "${task}" is set to ${entry.provider}, but this call needs ${provider}`,
-    );
-  return entry.model;
+const sdkProviders: Record<Models[SdkTask]['provider'], (id: string) => LanguageModel> = {
+  openrouter: (id) => {
+    if (!env.OPENROUTER_API_KEY) throw new Error('OPENROUTER_API_KEY is not set');
+    return createOpenRouter({
+      apiKey: env.OPENROUTER_API_KEY,
+      compatibility: 'strict',
+      headers: { 'HTTP-Referer': env.VITE_PUBLIC_APP_URL || brand.url, 'X-Title': brand.name },
+    }).chat(id);
+  },
 };
 
 /** The AI SDK model for a task. */
-export const modelFor = (task: AiTask): LanguageModel => {
-  const { provider, model } = models[task];
-  const create = sdkProviders[provider];
-  if (!create) throw new Error(`AI task "${task}" uses ${provider}, which the AI SDK can't call`);
-  return create(model);
+export const modelFor = (task: SdkTask): LanguageModel => {
+  const { provider, model } = aiModels[task];
+  return sdkProviders[provider](model);
 };
-
-/** The Workers AI model a task runs on, typed for `env.AI.run`. */
-export const workersAiModel = (task: AiTask) => modelId(task, 'workers-ai') as keyof AiModels;
 
 /** A Workers AI chat completion for a task: the reply text, or null when the model gave none. */
 export const workersAiText = async (
-  task: AiTask,
+  task: WorkersAiTask,
   messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
 ) => {
-  // The output's type depends on the configured model, so read only the field a chat model fills.
-  const out = (await env.AI.run(workersAiModel(task), { messages } as never)) as unknown;
-  const text = typeof out === 'string' ? out : (out as { response?: unknown } | null)?.response;
+  // The model comes from config, so its output shape isn't known here: some models answer with
+  // the text itself, chat models with `{ response }`.
+  const out: unknown = await env.AI.run(aiModels[task].model, { messages });
+  if (typeof out === 'string') return out;
+  const text = out && typeof out === 'object' && 'response' in out ? out.response : null;
   return typeof text === 'string' ? text : null;
 };
