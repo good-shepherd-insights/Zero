@@ -3,11 +3,10 @@ import {
   type WritingStyleMatrix,
 } from '../../../services/writing-style-service';
 import { escapeXml } from '../../../thread-workflow-utils/workflow-utils';
-import { StyledEmailAssistantSystemPrompt } from '../../../lib/prompts';
 import { chatModel, miniModel } from '../../../lib/ai-models';
 import { webSearch } from '../../../routes/agent/tools';
 import { aiConnectionProcedure } from '../../trpc';
-import { getPrompt } from '../../../lib/brain';
+import { getPrompt } from '../../../lib/prompt-store';
 import { stripHtml } from 'string-strip-html';
 import { EPrompts } from '../../../types';
 import { generateText } from 'ai';
@@ -46,10 +45,7 @@ export async function composeEmail(input: ComposeEmailInput) {
     connectionId,
   });
 
-  const systemPrompt = await getPrompt(
-    `${connectionId}-${EPrompts.Compose}`,
-    StyledEmailAssistantSystemPrompt(),
-  );
+  const systemPrompt = await getPrompt(connectionId, EPrompts.Compose);
   const userPrompt = EmailAssistantPrompt({
     currentSubject: emailSubject,
     recipients: [...(to ?? []), ...(cc ?? [])],

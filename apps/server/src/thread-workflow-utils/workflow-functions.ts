@@ -4,19 +4,14 @@ import {
   pickLabels,
   type ClefLabelResponse,
 } from '../lib/clef-labels';
-import {
-  SummarizeMessage,
-  ReSummarizeThread,
-  SummarizeThread,
-} from '../lib/brain.fallback.prompts';
+import { appendSecurePrompt, getEmbeddingVector } from '../pipelines.effect';
 import { EPrompts, defaultLabels, type ParsedMessage } from '../types';
 import { analyzeEmailIntent, generateAutomaticDraft } from './index';
-import { getPrompt, getEmbeddingVector } from '../pipelines.effect';
 import { messageToXML, threadToXML } from './workflow-utils';
 import type { WorkflowContext } from './workflow-engine';
-import { getZeroAgent } from '../lib/server-utils';
 import { mailProvider } from '../lib/mail-providers';
-import { getPromptName } from '../pipelines';
+import { getZeroAgent } from '../lib/server-utils';
+import { getPrompt } from '../lib/prompt-store';
 import { Effect } from 'effect';
 import { env } from '../env';
 
@@ -231,9 +226,8 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
           return null;
         }
 
-        const SummarizeMessagePrompt = await getPrompt(
-          getPromptName(message.connectionId ?? '', EPrompts.SummarizeMessage),
-          SummarizeMessage,
+        const SummarizeMessagePrompt = appendSecurePrompt(
+          await getPrompt(message.connectionId ?? '', EPrompts.SummarizeMessage),
         );
 
         const messages = [
@@ -617,9 +611,8 @@ const summarizeThread = async (
     }
 
     if (existingSummary) {
-      const ReSummarizeThreadPrompt = await getPrompt(
-        getPromptName(connectionId, EPrompts.ReSummarizeThread),
-        ReSummarizeThread,
+      const ReSummarizeThreadPrompt = appendSecurePrompt(
+        await getPrompt(connectionId, EPrompts.ReSummarizeThread),
       );
       const promptMessages = [
         { role: 'system', content: ReSummarizeThreadPrompt },
@@ -634,9 +627,8 @@ const summarizeThread = async (
       const summary = response.response;
       return typeof summary === 'string' ? summary : null;
     } else {
-      const SummarizeThreadPrompt = await getPrompt(
-        getPromptName(connectionId, EPrompts.SummarizeThread),
-        SummarizeThread,
+      const SummarizeThreadPrompt = appendSecurePrompt(
+        await getPrompt(connectionId, EPrompts.SummarizeThread),
       );
       const promptMessages = [
         { role: 'system', content: SummarizeThreadPrompt },

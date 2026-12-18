@@ -30,16 +30,11 @@ import { DurableObject } from 'cloudflare:workers';
 import { getZeroAgent } from './lib/server-utils';
 import type { AiSettings } from './lib/schemas';
 import { connection } from './db/schema';
-import type { EPrompts } from './types';
 import { findMailProvider } from './lib/mail-providers';
 import type { ZeroEnv } from './env';
 import { Autumn } from 'autumn-js';
 import { eq } from 'drizzle-orm';
 import { createDb } from './db';
-
-export const getPromptName = (connectionId: string, prompt: EPrompts) => {
-  return `${connectionId}-${prompt}`;
-};
 
 export type ThreadWorkflowParams = {
   connectionId: string;

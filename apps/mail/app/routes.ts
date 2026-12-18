@@ -23,10 +23,6 @@ export default [
   route('/assistant/action/:id', 'assistant/action.tsx'),
   route('/assistant/draft/:connectionId/:draftId', 'assistant/draft.tsx'),
 
-  // Enable this when we have a zero signup page
-  // route('/zero/signup', '(auth)/zero/signup/page.tsx'),
-  // route('/zero/login', '(auth)/zero/login/page.tsx'),
-
   layout('(routes)/layout.tsx', [
     route('/developer', '(routes)/developer/page.tsx'),
     layout(

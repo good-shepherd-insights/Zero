@@ -255,7 +255,6 @@ export enum EPrompts {
   SummarizeMessage = 'SummarizeMessage',
   ReSummarizeThread = 'ReSummarizeThread',
   SummarizeThread = 'SummarizeThread',
-  Chat = 'Chat',
   Compose = 'Compose',
   //   ThreadLabels = 'ThreadLabels'
 }
