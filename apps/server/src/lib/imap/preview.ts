@@ -10,7 +10,7 @@ const TAIL = new RegExp(
     String.raw`^On\b[^\n]*(\n[^\n]*)?\bwrote:\s*$`, // "On <date>, <name> wrote:", maybe wrapped
     String.raw`^-- ?$`, // signature delimiter
     String.raw`^-+ ?Original Message ?-+`,
-    String.raw`^Sent via ${brand.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\b`,
+    String.raw`^Sent via\s+${brand.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\b`,
   ].join('|'),
   'im',
 );
@@ -27,7 +27,10 @@ const squash = (text: string) =>
  */
 export const previewText = (text: string | undefined, html: string): string => {
   const toText = (markup: string) =>
-    markup.replace(/<(br|\/p|\/div)\b[^>]*>/gi, '\n').replace(/<[^>]*>/g, ' ');
+    markup
+      .replace(/<(br|\/p|\/div)\b[^>]*>/gi, '\n')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/^[ \t]+/gm, ''); // tags at a line's start leave spaces that would hide the markers
   const body = text ?? toText(html.split(QUOTED_HTML)[0]!);
   const written = body
     .split(TAIL)[0]!

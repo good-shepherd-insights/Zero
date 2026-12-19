@@ -154,16 +154,20 @@ const SidebarRail = React.forwardRef<HTMLDivElement, React.ComponentProps<'div'>
 
     const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
       event.preventDefault();
+      // Captured, so the release arrives even when it happens outside the window.
+      event.currentTarget.setPointerCapture(event.pointerId);
       const from = event.clientX - width;
       const move = (e: PointerEvent) => setWidth(e.clientX - from);
       const stop = () => {
         delete document.body.dataset.sidebarResizing;
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', stop);
+        window.removeEventListener('pointercancel', stop);
       };
       document.body.dataset.sidebarResizing = '';
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', stop);
+      window.addEventListener('pointercancel', stop);
     };
 
     return (
@@ -185,7 +189,7 @@ const SidebarRail = React.forwardRef<HTMLDivElement, React.ComponentProps<'div'>
             setWidth(width + (e.key === 'ArrowLeft' ? -16 : 16));
         }}
         className={cn(
-          'hover:after:bg-sidebar-border focus-visible:after:bg-sidebar-border in-data-sidebar-resizing:after:bg-blue-500 absolute inset-y-0 right-0 z-20 hidden w-2 cursor-col-resize outline-none after:absolute after:inset-y-0 after:right-0 after:w-[2px] group-data-[state=collapsed]:hidden sm:flex',
+          'hover:after:bg-sidebar-border focus-visible:after:bg-sidebar-border in-data-sidebar-resizing:after:bg-blue-500 absolute inset-y-0 right-0 z-20 hidden w-2 cursor-col-resize outline-none after:absolute after:inset-y-0 after:right-0 after:w-[2px] group-data-[state=collapsed]:hidden md:flex',
           className,
         )}
         {...props}

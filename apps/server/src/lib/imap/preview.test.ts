@@ -17,6 +17,8 @@ describe('previewText', () => {
   it('drops the signature and our footer', () => {
     expect(previewText('See you then.\n-- \nAnn\nShop Inc', '')).toBe('See you then.');
     expect(previewText(`Booked.\nSent via ${brand.name}`, '')).toBe('Booked.');
+    const footer = `<p>Sent via <a href="${brand.url}">${brand.name}</a></p>`;
+    expect(previewText(undefined, `<p>Booked.</p>${footer}`)).toBe('Booked.');
   });
 
   it('cuts quoted HTML and keeps line breaks as spaces', () => {
