@@ -1,4 +1,4 @@
-import { generateText, wrapLanguageModel, type LanguageModel, type ModelMessage } from 'ai';
+import { generateText, wrapLanguageModel, type LanguageModel } from 'ai';
 import { durableObjectStore, limitWithin } from './rate-limit-store';
 import { RATE_LIMIT_TIMEOUT_MS } from './rate-limits';
 import { createAI } from 'agents/models/ai-sdk';
@@ -134,5 +134,9 @@ export const modelFor = (task: TextTask, scope: AiScope): LanguageModel => {
 };
 
 /** A task's reply text, or null when the model gave none. */
-export const aiText = async (task: TextTask, scope: AiScope, messages: ModelMessage[]) =>
-  (await generateText({ model: modelFor(task, scope), messages })).text || null;
+export const aiText = async (
+  task: TextTask,
+  scope: AiScope,
+  instructions: string,
+  prompt: string,
+) => (await generateText({ model: modelFor(task, scope), instructions, prompt })).text || null;

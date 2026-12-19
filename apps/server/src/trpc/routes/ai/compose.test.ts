@@ -25,9 +25,7 @@ describe('composeEmail', () => {
     expect(contextFor).toHaveBeenCalledWith('db', scope, 'compose', {
       query: 'reply about the invoice',
     });
-    const [{ messages }] = generateText.mock.calls[0] as unknown as [
-      { messages: { content: string }[] },
-    ];
-    expect(messages[0].content).toContain('KNOWN CONTEXT');
+    const [{ instructions }] = generateText.mock.calls[0] as unknown as [{ instructions: string }];
+    expect(instructions).toContain('KNOWN CONTEXT');
   });
 });

@@ -33,7 +33,7 @@ describe('extractFacts', () => {
     expect(await extractFacts(scope, '<thread/>')).toEqual([]);
     aiText.mockResolvedValueOnce(null);
     expect(await extractFacts(scope, '<thread/>')).toEqual([]);
-    expect(aiText).toHaveBeenLastCalledWith('memoryFacts', scope, expect.any(Array));
+    expect(aiText).toHaveBeenLastCalledWith('memoryFacts', scope, expect.any(String), '<thread/>');
   });
 });
 

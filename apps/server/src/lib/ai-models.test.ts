@@ -59,7 +59,7 @@ const withCeilings = (extra: { accountPerMinute: Record<string, number> }) => ({
 describe('model calls', () => {
   it("send every call through the env's gateway, tagged with its scope and task, never cached", async () => {
     // The fake binding's reply isn't a model's; only what was sent is checked.
-    await aiText('category', scope, [{ role: 'user', content: 'x' }]).catch(() => {});
+    await aiText('category', scope, 'i', 'x').catch(() => {});
     expect(run.mock.calls[0]?.[2]).toMatchObject({
       gateway: {
         id: 'gw',
@@ -81,7 +81,7 @@ describe('model calls', () => {
 describe('account ceilings', () => {
   it("count every model call against the model's own account key and ceiling", async () => {
     counted.keys.length = 0;
-    await aiText('category', scope, [{ role: 'user', content: 'x' }]).catch(() => {});
+    await aiText('category', scope, 'i', 'x').catch(() => {});
     expect(counted.keys).toEqual([`ratelimit:ai-account:${scout}@300`]);
   });
 
@@ -89,9 +89,9 @@ describe('account ceilings', () => {
     run.mockClear();
     counted.full = true;
     try {
-      await expect(
-        aiText('category', scope, [{ role: 'user', content: 'x' }]),
-      ).rejects.toMatchObject({ reason: 'rateLimited' });
+      await expect(aiText('category', scope, 'i', 'x')).rejects.toMatchObject({
+        reason: 'rateLimited',
+      });
       expect(run).not.toHaveBeenCalled();
     } finally {
       counted.full = false;
@@ -104,8 +104,8 @@ describe('an unchecked ceiling', () => {
     logError.mockClear();
     counted.down = true;
     try {
-      await aiText('category', scope, [{ role: 'user', content: 'x' }]).catch(() => {});
-      await aiText('category', scope, [{ role: 'user', content: 'x' }]).catch(() => {});
+      await aiText('category', scope, 'i', 'x').catch(() => {});
+      await aiText('category', scope, 'i', 'x').catch(() => {});
       expect(logError).toHaveBeenCalledTimes(2);
       expect(logError).toHaveBeenLastCalledWith(
         'ai account ceiling unchecked',
@@ -122,9 +122,9 @@ describe('an unchecked ceiling', () => {
 describe('reasoning effort', () => {
   it("sends each task's effort from ai-models.json, and none for a model without one", async () => {
     run.mockClear();
-    await aiText('compose', scope, [{ role: 'user', content: 'x' }]).catch(() => {});
-    await aiText('subject', scope, [{ role: 'user', content: 'x' }]).catch(() => {});
-    await aiText('category', scope, [{ role: 'user', content: 'x' }]).catch(() => {});
+    await aiText('compose', scope, 'i', 'x').catch(() => {});
+    await aiText('subject', scope, 'i', 'x').catch(() => {});
+    await aiText('category', scope, 'i', 'x').catch(() => {});
     const [glm53, flash, scoutCall] = run.mock.calls.map((c) => c[1] as Record<string, unknown>);
     expect(glm53).toMatchObject({ reasoning_effort: config.compose.reasoningEffort });
     // null in the config: reasoning off, as glm-4.7-flash allows.

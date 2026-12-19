@@ -401,17 +401,9 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     const summary = getWorkflowResult(context, 'generate-thread-summary')?.summary;
     if (!summary) return { skipped: 'no_summary' };
     const latest = context.thread.messages[context.thread.messages.length - 1];
+    const about = `From: ${latest?.sender?.name ?? ''} <${latest?.sender?.email ?? ''}>\nSubject: ${latest?.subject ?? ''}\nSummary: ${summary}`;
     const answer = (
-      (await aiText('category', context.scope, [
-        {
-          role: 'system',
-          content: CATEGORY_CLASSIFIER_PROMPT,
-        },
-        {
-          role: 'user',
-          content: `From: ${latest?.sender?.name ?? ''} <${latest?.sender?.email ?? ''}>\nSubject: ${latest?.subject ?? ''}\nSummary: ${summary}`,
-        },
-      ])) ?? ''
+      (await aiText('category', context.scope, CATEGORY_CLASSIFIER_PROMPT, about)) ?? ''
     )
       .trim()
       .toLowerCase();
@@ -475,10 +467,7 @@ const summarizeThread = async (
         existingSummary ? EPrompts.ReSummarizeThread : EPrompts.SummarizeThread,
       ),
     );
-    return await aiText('threadSummary', scope, [
-      { role: 'system', content: system },
-      { role: 'user', content: prompt },
-    ]);
+    return await aiText('threadSummary', scope, system, prompt);
   } catch (error) {
     logError(existingSummary ? 're-summarize thread' : 'summarize thread', error, undefined, {
       id: scope.connectionId,

@@ -71,6 +71,13 @@ describe('AI call sites', () => {
     expect(found.filter((site) => site.file === file && site.how === how)).toHaveLength(count);
   });
 
+  it('puts no system message in messages, which ai 7 rejects: system text goes in instructions', () => {
+    const system = sources(ROOT).filter((path) =>
+      /role: 'system'/.test(readFileSync(path, 'utf8')),
+    );
+    expect(system.map((path) => relative(ROOT, path))).toEqual([]);
+  });
+
   it('has no site outside the table', () => {
     expect(found).toHaveLength(SITES.reduce((n, [, , count]) => n + count, 0));
   });
