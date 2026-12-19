@@ -515,6 +515,7 @@ function ZenCategories({
             {folded.map((item) => (
               <DropdownMenuCheckboxItem
                 key={item.id}
+                className="gap-2"
                 checked={selectedIds.includes(item.id)}
                 onCheckedChange={() => toggle(item.id)}
               >
