@@ -20,8 +20,13 @@ describe('recall', () => {
     expect([1, 8, 50].map(rrfK)).toEqual([30, 36, 60]);
   });
 
-  it('searches distinct words only', () => {
-    expect(queryWords('Invoice, invoice from Zoë? a')).toEqual(['invoice', 'from', 'zoë']);
+  it('searches distinct words only, never stopwords from config', () => {
+    expect(queryWords('Invoice, invoice from Zoë? a')).toEqual(['invoice', 'zoë']);
+    expect(queryWords('Reply about the kumquat invoice total')).toEqual([
+      'kumquat',
+      'invoice',
+      'total',
+    ]);
   });
 
   it("asks only the scope's own mailbox, and marks mail as untrusted data", async () => {

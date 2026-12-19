@@ -16,6 +16,8 @@ export const recallConfig = z
     rrfK: z.object({ min: count, max: count }).strict(),
     /** Words of the question searched by keyword; the rest are dropped. */
     maxWords: count,
+    /** Words too common to say which mail a question is about, space-separated; never searched. */
+    stopwords: z.string().transform((words) => new Set(words.split(/\s+/))),
     subjectMaxChars: count,
   })
   .strict()
@@ -37,9 +39,11 @@ export const fuse = (lists: string[][], limit: number) => {
   return [...score.keys()].sort((a, b) => score.get(b)! - score.get(a)!);
 };
 
-/** A question's distinct words, lowercased, for the keyword search. */
+/** A question's distinct words, lowercased and without stopwords, for the keyword search. */
 export const queryWords = (text: string) =>
-  [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu))].slice(0, recallConfig.maxWords);
+  [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu))]
+    .filter((word) => !recallConfig.stopwords.has(word))
+    .slice(0, recallConfig.maxWords);
 
 export type RecallInput = {
   words: string[];
