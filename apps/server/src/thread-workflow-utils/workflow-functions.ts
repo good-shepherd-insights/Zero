@@ -3,9 +3,9 @@ import { EPrompts, defaultLabels, type ParsedMessage } from '../types';
 import { analyzeEmailIntent, generateAutomaticDraft } from './index';
 import { buildLabelRequest, pickLabels } from '../lib/clef-labels';
 import { messageToXML, threadToXML } from './workflow-utils';
-import { aiModels, workersAiText } from '../lib/ai-models';
 import type { WorkflowContext } from './workflow-engine';
 import { mailProvider } from '../lib/mail-providers';
+import { aiModels, aiText } from '../lib/ai-models';
 import { getZeroAgent } from '../lib/server-utils';
 import { getPrompt } from '../lib/prompt-store';
 import { logError } from '../lib/log-error';
@@ -227,7 +227,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
           await getPrompt(context.connectionId, EPrompts.SummarizeMessage),
         );
 
-        const summary = await workersAiText('messageSummary', [
+        const summary = await aiText('messageSummary', [
           { role: 'system', content: SummarizeMessagePrompt },
           { role: 'user', content: prompt },
         ]);
@@ -408,7 +408,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     });
 
     const request = buildLabelRequest(
-      aiModels.labels.model,
+      aiModels.labels,
       summaryResult.summary,
       userLabels,
       (context.thread.labels ?? [])
@@ -420,7 +420,9 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
       return { labels: [], userLabelsUsed: userLabels };
     }
 
-    const labelsResponse = await env.AI.run(aiModels.labels.model, request);
+    const labelsResponse = await env.AI.run(aiModels.labels, request, {
+      gateway: { id: env.AI_GATEWAY_ID },
+    });
 
     const labels = pickLabels(userLabels, labelsResponse);
     console.log('[WORKFLOW_FUNCTIONS] Labels generated:', labels);
@@ -526,7 +528,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     if (!summary) return { skipped: 'no_summary' };
     const latest = context.thread.messages[context.thread.messages.length - 1];
     const answer = (
-      (await workersAiText('category', [
+      (await aiText('category', [
         {
           role: 'system',
           content: CATEGORY_CLASSIFIER_PROMPT,
@@ -601,7 +603,7 @@ const summarizeThread = async (
         existingSummary ? EPrompts.ReSummarizeThread : EPrompts.SummarizeThread,
       ),
     );
-    return await workersAiText('threadSummary', [
+    return await aiText('threadSummary', [
       { role: 'system', content: system },
       { role: 'user', content: prompt },
     ]);

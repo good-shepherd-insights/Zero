@@ -14,7 +14,6 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 
-import { env } from '../../env';
 import { modelFor } from '../ai-models';
 import { generateObject } from 'ai';
 import { z } from 'zod';
@@ -38,11 +37,6 @@ export async function generateWhatUserCaresAbout(
   opts: GenerateTopicsOptions = {},
 ): Promise<UserTopic[]> {
   if (!subjects.length) {
-    return [];
-  }
-
-  if (!env.OPENROUTER_API_KEY) {
-    console.warn('OPENROUTER_API_KEY not configured - topics generation disabled');
     return [];
   }
 

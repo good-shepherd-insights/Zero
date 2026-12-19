@@ -38,7 +38,6 @@
     "@microsoft/microsoft-graph-client": "^3.0.7",
     "@microsoft/microsoft-graph-types": "^2.40.0",
     "@onkeiki/agents": "0.1.3",
-    "@openrouter/ai-sdk-provider": "^3.1.0",
     "@react-email/components": "^0.0.41",
     "@react-email/render": "1.1.0",
     "@sentry/cloudflare": "9.43.0",

@@ -60,9 +60,9 @@ export const getEmbeddingVector = async (text: string) => {
     }
 
     const embedding = await env.AI.run(
-      aiModels.embeddings.model,
+      aiModels.embeddings,
       { text: text.trim() },
-      { gateway: { id: 'vectorize-save' } },
+      { gateway: { id: env.AI_GATEWAY_ID } },
     );
     const data =
       typeof embedding === 'object' && embedding !== null && 'data' in embedding

@@ -211,7 +211,7 @@ export async function configureAssistant() {
     externalRef: 'zero-shared-gateway',
     agent: {
       name: `${brand.name} Shared Gateway`,
-      model: aiModels.assistant.model,
+      model: aiModels.assistant,
       max_steps: 10,
       history_limit: 40,
       features: { imessageApps: true },

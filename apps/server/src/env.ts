@@ -85,7 +85,8 @@ export type ZeroEnv = ProviderEnv & {
   MICROSOFT_CLIENT_SECRET: string;
   VOICE_SECRET?: string;
   ARCADE_API_KEY: string;
-  OPENROUTER_API_KEY: string;
+  /** This env's AI Gateway: every model call goes through it. */
+  AI_GATEWAY_ID: string;
   CONTEXT_DEV_API_KEY: string;
   GOOGLE_S_ACCOUNT: string;
   GOOGLE_SERVICE_ACCOUNT?: string;
