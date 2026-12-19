@@ -40,6 +40,8 @@ export interface ProviderCapabilities {
    * for the member's own logins, whose tokens or password must never pass to someone else.
    */
   heldByBusiness: boolean;
+  /** Its driver recalls threads for AI memory, so its mail can be read across inboxes or shared. */
+  recall: boolean;
   /**
    * Outreach sending the provider manages, each piece shown only when declared: the Sending
    * folders, usage card, composer line, attachment text and Settings › Sending. Absent for

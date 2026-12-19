@@ -4,7 +4,8 @@
  * so a grant or share left behind by a handover or a member leaving is never read.
  */
 import { connection, mailboxGrant, mailboxMemory, orgShare } from '../../../db/schema';
-import { and, desc, eq, exists, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, inArray, ne, sql } from 'drizzle-orm';
+import { mailProviders } from '../../mail-providers';
 import { recallContext } from '../../memory/recall';
 import { memoryScope, ourAi } from '../memory-gate';
 import { ReasonError } from '../../error-reasons';
@@ -13,6 +14,9 @@ import { memberBusiness } from '../../teams';
 import { contextConfig, type Db } from '.';
 import type { AiScope } from '../scope';
 import { z } from 'zod';
+
+/** Providers whose mail AI memory can recall: only their mailboxes are read across or shared. */
+const recallProviders = () => mailProviders.filter((p) => p.capabilities.recall).map((p) => p.id);
 
 /** The holder's other mailboxes, each with whether this one's AI may always read it. */
 export const otherMailboxes = (db: Db, open: AiScope) => {
@@ -31,7 +35,13 @@ export const otherMailboxes = (db: Db, open: AiScope) => {
         eq(mailboxGrant.readsConnectionId, connection.id),
       ),
     )
-    .where(and(eq(connection.userId, scope.userId), ne(connection.id, scope.connectionId)));
+    .where(
+      and(
+        eq(connection.userId, scope.userId),
+        ne(connection.id, scope.connectionId),
+        inArray(connection.providerId, recallProviders()),
+      ),
+    );
 };
 
 /** Lets this mailbox's AI always read `readsId`, or stops it; only another mailbox the holder holds. */
@@ -61,6 +71,14 @@ export const orgShareStore = (db: Db, open: AiScope) => {
       if (!orgId) throw new ReasonError('notInBusiness');
       const k = z.enum(contextConfig.shared.kinds).parse(input.kind);
       const ref = z.string().trim().min(1).parse(input.ref);
+      const [box] = await db
+        .select({ id: connection.id })
+        .from(connection)
+        .where(
+          and(eq(connection.id, scope.connectionId), inArray(connection.providerId, recallProviders())),
+        );
+      // A share the business's AI could never recall would only mislead.
+      if (!box) throw new ReasonError('mailboxLacksFeature');
       await db.transaction(async (tx) => {
         // A shared fact is the holder's now: mail can no longer rewrite what the business reads.
         if (k === 'fact')

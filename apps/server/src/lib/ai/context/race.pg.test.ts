@@ -3,6 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { createDb } from '../../../db';
 
 vi.mock('../../memory/recall', () => ({}));
+vi.mock('../../mail-providers', () => ({
+  mailProviders: [
+    { id: 'cloudflare', capabilities: { recall: true } },
+    { id: 'imap', capabilities: { recall: false } },
+  ],
+}));
 const { contextConfig, mailboxMemoryStore } = await import('.');
 
 describe.skipIf(!process.env.PG_URL)('memory cap on real Postgres', () => {

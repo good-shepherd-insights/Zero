@@ -14,6 +14,7 @@ export const google = {
     connect: 'oauth',
     reconnect: 'oauth',
     heldByBusiness: false,
+    recall: false,
   },
   available: (env) => oauthConfigured('google', env),
   open: async (conn) => new GoogleMailManager({ auth: tokenAuth(conn) }),

@@ -19,11 +19,16 @@ import { toast } from 'sonner';
 
 const rows = 'divide-y divide-[#E7E7E7] dark:divide-[#252525]';
 
-/** The active mailbox's business and what it shares there; no business, nothing to share with. */
+/**
+ * The active mailbox's business and what it shares there. Nothing to share without a business,
+ * or from a mailbox whose provider AI memory can't recall (the server refuses it too).
+ */
 function useOrgShares() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const { data: team } = useQuery(trpc.team.get.queryOptions());
+  const { data: active } = useActiveConnection();
+  const { data: found } = useQuery(trpc.team.get.queryOptions());
+  const team = active?.capabilities?.recall ? found : undefined;
   const { data: shares } = useQuery(trpc.ai.orgShares.queryOptions(undefined, { enabled: !!team }));
   const options = {
     onSuccess: () => queryClient.invalidateQueries(trpc.ai.orgShares.queryFilter()),

@@ -28,6 +28,7 @@ export const hostedCapabilities = {
   connect: 'hosted',
   reconnect: 'none',
   heldByBusiness: true,
+  recall: true,
 } satisfies ProviderCapabilities;
 
 declare module './types' {

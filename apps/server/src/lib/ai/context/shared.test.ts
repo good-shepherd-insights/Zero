@@ -6,6 +6,12 @@ const recallContext = vi.fn(
     `RECALL ${scope.connectionId} ${JSON.stringify(s.within)}`,
 );
 vi.mock('../../memory/recall', () => ({ recallContext }));
+vi.mock('../../mail-providers', () => ({
+  mailProviders: [
+    { id: 'cloudflare', capabilities: { recall: true } },
+    { id: 'imap', capabilities: { recall: false } },
+  ],
+}));
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../../../db/schema';
@@ -22,7 +28,7 @@ const dee = { orgId: 'other', connectionId: 'dee-box', userId: 'dee', ourAi: tru
 await pg.exec(`
   CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
   CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
-  CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL);
+  CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, provider_id text NOT NULL DEFAULT 'cloudflare');
   CREATE TABLE mail0_mailbox_memory (connection_id text NOT NULL, key text NOT NULL, fact text NOT NULL, source text NOT NULL, updated_at timestamp NOT NULL DEFAULT now(), PRIMARY KEY (connection_id, key));
   CREATE TABLE mail0_mailbox_grant (connection_id text NOT NULL, reads_connection_id text NOT NULL, created_at timestamp NOT NULL DEFAULT now(), PRIMARY KEY (connection_id, reads_connection_id));
   CREATE TABLE mail0_org_share (organization_id text NOT NULL, connection_id text NOT NULL, kind text NOT NULL, ref text NOT NULL, shared_by text, created_at timestamp NOT NULL DEFAULT now(), PRIMARY KEY (connection_id, kind, ref));
@@ -33,8 +39,20 @@ beforeEach(() =>
     DELETE FROM mail0_mailbox_grant; DELETE FROM mail0_org_share;
     INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'admin'), ('2', 'biz', 'bo', 'member'), ('3', 'other', 'dee', 'owner');
     INSERT INTO mail0_connection (id, user_id, email) VALUES ('bo-box', 'bo', 'bo@acme.test'),
-      ('bo-billing', 'bo', 'billing@acme.test'), ('ann-box', 'ann', 'ann@acme.test'), ('dee-box', 'dee', 'dee@else.test');`),
+      ('bo-billing', 'bo', 'billing@acme.test'), ('ann-box', 'ann', 'ann@acme.test'), ('dee-box', 'dee', 'dee@else.test');
+    INSERT INTO mail0_connection (id, user_id, email, provider_id) VALUES ('bo-imap', 'bo', 'bo@gmail.test', 'imap');`),
 );
+
+describe('mailboxes AI memory cannot recall', () => {
+  it('are never offered, granted or shared from', async () => {
+    expect((await otherMailboxes(db, bo)).map((m) => m.id)).not.toContain('bo-imap');
+    await expect(setMailboxGrant(db, bo, 'bo-imap', true)).rejects.toThrow();
+    await expect(
+      orgShareStore(db, { ...bo, connectionId: 'bo-imap' }).share({ kind: 'thread', ref: 't' }),
+    ).rejects.toMatchObject({ reason: 'mailboxLacksFeature' });
+    expect((await pg.query('SELECT * FROM mail0_org_share')).rows).toEqual([]);
+  });
+});
 
 describe('reading another of my mailboxes', () => {
   it('lists only the holder’s other mailboxes, asking each time until always is set', async () => {

@@ -3,6 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../env', () => ({ env: {} }));
 vi.mock('../teams', () => ({ memberBusiness: () => ({}) }));
 vi.mock('../server-utils', () => ({ getZeroAgent: vi.fn(), withDb: vi.fn() }));
+vi.mock('../mail-providers', () => ({
+  mailProviders: [
+    { id: 'cloudflare', capabilities: { recall: true } },
+    { id: 'imap', capabilities: { recall: false } },
+  ],
+}));
 const { contextFor, mailboxMemoryStore } = await import('./context');
 const { orgShareStore, otherMailboxes, setMailboxGrant, sharedLayer } = await import(
   './context/shared'
