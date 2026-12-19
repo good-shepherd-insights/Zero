@@ -2,10 +2,7 @@
   "enabled": true,
   "aiStartsOn": true,
   "readSeconds": 20,
-  "switchMail": {
-    "warning": "{domain} gets its email through {provider} now. Once you switch, new mail to {domain} stops arriving there and comes here instead.",
-    "confirm": "I understand, switch my mail"
-  },
+  "mailElsewhere": "{domain} already gets its email through {provider}. Connecting a domain that already has email isn't possible yet, so nothing has been changed and your mail there keeps working.",
   "addressSuggestions": ["hello", "office", "service"],
   "agentTools": [
     {

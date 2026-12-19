@@ -3,7 +3,6 @@ import {
   useDomainSetup,
 } from '@/components/connection/cloudflare-mailbox-form';
 import { useTRPC } from '@/providers/query-provider';
-import { Checkbox } from '@/components/ui/checkbox';
 import { localPartOf } from '@zero/server/schemas';
 import { useQuery } from '@tanstack/react-query';
 import { primaryButton } from '@/lib/row-styles';
@@ -30,11 +29,11 @@ export function AddressStep({ state, config, user, nav, next, save }: StepProps)
     state.displayName ?? [user.name, state.business?.name].filter(Boolean).join(', '),
   );
   // Connect closing or finishing both move on: the mailbox opens when the domain goes live.
-  // Mail that arrives elsewhere now stops when the domain moves: it waits for an explicit yes.
+  // shortcut: a domain that already gets mail can't be connected yet (connect refuses it); offer
+  // switch-with-confirm or a subdomain here once connect takes them.
   const trpc = useTRPC();
   const { data: mail } = useQuery(trpc.onboarding.mailCheck.queryOptions({ domain }));
-  const [switchOk, setSwitchOk] = useState(false);
-  const blocked = !mail || (!!mail.provider && !switchOk);
+  const blocked = !mail || !!mail.provider;
   const { close } = setup;
   const done = useCallback(() => {
     close();
@@ -95,32 +94,29 @@ export function AddressStep({ state, config, user, nav, next, save }: StepProps)
         <Field label={m['signup.address.name']()} hint={m['signup.address.nameHint']()}>
           <Input value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
         </Field>
-        <p className="text-muted-foreground bg-muted/40 m-0 rounded-lg px-3.5 py-3 text-[13px] leading-[19px]">
-          {m['signup.address.connectNote']({ domain })}
-        </p>
-        {mail?.provider && (
-          <div
+        {mail?.provider ? (
+          <p
             role="alert"
-            className="flex flex-col gap-2.5 rounded-lg border border-amber-500/40 px-3.5 py-3 text-[13px] leading-[19px]"
+            className="m-0 rounded-lg border border-amber-500/40 px-3.5 py-3 text-[13px] leading-[19px]"
           >
-            <p className="m-0">
-              {config.switchMail.warning
-                .replaceAll('{domain}', domain)
-                .replaceAll('{provider}', mail.provider)}
+            {config.mailElsewhere
+              .replaceAll('{domain}', domain)
+              .replaceAll('{provider}', mail.provider)}
+          </p>
+        ) : (
+          <>
+            <p className="text-muted-foreground bg-muted/40 m-0 rounded-lg px-3.5 py-3 text-[13px] leading-[19px]">
+              {m['signup.address.connectNote']({ domain })}
             </p>
-            <label className="flex items-center gap-2 font-medium">
-              <Checkbox checked={switchOk} onCheckedChange={(on) => setSwitchOk(on === true)} />
-              {config.switchMail.confirm}
-            </label>
-          </div>
+            <Button
+              type="submit"
+              className={primaryButton}
+              disabled={setup.opening || !localPart.trim() || blocked}
+            >
+              {m['signup.address.connect']({ domain })}
+            </Button>
+          </>
         )}
-        <Button
-          type="submit"
-          className={primaryButton}
-          disabled={setup.opening || !localPart.trim() || blocked}
-        >
-          {m['signup.address.connect']({ domain })}
-        </Button>
       </form>
       {setup.url && <DomainSetupOverlay url={setup.url} onClose={done} onDone={done} />}
     </Shell>

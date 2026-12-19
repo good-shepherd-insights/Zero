@@ -14,7 +14,8 @@ export const onboardingConfig = z
     /** How long reading the website's other pages may take, after its homepage. */
     readSeconds: z.number().int().min(1).max(60),
     /** Shown before the domain change when the domain gets its mail elsewhere now. */
-    switchMail: z.object({ warning: z.string(), confirm: z.string() }),
+    /** Shown instead of Connect while connect can't take a domain that already gets mail. */
+    mailElsewhere: z.string(),
     addressSuggestions: z.array(z.string().regex(/^[a-z0-9._-]+$/)),
     /** A row shows only when one of its chat tools is enabled (chat.json). */
     agentTools: z.array(
