@@ -14,6 +14,8 @@ export const brand = z
     name: z.string().min(1),
     description: z.string().min(1),
     url: z.string().url(),
+    /** Sender address of account emails (sign-up, password reset); its domain must be verified in Resend. */
+    mailFrom: z.string().email(),
     /** Logo for light and dark backgrounds. */
     logo: z.object({ light: path, dark: path }),
     favicon: path,
