@@ -1,10 +1,12 @@
 import {
   durableObjectStore,
-  durationMs,
+  limitWithin,
+  RateLimitTimeoutError,
   type RateLimit,
   type RateLimitStore,
 } from '../lib/rate-limit-store';
-import { getActiveConnection, getZeroDB } from '../lib/server-utils';
+import { getActiveConnection, getZeroDB, withDb } from '../lib/server-utils';
+import { mailboxScope } from '../lib/ai/scope';
 import { errorShapeOf, ReasonError } from '../lib/error-reasons';
 import type { HonoContext, HonoVariables } from '../ctx';
 import { withServerTiming } from '../lib/server-timing';
@@ -108,20 +110,16 @@ export const activeDriverProcedure = activeConnectionProcedure.use(async ({ ctx,
   return res;
 });
 
-/** AI procedures: see guardAi. */
-export const aiConnectionProcedure = activeConnectionProcedure.use(({ ctx, next }) =>
-  guardAi(ctx.sessionUser.id, next),
-);
+/** AI procedures, with the active mailbox's AI scope as `ctx.aiScope`: see guardAi. */
+export const aiConnectionProcedure = activeConnectionProcedure.use(async ({ ctx, next }) => {
+  const aiScope = await withDb((db) => mailboxScope(db, ctx.activeConnection));
+  return guardAi(aiScope, () => next({ ctx: { ...ctx, aiScope } }));
+});
 
-export const aiDriverProcedure = activeDriverProcedure.use(({ ctx, next }) =>
-  guardAi(ctx.sessionUser.id, next),
-);
-
-class RateLimitTimeoutError extends Error {
-  constructor() {
-    super('Rate limit check timed out');
-  }
-}
+export const aiDriverProcedure = activeDriverProcedure.use(async ({ ctx, next }) => {
+  const aiScope = await withDb((db) => mailboxScope(db, ctx.activeConnection));
+  return guardAi(aiScope, () => next({ ctx: { ...ctx, aiScope } }));
+});
 
 /**
  * Limits one route (lib/rate-limits), per signed-in user or per IP, and across everyone too
@@ -139,15 +137,8 @@ export const routeLimiter = (
   store: RateLimitStore = durableObjectStore,
 ) => {
   // Each store call gets its own time budget: two cold Durable Objects in a row can outrun one.
-  const check = async (key: string, { tokens, window }: RateLimit) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    return Promise.race([
-      store.limit(`ratelimit:${name}:${key}`, tokens, durationMs(window)),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new RateLimitTimeoutError()), RATE_LIMIT_TIMEOUT_MS);
-      }),
-    ]).finally(() => clearTimeout(timer));
-  };
+  const check = (key: string, limit: RateLimit) =>
+    limitWithin(store, `ratelimit:${name}:${key}`, limit, RATE_LIMIT_TIMEOUT_MS);
   // A closed route refuses on failure, so a cold object's first slow answer gets one more try.
   const checkCaller = (who: string) =>
     check(who, limit).catch((error: Error) => {

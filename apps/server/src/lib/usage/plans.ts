@@ -23,6 +23,13 @@ const planSchema = z.object({
   monthly: count,
   /** Attachment pages each mailbox may turn into text a month. */
   attachmentPages: count,
+  /**
+   * AI work a minute for the holder's mailboxes together: each chat turn, AI request and mail
+   * workflow run counts one. Cloudflare's own caps are per account, shared by every holder
+   * (https://developers.cloudflare.com/workers-ai/platform/limits/,
+   * https://developers.cloudflare.com/ai-gateway/reference/limits/).
+   */
+  aiPerMinute: z.number().int().min(1),
   /** Mailboxes it may hold per provider; a provider left out may hold none. */
   mailboxes: z.partialRecord(z.enum(MAIL_PROVIDER_IDS), z.union([count, z.literal(UNLIMITED)])),
 });

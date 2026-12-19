@@ -1,6 +1,6 @@
 import { memberBusiness } from '../teams';
 import { connection } from '../../db/schema';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, type SQL } from 'drizzle-orm';
 import type { DB } from '../../db';
 
 /**
@@ -16,17 +16,27 @@ export class AiScopeError extends Error {
   }
 }
 
-/** The scope for `userId` acting on `connectionId`; throws unless that user holds the mailbox. */
-export const resolveAiScope = async (
-  db: Pick<DB, 'select'>,
-  userId: string,
-  connectionId: string,
-): Promise<AiScope> => {
-  const [mailbox] = await db
-    .select({ email: connection.email })
-    .from(connection)
-    .where(and(eq(connection.id, connectionId), eq(connection.userId, userId)));
-  if (!mailbox) throw new AiScopeError();
-  const [business] = await memberBusiness(db, { userId, email: mailbox.email });
-  return { orgId: business?.id ?? null, connectionId, userId };
+type Mailbox = { id: string; userId: string; email: string };
+
+/** The scope of a mailbox row already loaded for the user who holds it. */
+export const mailboxScope = async (db: Pick<DB, 'select'>, mailbox: Mailbox): Promise<AiScope> => {
+  const [business] = await memberBusiness(db, mailbox);
+  return { orgId: business?.id ?? null, connectionId: mailbox.id, userId: mailbox.userId };
 };
+
+const scopeWhere = async (db: Pick<DB, 'select'>, where: SQL | undefined) => {
+  const [mailbox] = await db
+    .select({ id: connection.id, userId: connection.userId, email: connection.email })
+    .from(connection)
+    .where(where);
+  if (!mailbox) throw new AiScopeError();
+  return mailboxScope(db, mailbox);
+};
+
+/** The scope for `userId` acting on `connectionId`; throws unless that user holds the mailbox. */
+export const resolveAiScope = (db: Pick<DB, 'select'>, userId: string, connectionId: string) =>
+  scopeWhere(db, and(eq(connection.id, connectionId), eq(connection.userId, userId)));
+
+/** The scope of a mailbox's own background work, for whoever holds it; throws if it is gone. */
+export const ownerAiScope = (db: Pick<DB, 'select'>, connectionId: string) =>
+  scopeWhere(db, eq(connection.id, connectionId));

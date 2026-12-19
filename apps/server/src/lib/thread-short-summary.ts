@@ -6,7 +6,7 @@ type SummaryMetadata = { summary?: unknown; connection?: unknown };
 export interface ShortSummaryDeps {
   getMetadata(threadId: string, connectionId: string): Promise<SummaryMetadata | undefined>;
   bucket: MailAssetBucket;
-  summarize(text: string): Promise<string | undefined>;
+  summarize(text: string, connectionId: string): Promise<string | undefined>;
 }
 
 const caches = new WeakMap<MailAssetBucket, MailAssetCache>();
@@ -47,7 +47,7 @@ export async function shortenThreadSummary(
   summary: string,
 ): Promise<string | null> {
   const short = await cacheFor(deps.bucket).read(['v1', connectionId, threadId, summary], () =>
-    deps.summarize(summary),
+    deps.summarize(summary, connectionId),
   );
   return short ?? null;
 }
@@ -62,14 +62,15 @@ export function shortSummaryDepsFromEnv(env: {
       return vector?.metadata as SummaryMetadata | undefined;
     },
     bucket: env.THREADS_BUCKET,
-    summarize: async (text) => {
+    summarize: async (text, connectionId) => {
       // Loaded lazily: ai-models reads the Workers env, which unit tests can't import.
-      const [{ generateText }, { modelFor }] = await Promise.all([
+      const [{ generateText }, { modelFor }, { mailboxAiScope }] = await Promise.all([
         import('ai'),
         import('./ai-models'),
+        import('./ai-access'),
       ]);
       const { text: short } = await generateText({
-        model: modelFor('shortSummary'),
+        model: modelFor('shortSummary', await mailboxAiScope(connectionId)),
         system:
           'Condense the email thread summary you are given into one or two plain sentences. Output only the condensed summary.',
         prompt: text,

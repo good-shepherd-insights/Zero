@@ -7,7 +7,9 @@ import { userSettingsSchema } from '../../lib/schemas';
 import { logError, scrub } from '../../lib/log-error';
 import { connection, user } from '../../db/schema';
 import { webSearchTool } from 'agents/websearch/ai-sdk';
-import { modelFor } from '../../lib/ai-models';
+import { logAiCall, modelFor } from '../../lib/ai-models';
+import { webSearchOn } from '../../lib/ai-settings';
+import type { AiScope } from '../../lib/ai/scope';
 import { colors } from '../../lib/prompts';
 import { generateText, tool, type ToolSet } from 'ai';
 import { Tools } from '../../types';
@@ -78,7 +80,7 @@ const getThreadSummary = (connectionId: string) =>
     },
   });
 
-const composeEmailTool = (connectionId: string) =>
+const composeEmailTool = (scope: AiScope) =>
   tool({
     description:
       "Generate email body text in the selected sender's email voice using their stored identity and writing style. Returns unsaved text and sender context only; does not save a mailbox draft or send email.",
@@ -117,7 +119,7 @@ const composeEmailTool = (connectionId: string) =>
           })
           .from(connection)
           .innerJoin(user, eq(connection.userId, user.id))
-          .where(eq(connection.id, connectionId));
+          .where(eq(connection.id, scope.connectionId));
         if (!sender)
           throw new Error('Mailbox unavailable. Refresh list_mailboxes before composing.');
         username = sender.mailboxName?.trim() || sender.ownerName.trim();
@@ -138,7 +140,7 @@ const composeEmailTool = (connectionId: string) =>
       const newBody = await composeEmail({
         ...data,
         username,
-        connectionId,
+        scope,
         ...(writingInstructions ? { writingInstructions } : {}),
       });
       return { newBody, sender: { name: username, email: senderEmail } };
@@ -349,7 +351,7 @@ const deleteLabel = (connectionId: string) =>
     },
   });
 
-const buildGmailSearchQuery = (connectionId: string) =>
+const buildGmailSearchQuery = (scope: AiScope) =>
   tool({
     description: 'Build a search query for the mailbox (Gmail, Outlook or IMAP syntax)',
     inputSchema: z.object({
@@ -358,14 +360,15 @@ const buildGmailSearchQuery = (connectionId: string) =>
     execute: async (params) => {
       console.log('[DEBUG] buildGmailSearchQuery', params);
 
-      const providerId = await connectionProviderId(connectionId).catch((error: unknown) => {
+      const providerId = await connectionProviderId(scope.connectionId).catch((error: unknown) => {
         logError('mailbox provider for search syntax, using Gmail syntax', error, undefined, {
-          id: connectionId,
+          id: scope.connectionId,
+          org: scope.orgId,
         });
         return 'google';
       });
       const result = await generateText({
-        model: modelFor('searchQuery'),
+        model: modelFor('searchQuery', scope),
         system: searchAssistantSystemPrompt(mailProvider(providerId).capabilities.searchSyntax),
         prompt: params.query,
       });
@@ -399,23 +402,27 @@ const getCurrentDate = () =>
   });
 
 /**
- * Web search (beta) through this env's AI Gateway. Each search bills the gateway's credits or a
- * provider key stored on it, so it is on only where AI_WEB_SEARCH is "on".
+ * The web search tool, where webSearchOn: the one place the chat and compose get it from. The
+ * gateway can't tag a search with its org, so each one logs it (logAiCall).
  */
-export const webSearchEnabled = () => env.AI_WEB_SEARCH === 'on';
-
-/** The web search tool, where it is on: the one place the chat and compose get it from. */
-export const webSearchTools = (): ToolSet =>
-  webSearchEnabled()
-    ? { [Tools.WebSearch]: webSearchTool({ binding: env.AI, gateway: env.AI_GATEWAY_ID }) }
-    : {};
+export const webSearchTools = (scope: AiScope): ToolSet => {
+  if (!webSearchOn(env)) return {};
+  const search = webSearchTool({ binding: env.AI, gateway: env.AI_GATEWAY_ID });
+  return {
+    [Tools.WebSearch]: {
+      ...search,
+      execute: (input, options) => (logAiCall(scope, 'webSearch'), search.execute!(input, options)),
+    },
+  };
+};
 
 /** `serverRag`: inbox search runs here; without it, the caller runs the search itself. */
-export const tools = async (connectionId: string, { serverRag = false } = {}) => {
+export const tools = async (scope: AiScope, { serverRag = false } = {}) => {
+  const { connectionId } = scope;
   const _tools = {
     [Tools.GetThread]: getEmail(),
     [Tools.GetThreadSummary]: getThreadSummary(connectionId),
-    [Tools.ComposeEmail]: composeEmailTool(connectionId),
+    [Tools.ComposeEmail]: composeEmailTool(scope),
     [Tools.MarkThreadsRead]: markAsRead(connectionId),
     [Tools.MarkThreadsUnread]: markAsUnread(connectionId),
     [Tools.ModifyLabels]: modifyLabels(connectionId),
@@ -425,9 +432,9 @@ export const tools = async (connectionId: string, { serverRag = false } = {}) =>
     [Tools.BulkDelete]: bulkDelete(connectionId),
     [Tools.BulkArchive]: bulkArchive(connectionId),
     [Tools.DeleteLabel]: deleteLabel(connectionId),
-    [Tools.BuildGmailSearchQuery]: buildGmailSearchQuery(connectionId),
+    [Tools.BuildGmailSearchQuery]: buildGmailSearchQuery(scope),
     [Tools.GetCurrentDate]: getCurrentDate(),
-    ...webSearchTools(),
+    ...webSearchTools(scope),
     [Tools.InboxRag]: tool({
       description:
         'Search the inbox for emails using natural language. Returns only an array of threadIds.',
@@ -438,7 +445,7 @@ export const tools = async (connectionId: string, { serverRag = false } = {}) =>
       }),
       execute: async ({ query, maxResults, folder }) => {
         const agent = await getZeroAgent(connectionId);
-        const res = await agent.searchThreads({ query, maxResults, folder });
+        const res = await agent.searchThreads({ scope, query, maxResults, folder });
         return res.threadIds;
       },
     }),

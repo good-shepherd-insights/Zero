@@ -4,7 +4,8 @@ import {
   readAttachment,
   storeAttachment,
 } from '../lib/chat-attachments';
-import { getZeroDB } from '../lib/server-utils';
+import { getZeroDB, withDb } from '../lib/server-utils';
+import { mailboxScope } from '../lib/ai/scope';
 import type { HonoContext } from '../ctx';
 import { Hono } from 'hono';
 
@@ -32,7 +33,8 @@ export const chatAttachmentsRouter = new Hono<HonoContext>()
     }
 
     try {
-      return c.json(await storeAttachment(connectionId, file));
+      const scope = await withDb((db) => mailboxScope(db, owned));
+      return c.json(await storeAttachment(scope, file));
     } catch (error) {
       console.error('[chat-attachments] upload failed', error);
       return c.json({ error: `Couldn't read "${file.name}".` }, 422);

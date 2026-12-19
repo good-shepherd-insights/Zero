@@ -1,3 +1,4 @@
+import type { AiScope } from '../lib/ai/scope';
 import type { IGetThreadResponse } from '../lib/driver/types';
 import { composeEmail } from '../trpc/routes/ai/compose';
 import { type ParsedMessage } from '../types';
@@ -74,7 +75,7 @@ const analyzeEmailIntent = (message: ParsedMessage) => {
 };
 
 const generateAutomaticDraft = async (
-  connectionId: string,
+  scope: AiScope,
   thread: IGetThreadResponse,
   foundConnection: typeof connection.$inferSelect,
 ): Promise<string | null> => {
@@ -111,12 +112,15 @@ const generateAutomaticDraft = async (
       prompt,
       threadMessages,
       username: foundConnection.name || foundConnection.email || 'User',
-      connectionId,
+      scope,
     });
 
     return draftContent;
   } catch (error) {
-    logError('generate automatic draft', error, undefined, { id: connectionId });
+    logError('generate automatic draft', error, undefined, {
+      id: scope.connectionId,
+      org: scope.orgId,
+    });
     return null;
   }
 };

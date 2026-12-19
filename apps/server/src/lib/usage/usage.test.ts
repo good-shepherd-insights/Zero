@@ -28,6 +28,7 @@ const free: Plan = {
   daily: 10,
   monthly: 100,
   attachmentPages: 0,
+  aiPerMinute: 1,
   mailboxes: { cloudflare: UNLIMITED },
 };
 

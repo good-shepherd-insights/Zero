@@ -8,7 +8,12 @@ vi.mock('../env', () => ({
   env: { VECTORIZE_MESSAGE: { getByIds, upsert }, AI: { run }, AI_GATEWAY_ID: 'gw' },
 }));
 vi.mock('./index', () => ({}));
-vi.mock('../lib/ai-models', () => ({ aiModels: { embeddings: '@cf/x/y' }, aiText: vi.fn() }));
+vi.mock('../lib/ai-models', () => ({
+  aiModels: { embeddings: '@cf/x/y' },
+  aiText: vi.fn(),
+  countModelCall: async () => {},
+  gatewayFor: (scope: { connectionId: string }, task: string) => ({ id: 'gw', task, scope }),
+}));
 vi.mock('../lib/server-utils', () => ({ getZeroAgent: async () => ({ getUserLabels }) }));
 vi.mock('../lib/prompt-store', () => ({}));
 vi.mock('../lib/mail-providers', () => ({}));
@@ -16,9 +21,11 @@ vi.mock('../lib/mail-providers', () => ({}));
 const { workflowFunctions } = await import('./workflow-functions');
 const { getEmbeddingVector } = await import('../pipelines.effect');
 
+const scope = { orgId: 'org-a', connectionId: 'mailbox-a', userId: 'user-a' };
 const context = (results: [string, unknown][] = []) =>
   ({
     connectionId: 'mailbox-a',
+    scope,
     threadId: 't1',
     thread: { messages: [{ id: 'm1' }, { id: 'm2' }] },
     results: new Map(results),
@@ -48,8 +55,8 @@ describe('AI workflow steps fail loudly instead of returning empty results', () 
 
   it('throws when the embedding model fails or returns no vector', async () => {
     run.mockRejectedValueOnce(new Error('model down')).mockResolvedValueOnce({ data: [] });
-    await expect(getEmbeddingVector('hello')).rejects.toThrow('model down');
-    await expect(getEmbeddingVector('hello')).rejects.toThrow('no vector');
-    expect(await getEmbeddingVector('  ')).toBeNull();
+    await expect(getEmbeddingVector('hello', scope)).rejects.toThrow('model down');
+    await expect(getEmbeddingVector('hello', scope)).rejects.toThrow('no vector');
+    expect(await getEmbeddingVector('  ', scope)).toBeNull();
   });
 });

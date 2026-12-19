@@ -13,6 +13,7 @@
  *
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
+import type { AiScope } from '../../lib/ai/scope';
 import { isDurableLabelMutation, splitLabelMutation } from '../../lib/mail-label-policy';
 import { withThreadListSummaries } from '../../lib/thread-list-page';
 import type { OutreachSending } from '../../lib/driver/types';
@@ -356,11 +357,8 @@ export class DriverRpcDO extends RpcTarget {
     return await this.mainDo.syncThreads(folder);
   }
 
-  async inboxRag(query: string) {
-    return await this.mainDo.inboxRag(query);
-  }
-
   async searchThreads(params: {
+    scope: AiScope;
     query: string;
     folder?: string;
     maxResults?: number;

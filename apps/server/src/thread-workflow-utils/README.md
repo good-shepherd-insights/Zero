@@ -107,7 +107,9 @@ Each step can have different error handling strategies:
 
 - `"continue"` - Skip failed steps and continue with the workflow
 - `"fail"` - Stop the entire workflow on error
-- `"retry"` - Retry the step up to `maxRetries` times
+
+Steps are never retried on their own. A run with any failed step is retried whole, with backoff,
+by the mailbox's `failAiRun` (see `liveRunStatus` in `lib/thread-ai-dispatch.ts`).
 
 ### Example: Adding a New Workflow
 

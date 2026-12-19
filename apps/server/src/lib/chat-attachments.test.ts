@@ -16,6 +16,9 @@ vi.mock('../env', () => ({
   },
 }));
 
+const logAiCall = vi.fn();
+vi.mock('./ai-models', () => ({ logAiCall }));
+
 const { clearMailboxChatData, resolveFilesForModel, storeAttachment } = await import('./chat-attachments');
 
 describe('clearMailboxChatData', () => {
@@ -52,18 +55,20 @@ describe('resolveFilesForModel', () => {
 describe('storeAttachment', () => {
   beforeEach(() => vi.clearAllMocks());
   const pdf = new File(['%PDF'], 'report.pdf', { type: 'application/pdf' });
+  const scope = { orgId: 'org-a', connectionId: 'mailbox-1', userId: 'user-1' };
 
   it("stores a document's Workers AI Markdown beside the original", async () => {
     toMarkdown.mockResolvedValueOnce({ format: 'markdown', data: '# Report' });
-    await storeAttachment('mailbox-1', pdf);
+    await storeAttachment(scope, pdf);
     expect(toMarkdown.mock.calls[0][0].name).toBe('report.pdf');
+    expect(logAiCall).toHaveBeenCalledWith(scope, 'readFile');
     expect(bucketPut.mock.calls.map(([key]) => key.endsWith('.md'))).toEqual([false, true]);
     expect(bucketPut.mock.calls[1][1]).toBe('# Report');
   });
 
   it('stores nothing when the converter refuses the file', async () => {
     toMarkdown.mockResolvedValueOnce({ format: 'error', error: 'unsupported' });
-    await expect(storeAttachment('mailbox-1', pdf)).rejects.toThrow('Could not read report.pdf');
+    await expect(storeAttachment(scope, pdf)).rejects.toThrow('Could not read report.pdf');
     expect(bucketPut).not.toHaveBeenCalled();
   });
 });

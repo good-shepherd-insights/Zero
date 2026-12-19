@@ -3,6 +3,7 @@ import {
   isAiEnabled,
   planLiveRun,
   resolveAiSettings,
+  webSearchOn,
   summariesEnabled,
 } from './ai-settings';
 import { aiSettingsSchema, defaultAiSettings, type AiSettings } from './schemas';
@@ -84,5 +85,13 @@ describe('planLiveRun', () => {
       draft: false,
       summary: false,
     });
+  });
+});
+
+describe('webSearchOn', () => {
+  it('is on only where AI_WEB_SEARCH is exactly "on"', () => {
+    expect(webSearchOn({ AI_WEB_SEARCH: 'on' })).toBe(true);
+    for (const value of [undefined, '', 'off', 'ON', 'true'])
+      expect(webSearchOn({ AI_WEB_SEARCH: value })).toBe(false);
   });
 });

@@ -1,16 +1,53 @@
 {
-  "compose": "@cf/zai-org/glm-5.3",
-  "subject": "@cf/zai-org/glm-4.7-flash",
-  "voice": "@cf/zai-org/glm-5.3",
-  "assistant": "@cf/zai-org/glm-5.3",
-  "searchQuery": "@cf/zai-org/glm-4.7-flash",
-  "webSearch": "@cf/zai-org/glm-4.7-flash",
-  "shortSummary": "@cf/zai-org/glm-4.7-flash",
-  "interests": "@cf/zai-org/glm-4.7-flash",
-  "writingStyle": "@cf/zai-org/glm-4.7-flash",
-  "messageSummary": "@cf/meta/llama-4-scout-17b-16e-instruct",
-  "threadSummary": "@cf/meta/llama-4-scout-17b-16e-instruct",
-  "category": "@cf/meta/llama-4-scout-17b-16e-instruct",
-  "labels": "@cf/cloudflare/clef",
-  "embeddings": "@cf/baai/bge-large-en-v1.5"
+  "compose": {
+    "model": "@cf/zai-org/glm-5.3",
+    "reasoningEffort": "low"
+  },
+  "subject": {
+    "model": "@cf/zai-org/glm-4.7-flash",
+    "reasoningEffort": null
+  },
+  "voice": {
+    "model": "@cf/zai-org/glm-5.3",
+    "reasoningEffort": "low"
+  },
+  "assistant": {
+    "model": "@cf/zai-org/glm-5.3",
+    "reasoningEffort": "low"
+  },
+  "searchQuery": {
+    "model": "@cf/zai-org/glm-4.7-flash",
+    "reasoningEffort": null
+  },
+  "webSearch": {
+    "model": "@cf/zai-org/glm-4.7-flash",
+    "reasoningEffort": null
+  },
+  "shortSummary": {
+    "model": "@cf/zai-org/glm-4.7-flash",
+    "reasoningEffort": null
+  },
+  "interests": {
+    "model": "@cf/zai-org/glm-4.7-flash",
+    "reasoningEffort": null
+  },
+  "writingStyle": {
+    "model": "@cf/zai-org/glm-4.7-flash",
+    "reasoningEffort": null
+  },
+  "messageSummary": {
+    "model": "@cf/meta/llama-4-scout-17b-16e-instruct"
+  },
+  "threadSummary": {
+    "model": "@cf/meta/llama-4-scout-17b-16e-instruct"
+  },
+  "category": {
+    "model": "@cf/meta/llama-4-scout-17b-16e-instruct"
+  },
+  "labels": {
+    "model": "@cf/cloudflare/clef"
+  },
+  "embeddings": {
+    "model": "@cf/baai/bge-large-en-v1.5"
+  }
 }

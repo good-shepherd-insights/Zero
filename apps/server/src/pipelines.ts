@@ -26,7 +26,8 @@ import {
 } from './thread-workflow-utils/workflow-engine';
 import { AI_WORKFLOWS, planLiveRun, summariesEnabled } from './lib/ai-settings';
 import { isConnectionActive } from './lib/connection-status';
-import { getConnectionAiSettings } from './lib/ai-access';
+import { getMailboxAi, limitAi } from './lib/ai-access';
+import type { AiScope } from './lib/ai/scope';
 import { DurableObject } from 'cloudflare:workers';
 import { getZeroAgent } from './lib/server-utils';
 import { logError } from './lib/log-error';
@@ -72,13 +73,16 @@ export class WorkflowRunner extends DurableObject<ZeroEnv> {
       if (!user) return { status: 'skipped', draftAttempted: false, reason: 'no_connection' };
       const plan = planLiveRun(user.settings, { skipDraft });
       if (!plan) return { status: 'skipped', draftAttempted: false, reason: 'features_off' };
-      if (!(await hasBrainEntitlement(this.billing(), user.userId)))
+      if (!(await hasBrainEntitlement(this.billing(), user.scope.userId)))
         return { status: 'skipped', draftAttempted: false, reason: 'not_entitled' };
+      // Past the plan's AI limit the run waits for failAiRun's backoff, like a failed step.
+      if (await limitAi(user.scope).then(() => false, () => true))
+        return { status: 'retry', draftAttempted: false, reason: 'rate_limited' };
 
-      const outcome = await this.execute(params, plan.workflows, user.settings);
+      const outcome = await this.execute(params, plan.workflows, user);
       if (!outcome) return { status: 'skipped', draftAttempted: false, reason: 'no_messages' };
 
-      await trackBrainActivity(this.billing(), user.userId, runKey);
+      await trackBrainActivity(this.billing(), user.scope.userId, runKey);
       const summary = outcome.results.get('generate-thread-summary') as SummaryStep;
       const status = liveRunStatus(outcome.errors.size, plan.summary, summary?.summary);
       return {
@@ -99,14 +103,15 @@ export class WorkflowRunner extends DurableObject<ZeroEnv> {
       if (this.workflowsDisabled()) return null;
       const user = await this.loadUser(params.connectionId);
       if (!user || !summariesEnabled(user.settings)) return null;
-      if (!(await hasBrainEntitlement(this.billing(), user.userId))) return null;
-      const outcome = await this.execute(params, [AI_WORKFLOWS.summary], user.settings);
+      if (!(await hasBrainEntitlement(this.billing(), user.scope.userId))) return null;
+      if (await limitAi(user.scope).then(() => false, () => true)) return null;
+      const outcome = await this.execute(params, [AI_WORKFLOWS.summary], user);
       const summary = (outcome?.results.get('generate-thread-summary') as SummaryStep)?.summary;
       if (!outcome || !summary) return null;
       const lastMsg = outcome.lastMessageId ?? 'none';
       await trackBrainActivity(
         this.billing(),
-        user.userId,
+        user.scope.userId,
         `summary:${params.connectionId}:${params.threadId}:${lastMsg}`,
       );
       return summary;
@@ -124,16 +129,16 @@ export class WorkflowRunner extends DurableObject<ZeroEnv> {
     return new Autumn({ secretKey: this.env.AUTUMN_SECRET_KEY });
   }
 
-  /** The connection's owner and their AI settings. */
+  /** The mailbox's AI scope and its holder's AI settings, resolved once per run. */
   private loadUser(connectionId: string) {
-    return getConnectionAiSettings(connectionId);
+    return getMailboxAi(connectionId);
   }
 
   /** Loads the thread and runs the named workflows as one chain (shared results). */
   private async execute(
     params: ThreadWorkflowParams,
     workflowNames: string[],
-    settings: AiSettings,
+    { scope, settings }: { scope: AiScope; settings: AiSettings },
   ) {
     // Every provider is read through its mailbox DO (agent.getThread, createDraft, labels),
     // so the workflows themselves are provider-agnostic.
@@ -161,6 +166,7 @@ export class WorkflowRunner extends DurableObject<ZeroEnv> {
     const engine = createDefaultWorkflows();
     const context: WorkflowContext = {
       connectionId: params.connectionId,
+      scope,
       threadId: params.threadId,
       thread,
       foundConnection,
@@ -172,7 +178,10 @@ export class WorkflowRunner extends DurableObject<ZeroEnv> {
     const { results, errors } = await engine.executeWorkflowChain(workflowNames, context);
     engine.clearContext(context);
     errors.forEach((error, step) =>
-      logError(`thread workflow step ${step}`, error, undefined, { id: params.connectionId }),
+      logError(`thread workflow step ${step}`, error, undefined, {
+        id: params.connectionId,
+        org: scope.orgId,
+      }),
     );
     return { results, errors, lastMessageId: thread.messages.at(-1)?.id };
   }

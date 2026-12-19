@@ -14,6 +14,7 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 
+import type { AiScope } from '../../lib/ai/scope';
 import {
   parseStoredThreadSummary,
   repairStoredThreadSummary,
@@ -62,7 +63,7 @@ import {
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
-import { aiErrorReason, isAiEnabledForConnection } from '../../lib/ai-access';
+import { aiErrorReason, mailboxAiScope, startMailboxAi } from '../../lib/ai-access';
 import { ReasonError } from '../../lib/error-reasons';
 import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
 import { AiChatPrompt, searchAssistantSystemPrompt } from '../../lib/prompts';
@@ -87,7 +88,7 @@ import { withRetry } from '../../lib/gmail-rate-limit';
 import { ConversationStore } from './conversations';
 import type { gmail_v1 } from '@googleapis/gmail';
 import { Agent, type Connection } from 'agents';
-import { modelFor } from '../../lib/ai-models';
+import { logAiCall, modelFor } from '../../lib/ai-models';
 import { env, type ZeroEnv } from '../../env';
 import { isV4Message } from './v4-messages';
 import { createDb } from '../../db';
@@ -1189,8 +1190,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
       existingLabels = existingLabelsResult;
 
-      const topics = yield* Effect.tryPromise(() =>
-        generateWhatUserCaresAbout(subjects, { existingLabels }),
+      const topics = yield* Effect.tryPromise(async () =>
+        generateWhatUserCaresAbout(subjects, await mailboxAiScope(this.name), { existingLabels }),
       ).pipe(
         Effect.tap((topics) =>
           Effect.sync(() => {
@@ -3045,7 +3046,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     );
   }
 
-  async inboxRag(query: string) {
+  async inboxRag(query: string, scope: AiScope) {
     if (!this.env.AUTORAG_ID) {
       console.warn('[inboxRag] AUTORAG_ID not configured - RAG search disabled');
       return { result: 'Not enabled', data: [] };
@@ -3058,6 +3059,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       folder_filter: `${this.name}/`,
     });
 
+    // AI Search runs through its instance's own gateway; this line says whose search it was.
+    logAiCall(scope, 'inboxSearch');
     const answer = await this.env.AI.autorag(this.env.AUTORAG_ID).aiSearch({
       query: query,
       //   rewrite_query: true,
@@ -3081,13 +3084,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   async searchThreads(params: {
+    scope: AiScope;
     query: string;
     folder?: string;
     maxResults?: number;
     labelIds?: string[];
     pageToken?: string;
   }) {
-    const { query, folder = 'inbox', maxResults = 50, labelIds = [], pageToken } = params;
+    const { scope, query, folder = 'inbox', maxResults = 50, labelIds = [], pageToken } = params;
 
     if (!this.driver) {
       throw new Error('No driver available');
@@ -3095,7 +3099,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
     // Create parallel Effect operations
     const ragEffect = Effect.tryPromise(() =>
-      this.inboxRag(query).then((rag) => {
+      this.inboxRag(query, scope).then((rag) => {
         const ids = rag.data
           .map((d) => d.attributes.threadId)
           .filter((id): id is string => typeof id === 'string' && id !== '');
@@ -3104,14 +3108,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     ).pipe(
       // Inbox RAG only adds results; the provider search below still answers.
       Effect.catchAll((error) => {
-        logError('inbox rag search', error, undefined, { id: this.name });
+        logError('inbox rag search', error, undefined, { id: this.name, org: scope.orgId });
         return Effect.succeed([]);
       }),
     );
 
     const genQueryEffect = Effect.tryPromise(() =>
       generateText({
-        model: modelFor('searchQuery'),
+        model: modelFor('searchQuery', scope),
         system: searchAssistantSystemPrompt(
           mailProvider(this.providerId).capabilities.searchSyntax,
         ),
@@ -3120,7 +3124,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     ).pipe(
       // Without a built query, the user's own words still search.
       Effect.catchAll((error) => {
-        logError('build search query', error, undefined, { id: this.name });
+        logError('build search query', error, undefined, { id: this.name, org: scope.orgId });
         return Effect.succeed(query);
       }),
     );
@@ -3814,21 +3818,22 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     const messages = [...this.messages];
     const context = chatContext.parse(options?.body ?? {});
     // The chat shows `errors.<reason>` from the client's messages; the cause is logged here.
+    let scope: AiScope | undefined;
     const onError = (error: unknown) => {
       if (error instanceof ReasonError) return error.reason;
-      logError('assistant chat', error, undefined, { id: connectionId });
+      logError('assistant chat', error, undefined, { id: connectionId, org: scope?.orgId });
       return aiErrorReason(error);
     };
     const stream = createUIMessageStream({
       execute: async ({ writer }) => {
-        if (!(await isAiEnabledForConnection(connectionId))) throw new ReasonError('aiDisabled');
+        scope = await startMailboxAi(connectionId);
         const result = streamText({
-          model: modelFor('assistant'),
+          model: modelFor('assistant', scope),
           system: AiChatPrompt(context),
           messages: await convertToModelMessages(
             await Promise.all(messages.map((m) => resolveFilesForModel(connectionId, m))),
           ),
-          tools: await tools(connectionId, { serverRag: true }),
+          tools: await tools(scope, { serverRag: true }),
           stopWhen: isStepCount(10),
           abortSignal: options?.abortSignal,
         });

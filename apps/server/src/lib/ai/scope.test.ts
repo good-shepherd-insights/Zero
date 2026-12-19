@@ -8,7 +8,7 @@ vi.mock('../../env', () => ({ env: {} }));
 
 const pg = new PGlite();
 const db = drizzle(pg, { schema }) as unknown as DB;
-const { AiScopeError, resolveAiScope } = await import('./scope');
+const { AiScopeError, ownerAiScope, resolveAiScope } = await import('./scope');
 
 beforeAll(async () => {
   await pg.exec(`CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
@@ -43,5 +43,16 @@ describe('resolveAiScope', () => {
     await expect(resolveAiScope(db, 'bo', 'ann-box')).rejects.toBeInstanceOf(AiScopeError);
     await expect(resolveAiScope(db, 'dee', 'bo-box')).rejects.toBeInstanceOf(AiScopeError);
     await expect(resolveAiScope(db, 'bo', 'dee-box')).rejects.toBeInstanceOf(AiScopeError);
+  });
+});
+
+describe('ownerAiScope', () => {
+  it("gives a mailbox's background work its holder and their org, and refuses a gone mailbox", async () => {
+    expect(await ownerAiScope(db, 'dee-box')).toEqual({
+      orgId: 'other',
+      connectionId: 'dee-box',
+      userId: 'dee',
+    });
+    await expect(ownerAiScope(db, 'gone-box')).rejects.toBeInstanceOf(AiScopeError);
   });
 });

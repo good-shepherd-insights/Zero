@@ -20,6 +20,28 @@ export const durationMs = (window: Duration) => {
   return Number(match[1]) * UNIT_MS[match[2] as Unit];
 };
 
+export class RateLimitTimeoutError extends Error {
+  constructor() {
+    super('Rate limit check timed out');
+  }
+}
+
+/** One hit on `key`, refused with RateLimitTimeoutError when the store takes over `timeoutMs`. */
+export const limitWithin = async (
+  store: RateLimitStore,
+  key: string,
+  { tokens, window }: RateLimit,
+  timeoutMs: number,
+) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    store.limit(key, tokens, durationMs(window)),
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new RateLimitTimeoutError()), timeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
+};
+
 /** The default store: one RateLimiter Durable Object per key, so limits hold across isolates. */
 export const durableObjectStore: RateLimitStore = {
   limit: (key, tokens, windowMs) =>

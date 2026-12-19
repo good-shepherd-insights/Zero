@@ -57,6 +57,8 @@ interface LogErrorOptions {
   path?: string;
   /** The record the failed work was about (message, thread or connection id). */
   id?: string;
+  /** The business the AI work was for; null for a mailbox on no business's domain. */
+  org?: string | null;
   /** The client build that reported the error. */
   release?: string;
   /** `warn` for failures the caller recovers from. */
@@ -71,7 +73,7 @@ export const logError = (
   where: string,
   err: unknown,
   c?: Context<HonoContext>,
-  { path, id, release, level = 'error' }: LogErrorOptions = {},
+  { path, id, org, release, level = 'error' }: LogErrorOptions = {},
 ) => {
   const requestId = requestIdOf(c);
   const error = err instanceof Error ? err : new Error(String(err));
@@ -79,6 +81,7 @@ export const logError = (
     requestId,
     path: path && scrub(path),
     id,
+    org,
     release,
     name: error.name,
     message: scrub(error.message),

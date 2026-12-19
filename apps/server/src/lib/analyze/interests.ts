@@ -14,6 +14,7 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 
+import type { AiScope } from '../ai/scope';
 import { modelFor } from '../ai-models';
 import { generateObject } from 'ai';
 import { z } from 'zod';
@@ -34,6 +35,7 @@ export interface UserTopic {
  */
 export async function generateWhatUserCaresAbout(
   subjects: string[],
+  scope: AiScope,
   opts: GenerateTopicsOptions = {},
 ): Promise<UserTopic[]> {
   if (!subjects.length) {
@@ -89,7 +91,7 @@ Return between 1 and 6 concise topic labels (≤5 words each) with a brief use c
 ${sample.join('\n')}`;
 
   const { object } = await generateObject({
-    model: modelFor('interests'),
+    model: modelFor('interests', scope),
     schema,
     system: systemPrompt,
     prompt: userPrompt,

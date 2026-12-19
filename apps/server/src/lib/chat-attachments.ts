@@ -1,4 +1,6 @@
 import type { UIMessage } from 'ai';
+import type { AiScope } from './ai/scope';
+import { logAiCall } from './ai-models';
 import { env } from '../env';
 
 /**
@@ -46,7 +48,8 @@ const PARSEABLE_EXTENSIONS = new Set([
 ]);
 
 /** A document's Markdown from Workers AI; throws the converter's own error when it refuses. */
-const toMarkdown = async (name: string, blob: Blob) => {
+const toMarkdown = async (scope: AiScope, name: string, blob: Blob) => {
+  logAiCall(scope, 'readFile');
   const result = await env.AI.toMarkdown({ name, blob });
   if (result.format === 'error') throw new Error(`Could not read ${name}: ${result.error}`);
   return result.data;
@@ -73,7 +76,8 @@ export function isSupportedAttachment(file: File): boolean {
   );
 }
 
-export async function storeAttachment(connectionId: string, file: File): Promise<StoredAttachment> {
+export async function storeAttachment(scope: AiScope, file: File): Promise<StoredAttachment> {
+  const { connectionId } = scope;
   const id = crypto.randomUUID();
   const bytes = await file.arrayBuffer();
   const contentType = file.type || 'application/octet-stream';
@@ -85,7 +89,7 @@ export async function storeAttachment(connectionId: string, file: File): Promise
       contentType.startsWith('text/') ||
       TEXT_EXTENSIONS.has(extension(file.name))
         ? new TextDecoder().decode(bytes)
-        : await toMarkdown(file.name, new Blob([bytes], { type: contentType }));
+        : await toMarkdown(scope, file.name, new Blob([bytes], { type: contentType }));
     markdown = markdown.slice(0, MAX_MARKDOWN_CHARS);
   }
 

@@ -4,6 +4,7 @@ import {
 } from '../../../services/writing-style-service';
 import { escapeXml } from '../../../thread-workflow-utils/workflow-utils';
 import { modelFor } from '../../../lib/ai-models';
+import type { AiScope } from '../../../lib/ai/scope';
 import { webSearchTools } from '../../../routes/agent/tools';
 import { aiConnectionProcedure } from '../../trpc';
 import { getPrompt } from '../../../lib/prompt-store';
@@ -25,7 +26,7 @@ type ComposeEmailInput = {
     body: string;
   }>;
   username: string;
-  connectionId: string;
+  scope: AiScope;
   writingInstructions?: string;
 };
 
@@ -37,9 +38,10 @@ export async function composeEmail(input: ComposeEmailInput) {
     emailSubject,
     to,
     username,
-    connectionId,
+    scope,
     writingInstructions,
   } = input;
+  const { connectionId } = scope;
 
   const writingStyleMatrix = await getWritingStyleMatrixForConnectionId({
     connectionId,
@@ -92,7 +94,7 @@ export async function composeEmail(input: ComposeEmailInput) {
         ];
 
   const { text } = await generateText({
-    model: modelFor('compose'),
+    model: modelFor('compose', scope),
     messages: [
       {
         role: 'system',
@@ -110,7 +112,7 @@ export async function composeEmail(input: ComposeEmailInput) {
     frequencyPenalty: 0.2,
     presencePenalty: 0.1,
     maxRetries: 1,
-    tools: webSearchTools(),
+    tools: webSearchTools(scope),
   });
 
   return text;
@@ -138,12 +140,12 @@ export const compose = aiConnectionProcedure
     }),
   )
   .mutation(async ({ ctx, input }) => {
-    const { sessionUser, activeConnection } = ctx;
+    const { sessionUser, aiScope } = ctx;
 
     const newBody = await composeEmail({
       ...input,
       username: sessionUser.name,
-      connectionId: activeConnection.id,
+      scope: aiScope,
     });
 
     return { newBody };
@@ -156,14 +158,18 @@ export const generateEmailSubject = aiConnectionProcedure
     }),
   )
   .mutation(async ({ ctx, input }) => {
-    const { activeConnection } = ctx;
+    const { aiScope } = ctx;
     const { message } = input;
 
     const writingStyleMatrix = await getWritingStyleMatrixForConnectionId({
-      connectionId: activeConnection.id,
+      connectionId: aiScope.connectionId,
     });
 
-    const subject = await generateSubject(message, writingStyleMatrix?.style as WritingStyleMatrix);
+    const subject = await generateSubject(
+      message,
+      aiScope,
+      writingStyleMatrix?.style as WritingStyleMatrix,
+    );
 
     return {
       subject,
@@ -260,7 +266,11 @@ const EmailAssistantPrompt = ({
   return parts.join('\n\n');
 };
 
-const generateSubject = async (message: string, styleProfile?: WritingStyleMatrix | null) => {
+const generateSubject = async (
+  message: string,
+  scope: AiScope,
+  styleProfile?: WritingStyleMatrix | null,
+) => {
   const parts: string[] = [];
 
   parts.push('# Email Subject Generation Task');
@@ -279,7 +289,7 @@ const generateSubject = async (message: string, styleProfile?: WritingStyleMatri
   );
 
   const { text } = await generateText({
-    model: modelFor('subject'),
+    model: modelFor('subject', scope),
     messages: [
       {
         role: 'system',

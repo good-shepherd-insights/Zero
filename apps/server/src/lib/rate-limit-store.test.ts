@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RateLimitName, RouteLimit } from './rate-limits';
 import type { LabelStorage } from './mail-label-store';
+import { sqliteStorage } from './testing/sqlite-storage';
 import { DatabaseSync } from 'node:sqlite';
 
 const stub = { limit: vi.fn() };
@@ -23,27 +24,6 @@ const { RateLimitWindow } = await import('./rate-limit-store');
 const { RateLimiter } = await import('../routes/rate-limiter');
 const { routeLimiter, publicProcedure, router } = await import('../trpc/trpc');
 
-function sqlite(db: () => DatabaseSync): LabelStorage {
-  return {
-    exec(sql, ...args) {
-      const statement = db().prepare(sql);
-      return /^\s*SELECT/i.test(sql)
-        ? (statement.all(...args) as Record<string, string | number | null>[])
-        : (statement.run(...args), []);
-    },
-    transaction(fn) {
-      db().exec('BEGIN');
-      try {
-        fn();
-        db().exec('COMMIT');
-      } catch (error) {
-        db().exec('ROLLBACK');
-        throw error;
-      }
-    },
-  };
-}
-
 const rows = (storage: LabelStorage) =>
   Number([...storage.exec('SELECT COUNT(*) AS n FROM rate_limit_hits')][0]?.n);
 
@@ -53,7 +33,7 @@ afterEach(() => vi.useRealTimers());
 describe('RateLimitWindow', () => {
   const fresh = () => {
     const db = new DatabaseSync(':memory:');
-    const storage = sqlite(() => db);
+    const storage = sqliteStorage(() => db);
     return { db, storage, window: new RateLimitWindow(storage) };
   };
 
@@ -113,7 +93,7 @@ describe('RateLimitWindow', () => {
 describe('RateLimiter (Durable Object)', () => {
   const fixture = () => {
     let db = new DatabaseSync(':memory:');
-    const storage = sqlite(() => db);
+    const storage = sqliteStorage(() => db);
     const setAlarm = vi.fn(async (_at: number) => {});
     const deleteAll = vi.fn(async () => {
       db = new DatabaseSync(':memory:');

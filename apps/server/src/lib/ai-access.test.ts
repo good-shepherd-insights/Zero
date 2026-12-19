@@ -1,17 +1,37 @@
 import { initTRPC, TRPCError } from '@trpc/server';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const settings = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock('./server-utils', () => ({
   getZeroDB: async () => ({ findUserSettings: async () => settings.value }),
+  withDb: async (run: (db: unknown) => unknown) => run({}),
 }));
 vi.mock('../db', () => ({ createDb: vi.fn() }));
 vi.mock('../env', () => ({ env: {} }));
+// The plan's aiPerMinute per holder, as send-plans.json would give it.
+const perMinute = vi.hoisted(() => ({ 'business:biz': 2, 'user:solo': 1, 'user:user-1': 1000 }) as Record<string, number>);
+vi.mock('./usage', () => ({ aiPerMinuteOf: async (_db: unknown, holder: string) => perMinute[holder] }));
+// A shared in-memory count per key, standing in for the RateLimiter object.
+const hits = vi.hoisted(() => new Map<string, number>());
+const storeDown = vi.hoisted(() => ({ value: false }));
+vi.mock('./rate-limit-store', () => ({
+  durableObjectStore: {},
+  limitWithin: async (_store: unknown, key: string, { tokens }: { tokens: number }) => {
+    if (storeDown.value) throw new Error('store down');
+    const n = (hits.get(key) ?? 0) + 1;
+    hits.set(key, n);
+    return { success: n <= tokens };
+  },
+}));
 
-const { aiErrorReason, guardAi } = await import('./ai-access');
+const logError = vi.hoisted(() => vi.fn());
+vi.mock('./log-error', () => ({ logError }));
 
+const { aiErrorReason, guardAi, limitAi } = await import('./ai-access');
+
+const scope = { orgId: null, connectionId: 'box-1', userId: 'user-1' };
 const t = initTRPC.create();
-const ai = t.procedure.use(({ next }) => guardAi('user-1', next));
+const ai = t.procedure.use(({ next }) => guardAi(scope, next));
 const caller = t
   .router({
     modelDown: ai.mutation(() => {
@@ -79,5 +99,44 @@ describe('aiErrorReason', () => {
       code: 'TOO_MANY_REQUESTS',
       reason: 'rateLimited',
     });
+  });
+});
+
+describe('limitAi', () => {
+  const biz = (connectionId: string) => ({ orgId: 'biz', connectionId, userId: connectionId });
+  beforeEach(() => {
+    hits.clear();
+    logError.mockClear();
+  });
+
+  it("counts a business's mailboxes together against its plan, by the business's key", async () => {
+    await limitAi(biz('ann-box'));
+    await limitAi(biz('bo-box'));
+    await expect(limitAi(biz('ann-box'))).rejects.toMatchObject({ reason: 'rateLimited' });
+    expect([...hits.keys()]).toEqual(['ratelimit:ai:business:biz']);
+  });
+
+  it("counts a mailbox on no business's domain against its user's plan", async () => {
+    const solo = { orgId: null, connectionId: 'solo-box', userId: 'solo' };
+    await limitAi(solo);
+    await expect(limitAi(solo)).rejects.toMatchObject({ reason: 'rateLimited' });
+    expect([...hits.keys()]).toEqual(['ratelimit:ai:user:solo']);
+  });
+
+  it('lets the work through when the count cannot be checked, logging the key each time', async () => {
+    storeDown.value = true;
+    try {
+      await expect(limitAi(biz('ann-box'))).resolves.toBeUndefined();
+      await expect(limitAi(biz('ann-box'))).resolves.toBeUndefined();
+      expect(logError).toHaveBeenCalledTimes(2);
+      expect(logError).toHaveBeenLastCalledWith(
+        'ai limit unchecked',
+        expect.objectContaining({ message: 'store down' }),
+        undefined,
+        expect.objectContaining({ path: 'ratelimit:ai:business:biz', org: 'biz', level: 'warn' }),
+      );
+    } finally {
+      storeDown.value = false;
+    }
   });
 });

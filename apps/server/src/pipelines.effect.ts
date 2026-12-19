@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 
-import { aiModels } from './lib/ai-models';
+import { aiModels, countModelCall, gatewayFor } from './lib/ai-models';
+import type { AiScope } from './lib/ai/scope';
 import dedent from 'dedent';
 import { env } from './env';
 
@@ -43,12 +44,13 @@ ${prompt}
 };
 
 /** The text's embedding, or null for empty text; a failed or malformed model call throws. */
-export const getEmbeddingVector = async (text: string) => {
+export const getEmbeddingVector = async (text: string, scope: AiScope) => {
   if (!text.trim()) return null;
+  await countModelCall(aiModels.embeddings.model, scope);
   const embedding = await env.AI.run(
-    aiModels.embeddings,
+    aiModels.embeddings.model,
     { text: text.trim() },
-    { gateway: { id: env.AI_GATEWAY_ID } },
+    { gateway: gatewayFor(scope, 'embeddings') },
   );
   const data =
     typeof embedding === 'object' && embedding !== null && 'data' in embedding

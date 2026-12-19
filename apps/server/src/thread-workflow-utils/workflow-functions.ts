@@ -5,7 +5,8 @@ import { buildLabelRequest, pickLabels } from '../lib/clef-labels';
 import { messageToXML, threadToXML } from './workflow-utils';
 import type { WorkflowContext } from './workflow-engine';
 import { mailProvider } from '../lib/mail-providers';
-import { aiModels, aiText } from '../lib/ai-models';
+import { aiModels, aiText, countModelCall, gatewayFor } from '../lib/ai-models';
+import type { AiScope } from '../lib/ai/scope';
 import { ownMetadata, vectorId } from '../lib/ai/vectors';
 import { getZeroAgent } from '../lib/server-utils';
 import { getPrompt } from '../lib/prompt-store';
@@ -84,7 +85,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     );
 
     const draftContent = await generateAutomaticDraft(
-      context.connectionId,
+      context.scope,
       context.thread,
       context.foundConnection,
     );
@@ -224,7 +225,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
           await getPrompt(context.connectionId, EPrompts.SummarizeMessage),
         );
 
-        const summary = await aiText('messageSummary', [
+        const summary = await aiText('messageSummary', context.scope, [
           { role: 'system', content: SummarizeMessagePrompt },
           { role: 'user', content: prompt },
         ]);
@@ -232,7 +233,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
           throw new Error(`Invalid summary response for message ${message.id}`);
         }
 
-        const embeddingVector = await getEmbeddingVector(summary);
+        const embeddingVector = await getEmbeddingVector(summary, context.scope);
         if (!embeddingVector) {
           throw new Error(`Message Embedding vector is null ${message.id}`);
         }
@@ -250,7 +251,10 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
       }).pipe(
         // One bad message doesn't stop the rest; upsertEmbeddings fails the step afterwards.
         Effect.catchAll((error) => {
-          logError('summarize message', error, undefined, { id: context.connectionId });
+          logError('summarize message', error, undefined, {
+            id: context.connectionId,
+            org: context.scope.orgId,
+          });
           return Effect.succeed(null);
         }),
       );
@@ -319,18 +323,14 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     if (existingSummary) {
       console.log('[WORKFLOW_FUNCTIONS] Using existing summary as context');
       const summary = await summarizeThread(
-        context.connectionId,
+        context.scope,
         context.thread.messages,
         existingSummary.summary,
       );
       return { summary };
     } else {
       console.log('[WORKFLOW_FUNCTIONS] Generating new summary without context');
-      const summary = await summarizeThread(
-        context.connectionId,
-        context.thread.messages,
-        undefined,
-      );
+      const summary = await summarizeThread(context.scope, context.thread.messages, undefined);
       return { summary };
     }
   },
@@ -342,7 +342,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
       return { upserted: false };
     }
 
-    const embeddingVector = await getEmbeddingVector(summaryResult.summary);
+    const embeddingVector = await getEmbeddingVector(summaryResult.summary, context.scope);
     if (!embeddingVector) {
       console.log('[WORKFLOW_FUNCTIONS] Thread Embedding vector is null, skipping vector upsert');
       return { upserted: false };
@@ -389,7 +389,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     });
 
     const request = buildLabelRequest(
-      aiModels.labels,
+      aiModels.labels.model,
       summaryResult.summary,
       userLabels,
       (context.thread.labels ?? [])
@@ -401,8 +401,9 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
       return { labels: [], userLabelsUsed: userLabels };
     }
 
-    const labelsResponse = await env.AI.run(aiModels.labels, request, {
-      gateway: { id: env.AI_GATEWAY_ID },
+    await countModelCall(aiModels.labels.model, context.scope);
+    const labelsResponse = await env.AI.run(aiModels.labels.model, request, {
+      gateway: gatewayFor(context.scope, 'labels'),
     });
 
     const labels = pickLabels(userLabels, labelsResponse);
@@ -509,7 +510,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     if (!summary) return { skipped: 'no_summary' };
     const latest = context.thread.messages[context.thread.messages.length - 1];
     const answer = (
-      (await aiText('category', [
+      (await aiText('category', context.scope, [
         {
           role: 'system',
           content: CATEGORY_CLASSIFIER_PROMPT,
@@ -552,6 +553,7 @@ const labelCandidates = async (
   } catch (error) {
     logError('get user topics, using default labels', error, undefined, {
       id: context.connectionId,
+      org: context.scope.orgId,
     });
   }
   return defaultLabels;
@@ -559,18 +561,13 @@ const labelCandidates = async (
 
 // Helper function for thread summarization
 const summarizeThread = async (
-  connectionId: string,
+  scope: AiScope,
   messages: ParsedMessage[],
   existingSummary?: string,
 ): Promise<string | null> => {
   try {
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
       console.log('[SUMMARIZE_THREAD] No messages provided for summarization');
-      return null;
-    }
-
-    if (!connectionId || typeof connectionId !== 'string') {
-      console.log('[SUMMARIZE_THREAD] Invalid connection ID provided');
       return null;
     }
 
@@ -582,17 +579,18 @@ const summarizeThread = async (
 
     const system = appendSecurePrompt(
       await getPrompt(
-        connectionId,
+        scope.connectionId,
         existingSummary ? EPrompts.ReSummarizeThread : EPrompts.SummarizeThread,
       ),
     );
-    return await aiText('threadSummary', [
+    return await aiText('threadSummary', scope, [
       { role: 'system', content: system },
       { role: 'user', content: prompt },
     ]);
   } catch (error) {
     logError(existingSummary ? 're-summarize thread' : 'summarize thread', error, undefined, {
-      id: connectionId,
+      id: scope.connectionId,
+      org: scope.orgId,
     });
     return null;
   }

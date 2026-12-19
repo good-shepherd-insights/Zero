@@ -8,7 +8,8 @@ import { activeDriverProcedure, router, privateProcedure } from '../trpc';
 import { pickForwardedAttachments } from '../../lib/forward-attachments';
 import { withThreadListSummaries } from '../../lib/thread-list-page';
 import { isConnectionActive } from '../../lib/connection-status';
-import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
+import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
+import { mailboxScope } from '../../lib/ai/scope';
 import { processEmailHtml } from '../../lib/email-processor';
 import { withServerTiming } from '../../lib/server-timing';
 import { defaultPageSize, FOLDERS } from '../../lib/utils';
@@ -545,7 +546,8 @@ export const mailRouter = router({
           // Learning the writing style is an AI call; skip it when AI is off.
           if (!(await isAiEnabledForUser(ctx.sessionUser.id))) return;
           console.warn('Saving writing style matrix...');
-          await updateWritingStyleMatrix(sendFrom.id, input.message);
+          const scope = await withDb((db) => mailboxScope(db, sendFrom));
+          await updateWritingStyleMatrix(scope, input.message);
           console.warn('Saved writing style matrix.');
         } catch (error) {
           console.error('Failed to save writing style matrix', error);

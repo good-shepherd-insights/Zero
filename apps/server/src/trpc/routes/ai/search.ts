@@ -10,13 +10,14 @@ export const generateSearchQuery = aiDriverProcedure
   .mutation(async ({ input, ctx }) => {
     const {
       activeConnection: { providerId },
+      aiScope,
     } = ctx;
     const systemPrompt = searchAssistantSystemPrompt(
       mailProvider(providerId).capabilities.searchSyntax,
     );
 
     const result = await generateObject({
-      model: modelFor('searchQuery'),
+      model: modelFor('searchQuery', aiScope),
       system: systemPrompt,
       prompt: input.query,
       schema: z.object({

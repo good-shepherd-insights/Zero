@@ -1,12 +1,13 @@
 import { isAiEnabled, resolveAiSettings } from './ai-settings';
 import type { AiSettings } from './schemas';
-import { getZeroDB } from './server-utils';
-import { connection } from '../db/schema';
+import { durableObjectStore, limitWithin } from './rate-limit-store';
+import { RATE_LIMIT_TIMEOUT_MS } from './rate-limits';
+import { aiPerMinuteOf, type PlanHolder } from './usage';
+import { AiScopeError, ownerAiScope, type AiScope } from './ai/scope';
+import { getZeroDB, withDb } from './server-utils';
 import type { TRPCError } from '@trpc/server';
 import { ReasonError } from './error-reasons';
-import { eq } from 'drizzle-orm';
-import { createDb } from '../db';
-import { env } from '../env';
+import { logError } from './log-error';
 
 /**
  * Server-side lookups for the per-user AI settings, used to enforce the
@@ -23,33 +24,56 @@ export async function getUserAiSettings(userId: string): Promise<AiSettings> {
   return resolveAiSettings(stored?.settings);
 }
 
-/** The connection's owner and their AI settings, or undefined if the connection is gone. */
-export async function getConnectionAiSettings(
+/** A mailbox's AI scope and its holder's AI settings, or undefined if the mailbox is gone. */
+export async function getMailboxAi(
   connectionId: string,
-): Promise<{ userId: string; settings: AiSettings } | undefined> {
-  const { db, conn } = createDb(env.HYPERDRIVE.connectionString);
-  let userId: string | undefined;
-  try {
-    const [row] = await db
-      .select({ userId: connection.userId })
-      .from(connection)
-      .where(eq(connection.id, connectionId));
-    userId = row?.userId;
-  } finally {
-    await conn.end().catch(() => {});
-  }
-  if (!userId) return undefined;
-  return { userId, settings: await getUserAiSettings(userId) };
+): Promise<{ scope: AiScope; settings: AiSettings } | undefined> {
+  const scope = await mailboxAiScope(connectionId).catch((error: unknown) => {
+    if (error instanceof AiScopeError) return undefined;
+    throw error;
+  });
+  return scope && { scope, settings: await getUserAiSettings(scope.userId) };
+}
+
+/** The scope of a mailbox's own background work; throws AiScopeError if the mailbox is gone. */
+export const mailboxAiScope = (connectionId: string) =>
+  withDb((db) => ownerAiScope(db, connectionId));
+
+/** The scope for one unit of a mailbox's AI work: `aiDisabled` when AI is off, see limitAi. */
+export async function startMailboxAi(connectionId: string) {
+  const ai = await getMailboxAi(connectionId);
+  if (!ai || !isAiEnabled(ai.settings)) throw new ReasonError('aiDisabled');
+  await limitAi(ai.scope);
+  return ai.scope;
+}
+
+/**
+ * Counts one unit of AI work against the holder's plan's aiPerMinute: the business's, or the
+ * user's for a mailbox on no business's domain; `rateLimited` past it. Counted in the holder's
+ * RateLimiter object, one transaction per hit, so parallel work can't pass the limit together. A
+ * limit that can't be checked lets the work through and is logged, as for the routes' limits.
+ */
+export async function limitAi(scope: AiScope) {
+  const holder: PlanHolder = scope.orgId ? `business:${scope.orgId}` : `user:${scope.userId}`;
+  const key = `ratelimit:ai:${holder}`;
+  const result = await withDb((db) => aiPerMinuteOf(db, holder))
+    .then((tokens) =>
+      limitWithin(durableObjectStore, key, { tokens, window: '1m' }, RATE_LIMIT_TIMEOUT_MS),
+    )
+    .catch(
+      (error: unknown) =>
+        void logError('ai limit unchecked', error, undefined, {
+          path: key,
+          id: scope.connectionId,
+          org: scope.orgId,
+          level: 'warn',
+        }),
+    );
+  if (result?.success === false) throw new ReasonError('rateLimited');
 }
 
 export async function isAiEnabledForUser(userId: string): Promise<boolean> {
   return isAiEnabled(await getUserAiSettings(userId));
-}
-
-/** Fails closed: a missing connection counts as disabled. */
-export async function isAiEnabledForConnection(connectionId: string): Promise<boolean> {
-  const user = await getConnectionAiSettings(connectionId);
-  return !!user && isAiEnabled(user.settings);
 }
 
 /** Throws FORBIDDEN when the user has turned AI off. */
@@ -72,14 +96,16 @@ export const aiErrorReason = (error: unknown): 'rateLimited' | 'aiFailed' => {
 };
 
 /**
- * Wraps an AI procedure: `aiDisabled` when the user has turned AI off, and `aiFailed` or
- * `rateLimited` when a model call fails (the original error stays as the cause, which onError logs).
+ * Wraps an AI procedure: `aiDisabled` when the user has turned AI off, `rateLimited` past the
+ * plan's aiPerMinute (limitAi), and `aiFailed` or `rateLimited` when a model call fails (the original error
+ * stays as the cause, which onError logs).
  */
 export const guardAi = async <R extends { ok: boolean; error?: TRPCError }>(
-  userId: string,
+  scope: AiScope,
   next: () => Promise<R>,
 ) => {
-  await assertAiEnabled(userId);
+  await assertAiEnabled(scope.userId);
+  await limitAi(scope);
   const res = await next();
   if (!res.ok && res.error?.code === 'INTERNAL_SERVER_ERROR')
     throw new ReasonError(aiErrorReason(res.error.cause), { cause: res.error.cause ?? res.error });

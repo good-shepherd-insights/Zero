@@ -28,6 +28,14 @@ vi.mock('./agent/tools', async () => {
 vi.mock('../lib/ai-access', () => ({
   AI_DISABLED_MESSAGE: 'off',
   isAiEnabledForUser: async () => true,
+  limitAi: async () => {},
+}));
+vi.mock('../lib/ai/scope', () => ({
+  mailboxScope: async (_db: unknown, mailbox: { id: string }) => ({
+    orgId: null,
+    connectionId: mailbox.id,
+    userId: 'u1',
+  }),
 }));
 vi.mock('../lib/ai-models', () => ({ modelFor: () => ({}) }));
 const logError = vi.fn(() => 'req');

@@ -40,3 +40,9 @@ export function planLiveRun(settings: AiSettings, options: { skipDraft?: boolean
   if (settings.autoLabels) workflows.push(AI_WORKFLOWS.labels);
   return { workflows, draft, summary };
 }
+
+/**
+ * Web search (beta) bills the env's AI Gateway credits or a provider key stored on it, so it is on
+ * only where AI_WEB_SEARCH is exactly "on".
+ */
+export const webSearchOn = (env: { AI_WEB_SEARCH?: string }) => env.AI_WEB_SEARCH === 'on';
