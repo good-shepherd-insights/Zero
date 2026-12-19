@@ -1,17 +1,16 @@
 /**
- * Businesses. A business is a Better Auth organization that owns one or more domains; whoever
- * brought its first domain is its owner, admins add domains and invite people, and each person
+ * Businesses. A business is a Better Auth organization, made from its Zitadel organization at its
+ * owner's first sign-in (lib/zitadel.ts), that owns one or more domains; admins add domains and
+ * invite people, and each person
  * who accepts gets their own mailbox on one of its domains from the mail provider hosting it. Members, roles and invitations are the
  * organization plugin's; this module only adds what the plugin can't know (domains, mailboxes).
  */
 import {
-  account,
   connection,
   handover,
   member,
   organization as organizationTable,
   organizationDomain,
-  session,
   user,
 } from '../../db/schema';
 import {
@@ -19,8 +18,6 @@ import {
   eq,
   inArray,
   isNull,
-  lt,
-  ne,
   notExists,
   sql,
   type SQL,
@@ -30,7 +27,6 @@ import { APIError, createAuthMiddleware } from 'better-auth/api';
 import type { MailProvider } from '../mail-providers/types';
 import type { MailProviderId } from '../mail-providers/ids';
 import { organization } from 'better-auth/plugins';
-import type { Auth } from '../auth';
 import type { DB } from '../../db';
 
 /** How long an invite link works. */
@@ -86,26 +82,6 @@ export const deleteAccountWithoutMail = async (db: DB, id: string, ...also: SQL[
     .returning({ id: user.id });
   return gone.length > 0;
 };
-
-/**
- * Deletes a stray account while it still holds nothing but its sign-up: unverified, never signed
- * in, no other login, mailbox or membership. Older than a verification link lasts
- * (`linkSeconds`), so its link can't sign in to the account that takes the address.
- */
-export const releaseStray = (db: DB, id: string, linkSeconds: number) =>
-  deleteAccountWithoutMail(
-    db,
-    id,
-    eq(user.emailVerified, false),
-    lt(user.createdAt, new Date(Date.now() - linkSeconds * 1000)),
-    notExists(db.select({ id: session.id }).from(session).where(eq(session.userId, id))),
-    notExists(
-      db
-        .select({ id: account.id })
-        .from(account)
-        .where(and(eq(account.userId, id), ne(account.providerId, 'credential'))),
-    ),
-  );
 
 /** Gives mailboxes to `toUserId`: their rows, then the provider's own state (see transferMailbox). */
 const moveMailboxes = async (
@@ -242,12 +218,11 @@ export const businessDomains = async (db: Pick<DB, 'select'>, organizationId: st
   ).map((d) => d.domain);
 
 /**
- * Gives `domain` to the business `userId` runs (owns, else administers; the oldest), or to a
- * new one they own if they run none, once: called by a mail provider when it starts hosting the
- * domain. `mailProvider` is that provider's id.
+ * Gives `domain` to the business `userId` runs (owns, else administers; the oldest), once: called
+ * by a mail provider when it starts hosting the domain. `mailProvider` is that provider's id.
+ * Businesses come from Zitadel (lib/zitadel.ts), so someone who runs none can't bring a domain.
  */
 export const attachDomain = async (
-  auth: Auth,
   db: DB,
   input: { domain: string; userId: string; mailProvider: MailProviderId },
 ) => {
@@ -259,9 +234,8 @@ export const attachDomain = async (
     .where(and(eq(member.userId, input.userId), inArray(member.role, ['owner', 'admin'])))
     .orderBy(sql`${member.role} = 'owner' desc`, member.createdAt)
     .limit(1);
-  // shortcut: two first domains of one user going live at once can make two businesses; merge by
-  // hand, or lock on the user here if it is ever seen.
-  const organizationId = runs?.id ?? (await createBusiness(auth, db, domain, input.userId));
+  if (!runs) throw new Error(`${input.userId} runs no business to give ${domain} to`);
+  const organizationId = runs.id;
   // A retried webhook racing the first one: the domain is the key, so the other one attached it.
   await db
     .insert(organizationDomain)
@@ -269,27 +243,3 @@ export const attachDomain = async (
     .onConflictDoNothing();
 };
 
-/** A new business owned by `ownerId`, named and keyed by its first domain. */
-const createBusiness = async (auth: Auth, db: DB, domain: string, ownerId: string) => {
-  const bySlug = () =>
-    db.query.organization.findFirst({ where: eq(organizationTable.slug, domain) });
-  await auth.api
-    .createOrganization({ body: { name: domain, slug: domain, userId: ownerId } })
-    // A retried webhook racing the first one: the slug is unique, so the other one made it.
-    .catch(async (error: unknown) => {
-      if (!(await bySlug())) throw error;
-    });
-  // The plugin adds the owner after the organization, outside a transaction: finish that.
-  const business = await bySlug();
-  if (!business) throw new Error(`No business on ${domain}`);
-  const owner = await db.query.member.findFirst({
-    where: and(eq(member.organizationId, business.id), eq(member.role, 'owner')),
-  });
-  // A business left by an earlier failure is reused only by the user who was making it.
-  if (owner && owner.userId !== ownerId) throw new Error(`${domain}'s business has another owner`);
-  if (!owner)
-    await auth.api.addMember({
-      body: { organizationId: business.id, userId: ownerId, role: 'owner' },
-    });
-  return business.id;
-};

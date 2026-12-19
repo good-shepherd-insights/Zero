@@ -9,7 +9,30 @@ import { join } from 'node:path';
 const pg = new PGlite();
 const db = drizzle(pg, { schema }) as unknown as DB;
 
-vi.mock('../../env', () => ({ env: {} }));
+// Zitadel, reached through the private service: records each call and answers with `answer`.
+const zitadelCalls: { url: string; body: unknown; auth: string | null }[] = [];
+let answer = () => Response.json({});
+vi.mock('../../env', () => ({
+  env: {
+    ZITADEL_ISSUER: 'https://id.test',
+    ZITADEL_CLIENT_ID: 'client',
+    ZITADEL_CLIENT_SECRET: 'secret',
+    ZITADEL_PROJECT_ID: 'project',
+    ZITADEL_CLOCK_SKEW_SECONDS: '5',
+    ZITADEL_SESSION_SECONDS: '43200',
+    ZITADEL_SERVICE_TOKEN: 'invites-token',
+    ZITADEL_PRIVATE: {
+      fetch: async (url: string, init: RequestInit) => {
+        zitadelCalls.push({
+          url,
+          body: JSON.parse(String(init.body)),
+          auth: new Headers(init.headers).get('authorization'),
+        });
+        return answer();
+      },
+    },
+  },
+}));
 vi.mock('../../lib/services', () => ({ redis: () => ({}) }));
 vi.mock('../../lib/rate-limit-store', async (actual) => ({
   ...(await actual<typeof import('../../lib/rate-limit-store')>()),
@@ -20,30 +43,24 @@ vi.mock('../../lib/server-utils', () => ({
   getZeroDB: vi.fn(),
   withDb: <T>(run: (db: DB) => Promise<T>) => run(db),
 }));
+const openMailbox = vi.fn(async () => {});
+vi.mock('../../lib/mail-providers', () => ({ findMailProvider: () => ({ openMailbox }) }));
 
 const internalAdapter = {
   createUser: vi.fn(async () => ({ id: 'made' })),
-  linkAccount: vi.fn(async () => ({})),
-  deleteUser: vi.fn(async () => {}),
-};
-const options: { emailAndPassword?: { requireEmailVerification: boolean } } = {};
-const signInEmail = vi.fn(async () => new Response(null, { status: 401 }));
-const auth = {
-  $context: Promise.resolve({
-    internalAdapter,
-    options,
-    password: { hash: async () => 'hash' },
+  linkAccount: vi.fn(async () => {
+    await pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
+      VALUES ('made', 'New', 'new@home.test', true, now(), now()) ON CONFLICT DO NOTHING;
+      INSERT INTO mail0_account (id, account_id, provider_id, user_id, created_at, updated_at)
+      VALUES ('acc', 'inv', 'zitadel', 'made', now(), now())`);
+    return {};
   }),
-  api: { signInEmail },
-  $ERROR_CODES: {},
 };
+const auth = { $context: Promise.resolve({ internalAdapter }), $ERROR_CODES: {} };
 const { teamRouter } = await import('./team');
-const acceptInvitation = vi.fn(async () => ({}));
-auth.api = { signInEmail, acceptInvitation } as never;
-const accept = (sessionUser?: { id: string }, password: string | null = 'a-password') =>
+const accept = (password = 'A-password1!') =>
   teamRouter
     .createCaller({
-      sessionUser,
       c: {
         var: { auth },
         req: { raw: new Request('http://app.test'), header: () => '203.0.113.1' },
@@ -52,7 +69,7 @@ const accept = (sessionUser?: { id: string }, password: string | null = 'a-passw
         header: vi.fn(),
       },
     } as never)
-    .accept({ id: 'inv', name: 'New', password: password ?? undefined });
+    .accept({ id: 'inv', name: 'New Person', password });
 
 const migrations = join(__dirname, '../../db/migrations');
 beforeAll(async () => {
@@ -63,54 +80,51 @@ beforeAll(async () => {
   await pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
       VALUES ('ann', 'Ann', 'ann@acme.test', true, now(), now());
     INSERT INTO mail0_organization (id, name, slug, created_at) VALUES ('biz', 'acme.test', 'acme.test', now());
+    INSERT INTO mail0_zitadel_organization (zitadel_org_id, organization_id) VALUES ('zorg', 'biz');
     INSERT INTO mail0_organization_domain (domain, organization_id, mail_provider) VALUES ('acme.test', 'biz', 'cloudflare');
-    INSERT INTO mail0_invitation (id, organization_id, email, role, status, expires_at, inviter_id)
-      VALUES ('inv', 'biz', 'new@acme.test', 'member', 'pending', now() + interval '1 day', 'ann');`);
+    INSERT INTO mail0_invitation (id, organization_id, email, role, status, expires_at, inviter_id, send_to)
+      VALUES ('inv', 'biz', 'new@acme.test', 'admin', 'pending', now() + interval '1 day', 'ann', 'new@home.test');`);
 });
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  zitadelCalls.length = 0;
+  answer = () => Response.json({});
+});
 afterAll(() => pg.close());
 
 describe('team.accept', () => {
-  it('makes the account and its password, and removes the account if the password fails', async () => {
-    internalAdapter.linkAccount.mockRejectedValueOnce(new Error('link failed'));
-    await expect(accept()).rejects.toThrow('link failed');
-    expect(internalAdapter.createUser).toHaveBeenCalledTimes(1);
-    expect(internalAdapter.deleteUser).toHaveBeenCalledWith('made');
-  });
-
-  it('never sets a password on an account the address already has: it must sign in with its own', async () => {
-    await pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
-      VALUES ('old', 'Old', 'new@acme.test', true, now(), now())`);
-    await expect(accept()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  it("refuses a password Zitadel rejects, with Zitadel's reason, before anything is made", async () => {
+    answer = () => Response.json({ code: 'invalid_argument', message: 'Password must contain a symbol' }, { status: 400 });
+    await expect(accept('weak')).rejects.toMatchObject({ reason: 'passwordRejected', detail: 'Password must contain a symbol' });
     expect(internalAdapter.createUser).not.toHaveBeenCalled();
-    expect(internalAdapter.linkAccount).not.toHaveBeenCalled();
-    expect(signInEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ body: { email: 'new@acme.test', password: 'a-password' } }),
-    );
+    expect(openMailbox).not.toHaveBeenCalled();
   });
 
-  it("accepts without a password when signed in as the address's own account", async () => {
-    // Past the accept it opens the mailbox, which this test doesn't wire: the accept is what counts.
-    await accept({ id: 'old' }, null).catch(() => {});
-    expect(signInEmail).not.toHaveBeenCalled();
-    expect(acceptInvitation).toHaveBeenCalledWith(
-      expect.objectContaining({ body: { invitationId: 'inv' } }),
-    );
+  it("makes the Zitadel login in the business's organization with the invite's role, then the account it signs in to", async () => {
+    expect(await accept()).toEqual({ address: 'new@acme.test' });
+    expect(zitadelCalls.map((c) => c.url)).toEqual([
+      'http://id.test/zitadel.user.v2.UserService/CreateUser',
+      'http://id.test/zitadel.authorization.v2.AuthorizationService/CreateAuthorization',
+    ]);
+    expect(zitadelCalls.every((c) => c.auth === 'Bearer invites-token')).toBe(true);
+    expect(zitadelCalls[0]?.body).toMatchObject({
+      organizationId: 'zorg',
+      userId: 'inv',
+      username: 'new@acme.test',
+      human: { email: { email: 'new@home.test', isVerified: true }, profile: { givenName: 'New', familyName: 'Person' } },
+    });
+    expect(zitadelCalls[1]?.body).toEqual({ userId: 'inv', projectId: 'project', organizationId: 'zorg', roleKeys: ['admin'] });
+    expect(internalAdapter.linkAccount).toHaveBeenCalledWith({ userId: 'made', providerId: 'zitadel', accountId: 'inv' });
+    expect(openMailbox).toHaveBeenCalledWith(expect.objectContaining({ userId: 'made', address: 'new@acme.test' }));
+    const [invite] = (await pg.query<{ status: string }>("SELECT status FROM mail0_invitation WHERE id = 'inv'")).rows;
+    expect(invite?.status).toBe('accepted');
   });
 
-  it('asks for a password before making anything, when not signed in', async () => {
-    await pg.exec("DELETE FROM mail0_user WHERE id = 'old'");
-    await expect(accept(undefined, null)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  it('a retry after a failure part way reuses the login and account already made', async () => {
+    await pg.exec("UPDATE mail0_invitation SET status = 'pending' WHERE id = 'inv'");
+    answer = () => Response.json({ code: 'already_exists' }, { status: 409 });
+    await accept();
     expect(internalAdapter.createUser).not.toHaveBeenCalled();
-  });
-
-  it('keeps an unverified stray account when the accept has no password and no session', async () => {
-    options.emailAndPassword = { requireEmailVerification: true };
-    await pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
-      VALUES ('stray', 'Stray', 'new@acme.test', false, now() - interval '30 days', now())`);
-    await expect(accept(undefined, null)).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-    const left = await pg.query("SELECT id FROM mail0_user WHERE id = 'stray'");
-    expect(left.rows).toHaveLength(1);
-    delete options.emailAndPassword;
+    expect(openMailbox).toHaveBeenCalledWith(expect.objectContaining({ userId: 'made' }));
   });
 });

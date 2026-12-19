@@ -53,8 +53,7 @@ export const ERROR_REASONS = {
   inviteFromOwnAddress: 'PRECONDITION_FAILED',
   inviteGone: 'NOT_FOUND',
   inviteAddressRegistered: 'CONFLICT',
-  passwordRequired: 'UNAUTHORIZED',
-  addressHasAccount: 'UNAUTHORIZED',
+  passwordRejected: 'BAD_REQUEST',
 } as const satisfies Record<string, Code>;
 
 export type ErrorReason = keyof typeof ERROR_REASONS;

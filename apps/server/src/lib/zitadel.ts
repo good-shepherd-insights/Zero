@@ -1,0 +1,240 @@
+import { APIError } from 'better-auth/api';
+import { authorizationCodeRequest, getOAuth2Tokens } from 'better-auth/oauth2';
+import { genericOAuth } from 'better-auth/plugins';
+import { and, eq } from 'drizzle-orm';
+import { createRemoteJWKSet, customFetch, decodeJwt, jwtVerify } from 'jose';
+import { z } from 'zod';
+import { account, member, organization, zitadelOrganization } from '../db/schema';
+import type { DB } from '../db';
+
+/** Better Auth's provider id for Zitadel; its callback is /api/auth/callback/zitadel. */
+export const ZITADEL = 'zitadel';
+const ORG_ID = 'urn:zitadel:iam:user:resourceowner:id';
+const ORG_NAME = 'urn:zitadel:iam:user:resourceowner:name';
+const ROLES = 'urn:zitadel:iam:org:project:roles';
+// Added to every ID token by the login fork (zitadel-login apps/login/src/app/claims/route.ts).
+const BUSINESS_NAME = 'business_name';
+// 0mail's organization roles, strongest first; the Zitadel project grants the same keys.
+const ROLES_BY_RANK = ['owner', 'admin', 'member'] as const;
+
+export type ZitadelEnv = {
+  ZITADEL_ISSUER?: string;
+  ZITADEL_CLIENT_ID?: string;
+  ZITADEL_CLIENT_SECRET?: string;
+  ZITADEL_PROJECT_ID?: string;
+  ZITADEL_CLOCK_SKEW_SECONDS?: string;
+  ZITADEL_SESSION_SECONDS?: string;
+  /** The 0mail invites service user's token (addPerson). */
+  ZITADEL_SERVICE_TOKEN: string;
+  /** Workers VPC service to the private Zitadel (wrangler.jsonc vpc_services). */
+  ZITADEL_PRIVATE: Pick<Fetcher, 'fetch'>;
+};
+
+const seconds = z.coerce.number().int().min(0);
+/** Zitadel config from env; a missing or bad value fails startup. */
+export const zitadelConfig = (env: ZitadelEnv) => {
+  const issuer = z.string().url().parse(env.ZITADEL_ISSUER).replace(/\/$/, '');
+  const { host, protocol } = new URL(issuer);
+  return {
+    issuer,
+    clientId: z.string().min(1).parse(env.ZITADEL_CLIENT_ID),
+    clientSecret: z.string().min(1).parse(env.ZITADEL_CLIENT_SECRET),
+    projectId: z.string().min(1).parse(env.ZITADEL_PROJECT_ID),
+    skew: seconds.parse(env.ZITADEL_CLOCK_SKEW_SECONDS),
+    sessionSeconds: seconds.positive().parse(env.ZITADEL_SESSION_SECONDS),
+    /**
+     * Zitadel is not public: server calls go through the VPC service, which speaks plain HTTP. The
+     * URL's host and these headers tell Zitadel which instance, and that the issuer is https.
+     */
+    serverFetch: (path: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers);
+      headers.set('x-forwarded-host', host);
+      headers.set('x-forwarded-proto', protocol.slice(0, -1));
+      return env.ZITADEL_PRIVATE.fetch(`http://${host}${path}`, { ...init, headers });
+    },
+  };
+};
+type Config = ReturnType<typeof zitadelConfig>;
+
+const claims = z.object({
+  sub: z.string().min(1),
+  email: z.string().min(1),
+  // Zitadel verifies the address; an unverified one is refused.
+  email_verified: z.literal(true),
+  name: z.string().optional(),
+  [ORG_ID]: z.string().min(1),
+  [ORG_NAME]: z.string().optional(),
+  [BUSINESS_NAME]: z.string().optional(),
+  // { role: { orgId: orgDomain } }
+  [ROLES]: z.record(z.string(), z.record(z.string(), z.string())).default({}),
+});
+
+/** The person, their business, and their strongest 0mail role granted in that business (or null). */
+export function readPerson(raw: unknown) {
+  const parsed = claims.safeParse(raw);
+  if (!parsed.success) return null;
+  const { sub, email, name, [ORG_ID]: orgId, [ROLES]: granted } = parsed.data;
+  const role = ROLES_BY_RANK.find((key) => granted[key]?.[orgId] !== undefined) ?? null;
+  return { sub, email, name, orgId, orgName: parsed.data[BUSINESS_NAME] ?? parsed.data[ORG_NAME], role };
+}
+
+/** Sign in with Zitadel: code flow with PKCE; the code swap and keys go over the private service. */
+export function zitadelSignIn(config: Config) {
+  const { issuer, clientId, clientSecret, serverFetch } = config;
+  const keys = createRemoteJWKSet(new URL(`${issuer}/oauth/v2/keys`), {
+    [customFetch]: (url, options) => serverFetch(new URL(url).pathname, options),
+  });
+  return genericOAuth({
+    config: [
+      {
+        providerId: ZITADEL,
+        clientId,
+        clientSecret,
+        authorizationUrl: `${issuer}/oauth/v2/authorize`,
+        scopes: ['openid', 'profile', 'email', 'urn:zitadel:iam:user:resourceowner'],
+        pkce: true,
+        getToken: async ({ code, redirectURI, codeVerifier }) => {
+          // client_secret_basic: Zitadel's recommended method for web apps.
+          const { body, headers } = await authorizationCodeRequest({
+            code,
+            codeVerifier,
+            redirectURI,
+            options: { clientId, clientSecret },
+            authentication: 'basic',
+          });
+          const response = await serverFetch('/oauth/v2/token', { method: 'POST', body, headers });
+          if (!response.ok) throw new Error(`Zitadel token endpoint returned ${response.status}`);
+          const { idToken } = getOAuth2Tokens(z.record(z.string(), z.unknown()).parse(await response.json()));
+          if (!idToken) throw new Error('Zitadel returned no ID token');
+          const { payload } = await jwtVerify(idToken, keys, {
+            issuer,
+            audience: clientId,
+            algorithms: ['RS256'],
+            requiredClaims: ['sub', 'exp', 'iat'],
+            clockTolerance: config.skew,
+          });
+          // Only the verified ID token is kept: the session hook reads the business from it.
+          return { idToken, raw: payload };
+        },
+        getUserInfo: async ({ raw }) => {
+          const person = readPerson(raw);
+          return person && { id: person.sub, email: person.email, emailVerified: true, name: person.name || person.email };
+        },
+      },
+    ],
+  });
+}
+
+const callback = z.object({ path: z.literal('/callback/:id'), params: z.object({ id: z.literal(ZITADEL) }) });
+/** Whether a database hook runs inside the Zitadel sign-in callback. */
+export const isZitadelCallback = (ctx: unknown) => callback.safeParse(ctx).success;
+
+/** The person's Zitadel identity, from the ID token zitadelSignIn verified and kept at their last sign-in. */
+export async function personOf(db: DB, userId: string) {
+  const rows = await db
+    .select({ idToken: account.idToken })
+    .from(account)
+    .where(and(eq(account.userId, userId), eq(account.providerId, ZITADEL)))
+    .limit(2);
+  // Linking a second Zitadel login is off, so two rows mean something is wrong: no identity.
+  const idToken = rows.length === 1 ? rows[0]?.idToken : null;
+  const person = idToken ? readPerson(decodeJwt(idToken)) : null;
+  return idToken && person ? { idToken, ...person } : null;
+}
+
+// Better Auth sends a refusal to /login?error=<code> only when it has a code.
+const refuse = (code: string, message: string) => new APIError('FORBIDDEN', { code, message });
+
+/**
+ * Runs as the Zitadel callback makes a session: finds (or, for its owner, creates) the business
+ * of the person's Zitadel organization, makes their membership match their Zitadel role, and
+ * returns it as the active business.
+ */
+export async function signInBusiness(db: DB, userId: string, productName: string) {
+  const person = await personOf(db, userId);
+  if (!person) throw refuse('zitadel_identity_invalid', 'Sign in again.');
+  const { role } = person;
+  if (!role) throw refuse('zitadel_no_role', `Your business hasn't given you ${productName} access.`);
+  const mapped = async () =>
+    (await db.query.zitadelOrganization.findFirst({ where: eq(zitadelOrganization.zitadelOrgId, person.orgId) }))
+      ?.organizationId;
+  let organizationId = await mapped();
+  if (!organizationId) {
+    if (role !== 'owner') throw refuse('zitadel_owner_first', "Ask your business's owner to sign in first.");
+    // The business and its mapping land together; the slug means nothing here, the mapping is the join key.
+    const id = crypto.randomUUID();
+    await db.transaction(async (tx) => {
+      await tx.insert(organization).values({ id, name: person.orgName || productName, slug: id, createdAt: new Date() });
+      await tx.insert(zitadelOrganization).values({ zitadelOrgId: person.orgId, organizationId: id });
+    }).catch(async (error: unknown) => {
+      // Another owner of this business signing in at the same instant made it first.
+      if (!(await mapped())) throw error;
+    });
+    organizationId = await mapped();
+    if (!organizationId) throw new Error(`No business for Zitadel organization ${person.orgId}`);
+  }
+  // Membership follows the Zitadel role at every sign-in.
+  await db
+    .insert(member)
+    .values({ id: crypto.randomUUID(), organizationId, userId, role, createdAt: new Date() })
+    .onConflictDoUpdate({ target: [member.organizationId, member.userId], set: { role } });
+  return organizationId;
+}
+
+/** Where sign-out ends the Zitadel session too, or the next sign-in would silently reuse it. */
+export const endSessionUrl = (config: Config, returnTo: string) =>
+  `${config.issuer}/oidc/v1/end_session?${new URLSearchParams({ client_id: config.clientId, post_logout_redirect_uri: returnTo })}`;
+
+/** The Zitadel organization a business signs in from (written at its owner's first sign-in). */
+export const zitadelOrgOf = async (db: DB, organizationId: string) => {
+  const row = await db.query.zitadelOrganization.findFirst({ where: eq(zitadelOrganization.organizationId, organizationId) });
+  if (!row) throw new Error(`Business ${organizationId} has no Zitadel organization`);
+  return row.zitadelOrgId;
+};
+
+/** Zitadel refused what the person typed (e.g. a password its policy rejects); `message` is Zitadel's. */
+export class ZitadelRejected extends Error {}
+
+/**
+ * Invites: makes the invitee's Zitadel login in their business's org with its 0mail role. The
+ * user id is the invite's, so a retried accept finds it made (409) instead of a second.
+ * `serviceToken` is the 0mail invites service user's: ORG_USER_MANAGER in each org that holds
+ * 0mail only (the login fork's products.json "manager").
+ */
+export async function addPerson(
+  config: Config,
+  serviceToken: string,
+  person: { id: string; orgId: string; username: string; email: string; name: string; password: string; role: string },
+) {
+  const call = async (path: string, body: unknown) => {
+    const response = await config.serverFetch(path, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${serviceToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (response.ok || response.status === 409) return;
+    const { message } = z.object({ message: z.string().default('') }).catch({ message: '' }).parse(await response.json().catch(() => ({})));
+    if (response.status === 400) throw new ZitadelRejected(message);
+    throw new Error(`Zitadel ${path} returned ${response.status}: ${message}`);
+  };
+  // Zitadel needs both names; the invite asks for one.
+  const [givenName = person.name, ...rest] = person.name.split(' ');
+  // Connect paths, as the login fork calls them. user/v2 CreateUser (user.write).
+  await call('/zitadel.user.v2.UserService/CreateUser', {
+    organizationId: person.orgId,
+    userId: person.id,
+    username: person.username,
+    human: {
+      profile: { givenName, familyName: rest.join(' ') || givenName },
+      email: { email: person.email, isVerified: true },
+      password: { password: person.password, changeRequired: false },
+    },
+  });
+  // authorization/v2 CreateAuthorization (user.grant.write).
+  await call('/zitadel.authorization.v2.AuthorizationService/CreateAuthorization', {
+    userId: person.id,
+    projectId: config.projectId,
+    organizationId: person.orgId,
+    roleKeys: [person.role],
+  });
+}

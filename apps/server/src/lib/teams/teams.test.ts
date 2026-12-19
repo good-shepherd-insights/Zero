@@ -8,7 +8,6 @@ import {
   findBusiness,
   holdMailboxes,
   inviteOpen,
-  releaseStray,
   takeOverMailbox,
   teamsGuard,
   teamsPlugin,
@@ -17,7 +16,6 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import type { DB } from '../../db';
 import * as schema from '../../db/schema';
-import type { Auth } from '../auth';
 import type { ProviderCapabilities } from '../mail-providers/types';
 import { betterAuth } from 'better-auth';
 
@@ -110,7 +108,7 @@ describe('teams', () => {
     expect(inviteOpen({ status: 'pending', expiresAt: new Date(0) }, {})).toBe(false);
   });
 
-  it('releases a stray account only while it holds nothing but its sign-up', async () => {
+  it('deletes a removed member\'s account only while it holds no mailbox or membership', async () => {
     const pg = new PGlite();
     await pg.exec(`CREATE TABLE mail0_user (id text PRIMARY KEY, email_verified boolean NOT NULL, created_at timestamp NOT NULL);
       CREATE TABLE mail0_session (id text PRIMARY KEY, user_id text REFERENCES mail0_user(id) ON DELETE CASCADE);
@@ -131,22 +129,6 @@ describe('teams', () => {
         await pg.query(`INSERT INTO mail0_account VALUES ($1, 'google', $2)`, [`g-${id}`, id]);
       else if (holds) await pg.query(`INSERT INTO mail0_${holds} VALUES ($1, $2)`, [`h-${id}`, id]);
     };
-    await stray('plain');
-    expect(await releaseStray(db, 'plain', hour)).toBe(true);
-    // Its sign-up goes with it.
-    expect((await pg.query('SELECT id FROM mail0_account WHERE user_id = $1', ['plain'])).rows).toEqual([]);
-
-    await stray('young', 0);
-    expect(await releaseStray(db, 'young', hour), 'link still works').toBe(false);
-    // A longer-lived link keeps it longer.
-    await stray('older', 2);
-    expect(await releaseStray(db, 'older', 3 * hour)).toBe(false);
-    await stray('verified', 2, true);
-    expect(await releaseStray(db, 'verified', hour)).toBe(false);
-    for (const holds of ['session', 'connection', 'member', 'google']) {
-      await stray(holds, 2, false, holds);
-      expect(await releaseStray(db, holds, hour), holds).toBe(false);
-    }
     // A removed member's account: verified and once signed in, but its mailbox moved away.
     await stray('removed', 2, true, 'session');
     expect(await deleteAccountWithoutMail(db, 'removed')).toBe(true);
@@ -203,18 +185,11 @@ describe('teams', () => {
     let n = 0;
     const join = (organizationId: string, userId: string, role: string) =>
       pg.query('INSERT INTO mail0_member VALUES ($1, $2, $3, $4, $5)', [`m${++n}`, organizationId, userId, role, new Date(Date.UTC(2026, 0, n)).toISOString()]);
-    // The plugin as the server calls it: makes the organization, then adds its owner.
-    const auth = {
-      api: {
-        createOrganization: async ({ body }: { body: { slug: string; userId: string } }) => {
-          await pg.query('INSERT INTO mail0_organization (id, name, slug) VALUES ($1, $2, $2)', [`org:${body.slug}`, body.slug]);
-          await join(`org:${body.slug}`, body.userId, 'owner');
-        },
-        addMember: vi.fn(),
-      },
-    } as unknown as Auth;
+    // Ann's business, as her first Zitadel sign-in made it (lib/zitadel.ts).
+    await pg.query("INSERT INTO mail0_organization (id, name, slug) VALUES ('org:acme.test', 'Acme', 'org:acme.test')");
+    await join('org:acme.test', 'ann', 'owner');
     const attach = (domain: string, userId: string) =>
-      attachDomain(auth, db, { domain, userId, mailProvider: 'cloudflare' });
+      attachDomain(db, { domain, userId, mailProvider: 'cloudflare' });
 
     await attach('Acme.test', 'ann');
     await attach('acme-two.test', 'ann');
@@ -224,10 +199,10 @@ describe('teams', () => {
     await attach('acme-three.test', 'bo');
     await attach('acme-three.test', 'bo');
     expect((await findBusiness(db, 'ACME-THREE.test'))?.business.id).toBe('org:acme.test');
-    // A member runs nothing, so their domain is a new business of their own.
+    // A member runs nothing, and businesses come only from Zitadel: their domain is refused.
     await join('org:acme.test', 'cy', 'member');
-    await attach('cy.test', 'cy');
-    expect((await findBusiness(db, 'cy.test'))?.business.id).toBe('org:cy.test');
+    await expect(attach('cy.test', 'cy')).rejects.toThrow('runs no business');
+    expect(await findBusiness(db, 'cy.test')).toBeUndefined();
     expect(await findBusiness(db, 'nobody.test')).toBeUndefined();
     await pg.close();
   });

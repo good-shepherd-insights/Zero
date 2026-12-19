@@ -22,12 +22,12 @@ import {
   verifyGmailPushToken,
 } from './lib/gmail-push';
 import { assertMailboxAllowance, MailboxLimitError, sweepSendUsage } from './lib/usage';
-import { authorizeAgentRequest } from './lib/agent-socket-auth';
 import { getServiceAccount } from './lib/factories/google-subscription.factory';
 import { WorkerEntrypoint, DurableObject, RpcTarget } from 'cloudflare:workers';
 import { EProviders, type ISubscribeBatch, type IThreadBatch } from './types';
 import { getZeroClient, getZeroDB, getZeroAgent } from './lib/server-utils';
 import { sweepDeliveryEvents } from './lib/cloudflare-mail/mailboxes';
+import { authorizeAgentRequest } from './lib/agent-socket-auth';
 import { IMAP_TOKEN_MARKER } from './lib/connection-status';
 import { eq, and, desc, asc, inArray } from 'drizzle-orm';
 import { handleAuthRequest } from './lib/auth-recovery';
@@ -57,10 +57,10 @@ import type { HonoContext } from './ctx';
 import { createDb, type DB } from './db';
 import { createAuth } from './lib/auth';
 import { aiRouter } from './routes/ai';
+import { brand } from './lib/brand';
 import { Autumn } from 'autumn-js';
 import { appRouter } from './trpc';
 import { cors } from 'hono/cors';
-import { brand } from './lib/brand';
 
 export interface ImapConnectionInput {
   /** Used when the address is not connected yet. */
@@ -827,7 +827,6 @@ const app = new Hono<HonoContext>()
     if (!webhook) return c.json({ error: 'Not found' }, { status: 404 });
     return webhook(c.req.raw, {
       waitUntil: (work) => c.executionCtx.waitUntil(work),
-      auth: createAuth(),
     });
   })
   .post('/a8n/notify/:providerId', async (c) => {

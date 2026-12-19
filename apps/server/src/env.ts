@@ -1,12 +1,14 @@
 import type { WorkflowRunner, ZeroDB } from './main';
 import type { ProviderEnv } from './lib/mail-providers/types';
+import type { ZitadelEnv } from './lib/zitadel';
 import type { ZeroAgent, ZeroDriver } from './routes/agent';
 import type { RateLimiter } from './routes/rate-limiter';
 import type { GmailQuota } from './routes/gmail-quota';
 import { env as _env } from 'cloudflare:workers';
 import type { QueryableHandler } from 'dormroom';
 
-export type ZeroEnv = ProviderEnv & {
+export type ZeroEnv = ProviderEnv &
+  ZitadelEnv & {
   /** Account assistant credentials; Keiki is the sole assistant runtime. */
   KEIKI_API_KEY?: string;
   /** One shared Keiki agent; users are isolated by conversation/principal. */
@@ -125,8 +127,6 @@ export type ZeroEnv = ProviderEnv & {
   CLOUDFLARE_MAIL_WELCOME_FROM?: string;
   /** Product name used in hosted-mailbox messages such as the welcome. */
   CLOUDFLARE_MAIL_BRAND_NAME?: string;
-  /** `'true'` enables email + password sign-in (needed for hosted-only accounts). */
-  EMAIL_PASSWORD_AUTH?: string;
   THREADS_BUCKET: R2Bucket;
   thread_queue: Queue;
   VECTORIZE: VectorizeIndex;

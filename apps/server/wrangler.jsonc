@@ -61,6 +61,10 @@
       ],
       "observability": { "enabled": true },
       "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "99dd42af0261498f8ac1af2366adcc34" }],
+      // The private Zitadel (127.0.0.1:8096 through the 0mail-dev-zitadel tunnel); never public.
+      "vpc_services": [
+        { "binding": "ZITADEL_PRIVATE", "service_id": "01a28fdd-0d6b-7e61-bbcb-51ca5f54d7db", "remote": true },
+      ],
       "vars": {
         // The cron trigger below that runs the daily send-usage sweep (lib/usage).
         "USAGE_SWEEP_CRON": "0 4 * * *",
@@ -77,7 +81,12 @@
         "THREAD_SYNC_LOOP": "false",
         "DISABLE_WORKFLOWS": "true",
         "GOOGLE_S_ACCOUNT": "{}",
-        "EMAIL_PASSWORD_AUTH": "true",
+        // Sign-in (lib/zitadel.ts); ZITADEL_CLIENT_SECRET is a secret.
+        "ZITADEL_ISSUER": "https://login.marylandinsights.com",
+        "ZITADEL_CLIENT_ID": "404689688327094274",
+        "ZITADEL_PROJECT_ID": "404689687756668930",
+        "ZITADEL_CLOCK_SKEW_SECONDS": "5",
+        "ZITADEL_SESSION_SECONDS": "43200",
         "CLOUDFLARE_MAIL_SHARED_DOMAINS": "dev-mail.marylandinsights.com",
         "CLOUDFLARE_MAIL_WORKER": "zero-server-dev",
         "CLOUDFLARE_MAIL_WELCOME_FROM": "welcome@dev-mail.marylandinsights.com",

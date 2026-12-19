@@ -19,7 +19,8 @@ import { getContext } from 'hono/context-storage';
 import type { CreateEmailOptions } from 'resend';
 import { defaultUserSettings } from './schemas';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
-import { getZeroDB } from './server-utils';
+import { getZeroDB, withDb } from './server-utils';
+import { isZitadelCallback, signInBusiness, zitadelConfig, zitadelSignIn } from './zitadel';
 import { teamsGuard, teamsPlugin } from './teams';
 import type { HonoContext } from '../ctx';
 import { mailProvider } from './mail-providers';
@@ -169,6 +170,7 @@ export const createAuth = () => {
 
   return betterAuth({
     plugins: [
+      zitadelSignIn(zitadelConfig(env)),
       jwt(),
       bearer(),
       teamsPlugin(),
@@ -265,6 +267,17 @@ export const createAuth = () => {
       },
     },
     databaseHooks: {
+      // Zitadel is the only way in: a session made anywhere else (e.g. linking Gmail) is refused,
+      // and each sign-in re-reads the business and role from the verified ID token.
+      session: {
+        create: {
+          before: async (session, ctx) => {
+            if (!isZitadelCallback(ctx)) throw new APIError('FORBIDDEN');
+            const business = await withDb((db) => signInBusiness(db, session.userId, brand.name));
+            return { data: { ...session, activeOrganizationId: business } };
+          },
+        },
+      },
       account: {
         create: {
           after: connectionHandlerHook,
@@ -274,69 +287,29 @@ export const createAuth = () => {
         },
       },
     },
-    emailAndPassword: {
-      // Accounts for hosted mailboxes have no Google/Microsoft login to fall back on.
-      enabled: env.EMAIL_PASSWORD_AUTH === 'true',
-      // shortcut: verification mail goes through Resend; without it (dev) addresses are unverified.
-      requireEmailVerification: !!env.RESEND_API_KEY,
-      sendResetPassword: async ({ user, url }) => {
-        await resend().emails.send({
-          from: accountMailFrom,
-          to: user.email,
-          subject: 'Reset your password',
-          html: `
-            <h2>Reset Your Password</h2>
-            <p>Click the link below to reset your password:</p>
-            <a href="${url}">${url}</a>
-            <p>If you didn't request this, you can safely ignore this email.</p>
-          `,
-        });
-      },
-    },
-    emailVerification: {
-      sendOnSignUp: false,
-      autoSignInAfterVerification: true,
-      sendVerificationEmail: async ({ user, token }) => {
-        const verificationUrl = `${env.VITE_PUBLIC_APP_URL}/api/auth/verify-email?token=${token}&callbackURL=/settings/connections`;
-
-        await resend().emails.send({
-          from: accountMailFrom,
-          to: user.email,
-          subject: `Verify your ${brand.name} account`,
-          html: `
-            <h2>Verify Your ${brand.name} Account</h2>
-            <p>Click the link below to verify your email:</p>
-            <a href="${verificationUrl}">${verificationUrl}</a>
-          `,
-        });
-      },
-    },
     hooks: {
       before: teamsGuard,
       after: createAuthMiddleware(async (ctx) => {
-        // all hooks that run on sign-up routes
-        if (ctx.path.startsWith('/sign-up')) {
-          // only true if this request is from a new user
-          const newSession = ctx.context.newSession;
-          if (newSession) {
-            // Check if user already has settings
-            const db = await getZeroDB(newSession.user.id);
-            const existingSettings = await db.findUserSettings();
+        // A new session (only the Zitadel callback makes one): first-time settings for its user.
+        const newSession = ctx.context.newSession;
+        if (newSession) {
+          // Check if user already has settings
+          const db = await getZeroDB(newSession.user.id);
+          const existingSettings = await db.findUserSettings();
 
-            if (!existingSettings) {
-              // get timezone from vercel's header
-              const headerTimezone = ctx.headers?.get('x-vercel-ip-timezone');
-              // validate timezone from header or fallback to browser timezone
-              const timezone =
-                headerTimezone && isValidTimezone(headerTimezone)
-                  ? headerTimezone
-                  : getBrowserTimezone();
-              // write default settings against the user
-              await db.insertUserSettings({
-                ...defaultUserSettings,
-                timezone,
-              });
-            }
+          if (!existingSettings) {
+            // get timezone from vercel's header
+            const headerTimezone = ctx.headers?.get('x-vercel-ip-timezone');
+            // validate timezone from header or fallback to browser timezone
+            const timezone =
+              headerTimezone && isValidTimezone(headerTimezone)
+                ? headerTimezone
+                : getBrowserTimezone();
+            // write default settings against the user
+            await db.insertUserSettings({
+              ...defaultUserSettings,
+              timezone,
+            });
           }
         }
       }),
@@ -390,14 +363,12 @@ const createAuthConfig = () => {
       'https://0.email',
       'http://localhost:3000',
     ],
-    session: {
-      cookieCache: {
-        enabled: true,
-        maxAge: 60 * 60 * 24 * 30, // 30 days
-      },
-      expiresIn: 60 * 60 * 24 * 30, // 30 days
-      updateAge: 60 * 60 * 24 * 3, // 1 day (every 1 day the session expiration is updated)
-    },
+    // Each sign-in re-checks the Zitadel role; the cookie cache never outlives the session.
+    session: (({ sessionSeconds }) => ({
+      expiresIn: sessionSeconds,
+      disableSessionRefresh: true,
+      cookieCache: { enabled: true, maxAge: sessionSeconds },
+    }))(zitadelConfig(env)),
     socialProviders: getSocialProviders(env as unknown as Record<string, string>),
     account: {
       accountLinking: {

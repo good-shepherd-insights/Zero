@@ -1059,17 +1059,24 @@
     "createAccount": "Create account",
     "toSignIn": "Have an account? Sign in",
     "toSignUp": "New here? Create an account",
+    "refused": {
+      "title": "You can't sign in yet",
+      "noRole": "Your business hasn't given you {brand} access.",
+      "ownerFirst": "Ask your business's owner to sign in first.",
+      "signInAgain": "Sign in again.",
+      "tryAgain": "Try again",
+      "someoneElse": "Sign in as someone else"
+    },
     "invite": {
       "expired": "This invite has expired",
       "askInviter": "Ask {inviter} to send you a new one.",
       "askAnyone": "Ask whoever invited you to send a new one.",
       "title": "Join {business}",
       "invitedBy": "{inviter} invited you.",
-      "joinToOpen": "Join to open your inbox.",
       "passwordToOpen": "Choose a password to open your inbox.",
       "address": "Your email address",
-      "passwordHint": "At least 8 characters. You'll sign in with {address}.",
-      "submit": "Join and open my inbox",
+      "passwordHint": "At least 8 characters, with upper and lower case letters, a number and a symbol. You'll sign in with {address}.",
+      "submit": "Join and sign in",
       "notYou": "Not you? You can ignore this invite."
     }
   },
@@ -1120,8 +1127,7 @@
     "inviteFromOwnAddress": "Invites are sent from your own address on {domain}",
     "inviteGone": "This invite has expired or was canceled",
     "inviteAddressRegistered": "Someone else registered this address. Ask whoever invited you to look into it.",
-    "passwordRequired": "Sign in, or choose a password",
-    "addressHasAccount": "This address already has an account: sign in to it, or use its password"
+    "passwordRejected": "Choose a different password"
   },
   "layout": {
     "resizeHint": "Drag to resize, double-click to reset",

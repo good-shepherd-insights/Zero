@@ -1,53 +1,13 @@
-import { authProviders, customProviders, isProviderEnabled } from '../lib/auth-providers';
+import { endSessionUrl, zitadelConfig } from '../lib/zitadel';
 import type { HonoContext } from '../ctx';
+import { env } from '../env';
 import { Hono } from 'hono';
 
 const publicRouter = new Hono<HonoContext>();
 
-publicRouter.get('/providers', async (c) => {
-  const env = c.env as unknown as Record<string, string>;
-  const isProd = env.NODE_ENV === 'production';
-
-  const authProviderStatus = authProviders(env).map((provider) => {
-    const envVarStatus =
-      provider.envVarInfo?.map((envVar) => {
-        const envVarName = envVar.name as keyof typeof env;
-        return {
-          name: envVar.name,
-          set: !!env[envVarName],
-          source: envVar.source,
-          defaultValue: envVar.defaultValue,
-        };
-      }) || [];
-
-    return {
-      id: provider.id,
-      name: provider.name,
-      enabled: isProviderEnabled(provider, env),
-      required: provider.required,
-      envVarInfo: provider.envVarInfo,
-      envVarStatus,
-    };
-  });
-
-  const customProviderStatus = customProviders.map((provider) => {
-    return {
-      id: provider.id,
-      name: provider.name,
-      enabled: true,
-      isCustom: provider.isCustom,
-      customRedirectPath: provider.customRedirectPath,
-      envVarStatus: [],
-    };
-  });
-
-  const allProviders = [...customProviderStatus, ...authProviderStatus];
-
-  return c.json({
-    allProviders,
-    isProd,
-    emailPassword: env.EMAIL_PASSWORD_AUTH === 'true',
-  });
-});
+// Sign-out's last step: ends the Zitadel session too, then Zitadel returns to /login.
+publicRouter.get('/end-session', (c) =>
+  c.redirect(endSessionUrl(zitadelConfig(env), `${env.VITE_PUBLIC_APP_URL}/login`)),
+);
 
 export { publicRouter };

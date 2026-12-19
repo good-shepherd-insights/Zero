@@ -15,7 +15,6 @@ import { and, eq, ne } from 'drizzle-orm';
 import type { ZeroEnv } from '../../env';
 import { logError } from '../log-error';
 import { attachDomain } from '../teams';
-import type { Auth } from '../auth';
 import type { DB } from '../../db';
 import { z } from 'zod';
 
@@ -148,7 +147,6 @@ export const connectWebhook = async (
   request: Request,
   env: ZeroEnv,
   withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>,
-  auth: Auth,
   later?: (work: Promise<unknown>) => void,
 ) => {
   const secret = env.CONNECT_WEBHOOK_SECRET;
@@ -207,11 +205,9 @@ export const connectWebhook = async (
       return new Response(null, { status: 204 });
     }
   }
-  // The domain joins the business its owner runs, or a new one (lib/teams).
+  // The domain joins the business its owner runs (lib/teams).
   try {
-    await withDb((db) =>
-      attachDomain(auth, db, { domain, userId: owner, mailProvider: 'cloudflare' }),
-    );
+    await withDb((db) => attachDomain(db, { domain, userId: owner, mailProvider: 'cloudflare' }));
   } catch (error) {
     logError(`cloudflare-mail attaching ${domain} to a business`, error);
     return new Response('Business failed', { status: 502 });

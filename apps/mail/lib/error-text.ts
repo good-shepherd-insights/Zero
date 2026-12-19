@@ -50,8 +50,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   inviteFromOwnAddress: m['errors.inviteFromOwnAddress'],
   inviteGone: m['errors.inviteGone'],
   inviteAddressRegistered: m['errors.inviteAddressRegistered'],
-  passwordRequired: m['errors.passwordRequired'],
-  addressHasAccount: m['errors.addressHasAccount'],
+  passwordRejected: m['errors.passwordRejected'],
 };
 
 const say = <R extends ErrorReason>(reason: R, params: ParamsOf<R>) => TEXT[reason](params);

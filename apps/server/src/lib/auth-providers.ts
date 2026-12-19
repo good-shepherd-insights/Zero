@@ -1,31 +1,16 @@
-export interface EnvVarInfo {
-  name: string;
-  source: string;
-  defaultValue?: string;
-}
-
 export interface ProviderConfig {
   id: string;
   name: string;
   requiredEnvVars: string[];
-  envVarInfo?: EnvVarInfo[];
   config: unknown;
-  required?: boolean;
-  isCustom?: boolean;
-  customRedirectPath?: string;
 }
-
-export const customProviders: ProviderConfig[] = [];
 
 export const authProviders = (env: Record<string, string>): ProviderConfig[] => [
   {
     id: 'google',
     name: 'Google',
+    // Only for adding Gmail mailboxes: people sign in with Zitadel (lib/zitadel.ts).
     requiredEnvVars: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
-    envVarInfo: [
-      { name: 'GOOGLE_CLIENT_ID', source: 'Google Cloud Console' },
-      { name: 'GOOGLE_CLIENT_SECRET', source: 'Google Cloud Console' },
-    ],
     config: {
       prompt: env.FORCE_GOOGLE_AUTH ? 'consent' : undefined,
       accessType: 'offline',
@@ -38,24 +23,11 @@ export const authProviders = (env: Record<string, string>): ProviderConfig[] => 
       clientId: env.GOOGLE_CLIENT_ID,
       clientSecret: env.GOOGLE_CLIENT_SECRET,
     },
-    // Optional once accounts can sign in with email + password instead.
-    required: env.EMAIL_PASSWORD_AUTH !== 'true',
   },
 ];
 
 export function isProviderEnabled(provider: ProviderConfig, env: Record<string, string>): boolean {
-  if (provider.isCustom) return true;
-
-  const hasEnvVars = provider.requiredEnvVars.every((envVar) => !!env[envVar]);
-
-  if (provider.required && !hasEnvVars) {
-    console.error(`Required provider "${provider.id}" is not configured properly.`);
-    console.error(
-      `Missing environment variables: ${provider.requiredEnvVars.filter((envVar) => !env[envVar]).join(', ')}`,
-    );
-  }
-
-  return hasEnvVars;
+  return provider.requiredEnvVars.every((envVar) => !!env[envVar]);
 }
 
 export function getSocialProviders(env: Record<string, string>) {
@@ -64,10 +36,6 @@ export function getSocialProviders(env: Record<string, string>) {
       .map((provider) => {
         if (isProviderEnabled(provider, env)) {
           return [provider.id, provider.config] as [string, unknown];
-        } else if (provider.required) {
-          throw new Error(
-            `Required provider "${provider.id}" is not configured properly. Check your environment variables.`,
-          );
         } else {
           console.warn(`Provider "${provider.id}" is not configured properly. Skipping.`);
           return null;

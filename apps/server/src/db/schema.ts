@@ -312,6 +312,15 @@ export const organization = createTable('organization', {
   createdAt: timestamp('created_at').notNull(),
 });
 
+/** The business a Zitadel organization signs in to (lib/zitadel.ts), written at its owner's first sign-in. */
+export const zitadelOrganization = createTable('zitadel_organization', {
+  zitadelOrgId: text('zitadel_org_id').primaryKey(),
+  organizationId: text('organization_id')
+    .notNull()
+    .unique()
+    .references(() => organization.id, { onDelete: 'cascade' }),
+});
+
 export const member = createTable(
   'member',
   {

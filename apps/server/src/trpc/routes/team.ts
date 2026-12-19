@@ -11,11 +11,11 @@ import {
   holdMailboxes,
   inviteOpen,
   memberBusiness,
-  releaseStray,
   takeOverMailbox,
 } from '../../lib/teams';
+import { addPerson, ZITADEL, ZitadelRejected, zitadelConfig, zitadelOrgOf } from '../../lib/zitadel';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
-import { connection, handover, invitation, member, organization, user } from '../../db/schema';
+import { account, connection, handover, invitation, member, organization, user } from '../../db/schema';
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
 import { findMailProvider } from '../../lib/mail-providers';
 import { inviteEmail } from '../../lib/teams/invite-email';
@@ -62,11 +62,8 @@ const invitePageLimit = createRateLimiterMiddleware('team-invite-page');
 /**
  * Who holds `address`. The mailbox is found by address, whoever holds it now; a removed
  * member's is held by an admin as a `handover`, which the next person invited takes over.
- * Where sign-in needs a verified email, an account someone signed up with first and never
- * verified is `stray`: it never signed in, so an invite may take the address over from it
- * (releaseStray makes sure).
  */
-const onAddress = async (db: DB, address: string, verifiedSignIn: boolean) => {
+const onAddress = async (db: DB, address: string) => {
   const [found, mailbox] = await Promise.all([
     db.query.user.findFirst({ where: eq(user.email, address) }),
     db.query.connection.findFirst({ where: eq(connection.email, address) }),
@@ -74,21 +71,15 @@ const onAddress = async (db: DB, address: string, verifiedSignIn: boolean) => {
   const held =
     mailbox &&
     (await db.query.handover.findFirst({ where: eq(handover.connectionId, mailbox.id) }));
-  const stray = verifiedSignIn && found && !found.emailVerified ? found : undefined;
   return {
-    account: stray ? undefined : found,
+    account: found,
     mailbox: held ? undefined : mailbox,
     handover: held || undefined,
-    stray,
   };
 };
 
-/** Whether sign-in needs a verified email, as auth is configured. */
-const verifiedSignIn = async (auth: Auth) =>
-  !!(await auth.$context).options.emailAndPassword?.requireEmailVerification;
-
 /** An invite with its business and inviter, if its address is on one of the business's domains. */
-const findInvite = (id: string, auth: Auth) =>
+const findInvite = (id: string) =>
   withDb(async (db) => {
     const [row] = await db
       .select({ invite: invitation, business: organization, inviter: user.name })
@@ -100,7 +91,7 @@ const findInvite = (id: string, auth: Auth) =>
     const domain = row.invite.email.split('@')[1] ?? '';
     const at = await findBusiness(db, domain);
     if (at?.business.id !== row.business.id) return undefined;
-    const held = await onAddress(db, row.invite.email, await verifiedSignIn(auth));
+    const held = await onAddress(db, row.invite.email);
     return {
       ...row,
       ...held,
@@ -126,9 +117,6 @@ const findAdminBusiness = async (db: DB, organizationId: string, userId: string)
 const ownerOnly = (business: { callerRole: string }) => {
   if (business.callerRole !== 'owner') throw new ReasonError('ownerOnlyChangesAdmin');
 };
-
-/** How long Better Auth's verification links work when not configured (its own default). */
-const VERIFY_LINK_DEFAULT_SECONDS = 3600;
 
 /** A member of the business, so a member id from one business can't act on another. */
 const findMember = (organizationId: string, memberId: string) =>
@@ -237,7 +225,7 @@ export const teamRouter = router({
         const at = await findBusiness(db, input.domain);
         if (at?.business.id !== business.id) throw new ReasonError('domainNotBusiness');
         const address = `${input.localPart}@${input.domain}`;
-        const taken = await onAddress(db, address, await verifiedSignIn(ctx.c.var.auth));
+        const taken = await onAddress(db, address);
         if (taken.account || taken.mailbox) throw new ReasonError('addressTaken');
         // The inviter's own mailbox on this domain, hosted by the domain's provider.
         const from = (
@@ -461,8 +449,8 @@ export const teamRouter = router({
   invitation: publicProcedure
     .use(invitePageLimit)
     .input(z.object({ id: z.string().min(1).max(64) }))
-    .query(async ({ ctx, input }) => {
-      const row = await findInvite(input.id, ctx.c.var.auth);
+    .query(async ({ input }) => {
+      const row = await findInvite(input.id);
       if (!row) return null;
       return {
         address: row.invite.email,
@@ -474,10 +462,10 @@ export const teamRouter = router({
     }),
 
   /**
-   * Joins: creates the invitee's account on their new address, accepts the invite, opens their
-   * mailbox through the domain's mail provider and signs them in. An address that already has
-   * an account signs in with its own password instead, so a retry after a failure part way
-   * (account made, no mailbox yet) uses the password chosen the first time.
+   * Joins: makes the invitee's Zitadel login (in the business's Zitadel organization, with the
+   * invite's role) and its 0mail account, then opens their mailbox through the domain's mail
+   * provider. They then sign in with Zitadel; the role becomes their membership there. Each step
+   * finds what a retry after a failure part way already made.
    */
   accept: publicProcedure
     .use(invitePageLimit)
@@ -485,100 +473,52 @@ export const teamRouter = router({
       z.object({
         id: z.string().min(1).max(64),
         name: z.string().trim().min(1).max(200),
-        // Left out when signed in as the address's own account.
-        password: z.string().min(8).max(128).optional(),
+        // Their Zitadel password; Zitadel's own policy decides what it accepts.
+        password: z.string().min(1).max(128),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const row = await findInvite(input.id, ctx.c.var.auth);
+      const row = await findInvite(input.id);
       const gone = new ReasonError('inviteGone');
       if (!row?.open) throw gone;
       const { invite, business, domain } = row;
       const provider = findMailProvider(row.mailProvider);
       if (!provider?.openMailbox) throw new Error(`No mail provider opens mailboxes on ${domain}`);
 
-      // Not public sign-up: the address has no mailbox yet, so nothing is mailed to it, and
-      // opening the emailed link proves they hold the address the invite went to.
-      const auth = await ctx.c.var.auth.$context;
-      const registered = new ReasonError('inviteAddressRegistered');
-      // 0mail sets no emailVerification.expiresIn, so the link lives Better Auth's default hour.
-      const linkSeconds = VERIFY_LINK_DEFAULT_SECONDS;
-      // Signed in as the address's own account (e.g. Google only): that is the proof; no password.
-      const session = !!ctx.sessionUser && ctx.sessionUser.id === row.account?.id;
-      const password = () => {
-        if (!input.password) throw new ReasonError('passwordRequired');
-        return input.password;
-      };
-      if (!session) password(); // before anything changes, the stray below included
-      const { stray } = row;
-      if (stray && !(await withDb((db) => releaseStray(db, stray.id, linkSeconds))))
-        throw registered;
-      // An account that already exists only signs in below: a password is set only on the one
-      // made here, since whoever holds the link may not own the address's account.
-      let userId: string;
-      if (row.account) userId = row.account.id;
-      else {
-        const chosen = password();
+      // They sign in with their new address; the login's email is the one the invite went to,
+      // since the new address has no mailbox yet.
+      const email = invite.sendTo;
+      if (!email) throw gone;
+      const orgId = await withDb((db) => zitadelOrgOf(db, business.id));
+      await addPerson(zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
+        id: invite.id,
+        orgId,
+        username: invite.email,
+        email,
+        name: input.name,
+        password: input.password,
+        role: invite.role === 'admin' ? 'admin' : 'member',
+      }).catch((error: unknown) => {
+        throw error instanceof ZitadelRejected
+          ? new ReasonError('passwordRejected', { detail: error.message })
+          : error;
+      });
+      // The 0mail account the Zitadel login (its id is the invite's) signs in to.
+      const linked = await withDb((db) =>
+        db.query.account.findFirst({
+          where: and(eq(account.providerId, ZITADEL), eq(account.accountId, invite.id)),
+        }),
+      );
+      let userId = linked?.userId;
+      if (!userId) {
+        const auth = await ctx.c.var.auth.$context;
         const made = await auth.internalAdapter
-          .createUser(
-            { email: invite.email, name: input.name, emailVerified: true },
-            { method: 'admin' },
-          )
-          // Someone signed up with the address since it was checked: the email is unique.
-          .catch(async (error: unknown) => {
-            const raced = await withDb((db) =>
-              db.query.user.findFirst({ where: eq(user.email, invite.email) }),
-            );
-            throw raced ? registered : error;
+          .createUser({ email, name: input.name, emailVerified: true }, { method: 'admin' })
+          .catch(() => {
+            throw new ReasonError('inviteAddressRegistered');
           });
+        await auth.internalAdapter.linkAccount({ userId: made.id, providerId: ZITADEL, accountId: invite.id });
         userId = made.id;
-        await auth.internalAdapter
-          .linkAccount({
-            userId,
-            providerId: 'credential',
-            accountId: userId,
-            password: await auth.password.hash(chosen),
-          })
-          // Without its password the account could never sign in: don't keep it.
-          .catch(async (error: unknown) => {
-            await auth.internalAdapter.deleteUser(made.id);
-            throw error;
-          });
-      }
-      let headers = ctx.c.req.raw.headers;
-      let cookies: string[] = [];
-      if (!session) {
-        const signedIn = await ctx.c.var.auth.api.signInEmail({
-          body: { email: invite.email, password: password() },
-          asResponse: true,
-        });
-        if (!signedIn.ok) throw new ReasonError('addressHasAccount');
-        cookies = signedIn.headers.getSetCookie();
-        headers = new Headers({ cookie: cookies.map((c: string) => c.split(';')[0]).join('; ') });
-      }
-
-      if (invite.status === 'pending')
-        await ctx.c.var.auth.api
-          .acceptInvitation({
-            headers,
-            body: { invitationId: invite.id },
-          })
-          .catch(toTrpc(ctx.c.var.auth));
-      else {
-        // The plugin marks an invite accepted before it adds the member, outside a transaction.
-        const joinedAlready = await withDb((db) =>
-          db.query.member.findFirst({
-            where: and(eq(member.organizationId, business.id), eq(member.userId, userId)),
-          }),
-        );
-        if (!joinedAlready)
-          await ctx.c.var.auth.api.addMember({
-            body: {
-              organizationId: business.id,
-              userId,
-              role: invite.role === 'admin' ? 'admin' : 'member',
-            },
-          });
       }
       const claim = row.handover;
       if (claim) {
@@ -603,7 +543,10 @@ export const teamRouter = router({
           domain,
           name: input.name,
         });
-      for (const cookie of cookies) ctx.c.header('Set-Cookie', cookie, { append: true });
+      // Last, so a retry after a failure above still finds the invite open.
+      await withDb((db) =>
+        db.update(invitation).set({ status: 'accepted' }).where(eq(invitation.id, invite.id)),
+      );
       return { address: invite.email };
     }),
 });

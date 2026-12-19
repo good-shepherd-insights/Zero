@@ -1,16 +1,14 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
 import { Button } from '@/components/ui/button';
-import { useSession } from '@/lib/auth-client';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { errorText } from '@/lib/error-text';
-import { INBOX_PATH } from '@/lib/constants';
 import { m } from '@/paraglide/messages';
 import { useParams } from 'react-router';
 import { useState } from 'react';
 
-/** /invite/:id — someone invited to a business picks a password and lands in their inbox. */
+/** /invite/:id — someone invited to a business picks their sign-in password, then signs in. */
 export default function InvitePage() {
   const { id = '' } = useParams();
   const trpc = useTRPC();
@@ -18,10 +16,6 @@ export default function InvitePage() {
   const accept = useMutation(trpc.team.accept.mutationOptions());
   const [name, setName] = useState<string>();
   const [password, setPassword] = useState('');
-  const { data: session } = useSession();
-  // Signed in as the invited address: that session is the proof, so no password is asked.
-  const signedInAsInvitee =
-    !!invite && session?.user.email.toLowerCase() === invite.address.toLowerCase();
 
   const field = 'h-10 rounded-lg border-[#2A2A2A] bg-[#0F0F0F] text-sm text-white';
   return (
@@ -43,22 +37,16 @@ export default function InvitePage() {
             </h1>
             <p className="mx-auto mt-3 max-w-sm text-center text-base text-[#B7B7B7]">
               {m['auth.invite.invitedBy']({ inviter: invite.inviter })}{' '}
-              {signedInAsInvitee
-                ? m['auth.invite.joinToOpen']()
-                : m['auth.invite.passwordToOpen']()}
+              {m['auth.invite.passwordToOpen']()}
             </p>
             <form
               className="mt-8 space-y-4 rounded-2xl border border-[#2A2A2A] bg-[#1E1E1E] p-4 sm:p-6"
               onSubmit={(e) => {
                 e.preventDefault();
                 accept.mutate(
-                  {
-                    id,
-                    name: name ?? invite.name ?? '',
-                    password: signedInAsInvitee ? undefined : password,
-                  },
-                  // A full load, so the app starts with the new session.
-                  { onSuccess: () => window.location.assign(INBOX_PATH) },
+                  { id, name: name ?? invite.name ?? '', password },
+                  // Their sign-in now exists at Zitadel; /login takes them there.
+                  { onSuccess: () => window.location.assign('/login') },
                 );
               }}
             >
@@ -81,26 +69,24 @@ export default function InvitePage() {
                   onChange={(e) => setName(e.target.value)}
                 />
               </div>
-              {!signedInAsInvitee && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="invite-password" className="text-[13px] text-[#B7B7B7]">
-                    {m['auth.password']()}
-                  </Label>
-                  <Input
-                    id="invite-password"
-                    type="password"
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    className={field}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                  <p className="text-[13px] text-[#8A8A8A]">
-                    {m['auth.invite.passwordHint']({ address: invite.address })}
-                  </p>
-                </div>
-              )}
+              <div className="space-y-1.5">
+                <Label htmlFor="invite-password" className="text-[13px] text-[#B7B7B7]">
+                  {m['auth.password']()}
+                </Label>
+                <Input
+                  id="invite-password"
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  className={field}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <p className="text-[13px] text-[#8A8A8A]">
+                  {m['auth.invite.passwordHint']({ address: invite.address })}
+                </p>
+              </div>
               {accept.error && (
                 <p role="alert" className="text-[13px] text-[#F87171]">
                   {errorText(accept.error)}

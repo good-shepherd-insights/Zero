@@ -1,8 +1,8 @@
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted, tellPool } from './hosted';
 import { handleSendingEvent, sendingEventSchema } from '../cloudflare-mail/events';
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
-import { hostedSettingsFor } from '../cloudflare-mail/mailboxes';
 import { connectWebhook } from '../cloudflare-mail/connect-webhook';
+import { hostedSettingsFor } from '../cloudflare-mail/mailboxes';
 import { handleInboundEmail } from '../cloudflare-mail/inbound';
 import { openMailbox } from '../cloudflare-mail/open-mailbox';
 import { CloudflareMailManager } from '../driver/cloudflare';
@@ -65,8 +65,7 @@ export const cloudflare = {
       },
       consume: sendingEvents,
     },
-    webhook: (request, ctx) =>
-      connectWebhook(request, env, withDb, ctx.auth, (work) => ctx.waitUntil(work)),
+    webhook: (request, ctx) => connectWebhook(request, env, withDb, (work) => ctx.waitUntil(work)),
   },
   setup: cloudflareMailRouter,
 } satisfies MailProvider;

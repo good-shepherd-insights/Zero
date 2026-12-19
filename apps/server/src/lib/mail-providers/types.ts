@@ -9,7 +9,6 @@ import type { connection } from '../../db/schema';
 import type { AnyTRPCRouter } from '@trpc/server';
 import type { MailProviderId } from './ids';
 import type { ZeroEnv } from '../../env';
-import type { Auth } from '../auth';
 import type { DB } from '../../db';
 
 export type Connection = typeof connection.$inferSelect;
@@ -121,10 +120,7 @@ export interface MailProvider {
     /** Queues it consumes, by exact name (configured per environment). */
     queue?: { names: string[]; consume(batch: MessageBatch<unknown>): Promise<void> };
     /** Served at POST /inbound/:providerId. Checks its own signature; `ctx` runs work after the reply. */
-    webhook?(
-      request: Request,
-      ctx: { waitUntil(work: Promise<unknown>): void; auth: Auth },
-    ): Promise<Response>;
+    webhook?(request: Request, ctx: { waitUntil(work: Promise<unknown>): void }): Promise<Response>;
   };
 }
 

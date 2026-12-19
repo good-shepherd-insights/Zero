@@ -130,8 +130,8 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
       success: () => 'Signed out successfully!',
       error: 'Error signing out',
       async finally() {
-        // await handleClearCache();
-        window.location.href = '/login';
+        // Ends the Zitadel session too, which then returns to /login.
+        window.location.href = `${import.meta.env.VITE_PUBLIC_BACKEND_URL}/api/public/end-session`;
       },
     });
   };
