@@ -2189,14 +2189,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   //     });
   //   }
 
+  /** Every label change from the app and the AI tools goes through here. */
   async modifyLabels(threadIds: string[], addLabelIds: string[], removeLabelIds: string[]) {
     const { providerAdd, providerRemove, syntheticAdd, syntheticRemove } = splitLabelMutation(
       addLabelIds,
       removeLabelIds,
     );
-    if (
-      updatesLabelIndex(providerAdd, providerRemove, !!this.driver?.batchModifyMessageLabels)
-    ) {
+    if (!this.driver) await this.setupAuth();
+    if (updatesLabelIndex(providerAdd, providerRemove, !!this.driver?.applyTagLabels)) {
       return this.setThreadLabels(
         threadIds,
         providerAdd,
@@ -2205,18 +2205,11 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         syntheticRemove,
       );
     }
-    if (!providerAdd.length && !providerRemove.length) {
-      return Promise.all(
-        threadIds.map((id) => this.modifyThreadLabelsInDB(id, syntheticAdd, syntheticRemove)),
-      );
-    }
-    if (!this.driver) {
-      throw new Error('No driver available');
-    }
-    return await this.driver.modifyLabels(threadIds, {
-      addLabels: providerAdd,
-      removeLabels: providerRemove,
-    });
+    // Gmail and Outlook keep other ids (names, ARCHIVE) and synthetic labels in the app only.
+    if (!addLabelIds.length && !removeLabelIds.length) return [];
+    return Promise.all(
+      threadIds.map((id) => this.modifyThreadLabelsInDB(id, addLabelIds, removeLabelIds)),
+    );
   }
 
   async listHistory<T>(historyId: string) {

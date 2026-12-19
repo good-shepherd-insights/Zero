@@ -50,13 +50,14 @@ describe('durable label routing', () => {
 });
 
 describe('label changes that reach the label index', () => {
-  it('sends a tag or folder change through the index on a driver without batch writes', () => {
+  it('sends any change on a tag driver through the index, and only durable ids elsewhere', () => {
     // A hosted or IMAP tag: before this, it reached only the driver's store, never the thread.
-    expect(updatesLabelIndex(['K_WmVyb19QcmFjdGljZQ'], [], false)).toBe(true);
-    expect(updatesLabelIndex([], ['F_QXJjaGl2ZQ'], false)).toBe(true);
-    // Gmail keeps its outbox for its own ids and its existing path for the rest.
-    expect(updatesLabelIndex(['Label_1'], [], true)).toBe(true);
-    expect(updatesLabelIndex(['K_WmVyb19QcmFjdGljZQ'], [], true)).toBe(false);
-    expect(updatesLabelIndex([], [], false)).toBe(false);
+    expect(updatesLabelIndex(['K_WmVyb19QcmFjdGljZQ'], [], true)).toBe(true);
+    expect(updatesLabelIndex([], ['F_QXJjaGl2ZQ'], true)).toBe(true);
+    expect(updatesLabelIndex(['ARCHIVE'], [], true)).toBe(true);
+    // Gmail and Outlook: their durable ids go to the provider; names and ARCHIVE stay app-only.
+    expect(updatesLabelIndex(['Label_1'], [], false)).toBe(true);
+    expect(updatesLabelIndex(['Work'], ['ARCHIVE'], false)).toBe(false);
+    expect(updatesLabelIndex([], [], true)).toBe(false);
   });
 });

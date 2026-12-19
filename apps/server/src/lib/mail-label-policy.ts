@@ -24,12 +24,12 @@ export function isDurableLabelMutation(add: string[], remove: string[]) {
 }
 
 /**
- * Whether a label change goes through the mailbox's own label index (setThreadLabels):
- * durable ids always, and any change on a driver without batch label writes (hosted, IMAP),
- * whose tags and folders otherwise reach only the driver's store and never the thread.
+ * Whether a label change goes to the provider and the mailbox's label index (setThreadLabels):
+ * durable ids always, and any change on a tag driver (hosted, IMAP: `applyTagLabels`), whose
+ * tags and folders live in its own store. Other ids on Gmail or Outlook stay in the app.
  */
-export function updatesLabelIndex(add: string[], remove: string[], batchWrites: boolean) {
-  return isDurableLabelMutation(add, remove) || (!batchWrites && add.length + remove.length > 0);
+export function updatesLabelIndex(add: string[], remove: string[], tagDriver: boolean) {
+  return isDurableLabelMutation(add, remove) || (tagDriver && add.length + remove.length > 0);
 }
 
 export function normalizeDurableLabelMutation(add: string[], remove: string[]) {

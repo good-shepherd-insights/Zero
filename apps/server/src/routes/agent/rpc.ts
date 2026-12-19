@@ -14,15 +14,12 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 import type { AiScope } from '../../lib/ai/scope';
-import { isDurableLabelMutation, splitLabelMutation } from '../../lib/mail-label-policy';
 import { withThreadListSummaries } from '../../lib/thread-list-page';
 import type { OutreachSending } from '../../lib/driver/types';
 import type { CreateDraftData } from '../../lib/schemas';
 import { ZeroDriver, type FolderSyncResult } from '.';
 import type { IOutgoingMessage } from '../../types';
 import { RpcTarget } from 'cloudflare:workers';
-
-const shouldReSyncThreadsAfterActions = false;
 
 export class DriverRpcDO extends RpcTarget {
   constructor(
@@ -131,33 +128,7 @@ export class DriverRpcDO extends RpcTarget {
   }
 
   async modifyLabels(threadIds: string[], addLabelIds: string[], removeLabelIds: string[]) {
-    const { providerAdd, providerRemove, syntheticAdd, syntheticRemove } = splitLabelMutation(
-      addLabelIds,
-      removeLabelIds,
-    );
-    if (isDurableLabelMutation(providerAdd, providerRemove)) {
-      return this.mainDo.setThreadLabels(
-        threadIds,
-        providerAdd,
-        providerRemove,
-        syntheticAdd,
-        syntheticRemove,
-      );
-    } else if (providerAdd.length || providerRemove.length) {
-      await Promise.all(
-        threadIds.map((id) => this.mainDo.modifyThreadLabelsInDB(id, providerAdd, providerRemove)),
-      );
-    }
-    const result = await Promise.all(
-      syntheticAdd.length || syntheticRemove.length
-        ? threadIds.map((id) =>
-            this.mainDo.modifyThreadLabelsInDB(id, syntheticAdd, syntheticRemove),
-          )
-        : [],
-    );
-    if (shouldReSyncThreadsAfterActions)
-      await Promise.all(threadIds.map((id) => this.mainDo.syncThread({ threadId: id })));
-    return result;
+    return this.mainDo.modifyLabels(threadIds, addLabelIds, removeLabelIds);
   }
 
   async createDraft(draftData: CreateDraftData) {
