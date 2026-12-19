@@ -1,4 +1,3 @@
-import { parseFileToMarkdown } from './context-dev';
 import type { UIMessage } from 'ai';
 import { env } from '../env';
 
@@ -8,7 +7,7 @@ import { env } from '../env';
  * the only one that can resolve them.
  *
  * Images go to the model as-is. Everything else is converted to Markdown once
- * at upload time (context.dev Parse) and stored alongside the original.
+ * at upload time (Workers AI toMarkdown) and stored alongside the original.
  */
 
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
@@ -17,27 +16,41 @@ const PREFIX = 'chat-attachments';
 
 const NATIVE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const TEXT_TYPES = new Set(['text/plain', 'text/markdown', 'text/csv', 'application/json']);
+/** Read as text as they are. */
+const TEXT_EXTENSIONS = new Set(['txt', 'md', 'markdown', 'json', 'yaml', 'yml', 'csv', 'tsv']);
+/**
+ * Converted by Workers AI's toMarkdown: the documents among the formats the account's
+ * /ai/tomarkdown/supported listed on 2026-12-19 (images go to the model as they are).
+ */
 const PARSEABLE_EXTENSIONS = new Set([
   'pdf',
   'docx',
-  'doc',
+  'odt',
   'xlsx',
+  'xlsm',
+  'xlsb',
   'xls',
+  'ods',
+  'numbers',
+  'et',
   'pptx',
-  'ppt',
-  'rtf',
+  'pptm',
+  'ppsx',
+  'ppsm',
+  'potx',
+  'odp',
+  'otp',
   'html',
   'htm',
-  'csv',
-  'tsv',
-  'txt',
-  'md',
-  'markdown',
-  'json',
   'xml',
-  'yaml',
-  'yml',
 ]);
+
+/** A document's Markdown from Workers AI; throws the converter's own error when it refuses. */
+const toMarkdown = async (name: string, blob: Blob) => {
+  const result = await env.AI.toMarkdown({ name, blob });
+  if (result.format === 'error') throw new Error(`Could not read ${name}: ${result.error}`);
+  return result.data;
+};
 
 export type StoredAttachment = { name: string; contentType: string; size: number; url: string };
 
@@ -55,6 +68,7 @@ export function isSupportedAttachment(file: File): boolean {
     NATIVE_IMAGE_TYPES.has(file.type) ||
     TEXT_TYPES.has(file.type) ||
     file.type.startsWith('text/') ||
+    TEXT_EXTENSIONS.has(extension(file.name)) ||
     PARSEABLE_EXTENSIONS.has(extension(file.name))
   );
 }
@@ -67,9 +81,11 @@ export async function storeAttachment(connectionId: string, file: File): Promise
   let markdown: string | null = null;
   if (!NATIVE_IMAGE_TYPES.has(contentType)) {
     markdown =
-      TEXT_TYPES.has(contentType) || contentType.startsWith('text/')
+      TEXT_TYPES.has(contentType) ||
+      contentType.startsWith('text/') ||
+      TEXT_EXTENSIONS.has(extension(file.name))
         ? new TextDecoder().decode(bytes)
-        : await parseFileToMarkdown(bytes, file.name, contentType);
+        : await toMarkdown(file.name, new Blob([bytes], { type: contentType }));
     markdown = markdown.slice(0, MAX_MARKDOWN_CHARS);
   }
 

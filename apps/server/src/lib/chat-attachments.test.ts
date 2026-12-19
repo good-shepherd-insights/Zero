@@ -4,17 +4,19 @@ const clearChatData = vi.fn();
 const idFromName = vi.fn((name: string) => `id:${name}`);
 const get = vi.fn(() => ({ clearChatData }));
 
-vi.mock('./context-dev', () => ({ parseFileToMarkdown: vi.fn() }));
 const bucketGet = vi.fn(async (key: string) => ({ text: async () => `markdown of ${key}` }));
+const bucketPut = vi.fn();
+const toMarkdown = vi.fn();
 vi.mock('../env', () => ({
   env: {
     ZERO_AGENT: { idFromName, get },
     VITE_PUBLIC_BACKEND_URL: 'https://api.test',
-    THREADS_BUCKET: { get: bucketGet },
+    THREADS_BUCKET: { get: bucketGet, put: bucketPut },
+    AI: { toMarkdown },
   },
 }));
 
-const { clearMailboxChatData, resolveFilesForModel } = await import('./chat-attachments');
+const { clearMailboxChatData, resolveFilesForModel, storeAttachment } = await import('./chat-attachments');
 
 describe('clearMailboxChatData', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -44,5 +46,24 @@ describe('resolveFilesForModel', () => {
     });
     expect(parts.map((part) => part.type)).toEqual(['text', 'file']);
     expect(bucketGet.mock.calls).toEqual([[`chat-attachments/mailbox-1/${id}.md`]]);
+  });
+});
+
+describe('storeAttachment', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const pdf = new File(['%PDF'], 'report.pdf', { type: 'application/pdf' });
+
+  it("stores a document's Workers AI Markdown beside the original", async () => {
+    toMarkdown.mockResolvedValueOnce({ format: 'markdown', data: '# Report' });
+    await storeAttachment('mailbox-1', pdf);
+    expect(toMarkdown.mock.calls[0][0].name).toBe('report.pdf');
+    expect(bucketPut.mock.calls.map(([key]) => key.endsWith('.md'))).toEqual([false, true]);
+    expect(bucketPut.mock.calls[1][1]).toBe('# Report');
+  });
+
+  it('stores nothing when the converter refuses the file', async () => {
+    toMarkdown.mockResolvedValueOnce({ format: 'error', error: 'unsupported' });
+    await expect(storeAttachment('mailbox-1', pdf)).rejects.toThrow('Could not read report.pdf');
+    expect(bucketPut).not.toHaveBeenCalled();
   });
 });

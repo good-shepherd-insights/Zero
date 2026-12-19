@@ -4,7 +4,7 @@ import {
 } from '../../../services/writing-style-service';
 import { escapeXml } from '../../../thread-workflow-utils/workflow-utils';
 import { modelFor } from '../../../lib/ai-models';
-import { webSearch } from '../../../routes/agent/tools';
+import { webSearchTools } from '../../../routes/agent/tools';
 import { aiConnectionProcedure } from '../../trpc';
 import { getPrompt } from '../../../lib/prompt-store';
 import { stripHtml } from 'string-strip-html';
@@ -110,9 +110,7 @@ export async function composeEmail(input: ComposeEmailInput) {
     frequencyPenalty: 0.2,
     presencePenalty: 0.1,
     maxRetries: 1,
-    tools: {
-      webSearch: webSearch(),
-    },
+    tools: webSearchTools(),
   });
 
   return text;

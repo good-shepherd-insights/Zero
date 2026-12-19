@@ -16,6 +16,7 @@ export const ERROR_REASONS = {
   connectionLimit: 'FORBIDDEN',
   aiDisabled: 'FORBIDDEN',
   aiFailed: 'SERVICE_UNAVAILABLE',
+  webSearchOff: 'PRECONDITION_FAILED',
   mailboxNotFound: 'NOT_FOUND',
   mailboxLimit: 'FORBIDDEN',
   mailboxLacksFeature: 'FORBIDDEN',

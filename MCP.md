@@ -28,7 +28,7 @@ Zero MCP provides the following capabilities:
 - Compose emails with AI assistance
 - Ask questions about mailbox content
 - Ask questions about specific email threads
-- Web search using context.dev
+- Web search through Cloudflare AI Gateway (off unless AI_WEB_SEARCH is "on")
 
 ### Search and Organization
 

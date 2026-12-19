@@ -78,7 +78,8 @@ export type ZeroEnv = ProviderEnv & {
   ARCADE_API_KEY: string;
   /** This env's AI Gateway: every model call goes through it. */
   AI_GATEWAY_ID: string;
-  CONTEXT_DEV_API_KEY: string;
+  /** "on" where this env's AI Gateway can pay for web searches (credits or a stored key). */
+  AI_WEB_SEARCH?: string;
   GOOGLE_S_ACCOUNT: string;
   GOOGLE_SERVICE_ACCOUNT?: string;
   GMAIL_PUSH_URL?: string;

@@ -21,7 +21,6 @@ vi.mock('./server-utils', () => ({
     return { findUserSettings: async () => ({ settings: { customPrompt: state.preferences } }) };
   },
 }));
-vi.mock('./context-dev', () => ({ searchWeb: vi.fn() }));
 vi.mock('./ai-models', () => ({ modelFor: vi.fn() }));
 vi.mock('./thread-short-summary', () => ({
   getShortThreadSummary: vi.fn(),

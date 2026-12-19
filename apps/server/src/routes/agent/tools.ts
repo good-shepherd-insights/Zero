@@ -6,10 +6,10 @@ import { mailProvider } from '../../lib/mail-providers';
 import { userSettingsSchema } from '../../lib/schemas';
 import { logError, scrub } from '../../lib/log-error';
 import { connection, user } from '../../db/schema';
-import { searchWeb } from '../../lib/context-dev';
+import { webSearchTool } from 'agents/websearch/ai-sdk';
 import { modelFor } from '../../lib/ai-models';
 import { colors } from '../../lib/prompts';
-import { generateText, tool } from 'ai';
+import { generateText, tool, type ToolSet } from 'ai';
 import { Tools } from '../../types';
 import { createDb } from '../../db';
 import { eq } from 'drizzle-orm';
@@ -398,17 +398,17 @@ const getCurrentDate = () =>
     },
   });
 
-export const webSearch = () =>
-  tool({
-    description:
-      'Search the web for external or current information: companies, people, products, news, prices, documentation, or any fact that is not in the mailbox. Use it whenever the user asks to search or look something up online, and for anything that may have changed recently. Never answer such questions from memory. Returns ranked results with relevant passages; base the answer on them.',
-    inputSchema: z.object({
-      query: z.string().describe('A concise web search query'),
-    }),
-    execute: async ({ query }, { abortSignal }) => ({
-      results: await searchWeb(query, abortSignal),
-    }),
-  });
+/**
+ * Web search (beta) through this env's AI Gateway. Each search bills the gateway's credits or a
+ * provider key stored on it, so it is on only where AI_WEB_SEARCH is "on".
+ */
+export const webSearchEnabled = () => env.AI_WEB_SEARCH === 'on';
+
+/** The web search tool, where it is on: the one place the chat and compose get it from. */
+export const webSearchTools = (): ToolSet =>
+  webSearchEnabled()
+    ? { [Tools.WebSearch]: webSearchTool({ binding: env.AI, gateway: env.AI_GATEWAY_ID }) }
+    : {};
 
 /** `serverRag`: inbox search runs here; without it, the caller runs the search itself. */
 export const tools = async (connectionId: string, { serverRag = false } = {}) => {
@@ -427,7 +427,7 @@ export const tools = async (connectionId: string, { serverRag = false } = {}) =>
     [Tools.DeleteLabel]: deleteLabel(connectionId),
     [Tools.BuildGmailSearchQuery]: buildGmailSearchQuery(connectionId),
     [Tools.GetCurrentDate]: getCurrentDate(),
-    [Tools.WebSearch]: webSearch(),
+    ...webSearchTools(),
     [Tools.InboxRag]: tool({
       description:
         'Search the inbox for emails using natural language. Returns only an array of threadIds.',

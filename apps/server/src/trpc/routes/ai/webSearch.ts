@@ -1,15 +1,22 @@
-import { searchWeb } from '../../../lib/context-dev';
+import { webSearchEnabled } from '../../../routes/agent/tools';
+import { ReasonError } from '../../../lib/error-reasons';
+import { createAIWebSearch } from 'agents/websearch';
 import { modelFor } from '../../../lib/ai-models';
 import { aiDriverProcedure } from '../../trpc';
+import { env } from '../../../env';
 import { generateText } from 'ai';
 import { z } from 'zod';
 
 export const webSearch = aiDriverProcedure
   .input(z.object({ query: z.string() }))
   .mutation(async ({ input }) => {
-    const results = await searchWeb(input.query);
-    const context = results
-      .map((r, i) => `[${i + 1}] ${r.title} (${r.url})\n${r.content}`)
+    if (!webSearchEnabled()) throw new ReasonError('webSearchOff');
+    const { items } = await createAIWebSearch({
+      binding: env.AI,
+      gateway: env.AI_GATEWAY_ID,
+    }).search({ query: input.query, limit: 5 });
+    const context = items
+      .map((r, i) => `[${i + 1}] ${r.title} (${r.url})\n${r.description ?? ''}`)
       .join('\n\n');
     const { text } = await generateText({
       model: modelFor('webSearch'),
@@ -18,7 +25,7 @@ export const webSearch = aiDriverProcedure
       prompt: `Question: ${input.query}\n\nSearch results:\n${context || '(no results)'}`,
       maxOutputTokens: 1024,
     });
-    const sources = results.map((r, i) => ({
+    const sources = items.map((r, i) => ({
       id: String(i + 1),
       sourceType: 'url' as const,
       url: r.url,

@@ -1083,6 +1083,7 @@
     "connectionLimit": "Connection limit reached",
     "aiDisabled": "AI features are turned off in your settings.",
     "aiFailed": "The AI couldn't finish that. Try again in a moment.",
+    "webSearchOff": "Web search is not turned on for this workspace.",
     "mailboxNotFound": "Mailbox not found",
     "mailboxLimit": "Your plan allows no more mailboxes of this kind",
     "mailboxLacksFeature": "This mailbox does not offer this",
