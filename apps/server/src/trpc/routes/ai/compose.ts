@@ -10,6 +10,7 @@ import { aiConnectionProcedure } from '../../trpc';
 import { getPrompt } from '../../../lib/prompt-store';
 import { withDb } from '../../../lib/server-utils';
 import { contextFor } from '../../../lib/ai/context';
+import { ourAi } from '../../../lib/ai/memory-gate';
 import { stripHtml } from 'string-strip-html';
 import { EPrompts } from '../../../types';
 import { generateText, isStepCount } from 'ai';
@@ -145,7 +146,8 @@ export const compose = aiConnectionProcedure
     const newBody = await composeEmail({
       ...input,
       username: sessionUser.name,
-      scope: aiScope,
+      // The app's own compose box: our AI, so it may use memory.
+      scope: ourAi(aiScope),
     });
 
     return { newBody };

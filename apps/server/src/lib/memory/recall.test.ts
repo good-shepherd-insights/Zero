@@ -9,7 +9,7 @@ const settings = { memoryFacts: 'button' };
 vi.mock('../ai-access', () => ({ getUserAiSettings: async () => settings }));
 
 const { fuse, mailboxRecall, queryWords, recallContext, rrfK } = await import('./recall');
-const scope = { orgId: null, connectionId: 'box-a', userId: 'u' };
+const scope = { orgId: null, connectionId: 'box-a', userId: 'u', ourAi: true as const };
 
 describe('recall', () => {
   it('fuses ranked lists, an id in several lists beating one ranked first in only one', () => {
@@ -78,5 +78,24 @@ describe('recall', () => {
     expect(remember).not.toHaveBeenCalled();
     mailboxRecall(driver, { ...input, proactiveFacts: true }, remember);
     expect(remember).toHaveBeenCalledWith([brief('open'), brief('k')]);
+  });
+
+  it('keeps only the threads a share allows', () => {
+    const driver = {
+      recallThreads: () => ({ keyword: ['shared', 'private'], graph: [] }),
+      threadBriefs: (ids: string[]) => ids.map((threadId) => ({ threadId })),
+    } as unknown as Parameters<typeof mailboxRecall>[0];
+    const input = { words: ['bill'], meaning: [], proactiveFacts: false };
+    const allowed = (ids: string[]) => ids.filter((id) => id === 'shared');
+    expect(mailboxRecall(driver, input, vi.fn(), allowed)).toEqual([{ threadId: 'shared' }]);
+  });
+
+  it('never draws facts for a reader who is not the holder', async () => {
+    settings.memoryFacts = 'proactive';
+    const within = { threads: [], labels: ['L'] };
+    await recallContext(scope, { query: 'bill' }, { heading: 'Shared', within });
+    expect(recall).toHaveBeenLastCalledWith(
+      expect.objectContaining({ proactiveFacts: false, within }),
+    );
   });
 });

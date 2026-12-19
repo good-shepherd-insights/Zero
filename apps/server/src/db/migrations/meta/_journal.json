@@ -372,6 +372,13 @@
       "when": 1797655776820,
       "tag": "0051_ai_org_context_mailbox_memory",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797702822031,
+      "tag": "0052_ai_shares",
+      "breakpoints": true
     }
   ]
 }

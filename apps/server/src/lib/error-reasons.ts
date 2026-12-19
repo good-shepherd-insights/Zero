@@ -57,6 +57,7 @@ export const ERROR_REASONS = {
   passwordRequired: 'UNAUTHORIZED',
   addressHasAccount: 'UNAUTHORIZED',
   notInBusiness: 'FORBIDDEN',
+  memoryAppOnly: 'FORBIDDEN',
   memoryFull: 'FORBIDDEN',
   memoryFactByUser: 'FORBIDDEN',
 } as const satisfies Record<string, Code>;

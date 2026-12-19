@@ -43,11 +43,13 @@ import type {
   MailManager,
   OutreachMethods,
   OutreachSending,
+  ThreadBrief,
 } from '../../lib/driver/types';
 import { type IOutgoingMessage, type ISnoozeBatch, type ParsedMessage } from '../../types';
 import { OutgoingMessageType, type OutgoingMessage } from './types';
 import { logError, scrub } from '../../lib/log-error';
 import { ownerAiScope, type AiScope } from '../../lib/ai/scope';
+import { ourAi } from '../../lib/ai/memory-gate';
 
 const storedSummaryJson = (thread: IGetThreadResponse) => {
   const summary = toStoredThreadSummary(thread);
@@ -100,9 +102,9 @@ import { env, type ZeroEnv } from '../../env';
 import { isV4Message } from './v4-messages';
 import { createDb } from '../../db';
 import { DriverRpcDO } from './rpc';
-import { mailboxRecall, type RecallInput } from '../../lib/memory/recall';
+import { mailboxRecall, type RecallInput, type Within } from '../../lib/memory/recall';
 import { eq } from 'drizzle-orm';
-import { tools } from './tools';
+import { otherMailboxTools, tools } from './tools';
 import { Effect } from 'effect';
 import { z } from 'zod';
 
@@ -1511,15 +1513,37 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
   /** AI recall over this mailbox (see mailboxRecall); threads in use are queued for facts. */
   async recall(input: RecallInput) {
-    return mailboxRecall(this.driver, input, (used) => {
+    const { within } = input;
+    const remember = (used: ThreadBrief[]) => {
       this.factQueue.mark(used);
       this.ctx.waitUntil(this.drainFacts());
-    });
+    };
+    return mailboxRecall(
+      this.driver,
+      input,
+      remember,
+      within && ((ids) => this.within(ids, within)),
+    );
+  }
+
+  /** Of these threads, the ones shared: named in `within`, or carrying one of its labels. */
+  private within(threadIds: string[], { threads, labels }: Within) {
+    const rows = this.sql`SELECT thread_id, latest_label_ids FROM threads
+      WHERE thread_id IN (SELECT value FROM json_each(${JSON.stringify(threadIds)}))`;
+    const shared = new Set(
+      rows.flatMap((row) => {
+        const ids = JSON.parse(String(row.latest_label_ids || '[]')) as string[];
+        return threads.includes(String(row.thread_id)) || ids.some((id) => labels.includes(id))
+          ? [String(row.thread_id)]
+          : [];
+      }),
+    );
+    return threadIds.filter((id) => shared.has(id));
   }
 
   /** Forgets what the AI learned from this mailbox; its mail stays. */
   async forgetMemory() {
-    const scope = await withDb((db) => ownerAiScope(db, this.name));
+    const scope = ourAi(await withDb((db) => ownerAiScope(db, this.name)));
     await forgetMemory(scope, this.driver?.messageIds?.() ?? [], this.factQueue);
   }
 
@@ -3888,13 +3912,15 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     const stream = createUIMessageStream({
       execute: async ({ writer }) => {
         scope = await startMailboxAi(connectionId);
+        const other = await otherMailboxTools(scope);
         const result = streamText({
           model: modelFor('assistant', scope),
           system: await assistantSystem(scope, messages, context),
           messages: await convertToModelMessages(
             await Promise.all(messages.map((m) => resolveFilesForModel(connectionId, m))),
           ),
-          tools: chatTools(await tools(scope, { serverRag: true })),
+          tools: chatTools({ ...(await tools(scope, { serverRag: true })), ...other.tools }),
+          toolApproval: other.toolApproval,
           stopWhen: isStepCount(10),
           abortSignal: options?.abortSignal,
         });

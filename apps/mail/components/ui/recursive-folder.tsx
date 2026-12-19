@@ -1,4 +1,5 @@
 import { LabelSidebarContextMenu } from '../context/label-sidebar-context';
+import { LabelSharedBadge } from '../ai-sharing';
 
 import type { Label, Label as LabelType } from '@/types';
 import { useSidebar } from '../context/sidebar-context';
@@ -67,6 +68,7 @@ export const RecursiveFolder = ({
     >
       <Folder
         element={label.name}
+        badge={<LabelSharedBadge labelId={label.id} />}
         value={label.id}
         key={label.id}
         hasChildren={hasChildren}

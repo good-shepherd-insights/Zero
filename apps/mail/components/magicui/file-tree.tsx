@@ -196,6 +196,7 @@ type FolderProps = {
   onFolderClick?: (id: string) => void;
   hasChildren?: boolean;
   color?: string;
+  badge?: React.ReactNode;
 } & FolderComponentProps;
 
 const Folder = ({
@@ -208,6 +209,7 @@ const Folder = ({
   children,
   onFolderClick,
   hasChildren,
+  badge,
   ...props
 }: FolderProps) => {
   const childrenCount = React.Children.count(children);
@@ -284,6 +286,7 @@ const Folder = ({
         >
           {element}
         </span>
+        {badge}
         {count > 0 && (
           <span
             className={cn(

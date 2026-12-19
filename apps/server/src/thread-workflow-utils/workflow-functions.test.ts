@@ -21,7 +21,7 @@ vi.mock('../lib/mail-providers', () => ({}));
 const { workflowFunctions } = await import('./workflow-functions');
 const { getEmbeddingVector } = await import('../pipelines.effect');
 
-const scope = { orgId: 'org-a', connectionId: 'mailbox-a', userId: 'user-a' };
+const scope = { orgId: 'org-a', connectionId: 'mailbox-a', userId: 'user-a', ourAi: true as const };
 const context = (results: [string, unknown][] = []) =>
   ({
     connectionId: 'mailbox-a',

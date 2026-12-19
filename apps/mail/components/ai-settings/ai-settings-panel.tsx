@@ -35,6 +35,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useBilling } from '@/hooks/use-billing';
+import { AiSharingSettings } from '../ai-sharing';
 import { PromptsEditor } from './prompts-editor';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
@@ -139,6 +140,7 @@ function FeaturesPane() {
             />
             <FeatureToggles />
           </div>
+          <AiSharingSettings />
           <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
             <ShieldCheck className="size-3.5 shrink-0" />
             Mail you send, spam, promotions and social updates are never processed.

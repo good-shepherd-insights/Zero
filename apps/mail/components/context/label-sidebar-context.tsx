@@ -13,6 +13,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from '../ui/context-menu';
+import { LabelShareItem, useCanShare } from '../ai-sharing';
 import { useTRPC } from '@/providers/query-provider';
 import { useMutation } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
@@ -34,6 +35,7 @@ export function LabelSidebarContextMenu({ children, labelId, hide }: LabelSideba
   const trpc = useTRPC();
   const { mutateAsync: deleteLabel } = useMutation(trpc.labels.delete.mutationOptions());
   const { refetch } = useLabels();
+  const canShare = useCanShare();
 
   const handleDelete = () => {
     toast.promise(deleteLabel({ id: labelId }), {
@@ -46,28 +48,31 @@ export function LabelSidebarContextMenu({ children, labelId, hide }: LabelSideba
     });
   };
 
-  if (hide) return children;
+  if (hide && !canShare) return children;
 
   return (
     <>
       <ContextMenu modal={false}>
         <ContextMenuTrigger>{children}</ContextMenuTrigger>
         <ContextMenuContent className="bg-white dark:bg-[#313131]">
-          <ContextMenuItem
-            asChild
-            onClick={() => setDeleteDialogOpen(true)}
-            disabled={false}
-            className="gap-2 text-sm"
-          >
-            <Button
-              size={'sm'}
-              variant="ghost"
-              className="hover:bg-[#FDE4E9] dark:hover:bg-[#411D23] [&_svg]:size-3.5"
+          <LabelShareItem labelId={labelId} />
+          {!hide && (
+            <ContextMenuItem
+              asChild
+              onClick={() => setDeleteDialogOpen(true)}
+              disabled={false}
+              className="gap-2 text-sm"
             >
-              <Trash className="fill-[#F43F5E]" />
-              <span>{m['common.labels.deleteLabel']()}</span>
-            </Button>
-          </ContextMenuItem>
+              <Button
+                size={'sm'}
+                variant="ghost"
+                className="hover:bg-[#FDE4E9] dark:hover:bg-[#411D23] [&_svg]:size-3.5"
+              >
+                <Trash className="fill-[#F43F5E]" />
+                <span>{m['common.labels.deleteLabel']()}</span>
+              </Button>
+            </ContextMenuItem>
+          )}
         </ContextMenuContent>
       </ContextMenu>
 

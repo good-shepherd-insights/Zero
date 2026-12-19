@@ -1,17 +1,19 @@
 import { getShortThreadSummary, shortSummaryDepsFromEnv } from '../../lib/thread-short-summary';
 import { getCurrentDateContext, searchAssistantSystemPrompt } from '../../lib/prompts';
-import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
+import { generateText, tool, type ToolApprovalConfiguration, type ToolSet } from 'ai';
+import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
+import { otherMailboxes } from '../../lib/ai/context/shared';
 import { composeEmail } from '../../trpc/routes/ai/compose';
+import { logAiCall, modelFor } from '../../lib/ai-models';
 import { mailProvider } from '../../lib/mail-providers';
+import { webSearchTool } from 'agents/websearch/ai-sdk';
+import { recallContext } from '../../lib/memory/recall';
 import { userSettingsSchema } from '../../lib/schemas';
 import { logError, scrub } from '../../lib/log-error';
-import { connection, user } from '../../db/schema';
-import { webSearchTool } from 'agents/websearch/ai-sdk';
-import { logAiCall, modelFor } from '../../lib/ai-models';
 import { webSearchOn } from '../../lib/ai-settings';
+import { connection, user } from '../../db/schema';
 import type { AiScope } from '../../lib/ai/scope';
 import { colors } from '../../lib/prompts';
-import { generateText, tool, type ToolSet } from 'ai';
 import { Tools } from '../../types';
 import { createDb } from '../../db';
 import { eq } from 'drizzle-orm';
@@ -412,6 +414,45 @@ export const webSearchTools = (scope: AiScope): ToolSet => {
     [Tools.WebSearch]: {
       ...search,
       execute: (input, options) => (logAiCall(scope, 'webSearch'), search.execute!(input, options)),
+    },
+  };
+};
+
+/**
+ * Search of the holder's other mailboxes, for the chat only: callers with no one to ask (voice)
+ * never get it. Approval is streamText's toolApproval (AI SDK 7, docs/agents/tool-approvals):
+ * the user is asked each time (the card's Allow once) unless this mailbox may always read that
+ * one. Whose mailbox it is is checked again when the search runs.
+ */
+export const otherMailboxTools = async (
+  scope: AiScope,
+): Promise<{ tools: ToolSet; toolApproval: ToolApprovalConfiguration<ToolSet, unknown> }> => {
+  const others = await withDb((db) => otherMailboxes(db, scope));
+  const [first, ...rest] = others.map((m) => m.email);
+  if (!first) return { tools: {}, toolApproval: {} };
+  const always = new Set(others.filter((m) => m.always).map((m) => m.email));
+  const inputSchema = z.object({ mailbox: z.enum([first, ...rest]), query: z.string() });
+  const search = tool({
+    description:
+      "Search another of the user's own mailboxes for mail about a question, when the user refers to it.",
+    inputSchema,
+    execute: async ({ mailbox, query }) => {
+      const target = (await withDb((db) => otherMailboxes(db, scope))).find(
+        (m) => m.email === mailbox,
+      );
+      if (!target) return 'That mailbox is no longer one of yours.';
+      return recallContext(
+        { ...scope, connectionId: target.id },
+        { query },
+        { heading: `Mail in ${mailbox} that may be relevant` },
+      );
+    },
+  });
+  return {
+    tools: { [Tools.SearchOtherMailbox]: search },
+    toolApproval: {
+      [Tools.SearchOtherMailbox]: (input: unknown) =>
+        always.has(inputSchema.parse(input).mailbox) ? 'not-applicable' : 'user-approval',
     },
   };
 };

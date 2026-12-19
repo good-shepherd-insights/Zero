@@ -18,7 +18,12 @@ vi.mock('../../pipelines.effect', () => ({
 }));
 
 const { meaningIndex } = await import('./meaning');
-const scope = (connectionId: string) => ({ orgId: null, connectionId, userId: 'u' });
+const scope = (connectionId: string) => ({
+  orgId: null,
+  connectionId,
+  userId: 'u',
+  ourAi: true as const,
+});
 const a = meaningIndex(scope('box-a'));
 const b = meaningIndex(scope('box-b'));
 

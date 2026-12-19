@@ -119,6 +119,11 @@ const TOOL_LABELS: Record<string, ToolLabels> = {
     done: () => 'Built a search',
   },
   [Tools.GetCurrentDate]: { loading: 'Checking the date...', done: () => 'Checked the date' },
+  [Tools.SearchOtherMailbox]: {
+    loading: 'Searching your other inbox...',
+    done: (c) =>
+      `Searched ${(c.args as { mailbox?: string } | undefined)?.mailbox ?? 'your other inbox'}`,
+  },
 };
 
 const humanize = (toolName: string) =>

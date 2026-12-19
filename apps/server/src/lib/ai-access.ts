@@ -8,6 +8,7 @@ import type { DB } from '../db';
 import { getZeroDB, withDb } from './server-utils';
 import type { TRPCError } from '@trpc/server';
 import { ReasonError } from './error-reasons';
+import { ourAi } from './ai/memory-gate';
 import { logError } from './log-error';
 
 /**
@@ -49,12 +50,13 @@ export const mailboxWork = (mailbox: Mailbox) => withDb((db) => aiWorkOf(db, mai
 export async function getMailboxAi(
   connectionId: string,
 ): Promise<{ work: AiWork; settings: AiSettings } | undefined> {
-  const work = await withDb(async (db) => workOf(db, await ownerAiScope(db, connectionId))).catch(
-    (error: unknown) => {
-      if (error instanceof AiScopeError) return undefined;
-      throw error;
-    },
-  );
+  // The mailbox's own AI, run by its Durable Object (chat, facts, indexing): ours, so memory opens.
+  const work = await withDb(async (db) =>
+    workOf(db, ourAi(await ownerAiScope(db, connectionId))),
+  ).catch((error: unknown) => {
+    if (error instanceof AiScopeError) return undefined;
+    throw error;
+  });
   return work && { work, settings: await getUserAiSettings(work.scope.userId) };
 }
 

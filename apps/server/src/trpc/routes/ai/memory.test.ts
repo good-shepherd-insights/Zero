@@ -17,9 +17,10 @@ vi.mock('../../../lib/server-utils', () => ({
   withDb: vi.fn(),
 }));
 vi.mock('../../../lib/ai/context', () => ({}));
+vi.mock('../../../lib/ai/context/shared', () => ({}));
 const memory = await import('./memory');
 const call = memory.rememberThread as unknown as (opts: unknown) => Promise<void>;
-const ctx = { aiScope: { orgId: null, connectionId: 'box-a', userId: 'u' } };
+const ctx = { aiScope: { orgId: null, connectionId: 'box-a', userId: 'u', ourAi: true as const } };
 
 describe('rememberThread', () => {
   it.each(['button', 'proactive', 'off'])(

@@ -12,6 +12,7 @@
     "buildGmailSearchQuery",
     "getCurrentDate",
     "webSearch",
-    "inboxRag"
+    "inboxRag",
+    "searchOtherMailbox"
   ]
 }

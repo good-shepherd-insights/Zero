@@ -1,5 +1,6 @@
 import { getEmbeddingVector } from '../../pipelines.effect';
 import { ownMetadata, vectorId } from '../ai/vectors';
+import { memoryScope } from '../ai/memory-gate';
 import type { AiScope } from '../ai/scope';
 import { logError } from '../log-error';
 import config from './memory.json';
@@ -94,4 +95,5 @@ export const meaningConfig = z
   .parse(config.meaning);
 
 /** The configured meaning index, opened for one mailbox. */
-export const meaningIndex = (scope: AiScope) => providers[meaningConfig.provider](scope);
+export const meaningIndex = (scope: AiScope) =>
+  providers[meaningConfig.provider](memoryScope(scope));

@@ -556,3 +556,40 @@ export const mailboxMemory = createTable(
   },
   (t) => [primaryKey({ columns: [t.connectionId, t.key] })],
 );
+
+/** Another of the holder's mailboxes this one's AI may always read; read only while one user holds both. */
+export const mailboxGrant = createTable(
+  'mailbox_grant',
+  {
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => connection.id, { onDelete: 'cascade' }),
+    readsConnectionId: text('reads_connection_id')
+      .notNull()
+      .references(() => connection.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.connectionId, t.readsConnectionId] })],
+);
+
+/** A fact, thread or label a mailbox shares with its business; read only while the mailbox is in it. */
+export const orgShare = createTable(
+  'org_share',
+  {
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => connection.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    /** The fact's key, the thread id or the label id. */
+    ref: text('ref').notNull(),
+    sharedBy: text('shared_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.connectionId, t.kind, t.ref] }),
+    index('org_share_organization_id_idx').on(t.organizationId),
+  ],
+);

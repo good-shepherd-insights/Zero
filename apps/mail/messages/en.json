@@ -1125,6 +1125,7 @@
     "passwordRequired": "Sign in, or choose a password",
     "addressHasAccount": "This address already has an account: sign in to it, or use its password",
     "notInBusiness": "This mailbox isn't part of a business",
+    "memoryAppOnly": "Outside AI apps can't use mail memory",
     "memoryFull": "This mailbox can remember at most {max} facts. Forget one first",
     "memoryFactByUser": "The mailbox's owner wrote this fact, so only they can change it"
   },
@@ -1144,7 +1145,9 @@
       "bcc": "Bcc",
       "subject": "Subject",
       "from": "From",
-      "dates": "Dates"
+      "dates": "Dates",
+      "inbox": "Inbox",
+      "lookingFor": "Looking for"
     },
     "approval": {
       "approve": "Approve",
@@ -1191,8 +1194,36 @@
       ],
       "dateRange": "{from} to {to}",
       "subjects": "{subjects} and {count} more",
-      "notShown": "{count} more not shown"
+      "notShown": "{count} more not shown",
+      "otherMailboxTitle": "Search another inbox?",
+      "otherMailbox": "Searched another inbox",
+      "allowOnce": "Allow once",
+      "alwaysAllow": "Always allow",
+      "alwaysFailed": "Couldn't save Always. Nothing was searched.",
+      "searching": "Searching...",
+      "allowedOnce": "Allowed once, for this question only",
+      "allowedAlways": "Always allowed: it won't ask for this inbox again",
+      "searchDenied": "Denied. That inbox wasn't searched.",
+      "searchFailed": "Allowed, but the search failed."
     }
+  },
+  "aiSharing": {
+    "shareWithTeam": "Share with team",
+    "unshareWithTeam": "Stop sharing with team",
+    "sharedWith": "Shared with {business}",
+    "sharedWithTeam": "Shared with team",
+    "unshare": "Unshare",
+    "share": "Share",
+    "shareLabel": "Share label with team",
+    "shareLabelHint": "Every email with this label, now and later. Take the label off an email to stop sharing it.",
+    "otherInboxes": "Your other inboxes",
+    "otherInboxesBody": "Let the assistant in {mailbox} read these without asking. Off means it asks each time you mention one.",
+    "always": "Always: it won't ask",
+    "asks": "Asks each time",
+    "otherInboxesNote": "Only inboxes you hold appear here. If an inbox is handed to someone else, the assistant stops reading it.",
+    "remembers": "What the assistant remembers",
+    "remembersBody": "Share a fact so every assistant at {business} knows it.",
+    "failed": "Couldn't change sharing. Try again."
   },
   "signup": {
     "back": "Back",

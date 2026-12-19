@@ -1,6 +1,6 @@
+import { and, eq, type SQL } from 'drizzle-orm';
 import { memberBusiness } from '../teams';
 import { connection } from '../../db/schema';
-import { and, eq, type SQL } from 'drizzle-orm';
 import type { DB } from '../../db';
 
 /**
@@ -8,7 +8,13 @@ import type { DB } from '../../db';
  * when the mailbox is on one of its domains. Every AI store keys and filters on this, never on a
  * bare connection or org id.
  */
-export type AiScope = { orgId: string | null; connectionId: string; userId: string };
+export type AiScope = {
+  orgId: string | null;
+  connectionId: string;
+  userId: string;
+  /** Set only by memory-gate's ourAi, at our own AI's server entries: opens memory. */
+  ourAi?: true;
+};
 
 export class AiScopeError extends Error {
   constructor() {

@@ -1,4 +1,5 @@
 import { mailboxMemoryStore } from '../ai/context';
+import { orgShareStore } from '../ai/context/shared';
 import type { FactQueue } from './fact-queue';
 import type { AiScope } from '../ai/scope';
 import { withDb } from '../server-utils';
@@ -11,6 +12,9 @@ import { meaningIndex } from './meaning';
  */
 export const forgetMemory = async (scope: AiScope, messageIds: string[], queue: FactQueue) => {
   await meaningIndex(scope).remove(messageIds);
-  await withDb((db) => mailboxMemoryStore(db, scope).forgetAll());
+  await withDb(async (db) => {
+    await mailboxMemoryStore(db, scope).forgetAll();
+    await orgShareStore(db, scope).unshareFacts();
+  });
   queue.clear();
 };

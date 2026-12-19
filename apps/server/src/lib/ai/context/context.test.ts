@@ -4,6 +4,9 @@ vi.mock('../../memory/recall', () => ({
   recallContext: async (scope: { connectionId: string }, input: { query: string }) =>
     `RECALL ${scope.connectionId} ${input.query}`,
 }));
+vi.mock('./shared', () => ({
+  sharedLayer: async (_db: unknown, scope: { orgId: string | null }) => `SHARED ${scope.orgId}`,
+}));
 const { contextConfig, contextFor, mailboxMemoryStore, orgContextStore } = await import('.');
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -12,10 +15,11 @@ import * as schema from '../../../db/schema';
 const pg = new PGlite();
 const db = drizzle(pg, { schema });
 
-const acmeAnn = { orgId: 'acme', connectionId: 'ann-box', userId: 'ann' };
-const acmeBo = { orgId: 'acme', connectionId: 'bo-box', userId: 'bo' };
-const otherDee = { orgId: 'other', connectionId: 'dee-box', userId: 'dee' };
-const solo = { orgId: null, connectionId: 'solo-box', userId: 'sol' };
+const ours = { ourAi: true as const };
+const acmeAnn = { orgId: 'acme', connectionId: 'ann-box', userId: 'ann', ...ours };
+const acmeBo = { orgId: 'acme', connectionId: 'bo-box', userId: 'bo', ...ours };
+const otherDee = { orgId: 'other', connectionId: 'dee-box', userId: 'dee', ...ours };
+const solo = { orgId: null, connectionId: 'solo-box', userId: 'sol', ...ours };
 
 await pg.exec(`
   CREATE TABLE mail0_org_context (organization_id text NOT NULL, kind text NOT NULL, body text NOT NULL, updated_by text, updated_at timestamp NOT NULL DEFAULT now(), PRIMARY KEY (organization_id, kind));
@@ -153,6 +157,7 @@ describe('contextFor', () => {
     const prompt = await contextFor(db, acmeAnn, 'assistant', { query: 'invoice' });
     expect(prompt).toContain('RECALL ann-box invoice');
     expect(prompt).toContain('ACME TONE');
+    expect(prompt).toContain('SHARED acme');
     expect(prompt).toContain('ANN FACT');
     expect(prompt).not.toContain('OTHER TONE');
     expect(prompt).not.toContain('BO FACT');

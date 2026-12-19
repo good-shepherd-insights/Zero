@@ -22,13 +22,24 @@
   "tasks": {
     "assistant": [
       "org",
+      "shared",
       "mailbox",
       "recall"
     ],
     "compose": [
       "org",
+      "shared",
       "mailbox",
       "recall"
     ]
+  },
+  "shared": {
+    "kinds": [
+      "fact",
+      "thread",
+      "label"
+    ],
+    "inPrompt": 30,
+    "maxMailboxes": 5
   }
 }

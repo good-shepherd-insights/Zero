@@ -1,8 +1,8 @@
-import { Check, Loader2, Send, X } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, Inbox, Loader2, Send, X } from 'lucide-react';
 import type { Approval, ToolCall } from './chat-parts';
 import { useTRPC } from '@/providers/query-provider';
 import { createContext, useContext } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { defaultPageSize } from '@/lib/utils';
 import { Card, Rows } from './tool-results';
 import { ToolStatusLine } from './thinking';
@@ -11,6 +11,7 @@ import { m } from '@/paraglide/messages';
 import { Archive } from '../icons/icons';
 import { Button } from '../ui/button';
 import { format } from 'date-fns';
+import { toast } from 'sonner';
 import { z } from 'zod';
 
 /** The chat's answer to an approval request: useAgentChat's addToolApprovalResponse. */
@@ -25,6 +26,8 @@ export function ApprovalCard({ call, approval }: { call: ToolCall; approval: App
       return <SendApproval call={call} approval={approval} />;
     case Tools.BulkArchive:
       return <ArchiveApproval call={call} approval={approval} />;
+    case Tools.SearchOtherMailbox:
+      return <OtherMailboxApproval call={call} approval={approval} />;
     default:
       // The server offers the chat no approval tool without a card (lib/chat.json).
       return <ToolStatusLine call={call} />;
@@ -151,6 +154,48 @@ function ArchiveApproval({ call, approval }: { call: ToolCall; approval: Approva
   );
 }
 
+const otherInput = z.object({ mailbox: z.string(), query: z.string() });
+
+/** Searching another of the holder's inboxes: once, or always from now on (AIShare-Inboxes frame). */
+function OtherMailboxApproval({ call, approval }: { call: ToolCall; approval: Approval }) {
+  const input = otherInput.safeParse(call.args).data;
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const { data: inboxes } = useQuery(trpc.ai.otherMailboxAccess.queryOptions());
+  const target = inboxes?.find((inbox) => inbox.email === input?.mailbox);
+  const { mutateAsync: setAccess } = useMutation(
+    trpc.ai.setOtherMailboxAccess.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries(trpc.ai.otherMailboxAccess.queryFilter()),
+    }),
+  );
+  return (
+    <Card>
+      <Title icon={<Inbox className="size-3.5 shrink-0" />}>
+        {approval.state === 'waiting'
+          ? m['chat.approval.otherMailboxTitle']()
+          : m['chat.approval.otherMailbox']()}
+      </Title>
+      <Rows
+        rows={[
+          [m['chat.rows.inbox'](), input?.mailbox],
+          [m['chat.rows.lookingFor'](), input?.query],
+        ]}
+      />
+      <Outcome
+        approval={approval}
+        approve={m['chat.approval.allowOnce']()}
+        always={target && (() => setAccess({ connectionId: target.id, always: true }))}
+        running={m['chat.approval.searching']()}
+        done={
+          target?.always ? m['chat.approval.allowedAlways']() : m['chat.approval.allowedOnce']()
+        }
+        denied={m['chat.approval.searchDenied']()}
+        failed={m['chat.approval.searchFailed']()}
+      />
+    </Card>
+  );
+}
+
 function Title({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
   return (
     <p className="text-copy text-neutral flex items-center gap-2 px-3 pb-1 pt-2.5 font-medium">
@@ -160,11 +205,17 @@ function Title({ icon, children }: { icon: React.ReactNode; children: React.Reac
   );
 }
 
-/** Deny and Approve while it waits; after, one line saying what happened. */
+/** Deny and Approve (and Always allow, when given) while it waits; after, one line saying what happened. */
 function Outcome({
   approval,
+  approve = m['chat.approval.approve'](),
+  always,
   ...lines
-}: { approval: Approval } & Record<Exclude<Approval['state'], 'waiting'>, string>) {
+}: {
+  approval: Approval;
+  approve?: string;
+  always?: () => Promise<unknown>;
+} & Record<Exclude<Approval['state'], 'waiting'>, string>) {
   const respond = useContext(ToolApproval);
   if (approval.state === 'waiting')
     return (
@@ -177,13 +228,28 @@ function Outcome({
         >
           {m['chat.approval.deny']()}
         </Button>
+        {always && (
+          <Button
+            variant={null}
+            size={null}
+            className="border-neutral-subtle text-neutral h-7 border px-3"
+            onClick={() =>
+              always().then(
+                () => respond({ id: approval.id, approved: true }),
+                () => toast.error(m['chat.approval.alwaysFailed']()),
+              )
+            }
+          >
+            {m['chat.approval.alwaysAllow']()}
+          </Button>
+        )}
         <Button
           variant={null}
           size={null}
           className="bg-primary text-primary-foreground h-7 px-3"
           onClick={() => respond({ id: approval.id, approved: true })}
         >
-          {m['chat.approval.approve']()}
+          {approve}
         </Button>
       </div>
     );

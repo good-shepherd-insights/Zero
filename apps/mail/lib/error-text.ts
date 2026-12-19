@@ -56,6 +56,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   notInBusiness: m['errors.notInBusiness'],
   memoryFull: m['errors.memoryFull'],
   memoryFactByUser: m['errors.memoryFactByUser'],
+  memoryAppOnly: m['errors.memoryAppOnly'],
 };
 
 const say = <R extends ErrorReason>(reason: R, params: ParamsOf<R>) => TEXT[reason](params);
