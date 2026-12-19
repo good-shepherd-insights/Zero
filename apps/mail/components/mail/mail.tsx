@@ -341,6 +341,7 @@ function ZenCategories({
 }) {
   const { topBarNavigation } = useMailLayout();
   const categories = useMailCategories();
+  const categoryCount = categories.length;
   const defaultCategoryId = useDefaultCategoryId();
   const [category, setCategory] = useQueryState('category', { defaultValue: defaultCategoryId });
   const selectedIds = parseCategoryIds(category);
@@ -356,8 +357,13 @@ function ZenCategories({
   // Without the top bar, the bar spans the list: chosen categories grow and show their name.
   const expand = !topBarNavigation;
   const barRef = useRef<HTMLDivElement>(null);
-  // How many unchosen categories fit as icons beside the chosen ones' whole names.
+  // How many unchosen categories fit as icons, and whether the chosen ones' whole names fit.
+  // Short of room for every name, all pills show icons only: never a name cut mid-word, and
+  // never some named and some not (Material tabs: all text labels or all icon labels).
   const [room, setRoom] = useState(Infinity);
+  const [names, setNames] = useState(true);
+  // A hidden name has no margin to read, so the last one read is kept.
+  const nameGap = useRef(0);
   useLayoutEffect(() => {
     const bar = barRef.current;
     if (!expand || !showCategories || !bar) return;
@@ -367,12 +373,18 @@ function ZenCategories({
       const icon = bar.querySelector<HTMLElement>('[aria-pressed="false"], [aria-haspopup]');
       if (!icon) return;
       const slot = icon.offsetWidth + parseFloat(getComputedStyle(bar).columnGap || '0');
-      const named = [...bar.querySelectorAll('[aria-pressed="true"] > span')].reduce(
-        (width, label) =>
-          width + slot + label.scrollWidth + parseFloat(getComputedStyle(label).marginLeft),
-        0,
+      const chosen = [...bar.querySelectorAll('[aria-pressed="true"] > span')];
+      nameGap.current =
+        parseFloat(getComputedStyle(chosen[0] ?? bar).marginLeft) || nameGap.current;
+      const named = chosen.reduce((w, label) => w + slot + label.scrollWidth + nameGap.current, 0);
+      // Names fit when they leave room for at least one icon or More, if anything is unchosen.
+      const fit = bar.clientWidth - named >= (chosen.length < categoryCount ? slot : 0);
+      setNames(fit);
+      setRoom(
+        fit
+          ? Math.floor((bar.clientWidth - named) / slot)
+          : Math.floor(bar.clientWidth / slot) - chosen.length,
       );
-      setRoom(Math.floor((bar.clientWidth - named) / slot));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -383,7 +395,7 @@ function ZenCategories({
       observer.disconnect();
       bar.removeEventListener('transitionend', measure);
     };
-  }, [expand, showCategories, category]);
+  }, [expand, showCategories, category, categoryCount]);
 
   if (!topBarNavigation && !showCategories) return null;
 
@@ -433,9 +445,10 @@ function ZenCategories({
                       ? 'text-muted-foreground h-8.5 min-w-0 shrink-0 basis-9 rounded-lg transition-[flex-grow,background-color] duration-250 ease-out motion-reduce:transition-none'
                       : 'h-7 w-7 rounded-md',
                     // Unchosen icons stay muted in both themes, as in the design.
+                    // A named pill starts at its whole name and shares what is left, so none is cut.
                     expand &&
                       (selected
-                        ? 'grow text-white'
+                        ? ['text-white', names ? 'grow basis-auto' : 'grow-0']
                         : 'bg-muted [&_svg]:fill-muted-foreground grow-0'),
                     selected && [categoryColors[item.id] ?? 'bg-[#006FFE]', '[&_svg]:fill-white'],
                   )}
@@ -446,8 +459,9 @@ function ZenCategories({
                     <span
                       aria-hidden
                       className={cn(
-                        'overflow-hidden text-sm whitespace-nowrap transition-[opacity,max-width,margin] duration-150 motion-reduce:transition-none',
-                        selected ? 'ml-1.5 max-w-40 opacity-100' : 'max-w-0 opacity-0',
+                        'overflow-hidden text-sm whitespace-nowrap transition-[opacity,margin] duration-150 motion-reduce:transition-none',
+                        // No width cap on a shown name: names are free text, and a cap would cut one.
+                        selected && names ? 'ml-1.5 opacity-100' : 'max-w-0 opacity-0',
                       )}
                     >
                       {item.name}
