@@ -8,6 +8,8 @@ import type { AiScope } from '../../../lib/ai/scope';
 import { webSearchTools } from '../../../routes/agent/tools';
 import { aiConnectionProcedure } from '../../trpc';
 import { getPrompt } from '../../../lib/prompt-store';
+import { withDb } from '../../../lib/server-utils';
+import { contextFor } from '../../../lib/ai/context';
 import { stripHtml } from 'string-strip-html';
 import { EPrompts } from '../../../types';
 import { generateText, isStepCount } from 'ai';
@@ -48,6 +50,7 @@ export async function composeEmail(input: ComposeEmailInput) {
   });
 
   const systemPrompt = await getPrompt(connectionId, EPrompts.Compose);
+  const known = await withDb((db) => contextFor(db, scope, 'compose', { query: prompt }));
   const userPrompt = EmailAssistantPrompt({
     currentSubject: emailSubject,
     recipients: [...(to ?? []), ...(cc ?? [])],
@@ -98,7 +101,7 @@ export async function composeEmail(input: ComposeEmailInput) {
     messages: [
       {
         role: 'system',
-        content: `${systemPrompt}\n\nWrite as the sender identified in the email context, not as the assistant. User-stated writing preferences override the learned style profile; the assistant's chat voice is not the sender's email voice. Use the supplied sender's first name for a sign-off when the user's style calls for one, unless the user specifies a different name or signature. Do not sign as an AI assistant or use a placeholder name. If the sender name is unavailable, omit the named sign-off rather than inventing one. Keep the body faithful to the requested content; do not add unsupported promises, relationships or personal details.`,
+        content: `${systemPrompt}\n\nWrite as the sender identified in the email context, not as the assistant. User-stated writing preferences override the learned style profile; the assistant's chat voice is not the sender's email voice. Use the supplied sender's first name for a sign-off when the user's style calls for one, unless the user specifies a different name or signature. Do not sign as an AI assistant or use a placeholder name. If the sender name is unavailable, omit the named sign-off rather than inventing one. Keep the body faithful to the requested content; do not add unsupported promises, relationships or personal details.${known && `\n\n${known}`}`,
       },
       ...messages,
       {

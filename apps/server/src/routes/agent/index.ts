@@ -29,6 +29,7 @@ import {
   createUIMessageStreamResponse,
   generateText,
   isStepCount,
+  isTextUIPart,
   streamText,
 } from 'ai';
 import {
@@ -80,7 +81,8 @@ import { withGmailPriority } from '../../lib/gmail-priority';
 import { connection, connectionImap } from '../../db/schema';
 import { MailDraftStore } from '../../lib/mail-draft-store';
 import { MailCountStore } from '../../lib/mail-count-store';
-import { getZeroSocketAgent } from '../../lib/server-utils';
+import { getZeroSocketAgent, withDb } from '../../lib/server-utils';
+import { contextFor } from '../../lib/ai/context';
 import { Migratable, Queryable, Transfer } from 'dormroom';
 import { logAiCall, modelFor } from '../../lib/ai-models';
 import type { CreateDraftData } from '../../lib/schemas';
@@ -3848,10 +3850,16 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     };
     const stream = createUIMessageStream({
       execute: async ({ writer }) => {
-        scope = await startMailboxAi(connectionId);
+        const aiScope = (scope = await startMailboxAi(connectionId));
+        const query = (messages.findLast((m) => m.role === 'user')?.parts ?? [])
+          .filter(isTextUIPart)
+          .map((part) => part.text)
+          .join('\n');
+        const threadId = context.threadId ?? undefined;
+        const known = await withDb((db) => contextFor(db, aiScope, 'assistant', { query, threadId }));
         const result = streamText({
           model: modelFor('assistant', scope),
-          system: AiChatPrompt(context),
+          system: [AiChatPrompt(context), known].filter(Boolean).join('\n\n'),
           messages: await convertToModelMessages(
             await Promise.all(messages.map((m) => resolveFilesForModel(connectionId, m))),
           ),
