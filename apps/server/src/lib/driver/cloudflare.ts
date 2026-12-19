@@ -355,9 +355,10 @@ export class CloudflareMailManager implements MailManager {
    * Inbound delivery (from Email Routing). Idempotent: Cloudflare may redeliver.
    * Queues the thread for the AI workflow like IMAP live sync does.
    */
-  deliver(raw: Uint8Array) {
+  deliver(raw: Uint8Array, labelIds: string[] = []) {
     return this.withErrorHandler('deliver', async () => {
-      const result = await this.file(raw, FOLDERS.INBOX, []);
+      const keywords = labelIds.map(keywordFromLabelId).filter((k): k is string => !!k);
+      const result = await this.file(raw, FOLDERS.INBOX, keywords);
       if (result.created && result.category !== 'promotions')
         this.store.recordNewMail(result.threadId);
       return { threadId: result.threadId, created: result.created };

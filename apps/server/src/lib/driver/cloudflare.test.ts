@@ -408,6 +408,16 @@ describe('CloudflareMailManager', () => {
     expect((await driver.listDrafts({})).threads).toHaveLength(0);
   });
 
+  it('files delivered mail with the tag labels it arrives with', async () => {
+    const { driver } = setup();
+    await driver.createLabel({ name: 'Practice' });
+    const label = (await driver.getUserLabels()).find((l) => l.name === 'Practice')!;
+    const { threadId } = await driver.deliver(raw({ From: 'a@else.test', 'Message-ID': '<p@else.test>' }, 'hi'), [label.id]);
+    expect((await driver.get(threadId)).messages[0]!.tags).toContainEqual(
+      expect.objectContaining({ id: label.id, name: 'Practice' }),
+    );
+  });
+
   it('never lets mail reusing a stored Message-ID replace that message, nor a draft write over mail', async () => {
     const { driver } = setup();
     const original = await driver.deliver(raw({ From: 'a@else.test', 'Message-ID': '<x@else.test>' }, 'original'));

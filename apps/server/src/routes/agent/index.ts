@@ -1562,6 +1562,23 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     return threadIds.filter((id) => shared.has(id));
   }
 
+  /**
+   * Drops this mailbox's whole mail store: stored messages, thread snapshots and the DO's own
+   * storage. Only for a pending mailbox (practice mail only); a real one is kept for handover.
+   */
+  async wipeMailStore() {
+    if (!this.name) throw new Error('No mailbox to wipe'); // an empty name would list every mailbox
+    for (const prefix of [`cloudflare-mail/${this.name}/`, `${this.name}/`]) {
+      let cursor: string | undefined;
+      do {
+        const page = await this.env.THREADS_BUCKET.list({ prefix, cursor });
+        if (page.objects.length) await this.env.THREADS_BUCKET.delete(page.objects.map((o) => o.key));
+        cursor = page.truncated ? page.cursor : undefined;
+      } while (cursor);
+    }
+    await this.destroy();
+  }
+
   /** Forgets what the AI learned from this mailbox; its mail stays. */
   async forgetMemory() {
     const scope = ourAi(await withDb((db) => ownerAiScope(db, this.name)));
@@ -1684,12 +1701,12 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   // ---- Push-delivered mailboxes ----------------------------------------------------------
 
   /** Inbound delivery from Email Routing: file the message, then import what changed. */
-  async deliverMail(connectionId: string, raw: Uint8Array) {
+  async deliverMail(connectionId: string, raw: Uint8Array, labelIds?: string[]) {
     await this.rememberName(connectionId);
     if (!this.driver) await this.setupAuth();
     const driver = this.driver as MailManager | null;
     if (!driver?.deliver) throw new Error('This mailbox does not accept pushed mail');
-    const result = await driver.deliver(raw);
+    const result = await driver.deliver(raw, labelIds);
     // Import the new mail now; the search-field backfill runs on its own alarm, not here.
     if (await this.importImapWork(driver)) await this.scheduleImapSyncSoon(500);
     await this.publishSyncProgress();

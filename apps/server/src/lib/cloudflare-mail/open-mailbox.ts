@@ -151,8 +151,12 @@ export const removePendingMailboxes = async (
   await withDb((db) =>
     db.update(user).set({ defaultConnectionId: null }).where(inArray(user.defaultConnectionId, ids)),
   );
+  // Its mail is practice mail only, so its store goes too (a real mailbox's is kept).
   for (const id of ids)
-    await removeMailbox(id, () => withDb((db) => db.delete(connection).where(eq(connection.id, id))));
+    await removeMailbox(id, async () => {
+      await (await getZeroAgent(id)).wipeMailStore();
+      await withDb((db) => db.delete(connection).where(eq(connection.id, id)));
+    });
 };
 
 /** First sync, so folders exist before mail arrives, then the welcome message. Never throws. */
@@ -186,8 +190,8 @@ const welcomeMailbox = async (
       await agent.createLabel({ name: practiceConfig.label }, { kind: 'tag' });
       const label = (await agent.getUserLabels()).find((l) => l.name === practiceConfig.label);
       const raws = practiceMessages({ connectionId: id, address, business: practice.business });
-      const filed = await Promise.all(raws.map((raw) => agent.deliverMail(raw)));
-      if (label) await agent.modifyLabels(filed.map((f) => f.threadId), [label.id], []);
+      // Tagged on arrival: a later modifyLabels with a keyword label never reaches the DO's index.
+      await Promise.all(raws.map((raw) => agent.deliverMail(raw, label ? [label.id] : [])));
     } catch (error) {
       logError('hosted-mail practice mail', error, undefined, { level: 'warn' });
     }

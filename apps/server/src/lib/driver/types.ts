@@ -199,7 +199,8 @@ export interface MailManager {
   /** Mail arrives only by push (`deliver`), so the mailbox needs no polling alarm. */
   readonly pushOnly?: boolean;
   /** Push-delivered providers: files one inbound raw RFC 5322 message. Idempotent. */
-  deliver?(raw: Uint8Array): Promise<{ threadId: string; created: boolean }>;
+  /** `labelIds`: tag labels the message arrives with (filed already tagged, so the import sees them). */
+  deliver?(raw: Uint8Array, labelIds?: string[]): Promise<{ threadId: string; created: boolean }>;
   /** Releases open protocol connections. */
   dispose?(): Promise<void>;
   /**

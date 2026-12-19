@@ -253,8 +253,8 @@ export class DriverRpcDO extends RpcTarget {
     return this.mainDo.syncProgress();
   }
 
-  async deliverMail(raw: Uint8Array) {
-    return this.mainDo.deliverMail(this.connectionId, raw);
+  async deliverMail(raw: Uint8Array, labelIds?: string[]) {
+    return this.mainDo.deliverMail(this.connectionId, raw, labelIds);
   }
 
   async retryMailboxSync() {
@@ -321,6 +321,10 @@ export class DriverRpcDO extends RpcTarget {
 
   async forgetMemory() {
     return this.mainDo.forgetMemory();
+  }
+
+  async wipeMailStore() {
+    return this.mainDo.wipeMailStore();
   }
 
   async searchContacts(query: string, limit = 10) {
