@@ -66,6 +66,8 @@
         "USAGE_SWEEP_CRON": "0 4 * * *",
         "NODE_ENV": "development",
         "COOKIE_DOMAIN": "dev-mail.marylandinsights.com",
+        // Hosted mail bodies are searched by keyword (and AI recall), up to this many characters each.
+        "HOSTED_FULL_TEXT_MAX_CHARS": "20000",
         // Email Sending events, consumed by the Cloudflare mail provider.
         "CLOUDFLARE_SENDING_EVENTS_QUEUE": "zero-mail-sending-events-dev",
         "VITE_PUBLIC_BACKEND_URL": "https://api.dev-mail.marylandinsights.com",
