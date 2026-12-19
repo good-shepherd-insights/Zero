@@ -22,11 +22,13 @@
   "tasks": {
     "assistant": [
       "org",
-      "mailbox"
+      "mailbox",
+      "recall"
     ],
     "compose": [
       "org",
-      "mailbox"
+      "mailbox",
+      "recall"
     ]
   }
 }

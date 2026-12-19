@@ -95,6 +95,7 @@ import { env, type ZeroEnv } from '../../env';
 import { isV4Message } from './v4-messages';
 import { createDb } from '../../db';
 import { DriverRpcDO } from './rpc';
+import { fuse, recallConfig } from '../../lib/memory/recall';
 import { eq } from 'drizzle-orm';
 import { tools } from './tools';
 import { Effect } from 'effect';
@@ -1493,6 +1494,18 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       throw new Error('No driver available');
     }
     return await this.driver.getEmailAliases();
+  }
+
+  /**
+   * AI recall over this mailbox: keyword and related-thread hits fused with `meaning` (thread
+   * ids found by meaning), best first, in brief. Empty where the provider can't recall.
+   */
+  async recall(input: { words: string[]; threadId?: string; meaning: string[] }) {
+    const { threads, rrfK } = recallConfig;
+    const driver = this.driver;
+    if (!driver?.recallThreads || !driver.threadBriefs) return [];
+    const { keyword, graph } = driver.recallThreads({ ...input, limit: threads });
+    return driver.threadBriefs(fuse([keyword, input.meaning, graph], rrfK).slice(0, threads));
   }
 
   async searchContacts(query: string, limit = 10) {

@@ -37,9 +37,12 @@ export interface SearchIndexFields {
 export type FullTextFields = Record<'subject' | 'sender' | 'recipients' | 'body', string>;
 
 const phrase = (text: string) => `"${text.replaceAll('"', '""')}"`;
-/** Every word as a quoted phrase over the text columns: user input never reaches FTS syntax. */
-export const ftsQuery = (words: string[]) =>
-  `{subject sender recipients body} : (${words.map(phrase).join(' ')})`;
+/**
+ * Every word as a quoted phrase over the text columns: user input never reaches FTS syntax.
+ * All words must match, or with `any`, one is enough.
+ */
+export const ftsQuery = (words: string[], any = false) =>
+  `{subject sender recipients body} : (${words.map(phrase).join(any ? ' OR ' : ' ')})`;
 /** Keys are one token, so this is an exact, indexed row lookup. */
 const ftsKey = (key: string) => `key : ${phrase(key)}`;
 
@@ -1007,6 +1010,21 @@ export class ImapIndexStore {
   clearDirty(threadIds: string[]) {
     for (const id of threadIds)
       this.storage.exec('DELETE FROM imap_dirty_threads WHERE thread_id = ?', id);
+  }
+
+  /** Threads with a message matching any of `words`, best match first (subject weighs most). */
+  rankedThreads(words: string[], limit: number): string[] {
+    if (!words.length) return [];
+    // bm25 can't sit inside an aggregate, so rank messages first, then keep each thread's best.
+    return this.rows(
+      `SELECT thread_id FROM (
+         SELECT m.thread_id, bm25(mail_fts, 0, 3, 2, 1, 1) AS rank
+         FROM mail_fts f JOIN imap_messages m ON m.key = f.key
+         WHERE mail_fts MATCH ?1 ORDER BY rank LIMIT ?2 * 4
+       ) GROUP BY thread_id ORDER BY min(rank) LIMIT ?2`,
+      ftsQuery(words, true),
+      limit,
+    ).map((row) => String(row.thread_id));
   }
 
   /** Threads sent by anyone who wrote on `threadId`, most shared senders first. Bulk mail never links. */

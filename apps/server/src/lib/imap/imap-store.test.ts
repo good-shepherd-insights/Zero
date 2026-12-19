@@ -224,6 +224,20 @@ describe('ImapIndexStore related threads', () => {
   });
 });
 
+describe('ImapIndexStore ranked keyword threads', () => {
+  it('matches any word, best match first, one row per thread', () => {
+    const store = fixture();
+    const text = (subject: string, body: string) => ({ subject, sender: '', recipients: '', body });
+    const [a, b, c] = ['<r1@x>', '<r2@x>', '<r3@x>'].map((messageId) => add(store, { messageId }));
+    store.setFullText(a.key, text('Lunch', 'invoice attached'));
+    store.setFullText(b.key, text('Invoice overdue', 'invoice'));
+    store.setFullText(c.key, text('Hi', 'nothing'));
+    expect(store.rankedThreads(['what', 'invoice', 'overdue'], 10)).toEqual([b.threadId, a.threadId]);
+    expect(store.rankedThreads(['invoice'], 1)).toEqual([b.threadId]);
+    expect(store.rankedThreads([], 10)).toEqual([]);
+  });
+});
+
 describe('ImapIndexStore keyword index', () => {
   it('matches body words as plain text, replaces on rewrite, forgets removed mail', () => {
     const store = fixture();

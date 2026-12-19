@@ -48,6 +48,7 @@ import {
   type MailTransport,
   type ManagerConfig,
   type ParsedDraft,
+  type ThreadBrief,
 } from './types';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
@@ -547,6 +548,20 @@ export class CloudflareMailManager implements MailManager {
       },
       { threadId },
     );
+  }
+
+  recallThreads({ words, threadId, limit }: { words: string[]; threadId?: string; limit: number }) {
+    return {
+      keyword: this.store.rankedThreads(words, limit),
+      graph: threadId ? this.store.relatedThreads(threadId, limit) : [],
+    };
+  }
+
+  threadBriefs(threadIds: string[]): ThreadBrief[] {
+    return threadIds.flatMap((threadId) => {
+      const newest = this.store.threadMessages(threadId).at(-1);
+      return newest ? [{ threadId, subject: newest.subject, sender: newest.sender, date: newest.date }] : [];
+    });
   }
 
   list(params: {

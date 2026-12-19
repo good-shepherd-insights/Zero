@@ -3,5 +3,11 @@
     "provider": "vectorize",
     "maxChars": 2000,
     "topK": 20
+  },
+  "recall": {
+    "threads": 8,
+    "rrfK": 60,
+    "maxWords": 20,
+    "subjectMaxChars": 200
   }
 }

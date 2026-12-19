@@ -311,6 +311,10 @@ export class DriverRpcDO extends RpcTarget {
     return await this.mainDo.getEmailAliases();
   }
 
+  async recall(input: Parameters<ZeroDriver['recall']>[0]) {
+    return this.mainDo.recall(input);
+  }
+
   async searchContacts(query: string, limit = 10) {
     return this.mainDo.searchContacts(query, limit);
   }

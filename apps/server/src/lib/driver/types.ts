@@ -95,6 +95,8 @@ export type ManagerConfig<S = unknown> = {
   storage?: LabelStorage;
 };
 
+export type ThreadBrief = { threadId: string; subject: string; sender: string | null; date: number };
+
 export interface MailManager {
   config: ManagerConfig;
   getMessageAttachments(
@@ -137,6 +139,13 @@ export interface MailManager {
   }>;
   count(): Promise<{ count?: number; label?: string; labelId?: string }[]>;
   /** Providers that meter sending report it here; others leave it out. */
+  /** Threads for AI recall: by keyword over `words`, and related to `threadId` by sender. */
+  recallThreads?(input: { words: string[]; threadId?: string; limit: number }): {
+    keyword: string[];
+    graph: string[];
+  };
+  /** Each thread's newest message, in brief, in the order given; unknown ids are left out. */
+  threadBriefs?(threadIds: string[]): ThreadBrief[];
   sendingStatus?(): Promise<SendingStatus>;
   /** Addresses the provider files mail from itself (e.g. a welcome), which waits on no reply. */
   automatedSenders?(): string[];

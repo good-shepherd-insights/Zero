@@ -10,6 +10,7 @@ import { ReasonError } from '../../error-reasons';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { TextTask } from '../../ai-models';
 import aiModels from '../../ai-models.json';
+import { recallContext } from '../../memory/recall';
 import type { AiScope } from '../scope';
 import config from './context.json';
 import { z } from 'zod';
@@ -17,7 +18,7 @@ import { z } from 'zod';
 /** Any Postgres drizzle client on this schema: the app's, or a test's PGlite. */
 type Db = PgDatabase<PgQueryResultHKT, typeof dbSchema>;
 
-const layerId = z.enum(['org', 'mailbox']);
+const layerId = z.enum(['org', 'mailbox', 'recall']);
 const count = z.number().int().positive();
 const schema = z
   .object({
@@ -143,7 +144,13 @@ export const mailboxMemoryStore = (db: Db, scope: AiScope) => {
 const rowsOf = (result: unknown): unknown[] =>
   Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? []);
 
-const layers: Record<z.infer<typeof layerId>, (db: Db, scope: AiScope) => Promise<string>> = {
+/** What the task is about: the user's words, and the thread open beside them. */
+type TaskInput = { query: string; threadId?: string };
+
+const layers: Record<
+  z.infer<typeof layerId>,
+  (db: Db, scope: AiScope, input: TaskInput) => Promise<string>
+> = {
   org: async (db, scope) => {
     const rows = await orgContextStore(db, scope).list();
     const order = contextConfig.org.kinds;
@@ -163,12 +170,18 @@ const layers: Record<z.infer<typeof layerId>, (db: Db, scope: AiScope) => Promis
       '</mailbox_facts>',
     ].join('\n');
   },
+  recall: (_db, scope, input) => recallContext(scope, input),
 };
 
 /** The context block a task's prompt gets: its configured layers, in order. Empty if none. */
-export const contextFor = async (db: Db, scope: AiScope, task: TextTask) => {
+export const contextFor = async (
+  db: Db,
+  scope: AiScope,
+  task: TextTask,
+  input: TaskInput = { query: '' },
+) => {
   const blocks = await Promise.all(
-    (contextConfig.tasks[task] ?? []).map((id) => layers[id](db, scope)),
+    (contextConfig.tasks[task] ?? []).map((id) => layers[id](db, scope, input)),
   );
   return blocks.filter(Boolean).join('\n\n');
 };

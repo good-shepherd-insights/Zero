@@ -1,5 +1,10 @@
-import { contextConfig, contextFor, mailboxMemoryStore, orgContextStore } from '.';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../memory/recall', () => ({
+  recallContext: async (scope: { connectionId: string }, input: { query: string }) =>
+    `RECALL ${scope.connectionId} ${input.query}`,
+}));
+const { contextConfig, contextFor, mailboxMemoryStore, orgContextStore } = await import('.');
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../../../db/schema';
@@ -145,7 +150,8 @@ describe('contextFor', () => {
       fact: 'BO FACT',
       source: 'agent',
     });
-    const prompt = await contextFor(db, acmeAnn, 'assistant');
+    const prompt = await contextFor(db, acmeAnn, 'assistant', { query: 'invoice' });
+    expect(prompt).toContain('RECALL ann-box invoice');
     expect(prompt).toContain('ACME TONE');
     expect(prompt).toContain('ANN FACT');
     expect(prompt).not.toContain('OTHER TONE');
