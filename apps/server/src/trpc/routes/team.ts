@@ -17,6 +17,7 @@ import {
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
 import { connection, handover, invitation, member, organization, user } from '../../db/schema';
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
+import { archiveMailboxChats } from '../../lib/chat-attachments';
 import { findMailProvider } from '../../lib/mail-providers';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { ReasonError } from '../../lib/error-reasons';
@@ -323,6 +324,8 @@ export const teamRouter = router({
           domains,
           findMailProvider,
         );
+        // Their chats stay theirs, out of reach of whoever gets the mailbox next.
+        for (const { id } of theirs) await archiveMailboxChats(id, target.userId);
         // Each through the provider that hosts it.
         for (const providerId of new Set(theirs.map((c) => c.providerId)))
           await holdMailboxes(db, findMailProvider(providerId), {

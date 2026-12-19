@@ -21,6 +21,12 @@ vi.mock('../../lib/server-utils', () => ({
   withDb: <T>(run: (db: DB) => Promise<T>) => run(db),
 }));
 
+const archiveMailboxChats = vi.fn();
+vi.mock('../../lib/chat-attachments', async (actual) => ({
+  ...(await actual<typeof import('../../lib/chat-attachments')>()),
+  archiveMailboxChats,
+}));
+
 const internalAdapter = {
   createUser: vi.fn(async () => ({ id: 'made' })),
   linkAccount: vi.fn(async () => ({})),
@@ -112,5 +118,50 @@ describe('team.accept', () => {
     const left = await pg.query("SELECT id FROM mail0_user WHERE id = 'stray'");
     expect(left.rows).toHaveLength(1);
     delete options.emailAndPassword;
+  });
+});
+
+describe('team.remove', () => {
+  const remove = () =>
+    teamRouter
+      .createCaller({ sessionUser: { id: 'ann' }, c: { var: { auth } } } as never)
+      .remove({ organizationId: 'biz', memberId: 'm-bo' });
+  const holder = async () =>
+    (
+      await pg.query<{ user_id: string }>(
+        "SELECT user_id FROM mail0_connection WHERE id = 'bo-box'",
+      )
+    ).rows[0]?.user_id;
+  const handovers = async () => (await pg.query('SELECT 1 FROM mail0_handover')).rows.length;
+
+  beforeAll(() =>
+    pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
+        VALUES ('bo', 'Bo', 'bo@acme.test', true, now(), now());
+      INSERT INTO mail0_member (id, organization_id, user_id, role, created_at)
+        VALUES ('m-ann', 'biz', 'ann', 'admin', now()), ('m-bo', 'biz', 'bo', 'member', now());
+      INSERT INTO mail0_connection (id, user_id, email, provider_id, scope, expires_at, created_at, updated_at)
+        VALUES ('bo-box', 'bo', 'bo@acme.test', 'cloudflare', '', now(), now(), now());`),
+  );
+
+  it("archives the member's chats under their own id before the mailbox moves to the admin", async () => {
+    const seen: unknown[] = [];
+    archiveMailboxChats.mockImplementationOnce(
+      async () => void seen.push(await holder(), await handovers()),
+    );
+    // Past the handover it signs out and removes the member, which this test doesn't wire.
+    await remove().catch(() => {});
+    expect(archiveMailboxChats.mock.calls).toEqual([['bo-box', 'bo']]);
+    expect(seen).toEqual(['bo', 0]);
+    expect(await holder()).toBe('ann');
+  });
+
+  it('stops before the mailbox moves when the archive fails, so the removal can be retried', async () => {
+    await pg.exec(
+      "UPDATE mail0_connection SET user_id = 'bo' WHERE id = 'bo-box'; DELETE FROM mail0_handover",
+    );
+    archiveMailboxChats.mockRejectedValueOnce(new Error('r2 down'));
+    await expect(remove()).rejects.toThrow('r2 down');
+    expect(await holder()).toBe('bo');
+    expect(await handovers()).toBe(0);
   });
 });

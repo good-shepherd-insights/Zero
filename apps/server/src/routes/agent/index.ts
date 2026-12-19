@@ -14,7 +14,6 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 
-import type { AiScope } from '../../lib/ai/scope';
 import {
   parseStoredThreadSummary,
   repairStoredThreadSummary,
@@ -48,12 +47,14 @@ import type {
 import { type IOutgoingMessage, type ISnoozeBatch, type ParsedMessage } from '../../types';
 import { OutgoingMessageType, type OutgoingMessage } from './types';
 import { logError, scrub } from '../../lib/log-error';
+import type { AiScope } from '../../lib/ai/scope';
 
 const storedSummaryJson = (thread: IGetThreadResponse) => {
   const summary = toStoredThreadSummary(thread);
   return summary ? JSON.stringify(summary) : null;
 };
 import {
+  archiveChats,
   deleteAllAttachments,
   deleteAttachments,
   referencedAttachmentIds,
@@ -63,13 +64,12 @@ import {
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
-import { aiErrorReason, startMailboxAi } from '../../lib/ai-access';
-import { ReasonError } from '../../lib/error-reasons';
 import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
 import { AiChatPrompt, searchAssistantSystemPrompt } from '../../lib/prompts';
 import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
 import { gmailDeliveryFailure } from '../../lib/gmail-delivery-failure';
 import { compileLabelMatcher } from '../../lib/mail-search-overlay';
+import { aiErrorReason, startMailboxAi } from '../../lib/ai-access';
 import { scheduleMailContinuation } from '../../lib/mail-schedule';
 import { MailHistoryStore } from '../../lib/mail-history-store';
 import { MailContactStore } from '../../lib/mail-contact-store';
@@ -82,13 +82,14 @@ import { MailDraftStore } from '../../lib/mail-draft-store';
 import { MailCountStore } from '../../lib/mail-count-store';
 import { getZeroSocketAgent } from '../../lib/server-utils';
 import { Migratable, Queryable, Transfer } from 'dormroom';
+import { logAiCall, modelFor } from '../../lib/ai-models';
 import type { CreateDraftData } from '../../lib/schemas';
 import { mailProvider } from '../../lib/mail-providers';
 import { withRetry } from '../../lib/gmail-rate-limit';
+import { ReasonError } from '../../lib/error-reasons';
 import { ConversationStore } from './conversations';
 import type { gmail_v1 } from '@googleapis/gmail';
 import { Agent, type Connection } from 'agents';
-import { logAiCall, modelFor } from '../../lib/ai-models';
 import { env, type ZeroEnv } from '../../env';
 import { isV4Message } from './v4-messages';
 import { createDb } from '../../db';
@@ -3771,6 +3772,13 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     void sweepOrphanedAttachments(this.name, this.referencedAttachments(), DAY_MS).catch(
       (error: unknown) => console.warn('[chat-attachments] sweep failed', error),
     );
+  }
+
+  /** Its member was removed and the mailbox moves on: their chats go to R2 under their id first. */
+  async archiveChatsFor(userId: string) {
+    await this.leaveConversation();
+    await archiveChats(userId, this.name, this.conversations().allMessagesJson());
+    await this.clearChatData();
   }
 
   /** Called when the mailbox is removed: drops all chat history and attachments. */

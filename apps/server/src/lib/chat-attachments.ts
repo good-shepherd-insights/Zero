@@ -1,6 +1,6 @@
-import type { UIMessage } from 'ai';
 import { limitAi, type AiWork } from './ai-access';
 import { logAiCall } from './ai-models';
+import type { UIMessage } from 'ai';
 import { env } from '../env';
 
 /**
@@ -15,6 +15,7 @@ import { env } from '../env';
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const MAX_MARKDOWN_CHARS = 100_000;
 const PREFIX = 'chat-attachments';
+const ARCHIVE = 'chat-archive';
 
 const NATIVE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const TEXT_TYPES = new Set(['text/plain', 'text/markdown', 'text/csv', 'application/json']);
@@ -175,20 +176,56 @@ export async function deleteAttachments(connectionId: string, ids: Iterable<stri
   }
 }
 
-async function listAttachments(connectionId: string) {
-  const prefix = `${PREFIX}/${connectionId}/`;
-  const objects: { id: string; uploaded: Date }[] = [];
+async function listObjects(prefix: string) {
+  const objects: R2Object[] = [];
   let cursor: string | undefined;
   do {
     const page = await env.THREADS_BUCKET.list({ prefix, cursor, limit: 1000 });
-    for (const object of page.objects) {
-      const id = object.key.slice(prefix.length).replace(/\.md$/, '');
-      if (ID_PATTERN.test(id)) objects.push({ id, uploaded: object.uploaded });
-    }
+    objects.push(...page.objects);
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   return objects;
 }
+
+async function listAttachments(connectionId: string) {
+  const prefix = `${PREFIX}/${connectionId}/`;
+  return (await listObjects(prefix))
+    .map((object) => ({
+      id: object.key.slice(prefix.length).replace(/\.md$/, ''),
+      uploaded: object.uploaded,
+    }))
+    .filter(({ id }) => ID_PATTERN.test(id));
+}
+
+/**
+ * A removed member's chats on a mailbox that moves to someone else: copied, with their files,
+ * to R2 under the member's own id. Nothing reads the archive, so the mailbox's next owner
+ * can't. The caller clears the chat afterwards; a retry copies again over the same keys.
+ */
+export async function archiveChats(userId: string, connectionId: string, chats: string[]) {
+  const from = `${PREFIX}/${connectionId}/`;
+  const to = `${ARCHIVE}/${userId}/${connectionId}/`;
+  for (const { key } of await listObjects(from)) {
+    const object = await env.THREADS_BUCKET.get(key);
+    if (object)
+      await env.THREADS_BUCKET.put(
+        `${to}files/${key.slice(from.length)}`,
+        await object.arrayBuffer(),
+        {
+          httpMetadata: object.httpMetadata,
+          customMetadata: object.customMetadata,
+        },
+      );
+  }
+  if (chats.length)
+    await env.THREADS_BUCKET.put(`${to}${new Date().toISOString()}.json`, `[${chats.join(',')}]`, {
+      httpMetadata: { contentType: 'application/json' },
+    });
+}
+
+/** Archives a removed member's chats on a mailbox, then empties it. Throws, so the removal stops. */
+export const archiveMailboxChats = (connectionId: string, userId: string) =>
+  env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId)).archiveChatsFor(userId);
 
 /**
  * Deletes attachments no conversation references. Files uploaded within
