@@ -33,9 +33,9 @@ const vectorize = (scope: AiScope): MeaningIndex => {
     missing: async (messageIds) => {
       const ids = await Promise.all(messageIds.map(id));
       const held = new Set<string>();
-      // In twenties, as the workflow read them before; Vectorize documents no getByIds cap.
-      for (let i = 0; i < ids.length; i += 20)
-        for (const v of await index.getByIds(ids.slice(i, i + 20))) held.add(v.id);
+      const { readBatch } = meaningConfig;
+      for (let i = 0; i < ids.length; i += readBatch)
+        for (const v of await index.getByIds(ids.slice(i, i + readBatch))) held.add(v.id);
       return messageIds.filter((_, i) => !held.has(ids[i]));
     },
     upsert: async (items) => {
@@ -71,9 +71,9 @@ const vectorize = (scope: AiScope): MeaningIndex => {
       });
     },
     remove: async (messageIds) => {
-      // shortcut: 1000 a call, Vectorize's upsert cap; its delete cap is undocumented.
-      for (let i = 0; i < messageIds.length; i += 1000)
-        await index.deleteByIds(await Promise.all(messageIds.slice(i, i + 1000).map(id)));
+      const { deleteBatch } = meaningConfig;
+      for (let i = 0; i < messageIds.length; i += deleteBatch)
+        await index.deleteByIds(await Promise.all(messageIds.slice(i, i + deleteBatch).map(id)));
     },
   };
 };
@@ -86,6 +86,9 @@ export const meaningConfig = z
     maxChars: z.number().int().positive(),
     /** Vectorize returns at most 50 with metadata. */
     topK: z.number().int().min(1).max(50),
+    /** Ids per getByIds and per deleteByIds; Vectorize documents no cap for either. */
+    readBatch: z.number().int().positive(),
+    deleteBatch: z.number().int().positive(),
   })
   .strict()
   .parse(config.meaning);

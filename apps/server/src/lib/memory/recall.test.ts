@@ -8,7 +8,7 @@ vi.mock('../server-utils', () => ({ getZeroAgent }));
 const settings = { memoryFacts: 'button' };
 vi.mock('../ai-access', () => ({ getUserAiSettings: async () => settings }));
 
-const { fuse, queryWords, recallContext, rrfK } = await import('./recall');
+const { fuse, mailboxRecall, queryWords, recallContext, rrfK } = await import('./recall');
 const scope = { orgId: null, connectionId: 'box-a', userId: 'u' };
 
 describe('recall', () => {
@@ -59,5 +59,19 @@ describe('recall', () => {
   it('gives no context, not an error, when a source fails', async () => {
     query.mockRejectedValueOnce(new Error('vectorize down'));
     expect(await recallContext(scope, { query: 'bill' })).toBe('');
+  });
+  it('hands threads in use to memory only in proactive mode, never promotions', () => {
+    const brief = (threadId: string, category = 'primary') => ({ threadId, category });
+    const driver = {
+      recallThreads: () => ({ keyword: ['k'], graph: [] }),
+      threadBriefs: (ids: string[]) =>
+        ids.map((id) => brief(id, id === 'p' ? 'promotions' : 'primary')),
+    } as unknown as Parameters<typeof mailboxRecall>[0];
+    const input = { words: ['bill'], threadId: 'open', meaning: ['p'] };
+    const remember = vi.fn();
+    expect(mailboxRecall(driver, { ...input, proactiveFacts: false }, remember)).toHaveLength(2);
+    expect(remember).not.toHaveBeenCalled();
+    mailboxRecall(driver, { ...input, proactiveFacts: true }, remember);
+    expect(remember).toHaveBeenCalledWith([brief('open'), brief('k')]);
   });
 });

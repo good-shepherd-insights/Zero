@@ -65,7 +65,7 @@ import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/in
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
 import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
-import { AiChatPrompt, searchAssistantSystemPrompt } from '../../lib/prompts';
+import { searchAssistantSystemPrompt } from '../../lib/prompts';
 import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
 import { gmailDeliveryFailure } from '../../lib/gmail-delivery-failure';
 import { compileLabelMatcher } from '../../lib/mail-search-overlay';
@@ -81,7 +81,7 @@ import { connection, connectionImap } from '../../db/schema';
 import { MailDraftStore } from '../../lib/mail-draft-store';
 import { MailCountStore } from '../../lib/mail-count-store';
 import { getZeroSocketAgent, withDb } from '../../lib/server-utils';
-import { assistantContext } from '../../lib/ai/context/assistant';
+import { assistantSystem } from '../../lib/ai/context/assistant';
 import { drainFacts } from '../../lib/memory/facts';
 import { FactQueue } from '../../lib/memory/fact-queue';
 import { forgetMemory } from '../../lib/memory/forget';
@@ -100,7 +100,7 @@ import { env, type ZeroEnv } from '../../env';
 import { isV4Message } from './v4-messages';
 import { createDb } from '../../db';
 import { DriverRpcDO } from './rpc';
-import { fuse, recallConfig } from '../../lib/memory/recall';
+import { mailboxRecall, type RecallInput } from '../../lib/memory/recall';
 import { eq } from 'drizzle-orm';
 import { tools } from './tools';
 import { Effect } from 'effect';
@@ -1509,31 +1509,12 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     return await this.driver.getEmailAliases();
   }
 
-  /**
-   * AI recall over this mailbox: keyword and related-thread hits fused with `meaning` (thread
-   * ids found by meaning), best first, in brief. Empty where the provider can't recall.
-   */
-  async recall(input: {
-    words: string[];
-    threadId?: string;
-    meaning: string[];
-    /** The holder lets the AI draw facts on its own from threads in use. */
-    proactiveFacts: boolean;
-  }) {
-    const { threads } = recallConfig;
-    const driver = this.driver;
-    if (!driver?.recallThreads || !driver.threadBriefs) return [];
-    const { keyword, graph } = driver.recallThreads({ ...input, limit: threads });
-    const briefs = driver.threadBriefs(
-      fuse([keyword, input.meaning, graph], threads).slice(0, threads),
-    );
-    if (input.proactiveFacts) {
-      // Threads in use are worth remembering; promotions never are (as for new-mail alerts).
-      const used = [...driver.threadBriefs(input.threadId ? [input.threadId] : []), ...briefs];
-      this.factQueue.mark(used.filter((b) => b.category !== 'promotions'));
+  /** AI recall over this mailbox (see mailboxRecall); threads in use are queued for facts. */
+  async recall(input: RecallInput) {
+    return mailboxRecall(this.driver, input, (used) => {
+      this.factQueue.mark(used);
       this.ctx.waitUntil(this.drainFacts());
-    }
-    return briefs;
+    });
   }
 
   /** Forgets what the AI learned from this mailbox; its mail stays. */
@@ -3907,10 +3888,9 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     const stream = createUIMessageStream({
       execute: async ({ writer }) => {
         scope = await startMailboxAi(connectionId);
-        const known = await assistantContext(scope, messages, context.threadId ?? undefined);
         const result = streamText({
           model: modelFor('assistant', scope),
-          system: [AiChatPrompt(context), known].filter(Boolean).join('\n\n'),
+          system: await assistantSystem(scope, messages, context),
           messages: await convertToModelMessages(
             await Promise.all(messages.map((m) => resolveFilesForModel(connectionId, m))),
           ),

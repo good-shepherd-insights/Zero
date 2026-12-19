@@ -1,8 +1,11 @@
 {
+  "factsDefaultMode": "button",
   "meaning": {
     "provider": "vectorize",
     "maxChars": 2000,
-    "topK": 20
+    "topK": 20,
+    "readBatch": 20,
+    "deleteBatch": 1000
   },
   "recall": {
     "threads": 8,
@@ -14,7 +17,6 @@
     "subjectMaxChars": 200
   },
   "facts": {
-    "defaultMode": "button",
     "batch": 3,
     "perThread": 5
   }

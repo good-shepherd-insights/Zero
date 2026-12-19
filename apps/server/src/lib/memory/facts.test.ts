@@ -38,18 +38,13 @@ describe('extractFacts', () => {
 });
 
 describe('drainFacts', () => {
-  const queue = () => {
-    const done = vi.fn();
-    return { due: () => [{ threadId: 't1', newest: 5 }], done } as unknown as FactQueue & {
-      done: typeof done;
-    };
-  };
+  const queue = () => ({ due: () => [{ threadId: 't1', newest: 5 }], done: vi.fn() });
 
   it.each(['button', 'proactive'])('draws and saves facts in %s mode', async (m) => {
     mode.memoryFacts = m;
     aiText.mockResolvedValueOnce('[{"key":"k","fact":"Ann pays on the 1st"}]');
     const q = queue();
-    await drainFacts('box-a', q, async () => '<thread/>');
+    await drainFacts('box-a', q as unknown as FactQueue, async () => '<thread/>');
     expect(remember).toHaveBeenCalledWith({
       key: 'k',
       fact: 'Ann pays on the 1st',
@@ -61,7 +56,7 @@ describe('drainFacts', () => {
   it('makes no model call when facts are off, even for queued threads', async () => {
     mode.memoryFacts = 'off';
     const q = queue();
-    await drainFacts('box-a', q, async () => '<thread/>');
+    await drainFacts('box-a', q as unknown as FactQueue, async () => '<thread/>');
     expect(aiText).not.toHaveBeenCalled();
     expect(q.done).not.toHaveBeenCalled();
   });

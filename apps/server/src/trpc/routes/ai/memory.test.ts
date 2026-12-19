@@ -22,21 +22,17 @@ const call = memory.rememberThread as unknown as (opts: unknown) => Promise<void
 const ctx = { aiScope: { orgId: null, connectionId: 'box-a', userId: 'u' } };
 
 describe('rememberThread', () => {
-  it.each(['button', 'proactive'])('queues the thread in %s mode', async (mode) => {
-    settings.memoryFacts = mode;
-    await call({ ctx, input: { threadId: 't1' } });
-    expect(rememberThread).toHaveBeenLastCalledWith('t1');
-  });
-
-  it('is refused when facts are off', async () => {
-    settings.memoryFacts = 'off';
-    rememberThread.mockClear();
-    await expect(call({ ctx, input: { threadId: 't1' } })).rejects.toHaveProperty(
-      'reason',
-      'aiDisabled',
-    );
-    expect(rememberThread).not.toHaveBeenCalled();
-  });
+  it.each(['button', 'proactive', 'off'])(
+    'queues the thread unless facts are off: %s',
+    async (mode) => {
+      settings.memoryFacts = mode;
+      rememberThread.mockClear();
+      const run = call({ ctx, input: { threadId: 't1' } });
+      if (mode === 'off') await expect(run).rejects.toHaveProperty('reason', 'aiDisabled');
+      else await run;
+      expect(rememberThread.mock.calls).toEqual(mode === 'off' ? [] : [['t1']]);
+    },
+  );
 });
 
 describe('forgetMemory', () => {

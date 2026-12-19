@@ -3,7 +3,6 @@ import { mailboxMemoryStore } from '../ai/context';
 import { ReasonError } from '../error-reasons';
 import type { FactQueue } from './fact-queue';
 import { isAiEnabled } from '../ai-settings';
-import { memoryFactsMode } from '../schemas';
 import type { AiScope } from '../ai/scope';
 import { withDb } from '../server-utils';
 import { aiText } from '../ai-models';
@@ -12,8 +11,6 @@ import { z } from 'zod';
 
 export const factsConfig = z
   .object({
-    /** Read by the user settings schema, which owns the modes. */
-    defaultMode: memoryFactsMode,
     /** Threads drawn from per run, each one model call. */
     batch: z.number().int().positive(),
     /** Facts kept from one thread. */

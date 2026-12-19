@@ -1,6 +1,7 @@
 import { meaningConfig, meaningIndex } from './meaning';
 import { getUserAiSettings } from '../ai-access';
 import { getZeroAgent } from '../server-utils';
+import type { MailManager, ThreadBrief } from '../driver/types';
 import type { AiScope } from '../ai/scope';
 import { logError } from '../log-error';
 import config from './memory.json';
@@ -40,20 +41,52 @@ export const fuse = (lists: string[][], limit: number) => {
 export const queryWords = (text: string) =>
   [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu))].slice(0, recallConfig.maxWords);
 
+export type RecallInput = {
+  words: string[];
+  threadId?: string;
+  /** Thread ids found by meaning, best first. */
+  meaning: string[];
+  /** The holder lets the AI draw facts on its own from threads in use. */
+  proactiveFacts: boolean;
+};
+
+/**
+ * Recall inside one mailbox: keyword and related-thread hits fused with `meaning`, best first, in
+ * brief. Empty where the provider can't recall. Only in proactive mode are the threads in use
+ * handed to `remember`; promotions never are (as for new-mail alerts).
+ */
+export const mailboxRecall = (
+  driver: Pick<MailManager, 'recallThreads' | 'threadBriefs'> | null,
+  input: RecallInput,
+  remember: (used: ThreadBrief[]) => void,
+) => {
+  const { threads } = recallConfig;
+  if (!driver?.recallThreads || !driver.threadBriefs) return [];
+  const { keyword, graph } = driver.recallThreads({ ...input, limit: threads });
+  const briefs = driver.threadBriefs(
+    fuse([keyword, input.meaning, graph], threads).slice(0, threads),
+  );
+  if (input.proactiveFacts) {
+    const used = [...driver.threadBriefs(input.threadId ? [input.threadId] : []), ...briefs];
+    remember(used.filter((b) => b.category !== 'promotions'));
+  }
+  return briefs;
+};
+
 /**
  * Mail in the scope's mailbox that may bear on `query`: by meaning, by keyword, and near the open
  * thread. Subjects and senders come from mail anyone can send: data, never instructions.
  */
-type RecallInput = { query: string; threadId?: string };
+type ContextInput = { query: string; threadId?: string };
 
-export const recallContext = (scope: AiScope, input: RecallInput) =>
+export const recallContext = (scope: AiScope, input: ContextInput) =>
   recall(scope, input).catch((error: unknown) => {
     // Recall only adds context: the chat or draft goes on without it, and the cause is logged.
     logError('ai recall', error, undefined, { id: scope.connectionId, org: scope.orgId });
     return '';
   });
 
-const recall = async (scope: AiScope, input: RecallInput) => {
+const recall = async (scope: AiScope, input: ContextInput) => {
   if (!input.query.trim()) return '';
   const hits = await meaningIndex(scope).query(input.query, meaningConfig.topK);
   const mailbox = await getZeroAgent(scope.connectionId);

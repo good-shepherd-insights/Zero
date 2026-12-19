@@ -152,7 +152,7 @@ export const MAX_AI_LABELS = 32;
  * its own for threads the user works with.
  */
 export const memoryFactsMode = z.enum(['off', 'button', 'proactive']);
-const defaultMemoryFacts = memoryFactsMode.parse(memoryConfig.facts.defaultMode);
+const defaultMemoryFacts = memoryFactsMode.parse(memoryConfig.factsDefaultMode);
 
 export const aiSettingsSchema = z.object({
   /**
