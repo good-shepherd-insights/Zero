@@ -9,7 +9,7 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuCheckboxItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -369,8 +369,10 @@ function ZenCategories({
   // never some named and some not (Material tabs: all text labels or all icon labels).
   const [room, setRoom] = useState(Infinity);
   const [names, setNames] = useState(true);
-  // A hidden name has no margin to read, so the last one read is kept.
+  // A hidden name has no margin to read, so the last one read is kept; the same for the width of
+  // a chosen name folded into More, which is not in the bar to measure.
   const nameGap = useRef(0);
+  const nameWidths = useRef(new Map<string, number>());
   useLayoutEffect(() => {
     const bar = barRef.current;
     if (!expand || !showCategories || !bar) return;
@@ -380,17 +382,24 @@ function ZenCategories({
       const icon = bar.querySelector<HTMLElement>('[aria-pressed="false"], [aria-haspopup]');
       if (!icon) return;
       const slot = icon.offsetWidth + parseFloat(getComputedStyle(bar).columnGap || '0');
-      const chosen = [...bar.querySelectorAll('[aria-pressed="true"] > span')];
+      const chosen = [...bar.querySelectorAll<HTMLElement>('[aria-pressed="true"]')];
+      for (const pill of chosen)
+        nameWidths.current.set(pill.dataset.category!, pill.lastElementChild!.scrollWidth);
       nameGap.current =
-        parseFloat(getComputedStyle(chosen[0] ?? bar).marginLeft) || nameGap.current;
-      const named = chosen.reduce((w, label) => w + slot + label.scrollWidth + nameGap.current, 0);
+        parseFloat(getComputedStyle(chosen[0]?.lastElementChild ?? bar).marginLeft) ||
+        nameGap.current;
+      // A name never measured counts as too wide, so the bar stays on icons until it is.
+      const named = selectedIds.reduce(
+        (w, id) => w + slot + (nameWidths.current.get(id) ?? Infinity) + nameGap.current,
+        0,
+      );
       // Names fit when they leave room for at least one icon or More, if anything is unchosen.
-      const fit = bar.clientWidth - named >= (chosen.length < categoryCount ? slot : 0);
+      const fit = bar.clientWidth - named >= (selectedIds.length < categoryCount ? slot : 0);
       setNames(fit);
       setRoom(
         fit
           ? Math.floor((bar.clientWidth - named) / slot)
-          : Math.floor(bar.clientWidth / slot) - chosen.length,
+          : Math.floor(bar.clientWidth / slot) - selectedIds.length,
       );
     };
     measure();
@@ -418,9 +427,17 @@ function ZenCategories({
       folder: '',
     });
   };
-  // Short on room, the last unchosen categories fold into More (which takes one slot).
+  // Short on room, the last unchosen categories fold into More (which takes one slot); with no
+  // room left even for More, the last chosen ones fold in too, so nothing sits outside the bar.
+  const chosen = categories.filter((item) => selectedIds.includes(item.id));
   const unchosen = categories.filter((item) => !selectedIds.includes(item.id));
-  const folded = expand && unchosen.length > room ? unchosen.slice(Math.max(0, room - 1)) : [];
+  const folded =
+    expand && unchosen.length > room
+      ? [
+          ...chosen.slice(Math.max(0, chosen.length + room - 1)),
+          ...unchosen.slice(Math.max(0, room - 1)),
+        ]
+      : [];
   const inBar = categories.filter((item) => !folded.includes(item));
 
   return (
@@ -449,6 +466,7 @@ function ZenCategories({
                 <button
                   aria-label={item.name}
                   aria-pressed={selected}
+                  data-category={item.id}
                   className={cn(
                     'flex items-center justify-center',
                     expand
@@ -495,10 +513,14 @@ function ZenCategories({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {folded.map((item) => (
-              <DropdownMenuItem key={item.id} onSelect={() => toggle(item.id)}>
+              <DropdownMenuCheckboxItem
+                key={item.id}
+                checked={selectedIds.includes(item.id)}
+                onCheckedChange={() => toggle(item.id)}
+              >
                 {item.icon}
                 {item.name}
-              </DropdownMenuItem>
+              </DropdownMenuCheckboxItem>
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
