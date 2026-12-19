@@ -376,7 +376,7 @@ const UnifiedThreadRow = memo(function UnifiedThreadRow({
     optimistic.optimisticRead !== null ? !optimistic.optimisticRead : summary.hasUnread;
   const senderName = latest.sender?.name?.trim().replace(/^['"]|['"]$/g, '') || '';
   const senderText = senderName || latest.sender?.email || '';
-  const date = latest.receivedOn ? formatListDate(latest.receivedOn.split('.')[0] || '') : null;
+  const date = latest.receivedOn ? formatListDate(latest.receivedOn) : null;
 
   const handleClick = async () => {
     setPending(true);

@@ -394,9 +394,7 @@ const Thread = memo(
       const senderText = isFolderSent
         ? latestMessage.to.map((person) => person.name || person.email).join(', ')
         : cleanName || latestMessage.sender.email;
-      const date = latestMessage.receivedOn
-        ? formatListDate(latestMessage.receivedOn.split('.')[0] || '')
-        : null;
+      const date = latestMessage.receivedOn ? formatListDate(latestMessage.receivedOn) : null;
 
       if (isDesktop) {
         return (
