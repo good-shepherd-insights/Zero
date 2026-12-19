@@ -1,0 +1,17 @@
+{
+  "vendor": "Maryland Insights",
+  "products": [
+    {
+      "name": "Beacon",
+      "url": "https://marylandinsights.com/products/beacon",
+      "logo": "/brand/beacon.svg",
+      "tile": "#FFC20E"
+    },
+    {
+      "name": "Waypoint",
+      "url": "https://marylandinsights.com/products/waypoint",
+      "logo": "/brand/waypoint.svg",
+      "tile": "#FFFFFF"
+    }
+  ]
+}

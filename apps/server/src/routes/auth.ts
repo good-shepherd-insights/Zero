@@ -46,6 +46,7 @@ publicRouter.get('/providers', async (c) => {
   return c.json({
     allProviders,
     isProd,
+    emailPassword: env.EMAIL_PASSWORD_AUTH === 'true',
   });
 });
 

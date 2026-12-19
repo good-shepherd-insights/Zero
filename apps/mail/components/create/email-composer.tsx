@@ -1,3 +1,4 @@
+import { SendingNote } from '@/components/outreach/sending-note';
 import {
   Dialog,
   DialogContent,
@@ -29,6 +30,7 @@ import { TextEffect } from '@/components/motion-primitives/text-effect';
 import { ImageCompressionSettings } from './image-compression-settings';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isLikelyNoReply, type ReplyMode } from '@/lib/reply';
+import { useActiveConnection, useConnections } from '@/hooks/use-connections';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import type { ImageQuality } from '@/lib/image-compression';
 import useComposeEditor from '@/hooks/use-compose-editor';
@@ -122,12 +124,16 @@ interface EmailComposerProps {
     attachments: File[];
     fromEmail?: string;
     draftId?: string | null;
+    /** Send later (ISO time), where the mailbox can schedule. */
+    scheduledAt?: string;
   }) => Promise<void>;
   onClose?: () => void;
   className?: string;
   autofocus?: boolean;
   settingsLoading?: boolean;
   editorClassName?: string;
+  /** New mail: From also lists the user's other mailboxes (replies stay in their thread's). */
+  otherMailboxes?: boolean;
 }
 
 export interface ReplyContext {
@@ -182,12 +188,28 @@ export function EmailComposer({
   autofocus = false,
   settingsLoading = false,
   editorClassName,
+  otherMailboxes = false,
 }: EmailComposerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [showDiscardConfirmation, setShowDiscardConfirmation] = useState(false);
   const { data: aliases } = useEmailAliases();
+  const { data: connections } = useConnections();
+  const { data: activeConnection } = useActiveConnection();
+  const fromOptions = useMemo(
+    () => [
+      ...(aliases ?? []),
+      ...(otherMailboxes
+        ? (connections?.connections ?? [])
+            .filter(
+              (c) => c.id !== activeConnection?.id && !connections?.disconnectedIds.includes(c.id),
+            )
+            .map((c) => ({ email: c.email, name: c.name ?? '', primary: false }))
+        : []),
+    ],
+    [aliases, connections, activeConnection?.id, otherMailboxes],
+  );
   const { data: settings } = useSettings();
   const [showCc, setShowCc] = useState(initialCc.length > 0);
   const [showBcc, setShowBcc] = useState(initialBcc.length > 0);
@@ -230,12 +252,8 @@ export function EmailComposer({
       subject: initialSubject,
       message: initialMessage,
       attachments: initialAttachments,
-      fromEmail:
-        initialFromEmail ||
-        settings?.settings?.defaultEmailAlias ||
-        aliases?.find((alias) => alias.primary)?.email ||
-        aliases?.[0]?.email ||
-        '',
+      // Filled by the effect below, which knows which addresses belong to this mailbox.
+      fromEmail: initialFromEmail || '',
     },
   });
   const { watch, setValue, getValues } = form;
@@ -391,17 +409,20 @@ export function EmailComposer({
   // (replies pick the alias the original was addressed to) or the user already picked one.
   useEffect(() => {
     if (initialFromEmail) return;
-    const preferred =
-      settings?.settings?.defaultEmailAlias ??
-      aliases?.find((a) => a.primary)?.email ??
-      aliases?.[0]?.email;
+    // Like Gmail, the default is per mailbox: the saved one counts only if it is this mailbox's
+    // own alias ('' until set). Other mailboxes in From are a choice, never the default.
+    const preferred = [
+      settings?.settings?.defaultEmailAlias,
+      aliases?.find((a) => a.primary)?.email,
+      aliases?.[0]?.email,
+    ].find((email) => email && aliases?.some((a) => a.email === email));
 
     const current = form.getValues('fromEmail');
-    const currentIsAlias = !!current && !!aliases?.some((a) => a.email === current);
+    const currentIsAlias = !!current && fromOptions.some((a) => a.email === current);
     if (preferred && !currentIsAlias && current !== preferred) {
       form.setValue('fromEmail', preferred, { shouldDirty: false });
     }
-  }, [settings?.settings?.defaultEmailAlias, aliases, initialFromEmail]);
+  }, [settings?.settings?.defaultEmailAlias, aliases, fromOptions, initialFromEmail]);
 
   const toEmails = watch('to');
   const ccEmails = watch('cc');
@@ -511,7 +532,8 @@ export function EmailComposer({
     return () => document.removeEventListener('keydown', handleKeyDown, true);
   }, [editor]);
 
-  const proceedWithSend = async () => {
+  const proceedWithSend = async (scheduledAt?: string) => {
+    let sweep: Animation | undefined;
     try {
       if (isLoading) return;
 
@@ -529,9 +551,20 @@ export function EmailComposer({
 
       setIsLoading(true);
       setAiGeneratedMessage(null);
-      // Save draft before sending, we want to send drafts instead of sending new emails.
-      // Use the id it returns: the draftId captured by the parent's closure may be stale.
-      const savedDraftId = await flushDraft();
+      // No draft save first: the send carries the current content and deletes any saved draft.
+      // Only an autosave already running is awaited, so it can't leave a draft behind.
+      if (savingRef.current) await savingRef.current.catch(() => null);
+      const savedDraftId = draftIdRef.current;
+      hasUnsavedChangesRef.current = false;
+
+      // The box sweeps down toward the toast (bottom centre) before it closes.
+      sweep = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? undefined
+        : rootRef.current?.animate(
+            [{}, { transform: 'translateY(45%) scale(0.4)', opacity: 0 }],
+            { duration: 220, easing: 'ease-in', fill: 'forwards' },
+          );
+      await sweep?.finished;
 
       await onSendEmail({
         to: values.to,
@@ -542,6 +575,7 @@ export function EmailComposer({
         attachments: values.attachments || [],
         fromEmail: values.fromEmail,
         draftId: savedDraftId,
+        scheduledAt,
       });
       setHasUnsavedChanges(false);
       hasUnsavedChangesRef.current = false;
@@ -550,6 +584,8 @@ export function EmailComposer({
       setIsComposeOpen(null);
     } catch (error) {
       console.error('Error sending email:', error);
+      sweep?.cancel();
+      hasUnsavedChangesRef.current = true;
       toast.error('Failed to send email');
     } finally {
       setIsLoading(false);
@@ -1518,7 +1554,7 @@ export function EmailComposer({
         ) : null}
 
         {/* From */}
-        {aliases && aliases.length > 1 ? (
+        {fromOptions.length > 0 ? (
           <div className="flex items-center gap-2 border-b p-3">
             <p className="text-sm font-medium text-[#8C8C8C]">From:</p>
             <Select
@@ -1532,7 +1568,7 @@ export function EmailComposer({
                 <SelectValue placeholder="Select an email address" />
               </SelectTrigger>
               <SelectContent className="z-99999">
-                {aliases.map((alias) => (
+                {fromOptions.map((alias) => (
                   <SelectItem key={alias.email} value={alias.email}>
                     <div className="flex flex-row items-center gap-1">
                       <span className="text-sm">
@@ -1606,6 +1642,11 @@ export function EmailComposer({
                 <CurvedArrow className="mt-1.5 h-4 w-4 fill-white dark:fill-black" />
               </div>
             </Button>
+            <SendingNote
+              fromEmail={fromEmail}
+              disabled={isLoading || settingsLoading}
+              onSchedule={(at) => void proceedWithSend(at)}
+            />
             <Button
               variant={'secondary'}
               size={'xs'}

@@ -1,7 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { useAgentChat } from '@cloudflare/ai-chat/react';
+import type { UIMessage } from 'ai';
 
 export type ConversationSummary = { id: string; title: string; updatedAt: number };
-type ConversationList = { currentId: string; conversations: ConversationSummary[] };
+type ConversationList = {
+  currentId: string;
+  conversations: ConversationSummary[];
+  /** The open chat was saved before the chat upgrade; the sidebar starts a new one. */
+  legacyOpenChat: boolean;
+};
+export type ChatControls = Pick<
+  ReturnType<typeof useAgentChat>,
+  'stop' | 'clearHistory' | 'setMessages'
+>;
 
 const agentUrl = (connectionId: string) =>
   `${import.meta.env.VITE_PUBLIC_BACKEND_URL}/agents/zero-agent/${connectionId}`;
@@ -12,26 +23,21 @@ async function call<T>(connectionId: string, path: string, method = 'GET'): Prom
   return (await res.json()) as T;
 }
 
-/** The open chat's saved messages, for `useAgentChat`'s `getInitialMessages`. */
-export async function fetchCurrentChatMessages(connectionId: string | undefined) {
-  if (!connectionId) return [];
-  try {
-    return await call<unknown[]>(connectionId, '/get-messages');
-  } catch {
-    return [];
-  }
-}
-
 export const conversationsQueryKey = (connectionId?: string) => [
   'ai-chat-conversations',
   connectionId,
 ];
 
 /**
- * Past AI chat conversations for the active mailbox. Opening or starting a chat
- * happens on the agent, which broadcasts the new messages to every open tab.
+ * Past AI chat conversations for the active mailbox. The server switches which
+ * conversation is open (saving any reply in progress to the one left); the tab
+ * then replaces its transcript, which the server waits for before saving again.
  */
-export function useChatConversations(connectionId: string | undefined, enabled: boolean) {
+export function useChatConversations(
+  connectionId: string | undefined,
+  enabled: boolean,
+  chat: ChatControls,
+) {
   const queryClient = useQueryClient();
   const queryKey = conversationsQueryKey(connectionId);
   const invalidate = () => queryClient.invalidateQueries({ queryKey });
@@ -43,15 +49,33 @@ export function useChatConversations(connectionId: string | undefined, enabled: 
   });
 
   const startNew = useMutation({
-    mutationFn: () => call(connectionId!, '/conversations/new', 'POST'),
+    mutationFn: async () => {
+      await chat.stop();
+      await call(connectionId!, '/conversations/new', 'POST');
+      chat.clearHistory();
+    },
     onSettled: invalidate,
   });
   const open = useMutation({
-    mutationFn: (id: string) => call(connectionId!, `/conversations/${id}/open`, 'POST'),
+    mutationFn: async (id: string) => {
+      await chat.stop();
+      const { messages } = await call<{ messages: UIMessage[] }>(
+        connectionId!,
+        `/conversations/${id}/open`,
+        'POST',
+      );
+      chat.clearHistory();
+      chat.setMessages(messages);
+    },
     onSettled: invalidate,
   });
   const remove = useMutation({
-    mutationFn: (id: string) => call(connectionId!, `/conversations/${id}`, 'DELETE'),
+    mutationFn: async (id: string) => {
+      const isOpen = id === list.data?.currentId;
+      if (isOpen) await chat.stop();
+      await call(connectionId!, `/conversations/${id}`, 'DELETE');
+      if (isOpen) chat.clearHistory();
+    },
     onSettled: invalidate,
   });
 

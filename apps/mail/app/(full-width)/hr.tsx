@@ -1,3 +1,4 @@
+import { requireLandingPage } from '@/lib/landing';
 import {
   Select,
   SelectContent,
@@ -404,4 +405,9 @@ export default function HRPage() {
       )}
     </div>
   );
+}
+
+export function clientLoader() {
+  requireLandingPage();
+  return null;
 }

@@ -2,6 +2,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from './ui/tooltip';
 import { useAiEnabled } from '@/hooks/use-ai-enabled';
 import { useAISidebar } from './ui/ai-sidebar';
 import { Button } from './ui/button';
+import { BrandLogo } from '@/components/brand-logo';
 
 // AI Toggle Button Component
 const AIToggleButton = () => {
@@ -26,20 +27,7 @@ const AIToggleButton = () => {
               }}
             >
               <div className="flex items-center justify-center">
-                <img
-                  src="/black-icon.svg"
-                  alt="AI Assistant"
-                  width={22}
-                  height={22}
-                  className="block dark:hidden"
-                />
-                <img
-                  src="/white-icon.svg"
-                  alt="AI Assistant"
-                  width={22}
-                  height={22}
-                  className="hidden dark:block"
-                />
+                <BrandLogo size={22} alt="AI Assistant" className="block" />
               </div>
             </Button>
           </TooltipTrigger>

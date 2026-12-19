@@ -1,5 +1,4 @@
 import {
-  AiChatPrompt,
   GmailSearchAssistantSystemPrompt,
   StyledEmailAssistantSystemPrompt,
 } from '../src/lib/prompts';
@@ -98,126 +97,12 @@ const makeAiChatTestCaseBuilder = (topic: string): (() => Promise<TestCase[]>) =
   };
 };
 
-evalite('AI Chat – Basic Responses', {
-  data: makeAiChatTestCaseBuilder('basic responses (greetings, capabilities, quick help)'),
-  task: async (input) => {
-    return safeStreamText({
-      model: model,
-      system: AiChatPrompt(),
-      prompt: input,
-    });
-  },
-  scorers: [Factuality, Levenshtein],
-});
-
 evalite('Gmail Search Query – Natural Language', {
   data: buildGmailSearchTestCases,
   task: async (input) => {
     return safeStreamText({
       model: model,
       system: GmailSearchAssistantSystemPrompt(),
-      prompt: input,
-    });
-  },
-  scorers: [Factuality, Levenshtein],
-});
-
-evalite('AI Chat – Label Management', {
-  data: makeAiChatTestCaseBuilder('label management (create, delete, list, apply labels)'),
-  task: async (input) => {
-    return safeStreamText({
-      model: model,
-      system: AiChatPrompt(),
-      prompt: input,
-    });
-  },
-  scorers: [Factuality, Levenshtein],
-});
-
-evalite('AI Chat – Email Organization', {
-  data: makeAiChatTestCaseBuilder('email organization (archive, mark read/unread, bulk actions)'),
-  task: async (input) => {
-    return safeStreamText({
-      model: model,
-      system: AiChatPrompt(),
-      prompt: input,
-    });
-  },
-  scorers: [Factuality, Levenshtein],
-});
-
-evalite('AI Chat – Email Composition', {
-  data: makeAiChatTestCaseBuilder('email composition tasks (compose, reply, send, draft)'),
-  task: async (input) => {
-    return safeStreamText({
-      model: model,
-      system: AiChatPrompt(),
-      prompt: input,
-    });
-  },
-  scorers: [Factuality, Levenshtein],
-});
-
-evalite('AI Chat – Smart Categorization', {
-  data: makeAiChatTestCaseBuilder(
-    'smart categorization (subscriptions, newsletters, meetings, bills)',
-  ),
-  task: async (input) => {
-    return safeStreamText({
-      model: model,
-      system: AiChatPrompt(),
-      prompt: input,
-    });
-  },
-  scorers: [Factuality, Levenshtein],
-});
-
-evalite('AI Chat – Information Queries', {
-  data: makeAiChatTestCaseBuilder(
-    'information queries (summaries, web search, tax docs, recent activity)',
-  ),
-  task: async (input) => {
-    return safeStreamText({
-      model: model,
-      system: AiChatPrompt(),
-      prompt: input,
-    });
-  },
-  scorers: [Factuality, Levenshtein],
-});
-
-evalite('AI Chat – Complex Workflows', {
-  data: makeAiChatTestCaseBuilder('complex workflows (multi-step actions, automation)'),
-  task: async (input) => {
-    return safeStreamText({
-      model: model,
-      system: AiChatPrompt(),
-      prompt: input,
-    });
-  },
-  scorers: [Factuality, Levenshtein],
-});
-
-evalite('AI Chat – User Intent Recognition', {
-  data: makeAiChatTestCaseBuilder('user intent recognition (help, overwhelm, search, cleanup)'),
-  task: async (input) => {
-    return safeStreamText({
-      model: model,
-      system: AiChatPrompt(),
-      prompt: input,
-    });
-  },
-  scorers: [Factuality, Levenshtein],
-});
-
-evalite('AI Chat – Error Handling & Edge Cases', {
-  data: makeAiChatTestCaseBuilder(
-    'error handling & edge cases (invalid, bulk actions, very old queries)',
-  ),
-  task: async (input) => {
-    return safeStreamText({
-      model: model,
-      system: AiChatPrompt(),
       prompt: input,
     });
   },

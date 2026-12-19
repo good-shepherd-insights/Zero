@@ -21,16 +21,15 @@ import {
   gmailSubscriptionConnection,
   verifyGmailPushToken,
 } from './lib/gmail-push';
+import { assertMailboxAllowance, MailboxLimitError, sweepSendUsage } from './lib/usage';
+import { authorizeAgentRequest } from './lib/agent-socket-auth';
 import { getServiceAccount } from './lib/factories/google-subscription.factory';
 import { WorkerEntrypoint, DurableObject, RpcTarget } from 'cloudflare:workers';
 import { EProviders, type ISubscribeBatch, type IThreadBatch } from './types';
 import { getZeroClient, getZeroDB, getZeroAgent } from './lib/server-utils';
-import { AI_DISABLED_MESSAGE, isAiEnabledForUser } from './lib/ai-access';
-import { authorizeAgentRequest } from './lib/agent-socket-auth';
-import { oAuthDiscoveryMetadata } from 'better-auth/plugins';
+import { sweepDeliveryEvents } from './lib/cloudflare-mail/mailboxes';
 import { IMAP_TOKEN_MARKER } from './lib/connection-status';
 import { eq, and, desc, asc, inArray } from 'drizzle-orm';
-import { ThinkingMCP } from './lib/sequential-thinking';
 import { handleAuthRequest } from './lib/auth-recovery';
 import { withServerTiming } from './lib/server-timing';
 import { ZeroAgent, ZeroDriver } from './routes/agent';
@@ -41,15 +40,19 @@ import { provisionMailboxPush } from './lib/brain';
 import { getNotificationsUrl } from './lib/utils';
 import { trpcServer } from '@hono/trpc-server';
 import { agentsMiddleware } from 'hono-agents';
-import { ZeroMCP } from './routes/agent/mcp';
 import { publicRouter } from './routes/auth';
 import { WorkflowRunner } from './pipelines';
 export { GmailQuota } from './routes/gmail-quota';
+import { findMailProvider, mailProviders } from './lib/mail-providers';
+export { RateLimiter } from './routes/rate-limiter';
 import { chatAttachmentsRouter } from './routes/chat-attachments';
 import { assistantApi, assistantHooks } from './routes/assistant';
+import { clientErrorsOf } from './lib/client-error';
 import { imapOAuthApi } from './routes/imap-oauth';
 import { autumnApi } from './routes/autumn';
+import { logError } from './lib/log-error';
 import { env, type ZeroEnv } from './env';
+import { Hono, type Context } from 'hono';
 import type { HonoContext } from './ctx';
 import { createDb, type DB } from './db';
 import { createAuth } from './lib/auth';
@@ -57,7 +60,7 @@ import { aiRouter } from './routes/ai';
 import { Autumn } from 'autumn-js';
 import { appRouter } from './trpc';
 import { cors } from 'hono/cors';
-import { Hono } from 'hono';
+import { brand } from './lib/brand';
 
 export interface ImapConnectionInput {
   /** Used when the address is not connected yet. */
@@ -173,7 +176,7 @@ export class DbRpcDO extends RpcTarget {
   }
 
   async createConnection(
-    providerId: EProviders,
+    providerId: string,
     email: string,
     updatingInfo: {
       expiresAt: Date;
@@ -294,6 +297,8 @@ class ZeroDB extends DurableObject<ZeroEnv> {
   async findManyConnections(userId: string): Promise<(typeof connection.$inferSelect)[]> {
     return await this.db.query.connection.findMany({
       where: eq(connection.userId, userId),
+      // Stable order, so the mailbox switcher's icons keep their place.
+      orderBy: [asc(connection.createdAt)],
     });
   }
 
@@ -459,7 +464,7 @@ class ZeroDB extends DurableObject<ZeroEnv> {
   }
 
   async createConnection(
-    providerId: EProviders,
+    providerId: string,
     email: string,
     userId: string,
     updatingInfo: {
@@ -504,7 +509,11 @@ class ZeroDB extends DurableObject<ZeroEnv> {
    * Creates or updates an IMAP connection and its settings in one transaction. Reconnecting an
    * existing address (same user + email) replaces the settings and restores the tokens.
    */
-  async upsertImapConnection(userId: string, input: ImapConnectionInput) {
+  /** Refused (not thrown: a custom error doesn't survive RPC) past the plan's imap allowance. */
+  async upsertImapConnection(
+    userId: string,
+    input: ImapConnectionInput,
+  ): Promise<{ id: string; created: boolean } | { refused: string }> {
     const now = new Date();
     return await this.db.transaction(async (tx) => {
       const existing = await tx.query.connection.findFirst({
@@ -525,6 +534,12 @@ class ZeroDB extends DurableObject<ZeroEnv> {
           .set({ ...tokens, name: input.name, updatedAt: now })
           .where(eq(connection.id, id));
       } else {
+        try {
+          await assertMailboxAllowance(tx, { userId, email: input.email, providerId: 'imap' });
+        } catch (error) {
+          if (error instanceof MailboxLimitError) return { refused: error.message };
+          throw error;
+        }
         await tx.insert(connection).values({
           id,
           userId,
@@ -700,8 +715,8 @@ const api = new Hono<HonoContext>()
       }
     }
 
-    const autumn = new Autumn({ secretKey: env.AUTUMN_SECRET_KEY });
-    c.set('autumn', autumn);
+    // Billing is optional: without Autumn every billing call is skipped or reports 503.
+    if (env.AUTUMN_SECRET_KEY) c.set('autumn', new Autumn({ secretKey: env.AUTUMN_SECRET_KEY }));
 
     await next();
 
@@ -721,24 +736,16 @@ const api = new Hono<HonoContext>()
       endpoint: '/api/trpc',
       router: appRouter,
       createContext: (_, c) => {
-        return { c, sessionUser: c.var['sessionUser'], db: c.var['db'] };
+        return { c, sessionUser: c.var['sessionUser'] };
       },
       allowMethodOverride: true,
-      onError: (opts) => {
-        console.error('Error in TRPC handler:', opts.error);
-      },
+      onError: ({ error, path, ctx }) => void logError('tRPC', error, ctx?.c, { path }),
     }),
   )
   .onError(async (err, c) => {
     if (err instanceof Response) return err;
-    console.error('Error in Hono handler:', err);
-    return c.json(
-      {
-        error: 'Internal Server Error',
-        message: err instanceof Error ? err.message : 'Unknown error',
-      },
-      500,
-    );
+    const requestId = logError('Hono', err, c);
+    return c.json({ error: 'Internal Server Error', requestId }, 500);
   });
 
 const app = new Hono<HonoContext>()
@@ -765,66 +772,6 @@ const app = new Hono<HonoContext>()
       exposeHeaders: ['X-Zero-Redirect', 'Server-Timing'],
     }),
   )
-  .get('.well-known/oauth-authorization-server', async (c) => {
-    const auth = createAuth();
-    return oAuthDiscoveryMetadata(auth)(c.req.raw);
-  })
-  .mount(
-    '/sse',
-    async (request, env, ctx) => {
-      const authBearer = request.headers.get('Authorization');
-      if (!authBearer) {
-        console.log('No auth provided');
-        return new Response('Unauthorized', { status: 401 });
-      }
-      const auth = createAuth();
-      const session = await auth.api.getMcpSession({ headers: request.headers });
-      if (!session) {
-        console.log('Invalid auth provided', Array.from(request.headers.entries()));
-        return new Response('Unauthorized', { status: 401 });
-      }
-      if (!(await isAiEnabledForUser(session.userId)))
-        return new Response(AI_DISABLED_MESSAGE, { status: 403 });
-      ctx.props = {
-        userId: session?.userId,
-      };
-      return ZeroMCP.serveSSE('/sse', { binding: 'ZERO_MCP' }).fetch(request, env, ctx);
-    },
-    { replaceRequest: false },
-  )
-  .mount(
-    '/mcp/thinking/sse',
-    async (request, env, ctx) => {
-      return ThinkingMCP.serveSSE('/mcp/thinking/sse', { binding: 'THINKING_MCP' }).fetch(
-        request,
-        env,
-        ctx,
-      );
-    },
-    { replaceRequest: false },
-  )
-  .mount(
-    '/mcp',
-    async (request, env, ctx) => {
-      const authBearer = request.headers.get('Authorization');
-      if (!authBearer) {
-        return new Response('Unauthorized', { status: 401 });
-      }
-      const auth = createAuth();
-      const session = await auth.api.getMcpSession({ headers: request.headers });
-      if (!session) {
-        console.log('Invalid auth provided', Array.from(request.headers.entries()));
-        return new Response('Unauthorized', { status: 401 });
-      }
-      if (!(await isAiEnabledForUser(session.userId)))
-        return new Response(AI_DISABLED_MESSAGE, { status: 403 });
-      ctx.props = {
-        userId: session?.userId,
-      };
-      return ZeroMCP.serve('/mcp', { binding: 'ZERO_MCP' }).fetch(request, env, ctx);
-    },
-    { replaceRequest: false },
-  )
   .route('/api/assistant/hooks', assistantHooks)
   .route('/api', api)
   .use(
@@ -836,7 +783,7 @@ const app = new Hono<HonoContext>()
       },
     }),
   )
-  .get('/health', (c) => c.json({ message: 'Zero Server is Up!' }))
+  .get('/health', (c) => c.json({ message: `${brand.name} server is up` }))
   .get('/', (c) => c.redirect(`${env.VITE_PUBLIC_APP_URL}`))
   .post('/monitoring/sentry', async (c) => {
     try {
@@ -855,6 +802,13 @@ const app = new Hono<HonoContext>()
         throw new Error(`Invalid sentry project id: ${project_id}`);
       }
 
+      // Keep our own record of client crashes: the Sentry project is not ours to read.
+      for (const line of envelope.split('\n')) {
+        if (!line.includes('"exception"')) continue;
+        for (const { message, path, release } of clientErrorsOf(line))
+          logError('client-error', message, c, { path, release });
+      }
+
       const upstream_sentry_url = `https://${SENTRY_HOST}/api/${project_id}/envelope/`;
       await fetch(upstream_sentry_url, {
         method: 'POST',
@@ -863,9 +817,18 @@ const app = new Hono<HonoContext>()
 
       return c.json({}, { status: 200 });
     } catch (e) {
-      console.error('error tunneling to sentry', e);
+      logError('sentry tunnel', e, c);
       return c.json({ error: 'error tunneling to sentry' }, { status: 500 });
     }
+  })
+  // Mail providers' inbound webhooks; each verifies its own signature.
+  .post('/inbound/:providerId', async (c) => {
+    const webhook = findMailProvider(c.req.param('providerId'))?.inbound?.webhook;
+    if (!webhook) return c.json({ error: 'Not found' }, { status: 404 });
+    return webhook(c.req.raw, {
+      waitUntil: (work) => c.executionCtx.waitUntil(work),
+      auth: createAuth(),
+    });
   })
   .post('/a8n/notify/:providerId', async (c) => {
     if (!c.req.header('Authorization')) return c.json({ error: 'Unauthorized' }, { status: 401 });
@@ -908,9 +871,18 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
     // }
     return app.fetch(request, this.env, this.ctx);
   }
+  async email(message: ForwardableEmailMessage) {
+    for (const provider of mailProviders)
+      if (await provider.inbound?.email?.(message, this.env)) return;
+    message.setReject('No such mailbox');
+  }
   async queue(batch: MessageBatch<ISubscribeBatch | IThreadBatch>) {
+    const consumer = mailProviders
+      .map((provider) => provider.inbound?.queue)
+      .find((queue) => queue?.names.includes(batch.queue));
+    if (consumer) return consumer.consume(batch);
     switch (true) {
-      case batch.queue.startsWith('subscribe-queue'): {
+      case batch.queue.includes('subscribe-queue'): {
         console.log('batch', batch);
         await Promise.all(
           (batch.messages as Message<ISubscribeBatch>[]).map(async (msg) => {
@@ -930,7 +902,7 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
         console.log('[SUBSCRIBE_QUEUE] batch done');
         return;
       }
-      case batch.queue.startsWith('thread-queue'): {
+      case batch.queue.includes('thread-queue'): {
         await Promise.all(
           (batch.messages as Message<IThreadBatch>[]).map(async (msg) => {
             const providerId = msg.body.providerId;
@@ -955,7 +927,16 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
       }
     }
   }
-  async scheduled() {
+  async scheduled(controller: ScheduledController) {
+    if (controller.cron === this.env.USAGE_SWEEP_CRON) {
+      const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
+      // Idempotent: a missed day is caught up by the next run.
+      await Promise.all([
+        sweepSendUsage(db).catch((error) => logError('usage sweep', error)),
+        sweepDeliveryEvents(db).catch((error) => logError('delivery event sweep', error)),
+      ]).finally(() => conn.end());
+      return;
+    }
     console.log('[SCHEDULED] Checking for expired subscriptions...');
     const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
     const allAccounts = await db.query.connection.findMany({
@@ -969,8 +950,7 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
     for (let index = 0; index < allAccounts.length; index += 4) {
       await Promise.all(
         allAccounts.slice(index, index + 4).map(async ({ id, providerId }) => {
-          // Gmail recovers history sync; IMAP repairs its polling alarm.
-          if (providerId !== EProviders.google && providerId !== EProviders.imap) return;
+          if (!findMailProvider(providerId)?.capabilities.scheduledRecovery) return;
           try {
             const agent = await getZeroAgent(id);
             await agent.recoverMailboxSync();
@@ -1033,9 +1013,8 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
     );
 
     await Promise.all(
-      // Only Gmail has a push subscription to renew.
       allAccounts
-        .filter(({ providerId }) => providerId === EProviders.google)
+        .filter(({ providerId }) => findMailProvider(providerId)?.capabilities.pushSubscription)
         .map(async ({ id, providerId }) => {
           const lastSubscribed = await this.env.gmail_sub_age.get(`${id}__${providerId}`);
 
@@ -1069,4 +1048,5 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
   }
 }
 
-export { ZeroAgent, ZeroMCP, ZeroDB, ZeroDriver, ThinkingMCP, WorkflowRunner };
+export { ZeroAgent, ZeroDB, ZeroDriver, WorkflowRunner };
+export { ZeroMCP, ThinkingMCP } from './lib/retired-durable-objects';

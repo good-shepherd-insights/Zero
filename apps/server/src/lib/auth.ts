@@ -7,7 +7,7 @@ import {
   SuperSearchEmail,
   WelcomeEmail,
 } from './react-emails/email-sequences';
-import { createAuthMiddleware, phoneNumber, jwt, bearer, mcp } from 'better-auth/plugins';
+import { createAuthMiddleware, phoneNumber, jwt, bearer } from 'better-auth/plugins';
 import { type Account, betterAuth, type BetterAuthOptions } from 'better-auth';
 import { getBrowserTimezone, isValidTimezone } from './timezones';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
@@ -21,13 +21,16 @@ import { dubAnalytics } from '@dub/better-auth';
 import { defaultUserSettings } from './schemas';
 import { APIError } from 'better-auth/api';
 import { getZeroDB } from './server-utils';
-import { type EProviders } from '../types';
+import { teamsGuard, teamsPlugin } from './teams';
 import type { HonoContext } from '../ctx';
-import { createDriver } from './driver';
+import { mailProvider } from './mail-providers';
 import { createDb } from '../db';
+import { brand } from './brand';
 import { Effect } from 'effect';
 import { env } from '../env';
 import { Dub } from 'dub';
+
+const accountMailFrom = `${brand.name} <${brand.mailFrom}>`;
 
 const scheduleCampaign = (userInfo: { address: string; name: string }) =>
   Effect.gen(function* () {
@@ -42,7 +45,7 @@ const scheduleCampaign = (userInfo: { address: string; name: string }) =>
       Effect.promise(() =>
         resendService.emails
           .send({
-            from: '0.email <onboarding@0.email>',
+            from: accountMailFrom,
             to: userInfo.address,
             subject,
             react: react as unknown as CreateEmailOptions['react'],
@@ -53,7 +56,7 @@ const scheduleCampaign = (userInfo: { address: string; name: string }) =>
 
     const emails = [
       {
-        subject: 'Welcome to 0.email',
+        subject: `Welcome to ${brand.name}`,
         react: WelcomeEmail({ name }),
         scheduledAt: undefined,
       },
@@ -96,6 +99,8 @@ const scheduleCampaign = (userInfo: { address: string; name: string }) =>
   });
 
 const connectionHandlerHook = async (account: Account) => {
+  // A password login is not a mail connection; mailboxes are added after sign-in.
+  if (account.providerId === 'credential') return;
   if (!account.accessToken || !account.refreshToken) {
     console.error('Missing Access/Refresh Tokens', {
       accountId: account.id,
@@ -108,13 +113,13 @@ const connectionHandlerHook = async (account: Account) => {
     throw new APIError('EXPECTATION_FAILED', { message: 'Missing Access/Refresh Tokens' });
   }
 
-  const driver = createDriver(account.providerId, {
-    auth: {
-      accessToken: account.accessToken,
-      refreshToken: account.refreshToken,
-      userId: account.userId,
-      email: '',
-    },
+  const oauthDriver = mailProvider(account.providerId).oauthDriver;
+  if (!oauthDriver) throw new APIError('BAD_REQUEST', { message: 'Not an OAuth mail provider' });
+  const driver = oauthDriver({
+    accessToken: account.accessToken,
+    refreshToken: account.refreshToken,
+    userId: account.userId,
+    email: '',
   });
 
   const userInfo = await driver.getUserInfo().catch(() => {
@@ -137,12 +142,12 @@ const connectionHandlerHook = async (account: Account) => {
 
   const db = await getZeroDB(account.userId);
   const [result] = await db.createConnection(
-    account.providerId as EProviders,
+    account.providerId,
     userInfo.address,
     updatingInfo,
   );
 
-  if (env.NODE_ENV === 'production') {
+  if (env.NODE_ENV === 'production' && brand.welcomeEmails) {
     await Effect.runPromise(
       scheduleCampaign({ address: userInfo.address, name: userInfo.name || 'there' }),
     ).catch((error) => {
@@ -160,31 +165,37 @@ const connectionHandlerHook = async (account: Account) => {
 };
 
 export const createAuth = () => {
-  const twilioClient = twilio();
-  const dub = new Dub();
+  // Optional integrations: each plugin is on only when its service is configured.
+  const twilioConfigured =
+    !!env.TWILIO_ACCOUNT_SID && !!env.TWILIO_AUTH_TOKEN && !!env.TWILIO_PHONE_NUMBER;
 
   return betterAuth({
     plugins: [
       dubAnalytics({
-        dubClient: dub,
-      }),
-      mcp({
-        loginPage: env.VITE_PUBLIC_APP_URL + '/login',
+        dubClient: new Dub(),
       }),
       jwt(),
       bearer(),
-      phoneNumber({
-        sendOTP: async ({ code, phoneNumber }) => {
-          await twilioClient.messages
-            .send(phoneNumber, `Your verification code is: ${code}, do not share it with anyone.`)
-            .catch((error) => {
-              console.error('Failed to send OTP', error);
-              throw new APIError('INTERNAL_SERVER_ERROR', {
-                message: `Failed to send OTP, ${error.message}`,
-              });
-            });
-        },
-      }),
+      teamsPlugin(),
+      ...(twilioConfigured
+        ? [
+            phoneNumber({
+              sendOTP: async ({ code, phoneNumber }) => {
+                await twilio()
+                  .messages.send(
+                    phoneNumber,
+                    `Your verification code is: ${code}, do not share it with anyone.`,
+                  )
+                  .catch((error) => {
+                    console.error('Failed to send OTP', error);
+                    throw new APIError('INTERNAL_SERVER_ERROR', {
+                      message: `Failed to send OTP, ${error.message}`,
+                    });
+                  });
+              },
+            }),
+          ]
+        : []),
     ],
     user: {
       deleteUser: {
@@ -193,11 +204,11 @@ export const createAuth = () => {
           const verificationUrl = data.url;
 
           await resend().emails.send({
-            from: '0.email <no-reply@0.email>',
+            from: accountMailFrom,
             to: data.user.email,
-            subject: 'Delete your 0.email account',
+            subject: `Delete your ${brand.name} account`,
             html: `
-            <h2>Delete Your 0.email Account</h2>
+            <h2>Delete Your ${brand.name} Account</h2>
             <p>Click the link below to delete your account:</p>
             <a href="${verificationUrl}">${verificationUrl}</a>
           `,
@@ -208,12 +219,13 @@ export const createAuth = () => {
           const db = await getZeroDB(user.id);
           const connections = await db.findManyConnections();
           const context = getContext<HonoContext>();
-          const customer = await context.var.autumn.customers.get(user.id);
-          if (customer.data) {
+          const autumn = context.var.autumn;
+          const customer = autumn ? await autumn.customers.get(user.id) : null;
+          if (customer?.data) {
             try {
               await Promise.all(
                 customer.data.products.map(async (product) =>
-                  context.var.autumn.cancel({
+                  autumn!.cancel({
                     customer_id: user.id,
                     product_id: product.id,
                   }),
@@ -228,15 +240,14 @@ export const createAuth = () => {
             await Promise.allSettled(
               connections.map(async (connection) => {
                 if (!connection.accessToken || !connection.refreshToken) return false;
-                // IMAP credentials are deleted with the connection row; nothing to revoke.
-                if (connection.providerId === 'imap') return true;
-                const driver = createDriver(connection.providerId, {
-                  auth: {
-                    accessToken: connection.accessToken,
-                    refreshToken: connection.refreshToken,
-                    userId: user.id,
-                    email: connection.email,
-                  },
+                // Non-OAuth credentials are deleted with the connection row; nothing to revoke.
+                const oauthDriver = mailProvider(connection.providerId).oauthDriver;
+                if (!oauthDriver) return true;
+                const driver = oauthDriver({
+                  accessToken: connection.accessToken,
+                  refreshToken: connection.refreshToken,
+                  userId: user.id,
+                  email: connection.email,
                 });
                 const token = connection.refreshToken;
                 return await driver.revokeToken(token || '');
@@ -269,11 +280,13 @@ export const createAuth = () => {
       },
     },
     emailAndPassword: {
-      enabled: false,
-      requireEmailVerification: true,
+      // Accounts for hosted mailboxes have no Google/Microsoft login to fall back on.
+      enabled: env.EMAIL_PASSWORD_AUTH === 'true',
+      // shortcut: verification mail goes through Resend; without it (dev) addresses are unverified.
+      requireEmailVerification: !!env.RESEND_API_KEY,
       sendResetPassword: async ({ user, url }) => {
         await resend().emails.send({
-          from: '0.email <onboarding@0.email>',
+          from: accountMailFrom,
           to: user.email,
           subject: 'Reset your password',
           html: `
@@ -292,11 +305,11 @@ export const createAuth = () => {
         const verificationUrl = `${env.VITE_PUBLIC_APP_URL}/api/auth/verify-email?token=${token}&callbackURL=/settings/connections`;
 
         await resend().emails.send({
-          from: '0.email <onboarding@0.email>',
+          from: accountMailFrom,
           to: user.email,
-          subject: 'Verify your 0.email account',
+          subject: `Verify your ${brand.name} account`,
           html: `
-            <h2>Verify Your 0.email Account</h2>
+            <h2>Verify Your ${brand.name} Account</h2>
             <p>Click the link below to verify your email:</p>
             <a href="${verificationUrl}">${verificationUrl}</a>
           `,
@@ -304,6 +317,7 @@ export const createAuth = () => {
       },
     },
     hooks: {
+      before: teamsGuard,
       after: createAuthMiddleware(async (ctx) => {
         // all hooks that run on sign-up routes
         if (ctx.path.startsWith('/sign-up')) {
@@ -337,11 +351,12 @@ export const createAuth = () => {
 };
 
 const createAuthConfig = () => {
-  const cache = redis();
+  const cache = env.REDIS_URL ? redis() : null;
   const { db } = createDb(env.HYPERDRIVE.connectionString);
   return {
     database: drizzleAdapter(db, { provider: 'pg' }),
-    secondaryStorage: {
+    // Without Redis, sessions live in Postgres only.
+    secondaryStorage: !cache ? undefined : {
       get: async (key: string) => {
         const value = await cache.get(key);
         return typeof value === 'string' ? value : value ? JSON.stringify(value) : null;

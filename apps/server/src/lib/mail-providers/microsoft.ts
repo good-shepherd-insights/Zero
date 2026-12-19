@@ -1,0 +1,21 @@
+import { oauthConfigured, tokenAuth, type MailProvider } from './types';
+import { OutlookMailManager } from '../driver/microsoft';
+
+export const microsoft = {
+  id: 'microsoft' as const,
+  capabilities: {
+    searchSyntax: 'outlook',
+    categories: 'none',
+    scheduledRecovery: false,
+    pushSubscription: false,
+    // Graph cannot thread a reply to a message from another mailbox.
+    crossMailboxReplies: false,
+    labels: { noun: 'folders', create: false, open: 'route' },
+    connect: 'oauth',
+    reconnect: 'oauth',
+    heldByBusiness: false,
+  },
+  available: (env) => oauthConfigured('microsoft', env),
+  open: async (conn) => new OutlookMailManager({ auth: tokenAuth(conn) }),
+  oauthDriver: (auth) => new OutlookMailManager({ auth }),
+} satisfies MailProvider;

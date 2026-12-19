@@ -66,7 +66,7 @@
     },
     "commandPalette": {
       "title": "Command Palette",
-      "description": "Quick navigation and actions for Mail-0",
+      "description": "Quick navigation and actions for {brand}",
       "placeholder": "Type a command or search...",
       "noResults": "No results found",
       "groups": {
@@ -316,7 +316,12 @@
       "defaultEmailUpdated": "Default email alias updated in Gmail",
       "failedToUpdateGmailAlias": "Failed to update default alias in Gmail settings"
     },
+    "templates": {
+      "saveFailed": "Failed to save template",
+      "deleteFailed": "Failed to delete template"
+    },
     "mail": {
+      "selectAllFailed": "Failed to select all emails",
       "replies": [
         {
           "declarations": ["input count", "local countPlural = count: plural"],
@@ -378,7 +383,11 @@
       "failedToUnmute": "Failed to unmute",
       "archived": "Archived",
       "failedToArchive": "Failed to archive",
-      "openInNewTab": "Open in new tab"
+      "openInNewTab": "Open in new tab",
+      "noSearchMatches": "No mail matches your search.",
+      "inboxEmpty": "Your inbox is empty",
+      "folderEmpty": "Nothing here yet",
+      "waitingForMail": "Waiting for new mail."
     },
     "units": {
       "mb": "{amount} MB"
@@ -419,6 +428,9 @@
     "settings": {
       "general": "General",
       "connections": "Connections",
+      "team": "Team",
+      "sending": "Sending",
+      "usage": "Usage",
       "security": "Security",
       "appearance": "Appearance",
       "signatures": "Signatures",
@@ -455,19 +467,22 @@
         "customPromptPlaceholder": "Enter your custom prompt for the AI...",
         "customPromptDescription": "Customize how the AI writes your email replies. This will be added to the base prompt.",
         "noResultsFound": "No results found",
-        "zeroSignature": "Zero Signature",
-        "zeroSignatureDescription": "Add a Zero signature to your emails.",
+        "zeroSignature": "{brand} Signature",
+        "zeroSignatureDescription": "Add a {brand} signature to your emails.",
         "defaultEmailAlias": "Default Email Alias",
         "selectDefaultEmail": "Select default email",
         "defaultEmailDescription": "This email will be used as the default 'From' address when composing new emails",
         "autoRead": "Auto Read",
         "autoReadDescription": "Automatically mark emails as read when you click on them.",
         "animations": "Animations",
-        "animationsDescription": "Enable smooth animations when switching between emails"
+        "animationsDescription": "Enable smooth animations when switching between emails",
+        "mailLayout": "Mail layout",
+        "mailLayoutSidebar": "Sidebar",
+        "mailLayoutMinimal": "Minimal"
       },
       "connections": {
         "title": "Email Connections",
-        "description": "Connect your email accounts to Zero.",
+        "description": "Connect your email accounts to {brand}.",
         "disconnectTitle": "Disconnect Email Account",
         "disconnectDescription": "Are you sure you want to disconnect this email?",
         "cancel": "Cancel",
@@ -511,6 +526,27 @@
           "editSettings": "Edit settings",
           "oauthError": "Could not connect the mailbox ({reason})",
           "connectProvider": "Connect {provider}"
+        },
+        "mailType": {
+          "title": "What kind of email will you send?",
+          "description": "Pick one or both. Each runs on its own system, so marketing can never hurt the mail your customers rely on.",
+          "free": "Free",
+          "perMonth": "{price} a month",
+          "inboxDelivery": "Inbox delivery",
+          "deliveryLabel": "Inbox delivery: {label}, {tier} of 5",
+          "sending": "Sending",
+          "sendingLimits": "{daily} a day, {monthly} a month",
+          "sendsFrom": "Sends from",
+          "notFor": "Not for",
+          "everyEmail": "Every email",
+          "unsubscribeLink": "Unsubscribe link, added for you",
+          "notAvailable": "{label} isn't available to add yet. You can carry on with the rest now.",
+          "tieBreaker": "Not sure? Ask one question: if a customer unsubscribed from all your marketing, would they still need this email? If yes, it's business email.",
+          "adds": "{plan} adds {price}.",
+          "staysFree": "{label} stays free.",
+          "addLater": "You can add {labels} later in Settings.",
+          "continue": "Continue",
+          "pickOne": "Pick one you can add now"
         }
       },
       "security": {
@@ -630,13 +666,106 @@
       },
       "ai": {
         "title": "AI",
-        "description": "Choose what Zero does with new mail, which labels it applies, and how it writes."
+        "description": "Choose what {brand} does with new mail, which labels it applies, and how it writes."
+      },
+      "usage": {
+        "title": "Usage",
+        "notAdmin": "Only owners and admins see the team’s sending. Your own limits are on Home.",
+        "noBusiness": "Usage is for businesses on your own domain. Your own limits are on Home.",
+        "loadError": "Usage couldn’t load.",
+        "retry": "Try again",
+        "description": "Sending at {business}, shared by everyone on {domains}.",
+        "reachedDay": "{business} reached today’s limit of {limit}",
+        "reachedMonth": "{business} reached this month’s limit of {limit}",
+        "blockedDay": "No one on the team can send until {time}, when the day resets.",
+        "blockedMonth": "No one on the team can send until {date}, when the month resets.",
+        "plan": "{name} plan",
+        "planLimits": "{daily} emails a day, {monthly} a month",
+        "monthResets": "Month resets {date}",
+        "today": "Today",
+        "sentToday": "Sent today",
+        "sentIn": "Sent in {month}",
+        "whoSentWhat": "Who sent what",
+        "breakDownBy": "Break down by",
+        "mailbox": "Mailbox",
+        "domain": "Domain",
+        "byMailbox": "Emails sent by mailbox",
+        "byDomain": "Emails sent by domain",
+        "you": "You",
+        "removedMailbox": "Removed mailbox",
+        "removedMailboxes": "Removed mailboxes",
+        "removedMailboxDetail": "Its sends still count",
+        "removedMailboxesDetail": "Their sends still count",
+        "mailboxes": [
+          {
+            "declarations": ["input count", "input names", "local countPlural = count: plural"],
+            "selectors": ["countPlural"],
+            "match": {
+              "countPlural=one": "{count} mailbox: {names}",
+              "countPlural=other": "{count} mailboxes: {names}"
+            }
+          }
+        ],
+        "chart": "Emails sent each day in {month}.",
+        "chartBusiest": "Busiest day: {date}, {sent} of {limit}.",
+        "chartEmpty": "None yet.",
+        "dayToCome": "{date}: to come",
+        "daySent": "{date}: {sent} sent",
+        "dailyLimit": "Daily limit {limit}",
+        "shareOf": "Share of {month}",
+        "nothingSent": "Nothing sent yet this month.",
+        "allOf": "All of {business}",
+        "footnote": "Only admins see this page. Everyone shares one daily and one monthly limit, so one busy mailbox can use up the day for the whole team."
+      },
+      "team": {
+        "title": "Team",
+        "noBusiness": "Teams are for addresses on your own domain. Switch to one to see who’s on it.",
+        "description": "Everyone at {business} with an address on {domain}.",
+        "invite": "Invite",
+        "inviteSent": "Invite sent to {email}",
+        "removed": "{name} was removed",
+        "nowAdmin": "{name} is now an admin",
+        "nowMember": "{name} is now a member",
+        "you": "You",
+        "owner": "Owner",
+        "admin": "Admin",
+        "member": "Member",
+        "changeRole": "Change role",
+        "remove": "Remove",
+        "waitingToJoin": "Waiting to join",
+        "inviteExpired": "Invite expired on {date}",
+        "invitePending": "Invite sent to {email} · expires {date}",
+        "inviteExpires": "Invite expires {date}",
+        "resend": "Resend",
+        "cancel": "Cancel",
+        "inviteCanceled": "Invite canceled",
+        "released": "{address} can be invited again",
+        "adminNote": "Admins can remove anyone but the owner and themselves.",
+        "memberNote": "Ask an admin to invite someone or change a role.",
+        "inviteTitle": "Invite to {business}",
+        "inviteDescription": "They get their own address on {domain}. It opens when they accept.",
+        "name": "Name",
+        "theirAddress": "Their address",
+        "sendInviteTo": "Send the invite to",
+        "sendInviteToHint": "An email they use today. The link works for 7 days.",
+        "role": "Role",
+        "roleHint": "Admins can invite people and change roles.",
+        "sendInvite": "Send invite",
+        "removeTitle": "Remove {name}?",
+        "removeDescription": "{first} is signed out and leaves {business}. Their mailbox, {email}, moves to you with all its mail. Nothing is deleted.",
+        "removeHint": "You’ll find it under Mailboxes you hold. Release the address there when you want to give it to someone new.",
+        "removeConfirm": "Remove {first}",
+        "held": "Mailboxes you hold",
+        "heldReleased": "Released. Invite someone to this address and they take the mailbox over, mail included.",
+        "heldRemoved": "{name} was removed on {date}. The mail is yours to read in your mailboxes.",
+        "releaseAddress": "Release address",
+        "heldNote": "Releasing frees the address for a new invite. The removed person can no longer sign in with it. Mail stays with the mailbox."
       }
     },
     "createEmail": {
       "invalidEmail": "Invalid email address",
       "body": "Body",
-      "example": "zero@0.email",
+      "example": "name@example.com",
       "attachments": "Attachments ({count})",
       "addMore": "Add more",
       "dropFilesToAttach": "Drop files to attach",
@@ -691,6 +820,316 @@
   "errorMessages": {
     "required_scopes_missing": "We're missing the permissions needed to craft your full experience. Please sign in again and allow the requested access.",
     "early_access_required": "Early access is required to log in",
-    "unauthorized": "Zero could not load your data from the 3rd party provider. Please try again."
+    "unauthorized": "{brand} could not load your data from the 3rd party provider. Please try again."
+  },
+  "sending": {
+    "title": "Sending",
+    "waiting": "Waiting to send",
+    "scheduled": "Scheduled",
+    "settingsLink": "Sending settings",
+    "today": "Today",
+    "sentIn": "Sent in {month}",
+    "sentToday": "Sent today",
+    "schedule": "Schedule",
+    "sendAt": "Send at",
+    "scheduleSend": "Schedule send",
+    "outsideHoursQueue": "Outside your sending hours. Send puts it in Waiting to send for about {time}.",
+    "outsideHours": "Outside your sending hours. It goes out about {time}.",
+    "sendsLeft": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} send left today",
+          "countPlural=other": "{count} sends left today"
+        }
+      }
+    ],
+    "noSendsLeft": "No sends left today",
+    "noQueue": "This mailbox has no sending queue.",
+    "noSchedule": "This mailbox has no scheduled mail.",
+    "sendAllNow": "Send all now",
+    "sendNow": "Send now",
+    "changeTime": "Change time",
+    "cancelSend": "Cancel send",
+    "newSendTime": "New send time",
+    "save": "Save",
+    "back": "Back",
+    "sent": "Sent",
+    "timeChanged": "Time changed",
+    "canceled": "Send canceled",
+    "about": "~{time}",
+    "reasonHours": "Sending hours",
+    "reasonPace": "Pace",
+    "reasonRule": "Pace: {rule}",
+    "heldByPace": "Held by your pace.",
+    "heldByHoursAndPace": "Held by your sending hours and pace.",
+    "nextOut": "The next one goes out about {time}.",
+    "estimates": "Times are estimates from the current queue.",
+    "nothingWaiting": "Nothing is waiting to send.",
+    "nothingScheduled": "Nothing is scheduled.",
+    "textReady": "Text ready",
+    "textPartial": "Part of the text",
+    "textUnsupported": "No text for this file type",
+    "textFailed": "Text could not be read",
+    "readAsText": "Read as text: {file}",
+    "hideText": "Hide text: {file}",
+    "loadingText": "Loading text…",
+    "noText": "No text is available for this file.",
+    "pages": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} page",
+          "countPlural=other": "{count} pages"
+        }
+      }
+    ],
+    "noSettings": "This mailbox has no sending settings.",
+    "description": "For {email}.",
+    "descriptionPlan": "For {email} on the {plan} plan.",
+    "plan": "{name} plan",
+    "planPrice": "{name} plan · {price} a month",
+    "hoursTitle": "Sending hours",
+    "hoursSet": "Mail written outside {start} to {end} waits and goes out when they open.",
+    "hoursNone": "No sending hours yet: mail goes out whenever it is sent.",
+    "hoursMany": [
+      {
+        "declarations": ["input count", "input brand", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "These hours have {count} window, set outside {brand}. They can't be edited here.",
+          "countPlural=other": "These hours have {count} windows, set outside {brand}. They can't be edited here."
+        }
+      }
+    ],
+    "days": "Days",
+    "start": "Start",
+    "end": "End",
+    "until": "to",
+    "timezone": "Time zone",
+    "jitter": [
+      {
+        "declarations": ["input minutes", "local minutesPlural = minutes: plural"],
+        "selectors": ["minutesPlural"],
+        "match": {
+          "minutesPlural=one": "Vary the start and end by up to {minutes} minute, so sends don't all land on the hour",
+          "minutesPlural=other": "Vary the start and end by up to {minutes} minutes, so sends don't all land on the hour"
+        }
+      }
+    ],
+    "saveHours": "Save hours",
+    "hoursSaved": "Sending hours saved",
+    "paceTitle": "Pace",
+    "paceQueue": "Anything over a limit waits in Waiting to send.",
+    "paceNoQueue": "Anything over a limit waits until the pace allows it.",
+    "forBusiness": "For the whole business",
+    "forMailbox": "For this mailbox",
+    "remove": "Remove",
+    "removeRule": "Remove {rule}",
+    "limitRemoved": "Limit removed",
+    "limitAdded": "Limit added",
+    "howMany": "How many",
+    "per": "Per",
+    "counted": "Counted",
+    "addLimit": "Add a limit",
+    "periodMinute": "a minute",
+    "periodHour": "an hour",
+    "periodDay": "a day",
+    "periodWeek": "a week",
+    "perMinute": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} a minute",
+          "countPlural=other": "{count} a minute"
+        }
+      }
+    ],
+    "perHour": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} an hour",
+          "countPlural=other": "{count} an hour"
+        }
+      }
+    ],
+    "perDay": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} a day",
+          "countPlural=other": "{count} a day"
+        }
+      }
+    ],
+    "perWeek": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} a week",
+          "countPlural=other": "{count} a week"
+        }
+      }
+    ],
+    "perMinutes": [
+      {
+        "declarations": ["input minutes", "input count", "local minutesPlural = minutes: plural"],
+        "selectors": ["minutesPlural"],
+        "match": {
+          "minutesPlural=one": "{count} every {minutes} minute",
+          "minutesPlural=other": "{count} every {minutes} minutes"
+        }
+      }
+    ],
+    "scopeRule": "from the whole business",
+    "scopeFromAddress": "from this mailbox",
+    "scopeFromDomain": "from this domain",
+    "scopeToAddress": "to any one person",
+    "scopeToDomain": "to any one company",
+    "limitRule": "{pace} {scope}",
+    "optOutsTitle": "Opt-outs",
+    "optOutsSome": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} address is skipped automatically: bounces, complaints and people who asked to stop.",
+          "countPlural=other": "{count} addresses are skipped automatically: bounces, complaints and people who asked to stop."
+        }
+      }
+    ],
+    "optOutsNone": "Nobody has opted out. Bounces, complaints and unsubscribes are skipped automatically.",
+    "viewList": "View list",
+    "hideList": "Hide list",
+    "optOutEntry": "{reason} · {date}"
+  },
+  "mailHome": {
+    "showSummary": "Show the summary",
+    "quiet": "Quiet this screen",
+    "unread": "{count} unread",
+    "sendingPaused": "Sending paused",
+    "nothingWaiting": "Nothing is waiting on your reply",
+    "waiting": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} email is waiting on your reply",
+          "countPlural=other": "{count} emails are waiting on your reply"
+        }
+      }
+    ],
+    "newEmail": "New email",
+    "search": "Search",
+    "opensInNewTab": "(opens in new tab)"
+  },
+  "hostedMailbox": {
+    "ready": "{address} is ready",
+    "createFailed": "Could not create the mailbox",
+    "namePlaceholder": "Your name (shown to recipients)",
+    "name": "Your name",
+    "address": "Address",
+    "domain": "Domain",
+    "unexpectedSetupAddress": "Domain setup returned an unexpected address",
+    "setupFailed": "Could not start domain setup",
+    "connectOwnDomain": "Connect my own domain",
+    "useFreeAddress": "Use a free address instead",
+    "useOwnDomain": "Use my own domain",
+    "addRecords": "Add these DNS records at your domain host. Submit again once they are in place.",
+    "back": "Back",
+    "create": "Create mailbox",
+    "connectDomain": "Connect your domain",
+    "title": "Create your email address",
+    "description": "Pick the address people will send mail to.",
+    "option": "Business email"
+  },
+  "auth": {
+    "name": "Your name",
+    "email": "Email",
+    "password": "Password",
+    "failed": "Something went wrong",
+    "signIn": "Sign in",
+    "createAccount": "Create account",
+    "toSignIn": "Have an account? Sign in",
+    "toSignUp": "New here? Create an account",
+    "invite": {
+      "expired": "This invite has expired",
+      "askInviter": "Ask {inviter} to send you a new one.",
+      "askAnyone": "Ask whoever invited you to send a new one.",
+      "title": "Join {business}",
+      "invitedBy": "{inviter} invited you.",
+      "joinToOpen": "Join to open your inbox.",
+      "passwordToOpen": "Choose a password to open your inbox.",
+      "address": "Your email address",
+      "passwordHint": "At least 8 characters. You'll sign in with {address}.",
+      "submit": "Join and open my inbox",
+      "notYou": "Not you? You can ignore this invite."
+    }
+  },
+  "errors": {
+    "unexpected": "Something went wrong",
+    "rateLimited": "Too many requests. Please try again later.",
+    "requestUnidentified": "This request could not be identified",
+    "connectionUnavailable": "This mailbox could not be opened",
+    "connectionExpired": "Connection expired. Please reconnect.",
+    "scopesMissing": "Required permissions are missing",
+    "connectionLimit": "Connection limit reached",
+    "aiDisabled": "AI features are turned off in your settings.",
+    "aiFailed": "The AI couldn't finish that. Try again in a moment.",
+    "mailboxNotFound": "Mailbox not found",
+    "mailboxLimit": "Your plan allows no more mailboxes of this kind",
+    "mailboxLacksFeature": "This mailbox does not offer this",
+    "ruleUnsupported": "This mailbox does not offer this rule",
+    "notThisMailbox": "That isn't in this mailbox",
+    "ownersAndAdminsOnly": "Only owners and admins can change sending for the whole business",
+    "providerRefused": "The mail provider refused this",
+    "scheduleUnsupported": "This mailbox cannot schedule mail",
+    "scheduleOutOfRange": "Pick a time in the next {days} days",
+    "forwardAttachmentsMissing": "Some attachments of the original message could not be loaded",
+    "invalidEmailAddress": "That email address isn't valid",
+    "addressTaken": "This address is already taken",
+    "addressAlreadyYours": "This address is already connected to your account",
+    "addressOnOtherProvider": "This address is already connected with another provider",
+    "domainOwnedElsewhere": "This domain belongs to another account",
+    "domainSetupUnavailable": "Domain setup is not available",
+    "domainNotLive": "This domain is not set up yet",
+    "domainNotBusiness": "That domain isn't this business's",
+    "notAiInbxDomain": "Not an AI Inbx domain",
+    "notDomainMember": "Only members of the business that owns this domain can create addresses on it",
+    "templateNameTooLong": "Template name must be at most {max} characters",
+    "templateSubjectTooLong": "Template subject must be at most {max} characters",
+    "templateBodyTooLong": "Template body must be at most {max} characters",
+    "templateNameTaken": "A template named \"{name}\" already exists. Please choose a different name.",
+    "imapDisabled": "IMAP connections are not enabled",
+    "imapLoginFailed": "IMAP login failed. Check the username and password (many providers require an app password).",
+    "smtpLoginFailed": "SMTP login failed. Check the username and password (many providers require an app password).",
+    "imapConnectionFailed": "IMAP connection failed",
+    "smtpConnectionFailed": "SMTP connection failed",
+    "accountRefused": "That did not work",
+    "ownerOnlyChangesAdmin": "Only the owner can change an admin",
+    "cannotRemoveSelf": "You can't remove yourself",
+    "accountKept": "Their account still has another mailbox or team, so it was kept",
+    "inviteNeedsCurrentAddress": "Send the invite to an address they use today",
+    "inviteFromOwnAddress": "Invites are sent from your own address on {domain}",
+    "inviteGone": "This invite has expired or was canceled",
+    "inviteAddressRegistered": "Someone else registered this address. Ask whoever invited you to look into it.",
+    "passwordRequired": "Sign in, or choose a password",
+    "addressHasAccount": "This address already has an account: sign in to it, or use its password"
+  },
+  "layout": {
+    "resizeHint": "Drag to resize, double-click to reset",
+    "resizeSidebar": "Resize sidebar",
+    "menu": "Menu",
+    "moreCategories": "More categories",
+    "copyAddress": "Copy address",
+    "copied": "Copied",
+    "copyFailed": "Could not copy"
   }
 }

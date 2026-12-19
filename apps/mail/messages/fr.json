@@ -66,7 +66,7 @@
     },
     "commandPalette": {
       "title": "Palette de commandes",
-      "description": "Navigation rapide et actions pour Mail-0",
+      "description": "Navigation rapide et actions pour {brand}",
       "placeholder": "Tapez une commande ou recherchez...",
       "noResults": "Aucun résultat trouvé",
       "groups": {
@@ -446,8 +446,8 @@
         "customPromptPlaceholder": "Entrez votre requête personnalisée pour l'IA...",
         "customPromptDescription": "Personnalisez la façon dont l'IA écrit vos réponses. Cela sera ajouté à la requête par défaut.",
         "noResultsFound": "Aucun résultat trouvé",
-        "zeroSignature": "Signature Zero",
-        "zeroSignatureDescription": "Ajouter une signature Zero à vos courriels.",
+        "zeroSignature": "Signature {brand}",
+        "zeroSignatureDescription": "Ajouter une signature {brand} à vos courriels.",
         "defaultEmailAlias": "Alias e-mail par défaut",
         "selectDefaultEmail": "Sélectionner l'e-mail par défaut",
         "defaultEmailDescription": "Cette adresse e-mail sera utilisée comme adresse d'expédition par défaut lors de la rédaction de nouveaux e-mails",
@@ -458,7 +458,7 @@
       },
       "connections": {
         "title": "Connexions de courriels",
-        "description": "Connectez vos adresses courriel à Zero.",
+        "description": "Connectez vos adresses courriel à {brand}.",
         "disconnectTitle": "Déconnecter l'adresse courriel",
         "disconnectDescription": "Êtes-vous sûr de vouloir déconnecter ce courriel?",
         "cancel": "Annuler",
@@ -591,7 +591,7 @@
     "createEmail": {
       "invalidEmail": "Adresse e-mail invalide",
       "body": "Corps",
-      "example": "zero@0.email",
+      "example": "name@example.com",
       "attachments": "Pièces jointes",
       "addMore": "Ajouter plus",
       "dropFilesToAttach": "Déposez des fichiers pour les joindre",
@@ -646,6 +646,6 @@
   "errorMessages": {
     "required_scopes_missing": "Il nous manque les autorisations nécessaires pour créer votre expérience complète. Veuillez vous reconnecter et autoriser l'accès demandé.",
     "early_access_required": "L'accès anticipé est requis pour se connecter",
-    "unauthorized": "Zero n'a pas pu charger vos données depuis le fournisseur tiers. Veuillez réessayer."
+    "unauthorized": "{brand} n'a pas pu charger vos données depuis le fournisseur tiers. Veuillez réessayer."
   }
 }

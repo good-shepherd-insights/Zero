@@ -1,6 +1,8 @@
 import { buildLabelRequest, pickLabels } from './clef-labels';
 import { describe, expect, it } from 'vitest';
 
+const CLEF = '@cf/cloudflare/clef';
+
 const labels = [
   { name: 'Finance', usecase: 'Invoices, receipts, bank statements' },
   { name: 'Travel', usecase: 'Flights and hotels' },
@@ -11,8 +13,11 @@ const labels = [
 
 describe('clef label selection', () => {
   it('asks one yes/no question per distinct label with positional ids', () => {
-    const request = buildLabelRequest('Invoice #42 from Acme', labels, ['Work']);
+    const request = buildLabelRequest(CLEF, 'Invoice #42 from Acme', labels, ['Work']);
     expect(request?.model).toBe('clef');
+    expect(buildLabelRequest('@cf/cloudflare/clef-flash', 'x', labels, [])?.model).toBe(
+      'clef-flash',
+    );
     expect(request?.state).toEqual({ summary: 'Invoice #42 from Acme', currentLabels: ['Work'] });
     expect(Object.keys(request!.questions)).toEqual(['label_0', 'label_1', 'label_2', 'label_3']);
     expect(request!.questions.label_0.type).toBe('noul');
@@ -21,8 +26,8 @@ describe('clef label selection', () => {
   });
 
   it('skips the model when there is nothing to decide', () => {
-    expect(buildLabelRequest('  ', labels, [])).toBeNull();
-    expect(buildLabelRequest('summary', [], [])).toBeNull();
+    expect(buildLabelRequest(CLEF, '  ', labels, [])).toBeNull();
+    expect(buildLabelRequest(CLEF, 'summary', [], [])).toBeNull();
   });
 
   it('keeps confident labels, highest first, capped at three', () => {

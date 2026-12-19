@@ -1,4 +1,5 @@
 import type { AssistantContext } from './assistant';
+import { brand } from './brand';
 
 /** Keiki owns presentation delivery, provider credentials and purchased-line checks.
  * A presentation request is never evidence of delivery or owner approval.
@@ -22,7 +23,7 @@ export function assistantAppPresentation(context: AssistantContext, id: string, 
     type: 'app' as const,
     id,
     url,
-    caption: 'Review Zero action',
+    caption: `Review ${brand.name} action`,
     subcaption: 'Sign in to review and approve',
   };
 }

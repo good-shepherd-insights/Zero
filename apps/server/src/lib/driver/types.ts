@@ -1,9 +1,11 @@
 import type { IOutgoingMessage, ParsedMessage, Label, DeleteAllSpamResponse } from '../../types';
 import { ThreadListSummarySchema, type ThreadListSummary } from '../thread-list-summary';
+import type { RateLimitScope } from '../mail-providers/types';
 import type { EncryptedSecret } from '../crypto/credentials';
 import type { LabelStorage } from '../mail-label-store';
 import { ParsedMessageSchema } from '../../types';
 import type { CreateDraftData } from '../schemas';
+import type { SendUsage } from '../usage';
 import { z } from 'zod';
 
 export interface IGetThreadResponse {
@@ -79,7 +81,8 @@ export interface ImapManagerSettings {
   onSecretRotated?: (secret: EncryptedSecret) => Promise<void>;
 }
 
-export type ManagerConfig = {
+/** `S` is the provider's own per-connection settings (see lib/mail-providers). */
+export type ManagerConfig<S = unknown> = {
   auth: {
     userId: string;
     // accountId: string;
@@ -87,8 +90,7 @@ export type ManagerConfig = {
     refreshToken: string;
     email: string;
   };
-  /** IMAP/SMTP connections only. */
-  imap?: ImapManagerSettings;
+  settings?: S;
   /** Durable per-mailbox storage (the ZeroDriver DO's SQLite) for providers that need an index. */
   storage?: LabelStorage;
 };
@@ -134,6 +136,12 @@ export interface MailManager {
     nextPageToken: string | null;
   }>;
   count(): Promise<{ count?: number; label?: string; labelId?: string }[]>;
+  /** Providers that meter sending report it here; others leave it out. */
+  sendingStatus?(): Promise<SendingStatus>;
+  /** Addresses the provider files mail from itself (e.g. a welcome), which waits on no reply. */
+  automatedSenders?(): string[];
+  /** Outreach sending, implemented by providers that declare `capabilities.sending`. */
+  sending?: OutreachSending;
   getTokens(
     code: string,
   ): Promise<{ tokens: { access_token?: string; refresh_token?: string; expiry_date?: number } }>;
@@ -171,6 +179,10 @@ export interface MailManager {
     category: 'personal' | 'promotions' | 'updates',
     source: 'ai' | 'user',
   ): Promise<boolean>;
+  /** Mail arrives only by push (`deliver`), so the mailbox needs no polling alarm. */
+  readonly pushOnly?: boolean;
+  /** Push-delivered providers: files one inbound raw RFC 5322 message. Idempotent. */
+  deliver?(raw: Uint8Array): Promise<{ threadId: string; created: boolean }>;
   /** Releases open protocol connections. */
   dispose?(): Promise<void>;
   /**
@@ -239,6 +251,8 @@ export interface IGetThreadsResponse {
     summary?: ThreadListSummary | null;
   }[];
   nextPageToken: string | null;
+  /** Search operators the provider could not apply; threads they would decide are left out. */
+  ignoredOperators?: string[];
 }
 
 export const IGetThreadsResponseSchema = z.object({
@@ -252,4 +266,135 @@ export const IGetThreadsResponseSchema = z.object({
     }),
   ),
   nextPageToken: z.string().nullable(),
+  ignoredOperators: z.array(z.string()).optional(),
 });
+
+export interface SendingStatus extends SendUsage {
+  active: boolean;
+}
+
+/** A send held back by sending hours or a pace limit: the Waiting to send folder. */
+export interface HeldSend {
+  id: string;
+  to: string[];
+  subject: string;
+  queuedAt: string;
+  /** What holds it, as the send reported; null when that was not recorded. */
+  heldBy: { kind: 'hours' | 'limit'; ruleId: string } | null;
+  /** The provider's projection from the current queue, not a promise. */
+  estimatedSendAt: string | null;
+}
+
+/** A send set for a later time: the Scheduled folder. */
+export interface ScheduledSend {
+  id: string;
+  to: string[];
+  subject: string;
+  scheduledAt: string;
+}
+
+export interface SendingWindow {
+  /** 0 is Monday, 6 is Sunday. */
+  days: number[];
+  /** Minutes past local midnight. */
+  startMinute: number;
+  endMinute: number;
+}
+
+/**
+ * A Settings › Sending rule: weekly sending hours, or a pace limit. `reach` is the whole
+ * business's mail (owners and admins change it) or this mailbox's alone.
+ */
+export type SendingRule =
+  | {
+      id: string;
+      kind: 'hours';
+      reach: 'business';
+      timezone: string;
+      windows: SendingWindow[];
+      /** Opening and closing drift by up to this many minutes either way. */
+      jitterMinutes: number;
+    }
+  | {
+      id: string;
+      kind: 'limit';
+      reach: 'business' | 'mailbox';
+      scope: RateLimitScope;
+      amount: number;
+      perSeconds: number;
+    };
+
+/** A rule to create (no id) or replace (its id). Its reach follows from its kind and scope. */
+export type SendingRuleInput =
+  | (Omit<Extract<SendingRule, { kind: 'hours' }>, 'id' | 'reach'> & { id?: string })
+  | (Omit<Extract<SendingRule, { kind: 'limit' }>, 'id' | 'reach'> & { id?: string });
+
+export interface OptOut {
+  address: string;
+  reason: 'complaint' | 'bounce' | 'unsubscribe' | 'manual';
+  createdAt: string;
+}
+
+/** An attachment turned into readable text. */
+export interface AttachmentText {
+  status: 'ready' | 'partial' | 'unsupported' | 'failed';
+  pages: number | null;
+  text: string | null;
+}
+
+/**
+ * What the Sending folders, composer and Settings › Sending call. Every method acts on this
+ * mailbox's own mail and rules only.
+ */
+export interface OutreachSending {
+  held(): Promise<HeldSend[]>;
+  /** Sends held mail now; returns the ids that went. */
+  sendNow(ids: string[]): Promise<string[]>;
+  scheduled(): Promise<ScheduledSend[]>;
+  reschedule(id: string, at: string): Promise<void>;
+  cancel(id: string): Promise<void>;
+  rules(): Promise<SendingRule[]>;
+  /** `managesBusiness`: the member is an owner or admin, so may change business-wide rules. */
+  saveRule(rule: SendingRuleInput, managesBusiness: boolean): Promise<void>;
+  deleteRule(id: string, managesBusiness: boolean): Promise<void>;
+  optOuts(): Promise<OptOut[]>;
+  attachmentText(messageId: string, attachmentId: string): Promise<AttachmentText | null>;
+}
+
+/** OutreachSending's methods by name, so one can be called by name with its own arguments. */
+export type OutreachMethods = {
+  [K in keyof OutreachSending]: (
+    ...args: Parameters<OutreachSending[K]>
+  ) => ReturnType<OutreachSending[K]>;
+};
+
+/** Sends one built RFC 5322 message. Pluggable so paid tenants can use their own account. */
+export interface MailTransport {
+  /**
+   * Returns the Message-IDs the provider gave the delivered message (it may replace ours), and
+   * how many recipients it `refused` without sending (e.g. suppressed), if any.
+   */
+  send(input: {
+    from: string;
+    recipients: string[];
+    raw: string;
+    /** Only for a transport whose provider declares `capabilities.sending.schedule`. */
+    scheduledAt?: string;
+    /** When the send was counted against the pool: a later refund must name the same time. */
+    countedAt?: Date;
+  }): Promise<{ messageIds: string[]; refused?: number }>;
+}
+
+/** Error from a transport carrying a provider code, e.g. `E_RECIPIENT_SUPPRESSED`. */
+export class MailSendError extends Error {
+  constructor(
+    message: string,
+    public code: string,
+    /** Recipients sent to before it failed, when the transport knows. */
+    public delivered?: number,
+    /** Message-IDs the provider gave the recipients it did reach. */
+    public messageIds: string[] = [],
+  ) {
+    super(message);
+  }
+}

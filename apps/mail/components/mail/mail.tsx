@@ -6,12 +6,20 @@ import {
   useCategorySettings,
   useDefaultCategoryId,
 } from '@/hooks/use-categories';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { Bell, Lightning, Mail, ScanEye, Tag, User, X, Search } from '../icons/icons';
-import { ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
+import { Bell, Lightning, Mail, ScanEye, Tag, User, X, Search, ThreeDots } from '../icons/icons';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useCommandPalette } from '../context/command-palette-context';
-import { useCallback, useEffect, useRef } from 'react';
+import type { ImperativePanelHandle } from 'react-resizable-panels';
 
+import { MailHome } from '@/components/mail/mail-home';
 import { ThreadDisplay } from '@/components/mail/thread-display';
 import { useActiveConnection } from '@/hooks/use-connections';
 
@@ -22,14 +30,16 @@ import { useSearchValue } from '@/hooks/use-search-value';
 import * as CustomIcons from '@/components/icons/icons';
 import { isMac } from '@/lib/hotkeys/use-hotkey-utils';
 import { MailList } from '@/components/mail/mail-list';
+import { navigationConfig } from '@/config/navigation';
 import { useHotkeysContext } from 'react-hotkeys-hook';
 import { useAiEnabled } from '@/hooks/use-ai-enabled';
-// import SelectAllCheckbox from './select-all-checkbox';
+import SelectAllCheckbox from './select-all-checkbox';
 import { useNavigate, useParams } from 'react-router';
 import { useMail } from '@/components/mail/use-mail';
 import { PricingDialog } from '../ui/pricing-dialog';
 import { clearBulkSelectionAtom } from './use-mail';
 import AISidebar from '@/components/ui/ai-sidebar';
+import { useMailLayout } from '@/lib/mail-layouts';
 import AIToggleButton from '../ai-toggle-button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { Button } from '@/components/ui/button';
@@ -37,11 +47,13 @@ import { useSession } from '@/lib/auth-client';
 
 import { cn } from '@/lib/utils';
 
+import { SidebarToggle } from '../ui/sidebar-toggle';
 import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
 import { useAtom } from 'jotai';
 
 export function MailLayout() {
+  const { topBarNavigation, readingPane } = useMailLayout();
   const params = useParams<{ folder: string }>();
   const folder = params?.folder ?? 'inbox';
   const [mail, setMail] = useMail();
@@ -70,6 +82,12 @@ export function MailLayout() {
   }, [session?.user, isPending]);
 
   const isDesktop = useMediaQuery('(min-width: 768px)');
+  const split = readingPane === 'split' && isDesktop;
+  const listPanel = useRef<ImperativePanelHandle>(null);
+  const folderTitle =
+    navigationConfig.mail?.sections
+      .flatMap((section) => section.items)
+      .find((item) => item.url === `/mail/${folder}`)?.title ?? folder;
 
   const [threadId] = useQueryState('threadId');
 
@@ -127,13 +145,14 @@ export function MailLayout() {
           className={cn('rounded-inherit relative overflow-hidden', threadId && 'bg-sidebar')}
         >
           <ResizablePanel
-            defaultSize={100}
-            minSize={30}
+            ref={listPanel}
+            defaultSize={split ? LIST_SIZE : 100}
+            minSize={split ? 24 : 30}
             className={cn(
               'bg-panelLight dark:bg-panelDark h-dvh min-w-0 md:rounded-2xl',
-              threadId && 'pointer-events-none absolute inset-0 -z-10 opacity-0',
+              threadId && !split && 'pointer-events-none absolute inset-0 -z-10 opacity-0',
             )}
-            inert={!!threadId}
+            inert={!!threadId && !split}
             onMouseEnter={handleMailListMouseEnter}
             onMouseLeave={handleMailListMouseLeave}
           >
@@ -144,23 +163,47 @@ export function MailLayout() {
                 )}
               >
                 <div className="w-full">
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 md:grid md:grid-cols-[1fr_auto_1fr]">
-                    <ZenNavigation />
+                  {!topBarNavigation && (
+                    <div className="-mx-2 -mt-2 mb-3.5 flex h-13 items-center gap-2.5 border-b px-4">
+                      {/* Phones have no sidebar column; this opens it as a sheet. */}
+                      <SidebarToggle className="-ml-2 size-9 p-0 md:hidden" />
+                      <h1 className="flex-1 truncate text-base font-medium">{folderTitle}</h1>
+                      <SelectAllCheckbox />
+                    </div>
+                  )}
+                  <div
+                    className={cn(
+                      'flex flex-wrap items-center justify-between gap-2 pb-2',
+                      // The three-column bar centers the minimal layout's controls; without them, search takes the row.
+                      topBarNavigation
+                        ? 'md:grid md:grid-cols-[1fr_auto_1fr]'
+                        : // The sidebar layout's search and category bar sit 16px in from the list edges.
+                          'gap-2.5 px-2',
+                    )}
+                  >
+                    {topBarNavigation && <ZenNavigation />}
                     <ZenCategories
+                      // The sidebar layout puts the category bar under search, across the list's width.
+                      className={cn(!topBarNavigation && 'order-last w-full')}
                       showCategories={
                         mail.bulkSelected.length === 0 &&
-                        // IMAP mailboxes get categories from the server's header rules.
-                        (activeConnection?.providerId === 'google' ||
-                          activeConnection?.providerId === 'imap') &&
+                        !!activeConnection?.capabilities &&
+                        activeConnection.capabilities.categories !== 'none' &&
                         folder === 'inbox'
                       }
                     />
                     {mail.bulkSelected.length === 0 ? (
-                      <div className="flex w-full min-w-0 basis-full gap-2 md:max-w-md md:basis-auto md:justify-self-end">
+                      <div
+                        className={cn(
+                          'flex w-full min-w-0 basis-full gap-2',
+                          topBarNavigation && 'md:max-w-md md:basis-auto md:justify-self-end',
+                        )}
+                      >
                         <Button
                           variant="outline"
                           className={cn(
-                            'text-muted-foreground relative flex h-8 w-full items-center justify-start overflow-hidden rounded-lg border bg-white pl-2 text-left text-sm font-normal shadow-none ring-0 select-none focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-none dark:bg-[#141414]',
+                            'text-muted-foreground relative flex w-full items-center justify-start overflow-hidden rounded-lg border bg-white pl-2 text-left text-sm font-normal shadow-none ring-0 select-none focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-none dark:bg-[#141414]',
+                            topBarNavigation ? 'h-8' : 'h-9',
                           )}
                           onClick={() => setIsCommandPaletteOpen('true')}
                         >
@@ -242,17 +285,30 @@ export function MailLayout() {
             </div>
           </ResizablePanel>
 
-          {/* <ResizableHandle className="mr-0.5 hidden opacity-0 md:block" /> */}
+          {split && (
+            <ResizableHandle
+              title={m['layout.resizeHint']()}
+              onDoubleClick={() => listPanel.current?.resize(LIST_SIZE)}
+              className="mr-0.5 hidden bg-transparent hover:bg-blue-500 data-[resize-handle-state=drag]:bg-blue-500 md:flex"
+            />
+          )}
 
-          {isDesktop && threadId && (
+          {isDesktop && (threadId || split) && (
             <ResizablePanel
-              className={cn('bg-sidebar relative z-10 h-dvh min-w-0')}
-              defaultSize={100}
+              className={cn(
+                'relative z-10 h-dvh min-w-0',
+                split ? 'bg-panelLight dark:bg-panelDark md:ml-1 md:rounded-2xl' : 'bg-sidebar',
+              )}
+              defaultSize={split ? 100 - LIST_SIZE : 100}
               minSize={30}
             >
-              <div className="relative h-full flex-1">
-                <ThreadDisplay />
-              </div>
+              {threadId ? (
+                <div className="relative h-full flex-1">
+                  <ThreadDisplay />
+                </div>
+              ) : (
+                <MailHome />
+              )}
             </ResizablePanel>
           )}
 
@@ -276,7 +332,14 @@ export function MailLayout() {
   );
 }
 
-function ZenCategories({ showCategories }: { showCategories: boolean }) {
+function ZenCategories({
+  showCategories,
+  className,
+}: {
+  showCategories: boolean;
+  className?: string;
+}) {
+  const { topBarNavigation } = useMailLayout();
   const categories = useMailCategories();
   const defaultCategoryId = useDefaultCategoryId();
   const [category, setCategory] = useQueryState('category', { defaultValue: defaultCategoryId });
@@ -290,45 +353,138 @@ function ZenCategories({ showCategories }: { showCategories: boolean }) {
     Unread: 'bg-[#FF4800]',
   };
 
+  // Without the top bar, the bar spans the list: chosen categories grow and show their name.
+  const expand = !topBarNavigation;
+  const barRef = useRef<HTMLDivElement>(null);
+  // How many unchosen categories fit as icons beside the chosen ones' whole names.
+  const [room, setRoom] = useState(Infinity);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!expand || !showCategories || !bar) return;
+    const measure = () => {
+      // Sizes come from the bar itself: an icon pill (or More) and the gap after it make a slot;
+      // a chosen pill is a slot plus its name and the space before the name.
+      const icon = bar.querySelector<HTMLElement>('[aria-pressed="false"], [aria-haspopup]');
+      if (!icon) return;
+      const slot = icon.offsetWidth + parseFloat(getComputedStyle(bar).columnGap || '0');
+      const named = [...bar.querySelectorAll('[aria-pressed="true"] > span')].reduce(
+        (width, label) =>
+          width + slot + label.scrollWidth + parseFloat(getComputedStyle(label).marginLeft),
+        0,
+      );
+      setRoom(Math.floor((bar.clientWidth - named) / slot));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    // A newly chosen name's margin animates in; measure again once it has.
+    bar.addEventListener('transitionend', measure);
+    return () => {
+      observer.disconnect();
+      bar.removeEventListener('transitionend', measure);
+    };
+  }, [expand, showCategories, category]);
+
+  if (!topBarNavigation && !showCategories) return null;
+
+  const toggle = (id: string) => {
+    const next = toggleCategoryId(selectedIds, id);
+    setCategory(serializeCategoryIds(next));
+    setSearchValue({
+      value: buildCategorySearchValue(next, categories),
+      highlight: '',
+      folder: '',
+    });
+  };
+  // Short on room, the last unchosen categories fold into More (which takes one slot).
+  const unchosen = categories.filter((item) => !selectedIds.includes(item.id));
+  const folded = expand && unchosen.length > room ? unchosen.slice(Math.max(0, room - 1)) : [];
+  const inBar = categories.filter((item) => !folded.includes(item));
+
   return (
-    <div className="bg-muted flex shrink-0 items-center gap-0.5 rounded-lg p-0.5 md:justify-self-center">
-      <ZenComposeButton />
-      <div className="bg-border mx-1 h-4 w-px" />
-      <ZenFolderSelect />
-      {showCategories && <div className="bg-border mx-1 h-4 w-px" />}
+    <div
+      ref={barRef}
+      className={cn(
+        'flex shrink-0 items-center',
+        expand ? 'gap-1.5' : 'bg-muted gap-0.5 rounded-lg p-0.5 md:justify-self-center',
+        className,
+      )}
+    >
+      {topBarNavigation && (
+        <>
+          <ZenComposeButton />
+          <div className="bg-border mx-1 h-4 w-px" />
+          <ZenFolderSelect />
+        </>
+      )}
+      {topBarNavigation && showCategories && <div className="bg-border mx-1 h-4 w-px" />}
       {showCategories &&
-        categories.map((item) => (
-          <Tooltip key={item.id}>
-            <TooltipTrigger asChild>
-              <button
-                aria-label={item.name}
-                aria-pressed={selectedIds.includes(item.id)}
-                className={cn(
-                  'flex h-7 w-7 items-center justify-center rounded-md',
-                  selectedIds.includes(item.id) && [
-                    categoryColors[item.id] ?? 'bg-[#006FFE]',
-                    '[&_svg]:fill-white',
-                  ],
-                )}
-                onClick={() => {
-                  const next = toggleCategoryId(selectedIds, item.id);
-                  setCategory(serializeCategoryIds(next));
-                  setSearchValue({
-                    value: buildCategorySearchValue(next, categories),
-                    highlight: '',
-                    folder: '',
-                  });
-                }}
-              >
+        inBar.map((item) => {
+          const selected = selectedIds.includes(item.id);
+          return (
+            <Tooltip key={item.id}>
+              <TooltipTrigger asChild>
+                <button
+                  aria-label={item.name}
+                  aria-pressed={selected}
+                  className={cn(
+                    'flex items-center justify-center',
+                    expand
+                      ? 'text-muted-foreground h-8.5 min-w-0 shrink-0 basis-9 rounded-lg transition-[flex-grow,background-color] duration-250 ease-out motion-reduce:transition-none'
+                      : 'h-7 w-7 rounded-md',
+                    // Unchosen icons stay muted in both themes, as in the design.
+                    expand &&
+                      (selected
+                        ? 'grow text-white'
+                        : 'bg-muted [&_svg]:fill-muted-foreground grow-0'),
+                    selected && [categoryColors[item.id] ?? 'bg-[#006FFE]', '[&_svg]:fill-white'],
+                  )}
+                  onClick={() => toggle(item.id)}
+                >
+                  {item.icon}
+                  {expand && (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'overflow-hidden text-sm whitespace-nowrap transition-[opacity,max-width,margin] duration-150 motion-reduce:transition-none',
+                        selected ? 'ml-1.5 max-w-40 opacity-100' : 'max-w-0 opacity-0',
+                      )}
+                    >
+                      {item.name}
+                    </span>
+                  )}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>{item.name}</TooltipContent>
+            </Tooltip>
+          );
+        })}
+      {folded.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              aria-label={m['layout.moreCategories']()}
+              className="bg-muted h-8.5 flex w-9 shrink-0 items-center justify-center rounded-lg"
+            >
+              <ThreeDots className="fill-muted-foreground" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {folded.map((item) => (
+              <DropdownMenuItem key={item.id} onSelect={() => toggle(item.id)}>
                 {item.icon}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>{item.name}</TooltipContent>
-          </Tooltip>
-        ))}
+                {item.name}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </div>
   );
 }
+
+/** The mail list's default share of the split view, in percent. */
+const LIST_SIZE = 32;
 
 export const useMailCategories = () => {
   const defaultCategoryIdInner = useDefaultCategoryId();

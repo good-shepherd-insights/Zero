@@ -1,8 +1,13 @@
+import { reloadForNewBuild } from '@/lib/stale-build';
 import { startTransition, StrictMode } from 'react';
 import { HydratedRouter } from 'react-router/dom';
 import { hydrateRoot } from 'react-dom/client';
 import * as Sentry from '@sentry/react';
 import './instrument';
+
+window.addEventListener('vite:preloadError', (event) => {
+  if (reloadForNewBuild()) event.preventDefault();
+});
 
 startTransition(() => {
   hydrateRoot(

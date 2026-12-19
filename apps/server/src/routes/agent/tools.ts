@@ -2,10 +2,12 @@ import { getShortThreadSummary, shortSummaryDepsFromEnv } from '../../lib/thread
 import { getCurrentDateContext, searchAssistantSystemPrompt } from '../../lib/prompts';
 import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
 import { composeEmail } from '../../trpc/routes/ai/compose';
+import { mailProvider } from '../../lib/mail-providers';
 import { userSettingsSchema } from '../../lib/schemas';
+import { logError, scrub } from '../../lib/log-error';
 import { connection, user } from '../../db/schema';
 import { searchWeb } from '../../lib/context-dev';
-import { miniModel } from '../../lib/ai-models';
+import { modelFor } from '../../lib/ai-models';
 import { colors } from '../../lib/prompts';
 import { generateText, tool } from 'ai';
 import { Tools } from '../../types';
@@ -28,100 +30,6 @@ const connectionProviderId = async (connectionId: string) => {
   }
 };
 
-const models = {
-  summarize: '@cf/facebook/bart-large-cnn',
-  general: 'llama-3.3-70b-instruct-fp8-fast',
-  chat: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-  vectorize: '@cf/baai/bge-large-en-v1.5',
-} as const;
-
-export const getEmbeddingVector = async (
-  text: string,
-  gatewayId: 'vectorize-save' | 'vectorize-load',
-) => {
-  try {
-    const embeddingResponse = await env.AI.run(
-      models.vectorize,
-      { text },
-      {
-        gateway: {
-          id: gatewayId,
-        },
-      },
-    );
-    if (!('data' in embeddingResponse)) throw new Error('Embedding response was asynchronous');
-    const embeddingVector = embeddingResponse.data?.[0];
-    return embeddingVector ?? null;
-  } catch (error) {
-    console.log('[getEmbeddingVector] failed', error);
-    return null;
-  }
-};
-
-// const askZeroMailbox = (connectionId: string) =>
-//   tool({
-//     description: 'Ask Zero a question about the mailbox',
-//     parameters: z.object({
-//       question: z.string().describe('The question to ask Zero'),
-//       topK: z.number().describe('The number of results to return').max(9).min(1).default(3),
-//     }),
-//     execute: async ({ question, topK = 3 }) => {
-//       const embedding = await getEmbeddingVector(question, 'vectorize-load');
-//       if (!embedding) {
-//         return { error: 'Failed to get embedding' };
-//       }
-//       const threadResults = await env.VECTORIZE.query(embedding, {
-//         topK,
-//         returnMetadata: 'all',
-//         filter: {
-//           connection: connectionId,
-//         },
-//       });
-
-//       if (!threadResults.matches.length) {
-//         return {
-//           response: [],
-//           success: false,
-//         };
-//       }
-//       return {
-//         response: threadResults.matches.map((e) => e.metadata?.['summary'] ?? 'no content'),
-//         success: true,
-//       };
-//     },
-//   });
-
-// const askZeroThread = (connectionId: string) =>
-//   tool({
-//     description: 'Ask Zero a question about a specific thread',
-//     parameters: z.object({
-//       threadId: z.string().describe('The ID of the thread to ask Zero about'),
-//       question: z.string().describe('The question to ask Zero'),
-//     }),
-//     execute: async ({ threadId, question }) => {
-//       const response = await env.VECTORIZE.getByIds([threadId]);
-//       if (!response.length) return { response: "I don't know, no threads found", success: false };
-//       const embedding = await getEmbeddingVector(question, 'vectorize-load');
-//       if (!embedding) {
-//         return { error: 'Failed to get embedding' };
-//       }
-//       const threadResults = await env.VECTORIZE.query(embedding, {
-//         topK: 1,
-//         returnMetadata: 'all',
-//         filter: {
-//           thread: threadId,
-//           connection: connectionId,
-//         },
-//       });
-//       const topThread = threadResults.matches[0];
-//       if (!topThread) return { response: "I don't know, no threads found", success: false };
-//       return {
-//         response: topThread.metadata?.['summary'] ?? 'no content',
-//         success: true,
-//       };
-//     },
-//   });
-
 /**
  * ⚠️  IMPORTANT
  * Do NOT return the full thread here – it bloats the conversation state and
@@ -130,10 +38,10 @@ export const getEmbeddingVector = async (
  *
  * The tag format must be exactly: <thread id="{id}"/>
  */
-const getEmail = () =>
+export const getEmail = () =>
   tool({
     description: 'Return a placeholder tag for a specific email thread by ID',
-    parameters: z.object({
+    inputSchema: z.object({
       id: z.string().describe('The ID of the email thread to retrieve'),
     }),
     execute: async ({ id }) => {
@@ -145,7 +53,7 @@ const getEmail = () =>
 const getThreadSummary = (connectionId: string) =>
   tool({
     description: 'Get the summary of a specific email thread',
-    parameters: z.object({
+    inputSchema: z.object({
       id: z.string().describe('The ID of the email thread to get the summary of'),
     }),
     execute: async ({ id }) => {
@@ -174,7 +82,7 @@ const composeEmailTool = (connectionId: string) =>
   tool({
     description:
       "Generate email body text in the selected sender's email voice using their stored identity and writing style. Returns unsaved text and sender context only; does not save a mailbox draft or send email.",
-    parameters: z.object({
+    inputSchema: z.object({
       prompt: z.string().describe('The prompt or rough draft for the email'),
       emailSubject: z.string().optional().describe('The subject of the email'),
       to: z.array(z.string()).optional().describe('Recipients of the email'),
@@ -258,7 +166,7 @@ const composeEmailTool = (connectionId: string) =>
 const markAsRead = (connectionId: string) =>
   tool({
     description: 'Mark emails as read',
-    parameters: z.object({
+    inputSchema: z.object({
       threadIds: z.array(z.string()).describe('The IDs of the threads to mark as read'),
     }),
     execute: async ({ threadIds }) => {
@@ -271,7 +179,7 @@ const markAsRead = (connectionId: string) =>
 const markAsUnread = (connectionId: string) =>
   tool({
     description: 'Mark emails as unread',
-    parameters: z.object({
+    inputSchema: z.object({
       threadIds: z.array(z.string()).describe('The IDs of the threads to mark as unread'),
     }),
     execute: async ({ threadIds }) => {
@@ -284,7 +192,7 @@ const markAsUnread = (connectionId: string) =>
 const modifyLabels = (connectionId: string) =>
   tool({
     description: 'Modify labels on emails',
-    parameters: z.object({
+    inputSchema: z.object({
       threadIds: z.array(z.string()).describe('The IDs of the threads to modify'),
       options: z.object({
         addLabels: z.array(z.string()).default([]).describe('The labels to add'),
@@ -301,45 +209,48 @@ const modifyLabels = (connectionId: string) =>
 const getUserLabels = (connectionId: string) =>
   tool({
     description: 'Get all user labels',
-    parameters: z.object({}),
+    inputSchema: z.object({}),
     execute: async () => {
       const driver = await getZeroAgent(connectionId);
       return await driver.getUserLabels();
     },
   });
 
+/** The send-email tool's input; the assistant narrows it for its own send tool. */
+export const sendEmailInput = z.object({
+  to: z.array(
+    z.object({
+      email: z.string().describe('The email address of the recipient'),
+      name: z.string().optional().describe('The name of the recipient'),
+    }),
+  ),
+  subject: z.string().describe('The subject of the email'),
+  message: z.string().describe('The body of the email'),
+  cc: z
+    .array(
+      z.object({
+        email: z.string().describe('The email address of the recipient'),
+        name: z.string().optional().describe('The name of the recipient'),
+      }),
+    )
+    .optional(),
+  bcc: z
+    .array(
+      z.object({
+        email: z.string().describe('The email address of the recipient'),
+        name: z.string().optional().describe('The name of the recipient'),
+      }),
+    )
+    .optional(),
+  threadId: z.string().optional().describe('The ID of the thread to send the email from'),
+  // fromEmail: z.string().optional(),
+  draftId: z.string().optional().describe('The ID of the draft to send'),
+});
+
 const sendEmail = (connectionId: string) =>
   tool({
     description: 'Send a new email',
-    parameters: z.object({
-      to: z.array(
-        z.object({
-          email: z.string().describe('The email address of the recipient'),
-          name: z.string().optional().describe('The name of the recipient'),
-        }),
-      ),
-      subject: z.string().describe('The subject of the email'),
-      message: z.string().describe('The body of the email'),
-      cc: z
-        .array(
-          z.object({
-            email: z.string().describe('The email address of the recipient'),
-            name: z.string().optional().describe('The name of the recipient'),
-          }),
-        )
-        .optional(),
-      bcc: z
-        .array(
-          z.object({
-            email: z.string().describe('The email address of the recipient'),
-            name: z.string().optional().describe('The name of the recipient'),
-          }),
-        )
-        .optional(),
-      threadId: z.string().optional().describe('The ID of the thread to send the email from'),
-      // fromEmail: z.string().optional(),
-      draftId: z.string().optional().describe('The ID of the draft to send'),
-    }),
+    inputSchema: sendEmailInput,
     execute: async (data) => {
       try {
         const driver = await getZeroAgent(connectionId);
@@ -361,9 +272,9 @@ const sendEmail = (connectionId: string) =>
 
         return { success: true };
       } catch (error) {
-        console.error('Error sending email:', error);
+        logError('sendEmail tool', error);
         throw new Error(
-          'Failed to send email: ' + (error instanceof Error ? error.message : String(error)),
+          'Failed to send email: ' + scrub(error instanceof Error ? error.message : String(error)),
         );
       }
     },
@@ -372,7 +283,7 @@ const sendEmail = (connectionId: string) =>
 const createLabel = (connectionId: string) =>
   tool({
     description: 'Create a new label with custom colors, if it does nto exist already',
-    parameters: z.object({
+    inputSchema: z.object({
       name: z.string().describe('The name of the label to create'),
       backgroundColor: z
         .string()
@@ -397,7 +308,7 @@ const createLabel = (connectionId: string) =>
 const bulkDelete = (connectionId: string) =>
   tool({
     description: 'Move multiple emails to trash by adding the TRASH label',
-    parameters: z.object({
+    inputSchema: z.object({
       threadIds: z.array(z.string()).describe('Array of email IDs to move to trash'),
     }),
     execute: async ({ threadIds }) => {
@@ -410,7 +321,7 @@ const bulkDelete = (connectionId: string) =>
 const bulkArchive = (connectionId: string) =>
   tool({
     description: 'Move multiple emails to the archive by removing the INBOX label',
-    parameters: z.object({
+    inputSchema: z.object({
       threadIds: z.array(z.string()).describe('Array of email IDs to move to archive'),
     }),
     execute: async ({ threadIds }) => {
@@ -423,7 +334,7 @@ const bulkArchive = (connectionId: string) =>
 const deleteLabel = (connectionId: string) =>
   tool({
     description: "Delete a label from the user's account",
-    parameters: z.object({
+    inputSchema: z.object({
       id: z.string().describe('The ID of the label to delete'),
     }),
     execute: async ({ id }) => {
@@ -436,7 +347,7 @@ const deleteLabel = (connectionId: string) =>
 const buildGmailSearchQuery = (connectionId: string) =>
   tool({
     description: 'Build a search query for the mailbox (Gmail, Outlook or IMAP syntax)',
-    parameters: z.object({
+    inputSchema: z.object({
       query: z.string().describe('The search query to build, provided in natural language'),
     }),
     execute: async (params) => {
@@ -444,8 +355,8 @@ const buildGmailSearchQuery = (connectionId: string) =>
 
       const providerId = await connectionProviderId(connectionId).catch(() => 'google');
       const result = await generateText({
-        model: miniModel(),
-        system: searchAssistantSystemPrompt(providerId),
+        model: modelFor('searchQuery'),
+        system: searchAssistantSystemPrompt(mailProvider(providerId).capabilities.searchSyntax),
         prompt: params.query,
       });
       return {
@@ -462,7 +373,7 @@ const buildGmailSearchQuery = (connectionId: string) =>
 const getCurrentDate = () =>
   tool({
     description: 'Get the current date',
-    parameters: z.object({}).default({}),
+    inputSchema: z.object({}).default({}),
     execute: async () => {
       console.log('[DEBUG] getCurrentDate');
 
@@ -481,7 +392,7 @@ export const webSearch = () =>
   tool({
     description:
       'Search the web for external or current information: companies, people, products, news, prices, documentation, or any fact that is not in the mailbox. Use it whenever the user asks to search or look something up online, and for anything that may have changed recently. Never answer such questions from memory. Returns ranked results with relevant passages; base the answer on them.',
-    parameters: z.object({
+    inputSchema: z.object({
       query: z.string().describe('A concise web search query'),
     }),
     execute: async ({ query }, { abortSignal }) => ({
@@ -509,7 +420,7 @@ export const tools = async (connectionId: string, ragEffect: boolean = false) =>
     [Tools.InboxRag]: tool({
       description:
         'Search the inbox for emails using natural language. Returns only an array of threadIds.',
-      parameters: z.object({
+      inputSchema: z.object({
         query: z.string().describe('The query to search the inbox for'),
         maxResults: z.number().describe('The maximum number of results to return').default(10),
         folder: z.string().describe('The folder to search the inbox for').default('inbox'),
@@ -527,7 +438,7 @@ export const tools = async (connectionId: string, ragEffect: boolean = false) =>
     [Tools.InboxRag]: tool({
       description:
         'Search the inbox for emails using natural language. Returns only an array of threadIds.',
-      parameters: z.object({
+      inputSchema: z.object({
         query: z.string().describe('The query to search the inbox for'),
       }),
     }),

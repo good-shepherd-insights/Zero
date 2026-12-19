@@ -24,11 +24,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { MailSelectMode, ParsedMessage, ThreadProps } from '@/types';
 import type { ParsedDraft } from '../../../server/src/lib/driver/types';
 import { useOptimisticActions } from '@/hooks/use-optimistic-actions';
-import { cn, FOLDERS, formatDate, formatListDate } from '@/lib/utils';
 import { type ThreadDestination } from '@/lib/thread-actions';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useSearchValue } from '@/hooks/use-search-value';
-import { EmptyStateIcon } from '../icons/empty-state-svg';
 import { highlightText } from '@/lib/email-utils.client';
 import { getMailLoadState } from '@/lib/mail-load-state';
 import { useMail } from '@/components/mail/use-mail';
@@ -41,6 +39,8 @@ import { useLabels } from '@/hooks/use-labels';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { useSettings } from '@/hooks/use-settings';
 
+import { useCommandPalette } from '../context/command-palette-context';
+import { useMailLayout } from '@/lib/mail-layouts';
 import { useKeyState } from '@/hooks/use-hot-key';
 import { VList, type VListHandle } from 'virtua';
 import { BimiAvatar } from '../ui/bimi-avatar';
@@ -54,6 +54,7 @@ import { m } from '@/paraglide/messages';
 import { useParams } from 'react-router';
 
 import { buildCategorySearchValue, parseCategoryIds } from '@/hooks/use-categories';
+import { cn, FOLDERS, formatDate, formatListDate, titleIfCut } from '@/lib/utils';
 import { useAtom, useSetAtom } from 'jotai';
 import { useMailCategories } from './mail';
 import { Button } from '../ui/button';
@@ -393,9 +394,7 @@ const Thread = memo(
       const senderText = isFolderSent
         ? latestMessage.to.map((person) => person.name || person.email).join(', ')
         : cleanName || latestMessage.sender.email;
-      const date = latestMessage.receivedOn
-        ? formatListDate(latestMessage.receivedOn.split('.')[0] || '')
-        : null;
+      const date = latestMessage.receivedOn ? formatListDate(latestMessage.receivedOn) : null;
 
       if (isDesktop) {
         return (
@@ -527,7 +526,8 @@ const Thread = memo(
                       <div className="flex items-center gap-1">
                         <span className="line-clamp-1 overflow-hidden text-sm">
                           {highlightText(
-                            cleanNameDisplay(latestMessage.sender.name) || '',
+                            cleanNameDisplay(latestMessage.sender.name) ||
+                              latestMessage.sender.email,
                             highlight,
                           )}
                         </span>
@@ -558,7 +558,7 @@ const Thread = memo(
                 {date !== null ? (
                   <p
                     className={cn(
-                      'text-muted-foreground text-xs font-normal text-nowrap opacity-70 transition-opacity group-hover:opacity-100 dark:text-[#8C8C8C]',
+                      'text-muted-foreground text-nowrap text-xs font-normal opacity-70 transition-opacity group-hover:opacity-100 dark:text-[#8C8C8C]',
                       isMailSelected && 'opacity-100',
                     )}
                   >
@@ -568,7 +568,10 @@ const Thread = memo(
               </div>
               <div className="flex justify-between">
                 {isFolderSent ? (
-                  <p className="mt-1 line-clamp-1 max-w-[50ch] overflow-hidden text-sm text-[#8C8C8C]">
+                  <p
+                    onMouseEnter={titleIfCut}
+                    className="mt-1 min-w-0 truncate text-sm text-[#8C8C8C]"
+                  >
                     {latestMessage.to.map((e) => e.email).join(', ')}
                   </p>
                 ) : (
@@ -721,17 +724,17 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
           )}
         />
         <div className="flex w-full items-center justify-between gap-4 px-4">
-          <div className="flex w-full justify-between">
-            <div className="w-full">
+          <div className="flex w-full min-w-0 justify-between">
+            <div className="w-full min-w-0">
               <div className="flex w-full flex-row items-center justify-between">
-                <div className="flex flex-row items-center gap-[4px]">
+                <div className="flex min-w-0 flex-row items-center gap-[4px]">
                   <span
                     className={cn(
                       'font-medium',
-                      'text-md flex items-baseline gap-1 group-hover:opacity-100',
+                      'text-md flex min-w-0 items-baseline gap-1 group-hover:opacity-100',
                     )}
                   >
-                    <span className={cn('max-w-[25ch] truncate text-sm')}>
+                    <span onMouseEnter={titleIfCut} className="min-w-0 truncate text-sm">
                       {cleanNameDisplay(draft?.to?.[0] || 'No Recipient') || ''}
                     </span>
                   </span>
@@ -739,7 +742,7 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
                 {draft.rawMessage?.internalDate && (
                   <p
                     className={cn(
-                      'text-muted-foreground text-xs font-normal text-nowrap opacity-70 transition-opacity group-hover:opacity-100 dark:text-[#8C8C8C]',
+                      'text-muted-foreground text-nowrap text-xs font-normal opacity-70 transition-opacity group-hover:opacity-100 dark:text-[#8C8C8C]',
                     )}
                   >
                     {formatDate(Number(draft.rawMessage?.internalDate))}
@@ -748,9 +751,8 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
               </div>
               <div className="flex justify-between">
                 <p
-                  className={cn(
-                    'mt-1 line-clamp-1 max-w-[50ch] text-sm text-[#8C8C8C] md:max-w-[30ch]',
-                  )}
+                  onMouseEnter={titleIfCut}
+                  className="mt-1 min-w-0 truncate text-sm text-[#8C8C8C]"
                 >
                   {draft?.subject}
                 </p>
@@ -780,7 +782,7 @@ export const MailList = memo(
     const { data: settingsData } = useSettings();
     const [openThreadId, setThreadId] = useQueryState('threadId');
     const [, setDraftId] = useQueryState('draftId');
-    const [category, setCategory] = useQueryState('category');
+    const [category] = useQueryState('category');
     const [searchValue, setSearchValue] = useSearchValue();
     const [threadsQuery, items, , loadMore, trimPages] = useThreads();
     const { isLoading, isFetching, isFetchingNextPage, hasNextPage } = threadsQuery;
@@ -842,7 +844,9 @@ export const MailList = memo(
     });
 
     const isKeyPressed = useKeyState();
-    const isDesktop = useMediaQuery('(min-width: 768px)');
+    const { listRows } = useMailLayout();
+    // One-line rows need the full width; a narrow list column keeps the stacked rows.
+    const wideRows = useMediaQuery('(min-width: 768px)') && listRows === 'wide';
 
     const getSelectMode = useCallback((): MailSelectMode => {
       const isAltPressed =
@@ -957,6 +961,8 @@ export const MailList = memo(
     );
 
     const isFiltering = searchValue.value.trim().length > 0;
+    // Searches the person made; folder category filters don't count.
+    const { activeFilters } = useCommandPalette();
 
     useEffect(() => {
       if (isFiltering && !isLoading) {
@@ -966,15 +972,6 @@ export const MailList = memo(
         });
       }
     }, [isLoading, isFiltering, setSearchValue]);
-
-    const clearFilters = () => {
-      setCategory(null);
-      setSearchValue({
-        value: '',
-        highlight: '',
-        folder: '',
-      });
-    };
 
     const filteredItems = useMemo(() => items.filter((item) => item.id), [items]);
 
@@ -1105,7 +1102,7 @@ export const MailList = memo(
                 actions={rowActions}
                 folderFlags={folderFlags}
                 highlight={highlight}
-                isDesktop={isDesktop}
+                isDesktop={wideRows}
                 userLabels={userLabels}
               />
             )}
@@ -1125,7 +1122,7 @@ export const MailList = memo(
         rowActions,
         folderFlags,
         highlight,
-        isDesktop,
+        wideRows,
         userLabels,
       ],
     );
@@ -1134,9 +1131,11 @@ export const MailList = memo(
       <>
         <div
           ref={parentRef}
+          aria-busy={threadsQuery.isPlaceholderData}
           className={cn(
-            'hide-link-indicator flex h-full w-full',
+            'hide-link-indicator flex h-full w-full transition-opacity duration-150 motion-reduce:transition-none',
             getSelectMode() === 'range' && 'select-none',
+            threadsQuery.isPlaceholderData && 'opacity-50',
           )}
         >
           <>
@@ -1147,19 +1146,21 @@ export const MailList = memo(
             ) : threadsQuery.isError && items.length === 0 ? (
               <MailLoadError onRetry={() => void threadsQuery.refetch()} />
             ) : !items || items.length === 0 ? (
-              <div className="flex w-full items-center justify-center">
-                <div className="flex flex-col items-center justify-center gap-2 text-center">
-                  <EmptyStateIcon width={200} height={200} />
-                  <div className="mt-5">
-                    <p className="text-lg">It&apos;s empty here</p>
-                    <p className="text-md text-muted-foreground dark:text-white/50">
-                      Search for another email or{' '}
-                      <button className="underline" onClick={clearFilters}>
-                        clear filters
-                      </button>
+              <div className="flex w-full flex-col items-center gap-1 px-6 pt-24 text-center">
+                {activeFilters.length > 0 ? (
+                  <p className="text-muted-foreground text-sm">{m['common.mail.noSearchMatches']()}</p>
+                ) : (
+                  <>
+                    <p className="text-sm font-medium">
+                      {folderFlags.isFolderInbox
+                        ? m['common.mail.inboxEmpty']()
+                        : m['common.mail.folderEmpty']()}
                     </p>
-                  </div>
-                </div>
+                    {folderFlags.isFolderInbox && (
+                      <p className="text-muted-foreground text-sm">{m['common.mail.waitingForMail']()}</p>
+                    )}
+                  </>
+                )}
               </div>
             ) : (
               <div className="flex flex-1 flex-col" id="mail-list-scroll">
@@ -1175,7 +1176,7 @@ export const MailList = memo(
                     // Rows are uniform and cheap to mount now; fewer offscreen rows per scroll.
                     overscan={3}
                     // Estimates match the rendered row heights so first paint doesn't re-measure/jump.
-                    itemSize={isDraftFolder ? 100 : isDesktop ? 64 : 65}
+                    itemSize={isDraftFolder ? 100 : wideRows ? 64 : 65}
                     className="scrollbar-none flex-1 overflow-x-hidden"
                     onScroll={maybeLoadMore}
                     onScrollEnd={handleScrollEnd}

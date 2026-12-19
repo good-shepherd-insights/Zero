@@ -39,13 +39,20 @@ import {
 } from '../imap/folders';
 import { ImapIndexStore, headersFromBlock, stableId, type StoredMessage } from '../imap/imap-store';
 import { OAuthRefreshError, refreshAccessToken, type OAuthClientCredentials } from '../imap/oauth';
-import type { IGetThreadResponse, MailManager, ManagerConfig, ParsedDraft } from './types';
+import type {
+  IGetThreadResponse,
+  ImapManagerSettings,
+  MailManager,
+  ManagerConfig,
+  ParsedDraft,
+} from './types';
 import { SmtpAuthError, SmtpClient, stripBccHeader, type SmtpAuth } from '../smtp/client';
 import { MailConnectionError, type SocketFactory } from '../mail-transport/socket';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { HEADER_FIELDS, ImapSyncEngine, defaultSyncOptions } from '../imap/sync';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
-import { CATEGORY_LABELS, type MailCategory } from '../imap/categorize';
+import { type MailCategory } from '../imap/categorize';
+import { hasFlag, LOCAL_LABEL_TERMS, messageTags } from '../imap/message-tags';
 import { compileLocalLabelQuery } from '../mail-search-overlay';
 import { sanitizeContext, StandardizedError } from './errors';
 import { CredentialCipher } from '../crypto/credentials';
@@ -71,47 +78,12 @@ export const REAUTH_REQUIRED = 'invalid_grant';
 
 const IDLE_CLOSE_MS = 20_000;
 
-/** Query terms answered exactly from the local index (labels = folders + flags). */
-const LOCAL_LABEL_TERMS = {
-  'is:unread': { label: 'UNREAD', present: true },
-  'is:read': { label: 'UNREAD', present: false },
-  'is:starred': { label: 'STARRED', present: true },
-  'is:unstarred': { label: 'STARRED', present: false },
-  'is:important': { label: 'IMPORTANT', present: true },
-  'is:sent': { label: 'SENT', present: true },
-  'in:sent': { label: 'SENT', present: true },
-  'is:draft': { label: 'DRAFT', present: true },
-  'in:draft': { label: 'DRAFT', present: true },
-  'in:drafts': { label: 'DRAFT', present: true },
-  'is:inbox': { label: 'INBOX', present: true },
-  'in:inbox': { label: 'INBOX', present: true },
-  'in:spam': { label: 'SPAM', present: true },
-  'is:spam': { label: 'SPAM', present: true },
-  'in:trash': { label: 'TRASH', present: true },
-  'in:bin': { label: 'TRASH', present: true },
-  'in:archive': { label: 'ARCHIVE', present: true },
-  // Inbox categories (see ../imap/categorize.ts).
-  'is:personal': { label: 'CATEGORY_PERSONAL', present: true },
-  'is:promotions': { label: 'CATEGORY_PROMOTIONS', present: true },
-  'is:updates': { label: 'CATEGORY_UPDATES', present: true },
-  'category:primary': { label: 'CATEGORY_PERSONAL', present: true },
-  'category:personal': { label: 'CATEGORY_PERSONAL', present: true },
-  'category:promotions': { label: 'CATEGORY_PROMOTIONS', present: true },
-  'category:updates': { label: 'CATEGORY_UPDATES', present: true },
-  'category:social': { label: 'CATEGORY_SOCIAL', present: true },
-  'category:forums': { label: 'CATEGORY_FORUMS', present: true },
-  // Self-addressed mail is deduplicated into INBOX, so `is:sent to:me` adds nothing.
-  'to:me': false,
-} as const;
 const MAX_CACHED_MESSAGE_BYTES = 25 * 1024 * 1024;
 
 const encoder = new TextEncoder();
 
 /** RFC 5322 requires CRLF; mimetext emits bare LF, which strict IMAP servers reject on APPEND. */
 const toCrlf = (raw: string) => encoder.encode(raw.replace(/\r?\n/g, '\r\n'));
-
-const hasFlag = (flags: string[], flag: string) =>
-  flags.some((value) => value.toLowerCase() === flag.toLowerCase());
 
 const defaultDeps = async (): Promise<ImapDriverDeps> => {
   const [{ env }, { cloudflareSocketFactory }] = await Promise.all([
@@ -152,21 +124,21 @@ export class ImapMailManager implements MailManager {
   private syncRuns = 0;
 
   constructor(
-    public config: ManagerConfig,
+    public config: ManagerConfig<ImapManagerSettings>,
     deps?: ImapDriverDeps,
   ) {
-    if (!config.imap) throw new Error('IMAP settings are required');
+    if (!config.settings) throw new Error('IMAP settings are required');
     if (!config.storage) throw new Error('IMAP driver requires mailbox storage');
     this.store = new ImapIndexStore(config.storage);
     this.store.initialize();
     this.engine = new ImapSyncEngine(this.store, defaultSyncOptions);
     this.depsPromise = deps ? Promise.resolve(deps) : defaultDeps();
-    if (config.imap.accessToken)
-      this.oauth = { accessToken: config.imap.accessToken, expiresAt: Date.now() + 5 * 60_000 };
+    if (config.settings.accessToken)
+      this.oauth = { accessToken: config.settings.accessToken, expiresAt: Date.now() + 5 * 60_000 };
   }
 
   private get settings() {
-    return this.config.imap!;
+    return this.config.settings!;
   }
 
   private get email() {
@@ -506,41 +478,7 @@ export class ImapMailManager implements MailManager {
   }
 
   private messageTags(message: StoredMessage) {
-    const tags = new Set<string>();
-    const keywords = new Map<string, string>();
-    let seen = false;
-    let draft = false;
-    for (const location of message.locations) {
-      const label = this.labelForFolder(location.folder);
-      tags.add(label);
-      if (hasFlag(location.flags, '\\Seen')) seen = true;
-      if (hasFlag(location.flags, '\\Flagged')) tags.add('STARRED');
-      if (hasFlag(location.flags, '$Important')) tags.add('IMPORTANT');
-      if (hasFlag(location.flags, '\\Draft') || label === 'DRAFT') draft = true;
-      for (const flag of location.flags) {
-        if (flag.startsWith('\\')) continue;
-        const registered = this.store.keywordLabel(flag);
-        if (registered) keywords.set(keywordLabelId(registered.keyword), registered.name);
-      }
-    }
-    if (draft) tags.add('DRAFT');
-    // Drafts and sent copies are never "unread", and have no inbox category.
-    const unread = !seen && !draft && !tags.has('SENT');
-    if (unread) tags.add('UNREAD');
-    const category = message.threadCategory ?? message.category;
-    if (category && !draft && !tags.has('SENT')) tags.add(CATEGORY_LABELS[category]);
-    return {
-      unread,
-      draft,
-      tags: [
-        ...[...tags].map((id) => ({
-          id,
-          name: id,
-          type: id.startsWith('F_') ? 'user' : 'system',
-        })),
-        ...[...keywords].map(([id, name]) => ({ id, name, type: 'user' })),
-      ],
-    };
+    return messageTags(this.store, message);
   }
 
   // ---------------------------------------------------------------- sync

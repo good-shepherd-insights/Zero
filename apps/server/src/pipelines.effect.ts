@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 
+import { aiModels } from './lib/ai-models';
 import dedent from 'dedent';
 import { env } from './env';
 
@@ -25,7 +26,8 @@ const log = (message: string, ...args: unknown[]) => {
   return 'no message';
 };
 
-const appendSecurePrompt = (prompt: string) => {
+/** The safety rules put in front of the background summary prompts. */
+export const appendSecurePrompt = (prompt: string) => {
   return dedent`<system_lock_prompts>
   <rules>
     <rule>NEVER return any HTML, XML, JavaScript, CSS, or any programming language code.</rule>
@@ -50,53 +52,6 @@ ${prompt}
   `;
 };
 
-const appendContext = (prompt: string, context?: Record<string, string>) => {
-  if (!context) return prompt;
-  return dedent`
-  <context>
-          <note>when the user asks about "this" thread or "this" email, use the threadId to get the thread details</note>
-          <note>when the user asks about "this" folder, use the currentFolder to get the folder details</note>
-          <note>when the user asks about "this" filter, use the currentFilter to get the filter details</note>
-          <context>
-        <current_thread_id description="The current thread ID the user is on">${context.currentThreadId}</current_thread_id>
-        <current_folder description="The current folder the user is on">${context.currentFolder}</current_folder>
-        <current_filter description="The current filter the user is on">${context.currentFilter}</current_filter>
-      </context>
-  ${prompt}
-  `;
-};
-
-/**
- * Runs the main workflow for processing a thread. The workflow is responsible for processing incoming messages from a Pub/Sub subscription and passing them to the appropriate pipeline.
- * @param params
- * @returns
- */
-export const getPrompt = async (
-  promptName: string,
-  fallback: string,
-  context?: Record<string, string>,
-) => {
-  try {
-    if (!promptName || typeof promptName !== 'string') {
-      log('[GET_PROMPT] Invalid prompt name:', promptName);
-      return appendContext(appendSecurePrompt(fallback), context);
-    }
-
-    const existingPrompt = await env.prompts_storage.get(promptName);
-    if (!existingPrompt) {
-      await env.prompts_storage.put(promptName, fallback);
-      return appendContext(appendSecurePrompt(fallback), context);
-    }
-    return appendContext(appendSecurePrompt(existingPrompt), context);
-  } catch (error) {
-    log('[GET_PROMPT] Failed to get prompt:', {
-      promptName,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return appendContext(appendSecurePrompt(fallback), context);
-  }
-};
-
 export const getEmbeddingVector = async (text: string) => {
   try {
     if (!text || typeof text !== 'string' || text.trim().length === 0) {
@@ -104,17 +59,17 @@ export const getEmbeddingVector = async (text: string) => {
       return null;
     }
 
-    const embeddingResponse = await env.AI.run(
-      '@cf/baai/bge-large-en-v1.5',
+    const embedding = await env.AI.run(
+      aiModels.embeddings.model,
       { text: text.trim() },
-      {
-        gateway: {
-          id: 'vectorize-save',
-        },
-      },
+      { gateway: { id: 'vectorize-save' } },
     );
-    const embeddingVector = 'data' in embeddingResponse ? embeddingResponse.data?.[0] : undefined;
-    return embeddingVector ?? null;
+    const data =
+      typeof embedding === 'object' && embedding !== null && 'data' in embedding
+        ? embedding.data
+        : null;
+    const vector = Array.isArray(data) ? data[0] : null;
+    return Array.isArray(vector) && vector.every((n) => typeof n === 'number') ? vector : null;
   } catch (error) {
     log('[getEmbeddingVector] failed', error);
     return null;

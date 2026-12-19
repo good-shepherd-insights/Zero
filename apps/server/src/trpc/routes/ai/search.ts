@@ -1,5 +1,6 @@
 import { searchAssistantSystemPrompt } from '../../../lib/prompts';
-import { miniModel } from '../../../lib/ai-models';
+import { mailProvider } from '../../../lib/mail-providers';
+import { modelFor } from '../../../lib/ai-models';
 import { aiDriverProcedure } from '../../trpc';
 import { generateObject } from 'ai';
 import { z } from 'zod';
@@ -10,10 +11,12 @@ export const generateSearchQuery = aiDriverProcedure
     const {
       activeConnection: { providerId },
     } = ctx;
-    const systemPrompt = searchAssistantSystemPrompt(providerId);
+    const systemPrompt = searchAssistantSystemPrompt(
+      mailProvider(providerId).capabilities.searchSyntax,
+    );
 
     const result = await generateObject({
-      model: miniModel(),
+      model: modelFor('searchQuery'),
       system: systemPrompt,
       prompt: input.query,
       schema: z.object({

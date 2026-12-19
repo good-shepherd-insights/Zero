@@ -1,4 +1,4 @@
-import { useActiveConnection } from '@/hooks/use-connections';
+import { useActiveConnection, useConnections } from '@/hooks/use-connections';
 import { Dialog, DialogClose } from '@/components/ui/dialog';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { cleanEmailAddresses } from '@/lib/email-utils';
@@ -12,6 +12,8 @@ import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
 import { useEffect, useState } from 'react';
 
+import { sentViaSignature } from '@/lib/site-config';
+import { sendWithUndo } from '@/lib/undo-send';
 import type { Attachment } from '@/types';
 import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
@@ -21,6 +23,21 @@ import { toast } from 'sonner';
 import './prosemirror.css';
 
 // Define the draft type to include CC and BCC fields
+type SendData = {
+  to: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject: string;
+  message: string;
+  attachments: File[];
+  fromEmail?: string;
+  draftId?: string | null;
+  scheduledAt?: string;
+};
+
+/** Content of a send that was undone or failed, so reopening compose restores it. */
+let restoreStash: SendData | null = null;
+
 type DraftType = {
   id: string;
   content?: string;
@@ -63,6 +80,7 @@ export function CreateEmail({
   const [, setThreadId] = useQueryState('threadId');
   const [, setActiveReplyId] = useQueryState('activeReplyId');
   const { data: activeConnection } = useActiveConnection();
+  const { data: connections } = useConnections();
   const { data: settings, isLoading: settingsLoading } = useSettings();
   // If there was an error loading the draft, set the failed state
   useEffect(() => {
@@ -78,37 +96,47 @@ export function CreateEmail({
   const userEmail = activeAccount?.email || activeConnection?.email || session?.user?.email || '';
   const userName = activeAccount?.name || activeConnection?.name || session?.user?.name || '';
 
-  const handleSendEmail = async (data: {
-    to: string[];
-    cc?: string[];
-    bcc?: string[];
-    subject: string;
-    message: string;
-    attachments: File[];
-    fromEmail?: string;
-    draftId?: string | null;
-  }) => {
+  const [restored] = useState(() => {
+    const stash = restoreStash;
+    restoreStash = null;
+    return stash;
+  });
+
+  const handleSendEmail = async (data: SendData) => {
     const fromEmail = data.fromEmail || aliases?.[0]?.email || userEmail;
+    // Picking another of the user's mailboxes in From sends from that mailbox.
+    const sendFrom = connections?.connections.find((c) => c.email === fromEmail);
+    const fromName = sendFrom?.name ?? userName;
 
-    const zeroSignature = settings?.settings.zeroSignature
-      ? '<p style="color: #666; font-size: 12px;">Sent via <a href="https://0.email/" style="color: #0066cc; text-decoration: none;">Zero</a></p>'
-      : '';
+    const zeroSignature = settings?.settings.zeroSignature ? sentViaSignature : '';
 
-    await sendEmail({
+    const payload = {
       to: data.to.map((email) => ({ email, name: email?.split('@')[0] || email })),
       cc: data.cc?.map((email) => ({ email, name: email?.split('@')[0] || email })),
       bcc: data.bcc?.map((email) => ({ email, name: email?.split('@')[0] || email })),
       subject: data.subject,
       message: data.message + zeroSignature,
       attachments: await serializeFiles(data.attachments),
-      fromEmail: userName.trim() ? `${userName.replace(/[<>]/g, '')} <${fromEmail}>` : fromEmail,
-      // The composer saves right before sending and passes the fresh id; ours may be stale.
+      fromEmail: fromName.trim() ? `${fromName.replace(/[<>]/g, '')} <${fromEmail}>` : fromEmail,
+      connectionId: sendFrom?.id,
+      // The composer passes its own draft id; ours may be stale.
       draftId: data.draftId ?? draftId ?? undefined,
+      scheduledAt: data.scheduledAt,
+    };
+    void setDraftId(null);
+
+    sendWithUndo({
+      send: () => sendEmail(payload),
+      reopen: () => {
+        restoreStash = data;
+        void setDraftId(data.draftId ?? null);
+        void setIsComposeOpen('true');
+      },
+      onSent: () => trackSent(data),
     });
+  };
 
-    // Clear draft ID from URL
-    setDraftId(null);
-
+  const trackSent = (data: SendData) => {
     // Track different email sending scenarios
     if (data.cc && data.cc.length > 0 && data.bcc && data.bcc.length > 0) {
       posthog.capture('Create Email Sent with CC and BCC');
@@ -119,8 +147,6 @@ export function CreateEmail({
     } else {
       posthog.capture('Create Email Sent');
     }
-
-    toast.success(m['pages.createEmail.emailSentSuccessfully']());
   };
 
   useEffect(() => {
@@ -191,18 +217,22 @@ export function CreateEmail({
               key={typedDraft?.id || 'composer'}
               className="mb-12 rounded-2xl border"
               onSendEmail={handleSendEmail}
-              initialMessage={typedDraft?.content || initialBody}
+              otherMailboxes
+              initialMessage={restored?.message ?? (typedDraft?.content || initialBody)}
               initialTo={
-                typedDraft?.to?.map((e: string) => e.replace(/[<>]/g, '')) ||
-                processInitialEmails(initialTo)
+                restored?.to ??
+                (typedDraft?.to?.map((e: string) => e.replace(/[<>]/g, '')) ||
+                  processInitialEmails(initialTo))
               }
               initialCc={
-                typedDraft?.cc?.map((e: string) => e.replace(/[<>]/g, '')) ||
-                processInitialEmails(initialCc)
+                restored?.cc ??
+                (typedDraft?.cc?.map((e: string) => e.replace(/[<>]/g, '')) ||
+                  processInitialEmails(initialCc))
               }
               initialBcc={
-                typedDraft?.bcc?.map((e: string) => e.replace(/[<>]/g, '')) ||
-                processInitialEmails(initialBcc)
+                restored?.bcc ??
+                (typedDraft?.bcc?.map((e: string) => e.replace(/[<>]/g, '')) ||
+                  processInitialEmails(initialBcc))
               }
               onClose={() => {
                 setThreadId(null);
@@ -210,8 +240,9 @@ export function CreateEmail({
                 setIsComposeOpen(null);
                 setDraftId(null);
               }}
-              initialAttachments={files}
-              initialSubject={typedDraft?.subject || initialSubject}
+              initialAttachments={restored?.attachments ?? files}
+              initialFromEmail={restored?.fromEmail}
+              initialSubject={restored?.subject ?? (typedDraft?.subject || initialSubject)}
               autofocus={false}
               settingsLoading={settingsLoading}
             />

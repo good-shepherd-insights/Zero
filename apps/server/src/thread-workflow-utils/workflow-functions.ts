@@ -1,21 +1,14 @@
-import {
-  LABEL_MODEL,
-  buildLabelRequest,
-  pickLabels,
-  type ClefLabelResponse,
-} from '../lib/clef-labels';
-import {
-  SummarizeMessage,
-  ReSummarizeThread,
-  SummarizeThread,
-} from '../lib/brain.fallback.prompts';
+import { appendSecurePrompt, getEmbeddingVector } from '../pipelines.effect';
 import { EPrompts, defaultLabels, type ParsedMessage } from '../types';
 import { analyzeEmailIntent, generateAutomaticDraft } from './index';
-import { getPrompt, getEmbeddingVector } from '../pipelines.effect';
+import { buildLabelRequest, pickLabels } from '../lib/clef-labels';
 import { messageToXML, threadToXML } from './workflow-utils';
+import { aiModels, workersAiText } from '../lib/ai-models';
 import type { WorkflowContext } from './workflow-engine';
+import { mailProvider } from '../lib/mail-providers';
 import { getZeroAgent } from '../lib/server-utils';
-import { getPromptName } from '../pipelines';
+import { getPrompt } from '../lib/prompt-store';
+import { logError } from '../lib/log-error';
 import { Effect } from 'effect';
 import { env } from '../env';
 
@@ -230,22 +223,15 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
           return null;
         }
 
-        const SummarizeMessagePrompt = await getPrompt(
-          getPromptName(message.connectionId ?? '', EPrompts.SummarizeMessage),
-          SummarizeMessage,
+        const SummarizeMessagePrompt = appendSecurePrompt(
+          await getPrompt(context.connectionId, EPrompts.SummarizeMessage),
         );
 
-        const messages = [
+        const summary = await workersAiText('messageSummary', [
           { role: 'system', content: SummarizeMessagePrompt },
           { role: 'user', content: prompt },
-        ];
-
-        const response = await env.AI.run('@cf/meta/llama-4-scout-17b-16e-instruct', {
-          messages,
-        });
-
-        const summary = 'response' in response ? response.response : response;
-        if (!summary || typeof summary !== 'string') {
+        ]);
+        if (!summary) {
           throw new Error(`Invalid summary response for message ${message.id}`);
         }
 
@@ -257,18 +243,15 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
         return {
           id: message.id,
           metadata: {
-            connection: message.connectionId ?? '',
-            thread: message.threadId ?? '',
+            connection: context.connectionId,
+            thread: context.threadId,
             summary,
           },
           values: embeddingVector,
         };
       }).pipe(
         Effect.catchAll((error) => {
-          console.log('[WORKFLOW_FUNCTIONS] Failed to vectorize message:', {
-            messageId: message.id,
-            error: error instanceof Error ? error.message : String(error),
-          });
+          logError('summarize message', error, undefined, { id: message.id });
           return Effect.succeed(null);
         }),
       );
@@ -308,7 +291,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
 
   checkExistingSummary: async (context) => {
     console.log('[WORKFLOW_FUNCTIONS] Getting existing thread summary for:', context.threadId);
-    const threadSummary = await env.VECTORIZE.getByIds([context.threadId.toString()]);
+    const threadSummary = await env.VECTORIZE.getByIds([context.threadId]);
     if (!threadSummary.length) {
       console.log('[WORKFLOW_FUNCTIONS] No existing thread summary found');
       return { existingSummary: null };
@@ -381,10 +364,10 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     const newestMessage = context.thread.messages[context.thread.messages.length - 1];
     await env.VECTORIZE.upsert([
       {
-        id: context.threadId.toString(),
+        id: context.threadId,
         metadata: {
-          connection: context.connectionId.toString(),
-          thread: context.threadId.toString(),
+          connection: context.connectionId,
+          thread: context.threadId,
           summary: summaryResult.summary,
           lastMsg: newestMessage?.id,
         },
@@ -425,6 +408,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     });
 
     const request = buildLabelRequest(
+      aiModels.labels.model,
       summaryResult.summary,
       userLabels,
       (context.thread.labels ?? [])
@@ -436,10 +420,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
       return { labels: [], userLabelsUsed: userLabels };
     }
 
-    const labelsResponse = (await env.AI.run(
-      LABEL_MODEL as Parameters<typeof env.AI.run>[0],
-      request as unknown as Parameters<typeof env.AI.run>[1],
-    )) as ClefLabelResponse;
+    const labelsResponse = await env.AI.run(aiModels.labels.model, request);
 
     const labels = pickLabels(userLabels, labelsResponse);
     console.log('[WORKFLOW_FUNCTIONS] Labels generated:', labels);
@@ -520,7 +501,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
         });
         // Persisted per provider (Gmail labels, IMAP keywords, else app-kept), so the
         // labels survive re-imports and later changes to the thread.
-        await agent.applyAiLabels(context.threadId.toString(), labelsToAdd, labelsToRemove);
+        await agent.applyAiLabels(context.threadId, labelsToAdd, labelsToRemove);
         console.log('[WORKFLOW_FUNCTIONS] Successfully modified thread labels');
         return { applied: true, added: labelsToAdd.length, removed: labelsToRemove.length };
       } else {
@@ -534,17 +515,18 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
   },
 
   /**
-   * IMAP has no native inbox categories; the sync assigns one from headers. With a thread
+   * Providers without native inbox categories get one from headers at sync. With a thread
    * summary available, ask the model for the Personal / Promotions / Updates category and
    * store it as the thread's override (never over a category the user chose).
    */
   classifyCategory: async (context) => {
-    if (context.foundConnection.providerId !== 'imap') return { skipped: 'provider' };
+    if (mailProvider(context.foundConnection.providerId).capabilities.categories !== 'assigned')
+      return { skipped: 'provider' };
     const summary = getWorkflowResult(context, 'generate-thread-summary')?.summary;
     if (!summary) return { skipped: 'no_summary' };
     const latest = context.thread.messages[context.thread.messages.length - 1];
-    const response = await env.AI.run('@cf/meta/llama-4-scout-17b-16e-instruct', {
-      messages: [
+    const answer = (
+      (await workersAiText('category', [
         {
           role: 'system',
           content: CATEGORY_CLASSIFIER_PROMPT,
@@ -553,9 +535,8 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
           role: 'user',
           content: `From: ${latest?.sender?.name ?? ''} <${latest?.sender?.email ?? ''}>\nSubject: ${latest?.subject ?? ''}\nSummary: ${summary}`,
         },
-      ],
-    });
-    const answer = String('response' in response ? response.response : '')
+      ])) ?? ''
+    )
       .trim()
       .toLowerCase();
     const category = (['personal', 'promotions', 'updates'] as const).find((value) =>
@@ -563,7 +544,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     );
     if (!category) return { skipped: 'unparsed', answer };
     const agent = await getZeroAgent(context.connectionId);
-    await agent.setThreadCategory(context.threadId.toString(), category, 'ai');
+    await agent.setThreadCategory(context.threadId, category, 'ai');
     return { category };
   },
 };
@@ -614,47 +595,19 @@ const summarizeThread = async (
       return null;
     }
 
-    if (existingSummary) {
-      const ReSummarizeThreadPrompt = await getPrompt(
-        getPromptName(connectionId, EPrompts.ReSummarizeThread),
-        ReSummarizeThread,
-      );
-      const promptMessages = [
-        { role: 'system', content: ReSummarizeThreadPrompt },
-        {
-          role: 'user',
-          content: prompt,
-        },
-      ];
-      const response = await env.AI.run('@cf/meta/llama-4-scout-17b-16e-instruct', {
-        messages: promptMessages,
-      });
-      const summary = response.response;
-      return typeof summary === 'string' ? summary : null;
-    } else {
-      const SummarizeThreadPrompt = await getPrompt(
-        getPromptName(connectionId, EPrompts.SummarizeThread),
-        SummarizeThread,
-      );
-      const promptMessages = [
-        { role: 'system', content: SummarizeThreadPrompt },
-        {
-          role: 'user',
-          content: prompt,
-        },
-      ];
-      const response = await env.AI.run('@cf/meta/llama-4-scout-17b-16e-instruct', {
-        messages: promptMessages,
-      });
-      const summary = response.response;
-      return typeof summary === 'string' ? summary : null;
-    }
+    const system = appendSecurePrompt(
+      await getPrompt(
+        connectionId,
+        existingSummary ? EPrompts.ReSummarizeThread : EPrompts.SummarizeThread,
+      ),
+    );
+    return await workersAiText('threadSummary', [
+      { role: 'system', content: system },
+      { role: 'user', content: prompt },
+    ]);
   } catch (error) {
-    console.log('[SUMMARIZE_THREAD] Failed to summarize thread:', {
-      connectionId,
-      messageCount: messages?.length || 0,
-      hasExistingSummary: !!existingSummary,
-      error: error instanceof Error ? error.message : String(error),
+    logError(existingSummary ? 're-summarize thread' : 'summarize thread', error, undefined, {
+      id: connectionId,
     });
     return null;
   }

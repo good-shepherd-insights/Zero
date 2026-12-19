@@ -54,12 +54,21 @@ vi.mock('./server-utils', () => ({
 }));
 vi.mock('../routes/agent/tools', async () => {
   const { z } = await import('zod');
+  const sendEmailInput = z.object({
+    to: z.array(z.object({ email: z.string(), name: z.string().optional() })),
+    subject: z.string(),
+    message: z.string(),
+    threadId: z.string().optional(),
+    draftId: z.string().optional(),
+  });
   return {
+    sendEmailInput,
+    getEmail: () => ({ inputSchema: z.object({ id: z.string() }) }),
     tools: async (connectionId: string) => ({
-      getThread: { parameters: z.object({ id: z.string() }) },
+      getThread: { inputSchema: z.object({ id: z.string() }) },
       getThreadSummary: {
         description: 'fixture read',
-        parameters: z.object({ id: z.string() }),
+        inputSchema: z.object({ id: z.string() }),
         execute: async (input: unknown) => {
           state.execute(connectionId, input);
           return { connectionId };
@@ -67,11 +76,7 @@ vi.mock('../routes/agent/tools', async () => {
       },
       sendEmail: {
         description: 'fixture write',
-        parameters: z.object({
-          to: z.array(z.object({ email: z.string(), name: z.string().optional() })),
-          subject: z.string(),
-          message: z.string(),
-        }),
+        inputSchema: sendEmailInput,
         execute: async (input: unknown) => {
           state.execute(connectionId, input);
           return { success: true };
@@ -79,7 +84,7 @@ vi.mock('../routes/agent/tools', async () => {
       },
       composeEmail: {
         description: 'fixture compose',
-        parameters: z.object({ prompt: z.string() }),
+        inputSchema: z.object({ prompt: z.string() }),
         execute: async (input: unknown) => {
           state.execute(connectionId, input);
           return { newBody: 'Hi!' };
@@ -97,6 +102,7 @@ import {
   ownedMailbox,
 } from './assistant';
 import { assistantApi, assistantHooks } from '../routes/assistant';
+import { brand } from './brand';
 
 const pg = new PGlite();
 const app = new Hono<HonoContext>()
@@ -1075,7 +1081,7 @@ describe('one Keiki agent with account-scoped conversation principals', () => {
       return Response.json({
         deployment: {
           externalRef: 'zero-shared-gateway',
-          agent: { id: settings.KEIKI_AGENT_ID, name: 'Zero Shared Gateway' },
+          agent: { id: settings.KEIKI_AGENT_ID, name: `${brand.name} Shared Gateway` },
           channels: [],
         },
       });
@@ -1373,7 +1379,7 @@ describe('one Keiki agent with account-scoped conversation principals', () => {
           type: 'app',
           id: result.id,
           url: `https://zero.test/assistant/action/${result.id}`,
-          caption: 'Review Zero action',
+          caption: `Review ${brand.name} action`,
           subcaption: 'Sign in to review and approve',
         },
         instructions: expect.stringContaining('presentationDelivery.state = accepted'),

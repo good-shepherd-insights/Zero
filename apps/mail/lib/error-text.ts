@@ -1,0 +1,68 @@
+import type { AppRouter, ErrorReason, ParamsOf } from '@zero/server/trpc';
+import { isTRPCClientError } from '@trpc/client';
+import { m } from '../paraglide/messages';
+
+/** Each server reason's text; a reason missing here, or with the wrong values, fails typecheck. */
+const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
+  unexpected: m['errors.unexpected'],
+  rateLimited: m['errors.rateLimited'],
+  requestUnidentified: m['errors.requestUnidentified'],
+  connectionUnavailable: m['errors.connectionUnavailable'],
+  connectionExpired: m['errors.connectionExpired'],
+  scopesMissing: m['errors.scopesMissing'],
+  connectionLimit: m['errors.connectionLimit'],
+  aiDisabled: m['errors.aiDisabled'],
+  aiFailed: m['errors.aiFailed'],
+  mailboxNotFound: m['errors.mailboxNotFound'],
+  mailboxLimit: m['errors.mailboxLimit'],
+  mailboxLacksFeature: m['errors.mailboxLacksFeature'],
+  ruleUnsupported: m['errors.ruleUnsupported'],
+  notThisMailbox: m['errors.notThisMailbox'],
+  ownersAndAdminsOnly: m['errors.ownersAndAdminsOnly'],
+  providerRefused: m['errors.providerRefused'],
+  scheduleUnsupported: m['errors.scheduleUnsupported'],
+  scheduleOutOfRange: m['errors.scheduleOutOfRange'],
+  forwardAttachmentsMissing: m['errors.forwardAttachmentsMissing'],
+  invalidEmailAddress: m['errors.invalidEmailAddress'],
+  addressTaken: m['errors.addressTaken'],
+  addressAlreadyYours: m['errors.addressAlreadyYours'],
+  addressOnOtherProvider: m['errors.addressOnOtherProvider'],
+  domainOwnedElsewhere: m['errors.domainOwnedElsewhere'],
+  domainSetupUnavailable: m['errors.domainSetupUnavailable'],
+  domainNotLive: m['errors.domainNotLive'],
+  domainNotBusiness: m['errors.domainNotBusiness'],
+  notAiInbxDomain: m['errors.notAiInbxDomain'],
+  notDomainMember: m['errors.notDomainMember'],
+  templateNameTooLong: m['errors.templateNameTooLong'],
+  templateSubjectTooLong: m['errors.templateSubjectTooLong'],
+  templateBodyTooLong: m['errors.templateBodyTooLong'],
+  templateNameTaken: m['errors.templateNameTaken'],
+  imapDisabled: m['errors.imapDisabled'],
+  imapLoginFailed: m['errors.imapLoginFailed'],
+  smtpLoginFailed: m['errors.smtpLoginFailed'],
+  imapConnectionFailed: m['errors.imapConnectionFailed'],
+  smtpConnectionFailed: m['errors.smtpConnectionFailed'],
+  accountRefused: m['errors.accountRefused'],
+  ownerOnlyChangesAdmin: m['errors.ownerOnlyChangesAdmin'],
+  cannotRemoveSelf: m['errors.cannotRemoveSelf'],
+  accountKept: m['errors.accountKept'],
+  inviteNeedsCurrentAddress: m['errors.inviteNeedsCurrentAddress'],
+  inviteFromOwnAddress: m['errors.inviteFromOwnAddress'],
+  inviteGone: m['errors.inviteGone'],
+  inviteAddressRegistered: m['errors.inviteAddressRegistered'],
+  passwordRequired: m['errors.passwordRequired'],
+  addressHasAccount: m['errors.addressHasAccount'],
+};
+
+const say = <R extends ErrorReason>(reason: R, params: ParamsOf<R>) => TEXT[reason](params);
+
+/**
+ * A failed call, in the user's language: the server's reason with the values it shows, and another
+ * system's own detail after it; `fallback` when the error carries no reason.
+ */
+export const errorText = (error: unknown, fallback = m['errors.unexpected']()) => {
+  const data = isTRPCClientError<AppRouter>(error) ? error.data : undefined;
+  if (!data?.reason) return fallback;
+  const text = say(data.reason, data.params);
+  return data.detail ? `${text}: ${data.detail}` : text;
+};

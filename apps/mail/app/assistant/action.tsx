@@ -7,9 +7,10 @@ import { assistantRequest } from '@/lib/assistant-client';
 import { useMutation } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Link } from 'react-router';
+import { brand } from '@zero/server/brand';
 
 export const meta = () => [
-  { title: 'Review action · Zero' },
+  { title: `Review action · ${brand.name}` },
   { name: 'referrer', content: 'no-referrer' },
   { name: 'robots', content: 'noindex, nofollow' },
 ];

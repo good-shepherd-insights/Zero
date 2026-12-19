@@ -1,3 +1,4 @@
+import { brand } from '@zero/server/brand';
 export interface MailboxSyncViewState {
   importedThreads: number;
   remainingThreads?: number;
@@ -52,7 +53,7 @@ export function mailboxSyncView(data: MailboxSyncViewState, now = Date.now()) {
   if (data.reconciling) {
     return {
       heading: `Discovering mailbox threads · ${stored.toLocaleString()} stored`,
-      detail: stateDetail || 'Finding older mail. You can keep using Mail0.',
+      detail: stateDetail || `Finding older mail. You can keep using ${brand.name}.`,
       percent: null,
       attention,
     };
@@ -68,7 +69,7 @@ export function mailboxSyncView(data: MailboxSyncViewState, now = Date.now()) {
     const percent = Math.min(99, Math.floor((stored / total) * 100));
     return {
       heading: `${phase} · ${stored.toLocaleString()} of ${total.toLocaleString()} threads stored`,
-      detail: `${percent}% stored · ${remaining.toLocaleString()} remaining. ${stateDetail || 'You can keep using Mail0.'}`,
+      detail: `${percent}% stored · ${remaining.toLocaleString()} remaining. ${stateDetail || `You can keep using ${brand.name}.`}`,
       percent,
       attention,
     };

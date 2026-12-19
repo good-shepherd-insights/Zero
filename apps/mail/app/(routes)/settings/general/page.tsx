@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { DEFAULT_MAIL_LAYOUT, mailLayouts } from '@/lib/mail-layouts';
 import { useForm, type ControllerRenderProps } from 'react-hook-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { SettingsCard } from '@/components/settings/settings-card';
@@ -46,9 +47,10 @@ import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import * as z from 'zod';
+import { brand } from '@zero/server/brand';
 
 const TimezoneSelect = memo(
-  ({ field }: { field: ControllerRenderProps<z.infer<typeof userSettingsSchema>, 'timezone'> }) => {
+  ({ field }: { field: ControllerRenderProps<z.input<typeof userSettingsSchema>, 'timezone'> }) => {
     const [open, setOpen] = useState(false);
     const [timezoneSearch, setTimezoneSearch] = useState('');
 
@@ -160,7 +162,7 @@ export default function GeneralPage() {
   //   );
   //   const { revalidate } = useRevalidator();
 
-  const form = useForm<z.infer<typeof userSettingsSchema>>({
+  const form = useForm<z.input<typeof userSettingsSchema>, unknown, z.output<typeof userSettingsSchema>>({
     resolver: zodResolver(userSettingsSchema),
     defaultValues: {
       language: locale,
@@ -170,6 +172,7 @@ export default function GeneralPage() {
       zeroSignature: true,
       defaultEmailAlias: '',
       animations: false,
+      mailLayout: DEFAULT_MAIL_LAYOUT,
     },
   });
 
@@ -180,14 +183,14 @@ export default function GeneralPage() {
     }
   }, [form, data?.settings]);
 
+  // The list is this mailbox's addresses; a saved default from another mailbox (or none)
+  // shows this mailbox's primary. Runs after the reset above, which would otherwise undo it.
   useEffect(() => {
-    if (aliases && !data?.settings?.defaultEmailAlias) {
-      const primaryAlias = aliases.find((alias) => alias.primary);
-      if (primaryAlias) {
-        form.setValue('defaultEmailAlias', primaryAlias.email);
-      }
-    }
-  }, [aliases, data?.settings?.defaultEmailAlias, form]);
+    const saved = data?.settings?.defaultEmailAlias;
+    if (!aliases?.length || aliases.some((alias) => alias.email === saved)) return;
+    const primaryAlias = aliases.find((alias) => alias.primary) ?? aliases[0];
+    form.setValue('defaultEmailAlias', primaryAlias.email);
+  }, [aliases, data?.settings, form]);
 
   async function onSubmit(values: z.infer<typeof userSettingsSchema>) {
     setIsSaving(true);
@@ -289,7 +292,7 @@ export default function GeneralPage() {
                     </div>
                     <Select onValueChange={field.onChange} value={field.value || ''}>
                       <FormControl>
-                        <SelectTrigger className={selectTrigger}>
+                        <SelectTrigger className={cn(selectTrigger, 'md:w-[300px]')}>
                           <div className="flex min-w-0 items-center gap-2 truncate">
                             <Mail className="text-iconLight dark:text-iconDark shrink-0" />
                             <SelectValue
@@ -298,12 +301,10 @@ export default function GeneralPage() {
                           </div>
                         </SelectTrigger>
                       </FormControl>
-                      <SelectContent>
+                      <SelectContent align="end">
                         {aliases.map((alias) => (
                           <SelectItem key={alias.email} value={alias.email} className="text-[13px]">
-                            <span className="truncate">
-                              {alias.name ? `${alias.name} <${alias.email}>` : alias.email}
-                            </span>
+                            <span className="truncate">{alias.email}</span>
                             {alias.primary && (
                               <span className="text-muted-foreground ml-1 text-xs">(Primary)</span>
                             )}
@@ -323,8 +324,8 @@ export default function GeneralPage() {
               name="zeroSignature"
               render={({ field }) => (
                 <SwitchRow
-                  title={m['pages.settings.general.zeroSignature']()}
-                  description={m['pages.settings.general.zeroSignatureDescription']()}
+                  title={m['pages.settings.general.zeroSignature']({ brand: brand.name })}
+                  description={m['pages.settings.general.zeroSignatureDescription']({ brand: brand.name })}
                   checked={field.value}
                   onCheckedChange={field.onChange}
                 />
@@ -352,6 +353,33 @@ export default function GeneralPage() {
                   checked={field.value}
                   onCheckedChange={field.onChange}
                 />
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="mailLayout"
+              render={({ field }) => (
+                <FormItem
+                  className={cn(rowClass, 'flex-col items-stretch md:flex-row md:items-center')}
+                >
+                  <FormLabel className={cn(rowTitle, 'flex-1')}>
+                    {m['pages.settings.general.mailLayout']()}
+                  </FormLabel>
+                  <Select onValueChange={field.onChange} value={field.value}>
+                    <FormControl>
+                      <SelectTrigger className={selectTrigger}>
+                        <SelectValue />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {Object.entries(mailLayouts).map(([id, layout]) => (
+                        <SelectItem key={id} value={id} className="text-[13px]">
+                          {layout.label()}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormItem>
               )}
             />
           </SettingsGroup>

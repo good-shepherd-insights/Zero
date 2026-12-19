@@ -104,6 +104,8 @@ export const session = createTable(
     updatedAt: timestamp('updated_at').notNull(),
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
+    /** Better Auth organization plugin: the organization the session acts in. */
+    activeOrganizationId: text('active_organization_id'),
     userId: text('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
@@ -199,7 +201,8 @@ export const connection = createTable(
     accessToken: text('access_token'),
     refreshToken: text('refresh_token'),
     scope: text('scope').notNull().default(''),
-    providerId: text('provider_id').$type<'google' | 'microsoft' | 'imap'>().notNull(),
+    // Any id in lib/mail-providers; the registry rejects ids it does not know.
+    providerId: text('provider_id').notNull(),
     expiresAt: timestamp('expires_at').notNull().defaultNow(),
     createdAt: timestamp('created_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),
@@ -241,6 +244,173 @@ export const connectionImap = createTable('connection_imap', {
   createdAt: timestamp('created_at').notNull(),
   updatedAt: timestamp('updated_at').notNull(),
 });
+
+/**
+ * Tenant record of a mailbox hosted here, whichever provider carries its mail (the connection's
+ * `providerId`). Inbound mail is routed by `address`; abuse state lives here.
+ */
+export const hostedMailbox = createTable(
+  'hosted_mailbox',
+  {
+    /** Full lowercase address; unique across all tenants. */
+    address: text('address').primaryKey(),
+    connectionId: text('connection_id')
+      .notNull()
+      .unique()
+      .references(() => connection.id, { onDelete: 'cascade' }),
+    domain: text('domain').notNull(),
+    status: text('status').$type<'active' | 'suspended'>().notNull().default('active'),
+    // shortcut: unused since send limits moved to business pools (lib/usage); kept with defaults
+    // so a worker from before that still opens mailboxes mid-deploy. Drop once every
+    // environment runs the pooled worker.
+    dailySendLimit: integer('daily_send_limit').notNull().default(10),
+    monthlySendLimit: integer('monthly_send_limit').notNull().default(100),
+    /** Bounces/complaints/suppressions reported by the sending provider. */
+    deliveryProblems: integer('delivery_problems').notNull().default(0),
+    createdAt: timestamp('created_at').notNull(),
+    updatedAt: timestamp('updated_at').notNull(),
+  },
+  (t) => [index('hosted_mailbox_domain_idx').on(t.domain)],
+);
+
+/**
+ * Sending-provider event ids already counted against a mailbox (recordDeliveryProblem), so a
+ * redelivered event counts once. Swept after HOSTED_DELIVERY_EVENT_RETENTION_DAYS.
+ */
+export const hostedDeliveryEvent = createTable('hosted_delivery_event', {
+  eventId: text('event_id').primaryKey(),
+  createdAt: timestamp('created_at').notNull(),
+});
+
+/**
+ * A customer domain being set up for hosted mail. `state` is written by the domain setup
+ * provider (see lib/cloudflare-mail/domains.ts); mailboxes can only be created once `live`.
+ */
+export const cloudflareMailDomain = createTable('cloudflare_mail_domain', {
+  domain: text('domain').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  state: text('state').$type<'pending' | 'live' | 'failed'>().notNull().default('pending'),
+  /** Provider-specific progress (zone id, required DNS records, last error). */
+  details: jsonb('details'),
+  createdAt: timestamp('created_at').notNull(),
+  updatedAt: timestamp('updated_at').notNull(),
+});
+
+/**
+ * Better Auth organization plugin tables (lib/teams). A business is an organization; it owns
+ * every domain in `organization_domain`, and each member owns their own mailbox on one of them.
+ */
+export const organization = createTable('organization', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  /** Unique handle: the first domain the business had. Its domains are organization_domain's. */
+  slug: text('slug').notNull().unique(),
+  logo: text('logo'),
+  metadata: text('metadata'),
+  createdAt: timestamp('created_at').notNull(),
+});
+
+export const member = createTable(
+  'member',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    createdAt: timestamp('created_at').notNull(),
+  },
+  (t) => [unique().on(t.organizationId, t.userId), index('member_user_id_idx').on(t.userId)],
+);
+
+export const invitation = createTable(
+  'invitation',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    /** The address the invitee will have on the domain; they sign in with it. */
+    email: text('email').notNull(),
+    role: text('role'),
+    status: text('status').notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    inviterId: text('inviter_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** Not Better Auth's: where the invite is emailed (the new address can't receive yet). */
+    sendTo: text('send_to'),
+    /** Not Better Auth's: the invitee's name as the admin typed it. */
+    name: text('name'),
+  },
+  (t) => [index('invitation_organization_id_idx').on(t.organizationId)],
+);
+
+/**
+ * A removed member's mailbox, now held by the admin who removed them. Once the address is
+ * released, whoever is invited to it next takes the mailbox over, mail and all.
+ */
+export const handover = createTable(
+  'handover',
+  {
+    connectionId: text('connection_id')
+      .primaryKey()
+      .references(() => connection.id, { onDelete: 'cascade' }),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    /** The removed member; null once their account is gone and the address is released. */
+    removedUserId: text('removed_user_id').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('handover_organization_id_idx').on(t.organizationId)],
+);
+
+/** A domain and the business that owns it; a business owns any number. Not Better Auth's. */
+export const organizationDomain = createTable(
+  'organization_domain',
+  {
+    domain: text('domain').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    /** The mail provider that hosts the domain and opens mailboxes on it. */
+    mailProvider: text('mail_provider').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('organization_domain_organization_id_idx').on(t.organizationId)],
+);
+
+/** Recipients sent to per pool per UTC day (YYYY-MM-DD); see lib/usage. This month's days only. */
+export const sendUsage = createTable(
+  'send_usage',
+  {
+    poolId: text('pool_id').notNull(),
+    day: text('day').notNull(),
+    sent: integer('sent').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.poolId, t.day] })],
+);
+
+/**
+ * send_usage split by the mailbox (connection id) that sent, for the admin breakdown; never read
+ * for limits. No foreign key: a mailbox's sends still count once it is gone.
+ */
+export const sendUsageSender = createTable(
+  'send_usage_sender',
+  {
+    poolId: text('pool_id').notNull(),
+    day: text('day').notNull(),
+    mailboxId: text('mailbox_id').notNull(),
+    count: integer('count').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.poolId, t.day, t.mailboxId] })],
+);
 
 export const summary = createTable(
   'summary',

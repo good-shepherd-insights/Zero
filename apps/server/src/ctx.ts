@@ -8,7 +8,8 @@ export type HonoVariables = {
   auth: Auth;
   authRecoveryURL?: string;
   sessionUser?: SessionUser;
-  autumn: Autumn;
+  /** Unset when billing (Autumn) is not configured. */
+  autumn?: Autumn;
 };
 
 export type HonoContext = { Variables: HonoVariables; Bindings: ZeroEnv };

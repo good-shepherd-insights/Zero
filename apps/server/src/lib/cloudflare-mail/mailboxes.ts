@@ -1,0 +1,236 @@
+/** Postgres access for hosted mailboxes' tenant records, whichever provider carries their mail. */
+import type { HostedMailboxSettings, HostedMailboxHooks } from '../driver/cloudflare';
+import { hostedDeliveryEvent, hostedMailbox, connection } from '../../db/schema';
+import { and, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm';
+import { HOSTED_TOKEN_MARKER } from '../connection-status';
+import type { MailProviderId } from '../mail-providers/ids';
+import type { ErrorReason } from '../error-reasons';
+import { assertMailboxAllowance } from '../usage';
+import { envInt } from '../env-values';
+import type { DB } from '../../db';
+import { env } from '../../env';
+
+/** Delivery problems (bounces, complaints, suppressions) before sending is suspended. */
+export const suspendAfterProblems = () => envInt(env.HOSTED_SUSPEND_AFTER_PROBLEMS, 5);
+/** Days a counted delivery event's id is kept, to ignore a redelivery of it. */
+export const deliveryEventRetentionDays = () =>
+  envInt(env.HOSTED_DELIVERY_EVENT_RETENTION_DAYS, 14);
+
+export type MailboxStatus = (typeof hostedMailbox.$inferSelect)['status'];
+
+/** Each mailbox status and the statuses it may move to; nothing else is a legal transition. */
+const MAILBOX_TRANSITIONS = {
+  active: ['suspended'],
+  suspended: ['active'],
+} as const satisfies Record<MailboxStatus, readonly MailboxStatus[]>;
+
+type MailboxTransition<From extends MailboxStatus> = (typeof MAILBOX_TRANSITIONS)[From][number];
+
+/** The address can't be opened; `reason` says why, for the user. */
+export class MailboxTakenError extends Error {
+  readonly reason: Extract<ErrorReason, 'addressTaken' | 'addressAlreadyYours'>;
+  constructor(reason: MailboxTakenError['reason']) {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
+export const createHostedMailbox = async (
+  db: DB,
+  input: {
+    userId: string;
+    address: string;
+    domain: string;
+    name: string | null;
+    /** The hosted provider the mailbox sends and receives through. */
+    providerId: MailProviderId;
+  },
+) => {
+  const { providerId } = input;
+  const now = new Date();
+  const address = input.address.toLowerCase();
+  const created = db.transaction(async (tx) => {
+    const taken = await tx.query.hostedMailbox.findFirst({
+      where: eq(hostedMailbox.address, address),
+    });
+    if (taken) throw new MailboxTakenError('addressTaken');
+    const clash = await tx.query.connection.findFirst({
+      where: and(eq(connection.userId, input.userId), eq(connection.email, address)),
+    });
+    if (clash) throw new MailboxTakenError('addressAlreadyYours');
+    await assertMailboxAllowance(tx, { userId: input.userId, email: address, providerId });
+    const id = crypto.randomUUID();
+    await tx.insert(connection).values({
+      id,
+      userId: input.userId,
+      email: address,
+      name: input.name,
+      picture: null,
+      providerId,
+      accessToken: HOSTED_TOKEN_MARKER,
+      refreshToken: HOSTED_TOKEN_MARKER,
+      scope: providerId,
+      // Never expires: there is no token to refresh.
+      expiresAt: new Date('9999-12-31T00:00:00Z'),
+      createdAt: now,
+      updatedAt: now,
+    });
+    await tx.insert(hostedMailbox).values({
+      address,
+      connectionId: id,
+      domain: input.domain,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { id, address };
+  });
+  // Two creates racing past the checks above: the address key refuses the second.
+  return created.catch((error) => {
+    if (isUniqueViolation(error)) throw new MailboxTakenError('addressTaken');
+    throw error;
+  });
+};
+
+/** Postgres unique_violation, raised by the driver directly or wrapped as the cause. */
+const isUniqueViolation = (error: unknown): boolean =>
+  typeof error === 'object' &&
+  error !== null &&
+  (('code' in error && error.code === '23505') ||
+    ('cause' in error && isUniqueViolation(error.cause)));
+
+/**
+ * Hosted mailboxes among `addresses` (lowercase), for delivery that skips the network; only
+ * `providerId`'s when given (a provider filing its own inbound mail).
+ */
+export const findMailboxesByAddress = (db: DB, addresses: string[], providerId?: string) =>
+  db
+    .select({ address: hostedMailbox.address, connectionId: hostedMailbox.connectionId })
+    .from(hostedMailbox)
+    .innerJoin(connection, eq(connection.id, hostedMailbox.connectionId))
+    .where(
+      and(
+        inArray(hostedMailbox.address, addresses),
+        providerId === undefined ? undefined : eq(connection.providerId, providerId),
+      ),
+    );
+
+export const findMailboxByAddress = (db: DB, address: string) =>
+  db.query.hostedMailbox.findFirst({
+    where: eq(hostedMailbox.address, address.toLowerCase()),
+  });
+
+/** Driver settings for a connection, or null when it has no mailbox record. */
+export const hostedSettingsFor = async (
+  db: DB,
+  conn: typeof connection.$inferSelect,
+  hooks: HostedMailboxHooks,
+): Promise<HostedMailboxSettings | null> => {
+  const row = await db.query.hostedMailbox.findFirst({
+    where: eq(hostedMailbox.connectionId, conn.id),
+  });
+  if (!row) return null;
+  return {
+    connectionId: conn.id,
+    address: row.address,
+    displayName: conn.name,
+    ...hooks,
+  };
+};
+
+/**
+ * The mailbox's status now, or null when it has no mailbox record. Read FOR SHARE: inside a
+ * transaction the row stays locked until it ends, so a suspension waits for that transaction.
+ */
+export const mailboxStatus = async (db: Pick<DB, 'select'>, connectionId: string) => {
+  const [row] = await db
+    .select({ status: hostedMailbox.status })
+    .from(hostedMailbox)
+    .where(eq(hostedMailbox.connectionId, connectionId))
+    .for('share');
+  return row?.status ?? null;
+};
+
+/**
+ * Moves a mailbox from `from` to `to` in one statement that only matches while it is still
+ * `from` (and `when`, if given). Returns false, changing nothing, when it no longer was.
+ */
+export const transitionMailbox = async <From extends MailboxStatus>(
+  db: DB,
+  connectionId: string,
+  from: From,
+  to: MailboxTransition<From>,
+  options: { when?: SQL; set?: { deliveryProblems?: number } } = {},
+) => {
+  // A `from` typed as the whole union lets any `to` compile, and a value read from the database
+  // may be no status at all: this catches what the types can't.
+  const allowed: readonly MailboxStatus[] | undefined = MAILBOX_TRANSITIONS[from];
+  if (!allowed?.includes(to)) throw new Error(`A mailbox cannot go from ${from} to ${to}`);
+  const rows = await db
+    .update(hostedMailbox)
+    .set({ ...options.set, status: to, updatedAt: new Date() })
+    .where(
+      and(
+        eq(hostedMailbox.connectionId, connectionId),
+        eq(hostedMailbox.status, from),
+        options.when,
+      ),
+    )
+    .returning({ connectionId: hostedMailbox.connectionId });
+  return rows.length > 0;
+};
+
+/**
+ * Counts a delivery problem; suspends sending once the mailbox reaches the threshold. True when
+ * this problem suspended it. A problem with an `eventId` already counted counts nothing.
+ */
+export const recordDeliveryProblem = async (
+  db: DB,
+  connectionId: string,
+  code: string,
+  eventId?: string,
+) => {
+  // The event id and the count commit together: a redelivery after either finds both or neither.
+  await db.transaction(async (tx) => {
+    if (eventId) {
+      const [fresh] = await tx
+        .insert(hostedDeliveryEvent)
+        .values({ eventId, createdAt: new Date() })
+        .onConflictDoNothing()
+        .returning({ eventId: hostedDeliveryEvent.eventId });
+      if (!fresh) return;
+    }
+    await tx
+      .update(hostedMailbox)
+      .set({
+        deliveryProblems: sql`${hostedMailbox.deliveryProblems} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(hostedMailbox.connectionId, connectionId));
+  });
+  // Also after a redelivery: the run that counted may have died before this step. Matches only
+  // at the limit, so a reactivation since the increment (which reset the count) stands.
+  const limit = suspendAfterProblems();
+  const suspended = await transitionMailbox(db, connectionId, 'active', 'suspended', {
+    when: gte(hostedMailbox.deliveryProblems, limit),
+  });
+  if (suspended) console.warn('[cloudflare-mail] sending suspended', { connectionId, code });
+  return suspended;
+};
+
+/** Forgets counted delivery event ids older than the retention; run by the daily sweep. */
+export const sweepDeliveryEvents = (db: Pick<DB, 'delete'>) =>
+  db
+    .delete(hostedDeliveryEvent)
+    .where(
+      lt(
+        hostedDeliveryEvent.createdAt,
+        new Date(Date.now() - deliveryEventRetentionDays() * 86_400_000),
+      ),
+    );
+
+/**
+ * Lets a suspended mailbox send again with a clean problem count. Returns false, changing
+ * nothing, when the mailbox was not suspended (already reactivated, or never suspended).
+ */
+export const reactivateMailbox = (db: DB, connectionId: string) =>
+  transitionMailbox(db, connectionId, 'suspended', 'active', { set: { deliveryProblems: 0 } });

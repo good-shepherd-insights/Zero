@@ -11,6 +11,14 @@
     "html_handling": "force-trailing-slash",
   },
   "env": {
+    "dev": {
+      "name": "zero-dev",
+      "routes": [{ "pattern": "dev-mail.marylandinsights.com", "custom_domain": true }],
+      "vars": {
+        "VITE_PUBLIC_BACKEND_URL": "https://api.dev-mail.marylandinsights.com",
+        "VITE_PUBLIC_APP_URL": "https://dev-mail.marylandinsights.com",
+      },
+    },
     "local": {
       "name": "zero-local",
       "vars": {

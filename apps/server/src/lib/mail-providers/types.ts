@@ -1,0 +1,155 @@
+/**
+ * The contract every mail provider implements. A provider is one module exporting a
+ * `MailProvider`, listed once in ./index.ts; nothing else in the app names it.
+ */
+import { authProviders, isProviderEnabled } from '../auth-providers';
+import type { MailManager, ManagerConfig } from '../driver/types';
+import type { LabelStorage } from '../mail-label-store';
+import type { connection } from '../../db/schema';
+import type { AnyTRPCRouter } from '@trpc/server';
+import type { MailProviderId } from './ids';
+import type { ZeroEnv } from '../../env';
+import type { Auth } from '../auth';
+import type { DB } from '../../db';
+
+export type Connection = typeof connection.$inferSelect;
+
+/** What the app does differently per provider. The client receives these too. */
+export interface ProviderCapabilities {
+  /** The query syntax the AI search assistant writes. */
+  searchSyntax: 'gmail' | 'outlook' | 'imap';
+  /** Inbox categories: the provider's own, assigned by Zero from headers and AI, or none. */
+  categories: 'native' | 'assigned' | 'none';
+  /** The daily job wakes the mailbox to repair its sync. */
+  scheduledRecovery: boolean;
+  /** The daily job renews its push subscription (see lib/factories). */
+  pushSubscription: boolean;
+  /** A reply drafted from another mailbox's message keeps its threading. */
+  crossMailboxReplies: boolean;
+  /** How the sidebar names, creates and opens labels. */
+  labels: { noun: 'labels' | 'folders'; create: boolean; open: 'filter' | 'route' };
+  /**
+   * How the connect screen adds a mailbox: OAuth sign-in, the IMAP/SMTP server form, a hosted
+   * address, or not there (e.g. made in another step).
+   */
+  connect: 'oauth' | 'server-settings' | 'hosted' | 'none';
+  /** How settings reconnects it: OAuth sign-in, the IMAP/SMTP server form, or not at all. */
+  reconnect: 'oauth' | 'server-settings' | 'none';
+  /**
+   * The business opened the mailbox, so it keeps it when the member leaves (lib/teams). False
+   * for the member's own logins, whose tokens or password must never pass to someone else.
+   */
+  heldByBusiness: boolean;
+  /**
+   * Outreach sending the provider manages, each piece shown only when declared: the Sending
+   * folders, usage card, composer line, attachment text and Settings › Sending. Absent for
+   * business mail, which then looks as it always has.
+   */
+  sending?: SendingCapabilities;
+}
+
+/** Where a pace limit counts sends: the whole rule, or per sender or recipient address or domain. */
+export const RATE_LIMIT_SCOPES = [
+  'rule',
+  'from_address',
+  'from_domain',
+  'to_address',
+  'to_domain',
+] as const;
+export type RateLimitScope = (typeof RATE_LIMIT_SCOPES)[number];
+
+export interface SendingCapabilities {
+  /** Mail held by sending hours or pace waits in a queue the member can see and send now. */
+  queue: boolean;
+  /** Sends can be set for later, at most this many days ahead; null when they cannot. */
+  schedule: { maxDays: number } | null;
+  /** Weekly hours mail may go out in. */
+  sendingHours: boolean;
+  /** Pace limits, by the scopes they can count in; null when there are none. */
+  rateLimits: { scopes: RateLimitScope[] } | null;
+  /** Attachments come with their text, readable without downloading. */
+  attachmentText: boolean;
+  /** Bounces, complaints and opt-outs are skipped on later sends. */
+  suppressions: boolean;
+}
+
+/** What a mailbox's Durable Object gives a provider when it opens the mailbox. */
+interface MailboxHost {
+  db: DB;
+  /** The mailbox's own SQLite, for providers that keep a local index. */
+  storage: LabelStorage;
+}
+
+export interface MailProvider {
+  /** The `connection.providerId` value. */
+  id: MailProviderId;
+  capabilities: ProviderCapabilities;
+  /** Opens the driver for one connection, loading whatever settings it needs. */
+  open(connection: Connection, host: MailboxHost): Promise<MailManager>;
+  /** OAuth providers only: the driver from tokens alone, for sign-in and token revocation. */
+  oauthDriver?(auth: ManagerConfig['auth']): MailManager;
+  /** API quota shown with sync status; `retryAt` is when a paused sync resumes. */
+  quota?(connection: Connection): Promise<{ retryAt: number }>;
+  /**
+   * Hosting providers only: opens a new mailbox owned by `userId` at `address`, on a domain the
+   * provider already hosts. Used when someone joins a business (lib/teams).
+   */
+  openMailbox?(input: {
+    userId: string;
+    address: string;
+    domain: string;
+    name?: string | null;
+  }): Promise<{ id: string }>;
+  /**
+   * For a provider that keeps its own per-user state about a mailbox: called when lib/teams
+   * gives the mailbox to another user, after the connection row moved, inside that transaction.
+   * Must be idempotent: a failure rolls the move back and a retry calls it again.
+   */
+  transferMailbox?(input: { connectionId: string; toUserId: string }): Promise<void>;
+  /** Lets a suspended mailbox send again with a clean problem count; false if it was not suspended. */
+  reactivate?(connectionId: string): Promise<boolean>;
+  /**
+   * Whether this deployment offers it for new mailboxes; absent means always.
+   * Reads config only.
+   */
+  available?(env: ZeroEnv): boolean;
+  /** The provider's setup API (connect, settings), mounted at `connections.<id>`. */
+  setup?: AnyTRPCRouter;
+  inbound?: {
+    /** Email Routing delivery. Returns false when the recipient is not this provider's. */
+    email?(message: ForwardableEmailMessage, env: ZeroEnv): Promise<boolean>;
+    /** Queues it consumes, by exact name (configured per environment). */
+    queue?: { names: string[]; consume(batch: MessageBatch<unknown>): Promise<void> };
+    /** Served at POST /inbound/:providerId. Checks its own signature; `ctx` runs work after the reply. */
+    webhook?(
+      request: Request,
+      ctx: { waitUntil(work: Promise<unknown>): void; auth: Auth },
+    ): Promise<Response>;
+  };
+}
+
+/**
+ * Secrets and settings a provider reads from the worker env. Each provider declares its own:
+ * `declare module './types' { interface ProviderEnv { MY_API_KEY?: string } }`.
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface ProviderEnv {}
+
+/** The driver config of a connection's OAuth tokens. */
+export const tokenAuth = (conn: Connection): ManagerConfig['auth'] => ({
+  userId: conn.userId,
+  accessToken: conn.accessToken!,
+  refreshToken: conn.refreshToken!,
+  email: conn.email,
+});
+
+/** Whether the login provider `id` is configured, so its mailboxes can be signed in to. */
+export const oauthConfigured = (id: MailProviderId, env: ZeroEnv) => {
+  // The env's text settings: the shape the auth provider helpers read.
+  const vars = Object.fromEntries(
+    Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+  );
+  return authProviders(vars).some(
+    (provider) => provider.id === id && isProviderEnabled(provider, vars),
+  );
+};

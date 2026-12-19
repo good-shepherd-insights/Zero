@@ -16,22 +16,17 @@ import {
   type ImapOAuthProvider,
 } from '../lib/imap/oauth';
 import { cloudflareSocketFactory } from '../lib/mail-transport/cloudflare-socket';
-import { getZeroAgent, getZeroDB } from '../lib/server-utils';
+import { getZeroAgent, getZeroDB, withDb } from '../lib/server-utils';
+import { oauthStateStore } from '../lib/imap/oauth-state';
 import { CredentialCipher } from '../lib/crypto/credentials';
 import { testImapSmtpSettings } from '../lib/driver/imap';
 import type { HonoContext } from '../ctx';
-import { redis } from '../lib/services';
 import { env } from '../env';
 import { Hono } from 'hono';
 
 const STATE_TTL_SECONDS = 600;
 
-interface PendingState {
-  userId: string;
-  provider: ImapOAuthProvider;
-  verifier: string;
-  loginHint?: string;
-}
+const states = oauthStateStore(withDb);
 
 const base64Url = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes))
@@ -73,8 +68,7 @@ export const imapOAuthApi = new Hono<HonoContext>()
     const state = randomToken();
     const verifier = randomToken();
     const loginHint = c.req.query('email') || undefined;
-    const pending: PendingState = { userId: user.id, provider, verifier, loginHint };
-    await redis().set(`imap-oauth:${state}`, JSON.stringify(pending), { ex: STATE_TTL_SECONDS });
+    await states.put(state, { userId: user.id, provider, verifier, loginHint }, STATE_TTL_SECONDS);
     return c.redirect(
       authorizationUrl(provider, {
         clientId: client.clientId,
@@ -92,11 +86,7 @@ export const imapOAuthApi = new Hono<HonoContext>()
     if (error || !code || !state)
       return c.redirect(appRedirect({ imapError: error || 'cancelled' }));
 
-    const key = `imap-oauth:${state}`;
-    const stored = await redis().get<PendingState | string>(key);
-    await redis().del(key);
-    const pending: PendingState | null =
-      typeof stored === 'string' ? (JSON.parse(stored) as PendingState) : stored;
+    const pending = await states.take(state);
     const user = c.var.sessionUser;
     if (!pending || pending.provider !== provider || !user || pending.userId !== user.id)
       return c.redirect(appRedirect({ imapError: 'invalid_state' }));
@@ -168,6 +158,7 @@ export const imapOAuthApi = new Hono<HonoContext>()
           capabilities: test.imap.capabilities ?? [],
         },
       });
+      if ('refused' in result) return c.redirect(appRedirect({ imapError: 'mailbox_limit' }));
       const userRow = await db.findUser();
       if (!userRow?.defaultConnectionId) await db.updateUser({ defaultConnectionId: result.id });
       try {

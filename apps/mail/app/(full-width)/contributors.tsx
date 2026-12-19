@@ -1,3 +1,4 @@
+import { requireLandingPage } from '@/lib/landing';
 import {
   Github,
   Star,
@@ -28,6 +29,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { BrandLogo } from '@/components/brand-logo';
 
 interface Contributor {
   login: string;
@@ -394,16 +396,7 @@ export default function OpenPage() {
               <div className="flex items-center gap-2">
                 <a href="/">
                   <div className="relative h-8 w-8">
-                    <img
-                      src="/black-icon.svg"
-                      alt="0.email Logo"
-                      className="object-contain dark:hidden"
-                    />
-                    <img
-                      src="/white-icon.svg"
-                      alt="0.email Logo"
-                      className="hidden object-contain dark:block"
-                    />
+                    <BrandLogo className="object-contain" />
                   </div>
                 </a>
               </div>
@@ -1046,4 +1039,9 @@ export default function OpenPage() {
       </div>
     </div>
   );
+}
+
+export function clientLoader() {
+  requireLandingPage();
+  return null;
 }

@@ -1,16 +1,12 @@
+import { getToolOrDynamicToolName, isToolUIPart, type FileUIPart, type UIMessage } from 'ai';
 import { Tools } from '../../types/tools';
-import type { Message } from 'ai';
 
-/**
- * Adapter between AI SDK v4 message parts (what `useAgentChat` gives us) and the
- * Orchid chat kit, which was written against v6 `tool-<name>` parts.
- */
+/** Chat messages as `useAgentChat` gives them, and the helpers the chat kit renders them with. */
 
-export type ChatMessage = Pick<Message, 'id' | 'role' | 'experimental_attachments'> & {
-  parts?: Message['parts'];
-};
-export type ChatAttachment = NonNullable<Message['experimental_attachments']>[number];
-export type ChatPart = NonNullable<Message['parts']>[number];
+export type ChatMessage = UIMessage;
+export type ChatAttachment = FileUIPart;
+export type ChatPart = UIMessage['parts'][number];
+type ToolPart = Extract<ChatPart, { toolCallId: string }>;
 
 export type AIStatus = 'thinking' | 'complete' | 'error';
 
@@ -30,26 +26,21 @@ export const isReasoningPart = (
   part: ChatPart | undefined,
 ): part is Extract<ChatPart, { type: 'reasoning' }> => part?.type === 'reasoning';
 
-export const isToolPart = (
-  part: ChatPart | undefined,
-): part is Extract<ChatPart, { type: 'tool-invocation' }> => part?.type === 'tool-invocation';
+export const isFilePart = (part: ChatPart): part is FileUIPart => part.type === 'file';
 
-/**
- * v4 has no error state: a tool that threw stays in `call`, so a call that never
- * got a result once the turn is over is reported as an error.
- */
-export function toToolCall(
-  part: Extract<ChatPart, { type: 'tool-invocation' }>,
-  isLoading: boolean,
-): ToolCall {
-  const { toolInvocation } = part;
-  const hasResult = toolInvocation.state === 'result';
+export const isToolPart = (part: ChatPart | undefined): part is ToolPart =>
+  !!part && isToolUIPart(part);
+
+/** A call still waiting for its result once the turn is over is reported as an error. */
+export function toToolCall(part: ToolPart, isLoading: boolean): ToolCall {
+  const done = part.state === 'output-available';
+  const failed = part.state === 'output-error' || part.state === 'output-denied';
   return {
-    toolName: toolInvocation.toolName,
-    toolCallId: toolInvocation.toolCallId,
-    status: hasResult ? 'complete' : isLoading ? 'thinking' : 'error',
-    args: toolInvocation.args,
-    result: hasResult ? toolInvocation.result : undefined,
+    toolName: getToolOrDynamicToolName(part),
+    toolCallId: part.toolCallId,
+    status: done ? 'complete' : failed || !isLoading ? 'error' : 'thinking',
+    args: part.input,
+    result: done ? part.output : undefined,
   };
 }
 
@@ -152,12 +143,13 @@ export function getMessageSources(parts: ChatPart[]): MessageSources {
   const found = new Set<string>();
 
   for (const part of parts) {
-    if (part.type === 'source' && part.source.sourceType === 'url') {
-      links.set(part.source.url, { url: part.source.url, title: part.source.title });
+    if (part.type === 'source-url') {
+      links.set(part.url, { url: part.url, title: part.title });
       continue;
     }
-    if (!isToolPart(part) || part.toolInvocation.state !== 'result') continue;
-    const { toolName, args, result } = part.toolInvocation;
+    if (!isToolPart(part) || part.state !== 'output-available') continue;
+    const toolName = getToolOrDynamicToolName(part);
+    const { input: args, output: result } = part;
 
     if (toolName === Tools.WebSearch) {
       const results = (result as { results?: unknown } | undefined)?.results;

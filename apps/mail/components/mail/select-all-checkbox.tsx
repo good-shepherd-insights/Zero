@@ -4,6 +4,8 @@ import { trpcClient } from '@/providers/query-provider';
 import { useMail } from '@/components/mail/use-mail';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useThreads } from '@/hooks/use-threads';
+import { errorText } from '@/lib/error-text';
+import { m } from '@/paraglide/messages';
 import { useParams } from 'react-router';
 import { Check } from '../icons/icons';
 import { cn } from '@/lib/utils';
@@ -52,7 +54,7 @@ export default function SelectAllCheckbox({ className }: { className?: string })
       }
     } catch (err) {
       console.error('Failed to fetch all thread IDs', err);
-      toast.error(err instanceof Error ? err.message : 'Failed to select all emails');
+      toast.error(errorText(err, m['common.mail.selectAllFailed']()));
     }
 
     return ids;

@@ -288,6 +288,76 @@
       "when": 1792099207060,
       "tag": "0039_account_assistants",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797276447348,
+      "tag": "0040_cloudflare_mailboxes",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797353115944,
+      "tag": "0041_mailbox_monthly_send_limit",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797354631723,
+      "tag": "0042_business_teams",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797364455830,
+      "tag": "0043_team_handover",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797373215401,
+      "tag": "0044_organization_domains",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797374390028,
+      "tag": "0045_send_usage_pool",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797388118856,
+      "tag": "0046_send_usage_sender",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797521785047,
+      "tag": "0047_user_settings_no_hide_products",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797540895708,
+      "tag": "0048_cloudflare_delivery_event",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797540896708,
+      "tag": "0049_hosted_mailbox_names",
+      "breakpoints": true
     }
   ]
 }

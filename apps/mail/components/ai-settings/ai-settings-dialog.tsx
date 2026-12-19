@@ -10,6 +10,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { AiSettingsPanel } from './ai-settings-panel';
 import { Settings2, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { brand } from '@zero/server/brand';
+import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 import { hairline } from './ui';
 
@@ -39,11 +41,11 @@ export function AiSettingsDialog() {
               <Sparkles className="size-4" />
             </div>
             <div className="min-w-0 flex-1 space-y-0.5">
-              <DialogTitle className="text-[15px] leading-tight font-semibold">
+              <DialogTitle className="text-[15px] font-semibold leading-tight">
                 AI settings
               </DialogTitle>
               <DialogDescription className="text-[13px] leading-snug">
-                Choose what Zero does with new mail, which labels it applies, and how it writes.
+                {m['pages.settings.ai.description']({ brand: brand.name })}
               </DialogDescription>
             </div>
             <DialogClose asChild>
@@ -51,7 +53,7 @@ export function AiSettingsDialog() {
                 variant="ghost"
                 size="icon"
                 aria-label="Close"
-                className="text-iconLight dark:text-iconDark -mt-1 -mr-2 size-7 rounded-md"
+                className="text-iconLight dark:text-iconDark -mr-2 -mt-1 size-7 rounded-md"
               >
                 <X className="size-4" />
               </Button>

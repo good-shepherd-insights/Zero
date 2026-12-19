@@ -1,0 +1,79 @@
+[
+  {
+    "id": "user-1",
+    "role": "user",
+    "createdAt": "1970-01-01T00:00:00.000Z",
+    "content": "Find my latest invoice",
+    "experimental_attachments": [
+      {
+        "name": "note.txt",
+        "contentType": "text/plain",
+        "url": "data:text/plain;base64,aGVsbG8="
+      }
+    ],
+    "parts": [
+      {
+        "type": "text",
+        "text": "Find my latest invoice"
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "id": "assistant-1",
+    "createdAt": "1970-01-01T00:00:00.000Z",
+    "content": "Your latest invoice is from [Sender], dated [Date].",
+    "toolInvocations": [
+      {
+        "state": "result",
+        "step": 0,
+        "args": {
+          "query": "invoice"
+        },
+        "toolCallId": "call_1",
+        "toolName": "inboxRag",
+        "result": ["thread-1"]
+      }
+    ],
+    "parts": [
+      {
+        "type": "step-start"
+      },
+      {
+        "type": "reasoning",
+        "reasoning": "The user wants the latest invoice, so search first.",
+        "details": [
+          {
+            "type": "text",
+            "text": "The user wants the latest invoice, so search first."
+          }
+        ]
+      },
+      {
+        "type": "tool-invocation",
+        "toolInvocation": {
+          "state": "result",
+          "step": 0,
+          "args": {
+            "query": "invoice"
+          },
+          "toolCallId": "call_1",
+          "toolName": "inboxRag",
+          "result": ["thread-1"]
+        }
+      },
+      {
+        "type": "step-start"
+      },
+      {
+        "type": "file",
+        "mimeType": "text/plain",
+        "data": "aGVsbG8="
+      },
+      {
+        "type": "text",
+        "text": "Your latest invoice is from [Sender], dated [Date]."
+      }
+    ]
+  }
+]

@@ -1,10 +1,12 @@
-import type { Message } from 'ai';
+import { fromV4Message, isV4Message } from './v4-messages';
+import { validateUIMessages, type UIMessage } from 'ai';
+import { z } from 'zod';
 
 /**
  * Past AI chat conversations for one mailbox, stored in the ZeroAgent's SQLite.
  *
- * The framework (AIChatAgent) keeps the *open* conversation in
- * `cf_ai_chat_agent_messages`; this store mirrors it into `chat_conversations`
+ * The chat library (AIChatAgent) keeps the *open* conversation in its own
+ * storage; this store mirrors it into `chat_conversations`
  * on every save and tracks which conversation that is, so "new chat" archives
  * instead of deleting and old chats can be reopened.
  */
@@ -18,6 +20,7 @@ export type ConversationSummary = { id: string; title: string; updatedAt: number
 
 export const MAX_CONVERSATIONS = 100;
 const TITLE_MAX_CHARS = 80;
+const AWAITING_CLEAR = 'awaiting_clear';
 
 export class ConversationStore {
   constructor(private readonly sql: Sql) {
@@ -60,8 +63,23 @@ export class ConversationStore {
     this.setState('current_conversation', id);
   }
 
+  /** A chat switch: until the tab clears it, the open transcript is still the chat left behind. */
+  leave() {
+    this.setState(AWAITING_CLEAR, '1');
+  }
+
+  /** The tab cleared the transcript after a switch. */
+  cleared() {
+    this.setState(AWAITING_CLEAR, '');
+  }
+
+  /** Saves the open transcript into the current conversation, except while a switch awaits the clear. */
+  mirror(messages: UIMessage[]): string[] {
+    return this.getState(AWAITING_CLEAR) ? [] : this.save(this.currentId(), messages);
+  }
+
   /** Upserts a conversation. Returns the messages JSON of any conversations pruned over the cap. */
-  save(id: string, messages: Message[]): string[] {
+  save(id: string, messages: UIMessage[]): string[] {
     if (messages.length === 0) return [];
     const now = Date.now();
     const title = titleFor(messages);
@@ -81,11 +99,17 @@ export class ConversationStore {
     );
   }
 
-  get(id: string): Message[] | undefined {
+  /** A conversation's messages; ones saved by ai 4 are converted, the record is left as stored. */
+  async get(id: string): Promise<UIMessage[] | undefined> {
     const row = this.sql<{
       messages: string;
     }>`select messages from chat_conversations where id = ${id}`[0];
-    return row ? (JSON.parse(row.messages) as Message[]) : undefined;
+    if (!row) return undefined;
+    const stored = z.array(z.unknown()).parse(JSON.parse(row.messages));
+    const messages = stored
+      .map((message) => (isV4Message(message) ? fromV4Message(message) : message))
+      .filter((message) => message !== null);
+    return validateUIMessages({ messages });
   }
 
   /** Returns the deleted conversation's messages JSON, for attachment cleanup. */
@@ -118,10 +142,16 @@ export class ConversationStore {
   }
 }
 
-function titleFor(messages: Message[]): string {
-  const first = messages.find((m) => m.role === 'user');
-  const text = (first?.content ?? '').replace(/\s+/g, ' ').trim();
+function titleFor(messages: UIMessage[]): string {
+  const parts = messages.find((m) => m.role === 'user')?.parts ?? [];
+  const text = parts
+    .map((part) => (part.type === 'text' ? part.text : ''))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (text) return text.length > TITLE_MAX_CHARS ? `${text.slice(0, TITLE_MAX_CHARS - 1)}…` : text;
-  const files = first?.experimental_attachments?.map((a) => a.name).filter(Boolean);
-  return files?.length ? files.join(', ').slice(0, TITLE_MAX_CHARS) : 'New chat';
+  const files = parts
+    .map((part) => (part.type === 'file' ? part.filename : undefined))
+    .filter(Boolean);
+  return files.length ? files.join(', ').slice(0, TITLE_MAX_CHARS) : 'New chat';
 }

@@ -1,3 +1,4 @@
+import { requireLandingPage } from '@/lib/landing';
 import { PixelatedBackground } from '@/components/home/pixelated-bg';
 import PricingCard from '@/components/pricing/pricing-card';
 import Comparision from '@/components/pricing/comparision';
@@ -40,4 +41,9 @@ export default function PricingPage() {
       </div>
     </main>
   );
+}
+
+export function clientLoader() {
+  requireLandingPage();
+  return null;
 }

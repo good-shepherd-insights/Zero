@@ -1,23 +1,29 @@
-import { useChatConversations, type ConversationSummary } from './use-conversations';
+import {
+  useChatConversations,
+  type ChatControls,
+  type ConversationSummary,
+} from './use-conversations';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { Button } from '@/components/ui/button';
 import { History, Trash2 } from 'lucide-react';
-import { ZeroMark } from './thinking';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
+import { BrandLogo } from '@/components/brand-logo';
 
 /** Header button that lists past chats so they can be reopened or deleted. */
 export function ChatHistoryButton({
   connectionId,
+  chat,
   onOpen,
 }: {
   connectionId: string | undefined;
-  /** Called after a chat is opened, so the caller can reset the composer. */
+  chat: ChatControls;
+  /** Called when a chat is opened, so the caller can reset the composer. */
   onOpen: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const { list, open, remove } = useChatConversations(connectionId, isOpen);
+  const { list, open, remove } = useChatConversations(connectionId, isOpen, chat);
   const conversations = list.data?.conversations ?? [];
 
   return (
@@ -40,7 +46,7 @@ export function ChatHistoryButton({
         <div className="text-copy-sm text-neutral-subtle px-2.5 pt-1.5 pb-1 font-medium">Chats</div>
         {list.isLoading ? (
           <div className="flex justify-center py-6">
-            <ZeroMark className="text-neutral-subtle size-3.5 animate-spin" />
+            <BrandLogo alt="" className="text-neutral-subtle size-3.5 animate-spin" />
           </div>
         ) : list.isError ? (
           <p className="text-copy text-neutral-subtle px-2.5 py-4">{"Couldn't load your chats."}</p>

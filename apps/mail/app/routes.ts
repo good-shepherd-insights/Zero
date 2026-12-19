@@ -5,6 +5,7 @@ export default [
   route('/home', 'home/page.tsx'),
 
   route('/api/mailto-handler', 'mailto-handler.ts'),
+  route('/manifest.webmanifest', 'meta-files/manifest.ts'),
 
   layout('(full-width)/layout.tsx', [
     route('/about', '(full-width)/about.tsx'),
@@ -17,13 +18,10 @@ export default [
 
   route('/login', '(auth)/login/page.tsx'),
   route('/login/reconnect', '(auth)/reconnect/page.tsx'),
+  route('/invite/:id', '(auth)/invite/page.tsx'),
   route('/assistant/connect', 'assistant/connect.tsx'),
   route('/assistant/action/:id', 'assistant/action.tsx'),
   route('/assistant/draft/:connectionId/:draftId', 'assistant/draft.tsx'),
-
-  // Enable this when we have a zero signup page
-  // route('/zero/signup', '(auth)/zero/signup/page.tsx'),
-  // route('/zero/login', '(auth)/zero/login/page.tsx'),
 
   layout('(routes)/layout.tsx', [
     route('/developer', '(routes)/developer/page.tsx'),
@@ -35,6 +33,7 @@ export default [
         route('/compose', '(routes)/mail/compose/page.tsx'),
         route('/under-construction/:path', '(routes)/mail/under-construction/[path]/page.tsx'),
         route('/unified', '(routes)/mail/unified/page.tsx'),
+        route('/sending/:view', '(routes)/mail/sending/[view]/page.tsx'),
         route('/:folder', '(routes)/mail/[folder]/page.tsx'),
       ]),
     ),
@@ -53,6 +52,9 @@ export default [
         route('/privacy', '(routes)/settings/privacy/page.tsx'),
         route('/security', '(routes)/settings/security/page.tsx'),
         route('/shortcuts', '(routes)/settings/shortcuts/page.tsx'),
+        route('/team', '(routes)/settings/team/page.tsx'),
+        route('/sending', '(routes)/settings/sending/page.tsx'),
+        route('/usage', '(routes)/settings/usage/page.tsx'),
         route('/*', '(routes)/settings/[...settings]/page.tsx'),
       ]),
     ),

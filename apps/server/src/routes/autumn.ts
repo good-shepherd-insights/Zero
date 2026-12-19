@@ -1,4 +1,4 @@
-import { fetchPricingTable } from 'autumn-js';
+import { fetchPricingTable, type Autumn } from 'autumn-js';
 import type { HonoContext } from '../ctx';
 import { env } from '../env';
 import { Hono } from 'hono';
@@ -13,6 +13,8 @@ const sanitizeCustomerBody = <T extends object>(body: T) => {
 
 type AutumnContext = {
   Variables: {
+    /** Always set here: the first middleware answers 503 when billing is off. */
+    autumn: Autumn;
     customerData: {
       customerId: string;
       customerData: {
@@ -25,6 +27,7 @@ type AutumnContext = {
 
 export const autumnApi = new Hono<AutumnContext>()
   .use('*', async (c, next) => {
+    if (!c.var.autumn) return c.json({ error: 'Billing is not configured' }, 503);
     const { sessionUser } = c.var;
     c.set(
       'customerData',

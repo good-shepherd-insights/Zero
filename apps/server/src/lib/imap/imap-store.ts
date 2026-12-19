@@ -23,6 +23,17 @@ import type { LabelStorage } from '../mail-label-store';
 
 type Row = Record<string, string | number | null>;
 
+/**
+ * Header fields a provider with no server to search (hosted mailboxes) indexes for search:
+ * lowercased addresses joined by `, `, and whether the message is multipart/mixed.
+ */
+export interface SearchIndexFields {
+  to: string;
+  cc: string;
+  bcc: string;
+  hasAttachment: boolean;
+}
+
 export interface ParsedHeaders {
   messageId: string | null;
   inReplyTo: string | null;
@@ -66,6 +77,13 @@ export interface StoredMessage {
   threadId: string;
   date: number;
   subject: string;
+  /** From address, indexed for received mail only (null in Sent and Drafts). */
+  sender: string | null;
+  /** Search fields, null when the message was indexed without them (see SearchIndexFields). */
+  to: string | null;
+  cc: string | null;
+  bcc: string | null;
+  hasAttachment: boolean | null;
   /** Header-based category; null for messages indexed before categorization existed. */
   category: MailCategory | null;
   /** AI/user override for the whole thread, which wins over `category`. */
@@ -196,6 +214,16 @@ export class ImapIndexStore {
     // Sender and mass-mailing signal, so learning a contact can re-categorize their mail.
     if (!columns.has('sender')) exec('ALTER TABLE imap_messages ADD COLUMN sender TEXT');
     if (!columns.has('bulk')) exec('ALTER TABLE imap_messages ADD COLUMN bulk INTEGER');
+    // Search fields for hosted mailboxes; NULL until the message is (re)written with them.
+    for (const column of ['to_addrs', 'cc_addrs', 'bcc_addrs'])
+      if (!columns.has(column)) exec(`ALTER TABLE imap_messages ADD COLUMN ${column} TEXT`);
+    if (!columns.has('has_attachment'))
+      exec('ALTER TABLE imap_messages ADD COLUMN has_attachment INTEGER');
+    // Progress of filling those for rows indexed before them (hosted mailboxes); one row.
+    exec(`CREATE TABLE IF NOT EXISTS imap_search_backfill (
+      id INTEGER PRIMARY KEY, cursor TEXT NOT NULL DEFAULT '', complete INTEGER NOT NULL DEFAULT 0
+    )`);
+    exec('INSERT OR IGNORE INTO imap_search_backfill (id) VALUES (1)');
     exec('CREATE INDEX IF NOT EXISTS imap_messages_sender ON imap_messages(sender)');
     exec('CREATE INDEX IF NOT EXISTS imap_messages_thread ON imap_messages(thread_id)');
     // A thread's category chosen by the AI workflow (or the user); wins over header rules.
@@ -435,6 +463,8 @@ export class ImapIndexStore {
     size?: number;
     internalDate?: number | null;
     headers: ParsedHeaders;
+    /** Indexed for search when given; also fills them in on a message indexed without. */
+    search?: SearchIndexFields;
   }): { key: string; threadId: string; created: boolean; category: MailCategory | null } {
     const { folder, uid, headers } = input;
     const key = headers.messageId
@@ -473,6 +503,7 @@ export class ImapIndexStore {
           this.storage.exec('INSERT OR IGNORE INTO imap_refs (key, ref) VALUES (?, ?)', key, ref);
       }
 
+      if (input.search) this.setSearchFields(key, input.search);
       this.storage.exec(
         `INSERT INTO imap_locations (folder, uid, key, flags, modseq, size) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(folder, uid) DO UPDATE SET key = excluded.key, flags = excluded.flags,
@@ -765,9 +796,46 @@ export class ImapIndexStore {
     }
   }
 
+  setSearchFields(key: string, fields: SearchIndexFields) {
+    this.storage.exec(
+      `UPDATE imap_messages SET to_addrs = ?, cc_addrs = ?, bcc_addrs = ?, has_attachment = ?
+       WHERE key = ?`,
+      fields.to,
+      fields.cc,
+      fields.bcc,
+      fields.hasAttachment ? 1 : 0,
+      key,
+    );
+  }
+
+  /** Where the search-field backfill stands: the last key it passed, and whether it is done. */
+  searchBackfill(): { cursor: string; complete: boolean } {
+    const row = this.rows('SELECT cursor, complete FROM imap_search_backfill WHERE id = 1')[0];
+    return { cursor: String(row?.cursor ?? ''), complete: Number(row?.complete) === 1 };
+  }
+
+  saveSearchBackfill(cursor: string, complete: boolean) {
+    this.storage.exec(
+      'UPDATE imap_search_backfill SET cursor = ?, complete = ? WHERE id = 1',
+      cursor,
+      complete ? 1 : 0,
+    );
+  }
+
+  /** The next `limit` message keys after `cursor`, in key order, and whether each lacks search fields. */
+  messageKeysAfter(cursor: string, limit: number): { key: string; missing: boolean }[] {
+    return this.rows(
+      `SELECT key, to_addrs IS NULL AS missing FROM imap_messages WHERE key > ?
+       ORDER BY key LIMIT ?`,
+      cursor,
+      limit,
+    ).map((row) => ({ key: String(row.key), missing: Number(row.missing) === 1 }));
+  }
+
   threadMessages(threadId: string): StoredMessage[] {
     const messages = this.rows(
-      `SELECT m.key, m.message_id, m.thread_id, m.date, m.subject, m.category,
+      `SELECT m.key, m.message_id, m.thread_id, m.date, m.subject, m.sender, m.to_addrs,
+        m.cc_addrs, m.bcc_addrs, m.has_attachment, m.category,
         c.category AS thread_category FROM imap_messages m
         LEFT JOIN imap_thread_category c ON c.thread_id = m.thread_id WHERE m.thread_id = ? ORDER BY m.date, m.rowid`,
       threadId,
@@ -777,7 +845,8 @@ export class ImapIndexStore {
 
   message(key: string): StoredMessage | null {
     const row = this.rows(
-      `SELECT m.key, m.message_id, m.thread_id, m.date, m.subject, m.category,
+      `SELECT m.key, m.message_id, m.thread_id, m.date, m.subject, m.sender, m.to_addrs,
+        m.cc_addrs, m.bcc_addrs, m.has_attachment, m.category,
         c.category AS thread_category FROM imap_messages m
         LEFT JOIN imap_thread_category c ON c.thread_id = m.thread_id WHERE m.key = ?`,
       key,
@@ -801,6 +870,11 @@ export class ImapIndexStore {
       threadId: String(row.thread_id),
       date: Number(row.date),
       subject: String(row.subject),
+      sender: row.sender == null ? null : String(row.sender),
+      to: row.to_addrs == null ? null : String(row.to_addrs),
+      cc: row.cc_addrs == null ? null : String(row.cc_addrs),
+      bcc: row.bcc_addrs == null ? null : String(row.bcc_addrs),
+      hasAttachment: row.has_attachment == null ? null : Number(row.has_attachment) === 1,
       category: isMailCategory(row.category) ? row.category : null,
       threadCategory: isMailCategory(row.thread_category) ? row.thread_category : null,
       locations,
@@ -838,6 +912,24 @@ export class ImapIndexStore {
     ).map((row) => ({ threadId: String(row.thread_id), latest: Number(row.latest) }));
   }
 
+  /**
+   * Thread ids with a message matching `where` (SQL over `imap_messages m`), newest first: one
+   * statement, so a search reads each message row once instead of thread by thread.
+   */
+  threadsMatching(
+    where: { sql: string; params: (string | number)[] },
+    limit: number,
+    offset: number,
+  ) {
+    return this.rows(
+      `SELECT m.thread_id, (SELECT MAX(x.date) FROM imap_messages x WHERE x.thread_id = m.thread_id) AS latest
+       FROM imap_messages m WHERE ${where.sql} GROUP BY m.thread_id ORDER BY latest DESC LIMIT ? OFFSET ?`,
+      ...where.params,
+      limit,
+      offset,
+    ).map((row) => String(row.thread_id));
+  }
+
   /** All thread ids, newest first. */
   threadsByDate(limit: number, offset: number): string[] {
     return this.rows(
@@ -846,6 +938,29 @@ export class ImapIndexStore {
       limit,
       offset,
     ).map((row) => String(row.thread_id));
+  }
+
+  /**
+   * Extra ids a message is known by (e.g. per-recipient Message-IDs a sending provider
+   * assigned), so replies to any of them join its thread.
+   */
+  addReferences(key: string, refs: string[]) {
+    for (const ref of refs)
+      this.storage.exec('INSERT OR IGNORE INTO imap_refs (key, ref) VALUES (?, ?)', key, ref);
+  }
+
+  /** Per folder: total locations and those without \Seen, for providers with no server to ask. */
+  folderCounts(): { folder: string; total: number; unseen: number }[] {
+    return this.rows(
+      `SELECT folder, COUNT(*) AS total,
+         SUM(CASE WHEN EXISTS (SELECT 1 FROM json_each(flags) f WHERE lower(f.value) = '\\seen')
+           THEN 0 ELSE 1 END) AS unseen
+       FROM imap_locations GROUP BY folder`,
+    ).map((row) => ({
+      folder: String(row.folder),
+      total: Number(row.total),
+      unseen: Number(row.unseen),
+    }));
   }
 
   dirtyThreads(limit: number): string[] {

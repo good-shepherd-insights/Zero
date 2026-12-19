@@ -1,10 +1,10 @@
 import type { Context } from 'hono';
 import { z } from 'zod';
 
+/** Providers with a push subscription factory (lib/factories). Mail providers: lib/mail-providers. */
 export enum EProviders {
   'google' = 'google',
   'microsoft' = 'microsoft',
-  'imap' = 'imap',
 }
 
 export interface ISubscribeBatch {
@@ -216,6 +216,8 @@ export interface IOutgoingMessage {
    * (Graph can't set In-Reply-To/References directly); forwards use it to fetch attachments.
    */
   replyToMessageId?: string;
+  /** Send at this ISO time instead of now; only where `capabilities.sending.schedule` allows. */
+  scheduledAt?: string;
 }
 export interface DeleteAllSpamResponse {
   success: boolean;
@@ -253,7 +255,6 @@ export enum EPrompts {
   SummarizeMessage = 'SummarizeMessage',
   ReSummarizeThread = 'ReSummarizeThread',
   SummarizeThread = 'SummarizeThread',
-  Chat = 'Chat',
   Compose = 'Compose',
   //   ThreadLabels = 'ThreadLabels'
 }

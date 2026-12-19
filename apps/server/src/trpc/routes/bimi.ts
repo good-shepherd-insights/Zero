@@ -1,5 +1,5 @@
+import { ReasonError } from '../../lib/error-reasons';
 import { router, privateProcedure } from '../trpc';
-import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 const parseBimiRecord = (record: string) => {
@@ -115,10 +115,7 @@ export const bimiRouter = router({
       const domain = input.email.split('@')[1];
 
       if (!domain) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'Unable to extract domain from email address',
-        });
+        throw new ReasonError('invalidEmailAddress');
       }
 
       const bimiRecordText = await fetchDnsRecord(domain);

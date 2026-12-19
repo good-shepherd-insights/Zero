@@ -6,8 +6,8 @@ describe('outgoing MIME', () => {
     const { raw, recipients } = await buildOutgoingMime(
       {
         to: [{ email: 'Alice <a@x.com>' }, { email: 'a@x.com' }],
-        cc: [{ email: 'c@x.com' }],
-        bcc: [{ email: 'b@x.com' }],
+        cc: [{ email: 'c@x.com' }, { email: 'A@X.com' }],
+        bcc: [{ email: 'b@x.com' }, { email: 'C@x.com' }],
         subject: 'Hi',
         message: '<p>Hello</p>',
         attachments: [],
@@ -15,6 +15,7 @@ describe('outgoing MIME', () => {
       },
       { defaultFrom: 'me@x.com', messageId: '<fixed@x.com>' },
     );
+    // Once each, ignoring case, as first spelled.
     expect(recipients).toEqual(['a@x.com', 'c@x.com', 'b@x.com']);
     expect(raw).toMatch(/^Message-ID: <fixed@x\.com>/m);
     expect(raw).toMatch(/^References: <r1@x> <r2@x>/m);

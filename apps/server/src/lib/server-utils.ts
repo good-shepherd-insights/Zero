@@ -1,15 +1,21 @@
-import { IMAP_TOKEN_MARKER, isConnectionActive } from './connection-status';
-import type { ImapManagerSettings } from './driver/types';
-import { connection, connectionImap } from '../db/schema';
 import type { DriverRpcDO } from '../routes/agent/rpc';
-import type { LabelStorage } from './mail-label-store';
 import { disposeRpc, scopedRpc } from './scoped-rpc';
 import { getContext } from 'hono/context-storage';
 import type { HonoContext } from '../ctx';
 import { createClient } from 'dormroom';
-import { createDriver } from './driver';
 import type { DbRpcDO } from '../main';
+import { createDb, type DB } from '../db';
 import { env } from '../env';
+
+/** One Postgres connection for the length of `run`. */
+export const withDb = async <T>(run: (db: DB) => Promise<T>) => {
+  const { db, conn } = createDb(env.HYPERDRIVE.connectionString);
+  try {
+    return await run(db);
+  } finally {
+    await conn.end();
+  }
+};
 
 export const getZeroDB = async (userId: string) => {
   return scopedRpc<DbRpcDO>(async () => {
@@ -25,7 +31,7 @@ export const getZeroClient = async (connectionId: string, executionCtx: Executio
     configs: [{ name: connectionId }],
   }).stub;
 
-  await agent.setName(connectionId);
+  await agent.rememberName(connectionId);
   await agent.setupAuth();
 
   return agent;
@@ -51,11 +57,8 @@ export const getZeroAgent = async (
   return client;
 };
 
-export const getZeroSocketAgent = async (connectionId: string) => {
-  const stub = env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId));
-  await stub.setName(connectionId);
-  return stub;
-};
+export const getZeroSocketAgent = async (connectionId: string) =>
+  env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId));
 
 export const getActiveConnection = async () => {
   const c = getContext<HonoContext>();
@@ -71,60 +74,6 @@ export const getActiveConnection = async () => {
   }
 
   return activeConnection;
-};
-
-/** Builds the driver's IMAP settings from a `mail0_connection_imap` row. */
-export const imapSettingsFromRow = (
-  activeConnection: typeof connection.$inferSelect,
-  row: typeof connectionImap.$inferSelect,
-  onSecretRotated?: ImapManagerSettings['onSecretRotated'],
-): ImapManagerSettings => ({
-  connectionId: activeConnection.id,
-  displayName: activeConnection.name,
-  imap: {
-    host: row.imapHost,
-    port: row.imapPort,
-    security: row.imapSecurity,
-    username: row.imapUsername,
-  },
-  smtp: {
-    host: row.smtpHost,
-    port: row.smtpPort,
-    security: row.smtpSecurity,
-    username: row.smtpUsername,
-  },
-  authMethod: row.authMethod,
-  oauthProvider: row.oauthProvider,
-  secret: { ciphertext: row.encryptedSecret, iv: row.iv, keyVersion: row.keyVersion },
-  accessToken:
-    row.authMethod === 'xoauth2' && activeConnection.accessToken !== IMAP_TOKEN_MARKER
-      ? activeConnection.accessToken
-      : null,
-  serverSavesSent: row.serverSavesSent,
-  onSecretRotated,
-});
-
-export const connectionToDriver = (
-  activeConnection: typeof connection.$inferSelect,
-  extras: { imap?: ImapManagerSettings; storage?: LabelStorage } = {},
-) => {
-  if (!isConnectionActive(activeConnection)) {
-    throw new Error(`Invalid connection ${JSON.stringify(activeConnection?.id)}`);
-  }
-  if (activeConnection.providerId === 'imap' && (!extras.imap || !extras.storage)) {
-    throw new Error('IMAP connections can only be opened inside their mailbox');
-  }
-
-  return createDriver(activeConnection.providerId, {
-    auth: {
-      userId: activeConnection.userId,
-      accessToken: activeConnection.accessToken!,
-      refreshToken: activeConnection.refreshToken!,
-      email: activeConnection.email,
-    },
-    imap: extras.imap,
-    storage: extras.storage,
-  });
 };
 
 export const verifyToken = async (token: string) => {

@@ -1,0 +1,118 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import * as schema from '../../db/schema';
+import type { DB } from '../../db';
+
+const pg = new PGlite();
+const db = drizzle(pg, { schema }) as unknown as DB;
+const told: string[] = [];
+
+vi.mock('../../env', () => ({ env: {} }));
+vi.mock('../../lib/services', () => ({ redis: () => ({}) }));
+vi.mock('../../lib/server-utils', () => ({
+  getZeroAgent: vi.fn(),
+  getZeroDB: vi.fn(),
+  getZeroSocketAgent: async (id: string) => ({
+    broadcastChatMessage: () => void told.push(id),
+  }),
+  withDb: <T>(run: (db: DB) => Promise<T>) => run(db),
+}));
+
+const { teamRouter } = await import('./team');
+const as = (id: string) => teamRouter.createCaller({ sessionUser: { id } } as never);
+const status = async () =>
+  (
+    await pg.query<{ status: string; delivery_problems: number }>(
+      "SELECT status, delivery_problems FROM mail0_hosted_mailbox WHERE connection_id = 'bo-box'",
+    )
+  ).rows[0];
+
+beforeAll(async () => {
+  await pg.exec(`CREATE TABLE mail0_organization (id text PRIMARY KEY, name text NOT NULL, slug text NOT NULL, logo text, metadata text, created_at timestamp NOT NULL DEFAULT now());
+    CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+    CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+    CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, name text, picture text, access_token text, refresh_token text, scope text NOT NULL DEFAULT '', provider_id text NOT NULL, expires_at timestamp NOT NULL DEFAULT now(), created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
+    CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
+    INSERT INTO mail0_organization (id, name, slug) VALUES ('biz', 'acme.test', 'acme.test'), ('other', 'else.test', 'else.test');
+    INSERT INTO mail0_organization_domain (domain, organization_id, mail_provider) VALUES ('acme.test', 'biz', 'cloudflare'), ('else.test', 'other', 'cloudflare');
+    INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'admin'), ('2', 'biz', 'bo', 'member'), ('3', 'biz', 'cy', 'member'), ('4', 'other', 'dee', 'owner'), ('5', 'biz', 'ed', 'admin'), ('6', 'biz', 'oz', 'owner');
+    INSERT INTO mail0_connection (id, user_id, email, provider_id) VALUES ('bo-box', 'bo', 'bo@acme.test', 'cloudflare');
+    INSERT INTO mail0_hosted_mailbox (address, connection_id, domain) VALUES ('bo@acme.test', 'bo-box', 'acme.test');`);
+});
+
+beforeEach(async () => {
+  told.length = 0;
+  await pg.exec("UPDATE mail0_hosted_mailbox SET status = 'suspended', delivery_problems = 6");
+});
+
+afterAll(() => pg.close());
+
+describe('team.reactivateMailbox', () => {
+  it('lets an admin of the business that holds it reactivate it', async () => {
+    expect(await as('ann').reactivateMailbox({ connectionId: 'bo-box' })).toBe(true);
+    expect(await status()).toEqual({ status: 'active', delivery_problems: 0 });
+    // The mailbox's open clients are told its send status changed.
+    await vi.waitFor(() => expect(told).toEqual(['bo-box']));
+  });
+
+  it("refuses an admin of another business: only the mailbox's own business counts", async () => {
+    // dee owns `other` (else.test); bo's mailbox is on acme.test, held by `biz`.
+    await expect(as('dee').reactivateMailbox({ connectionId: 'bo-box' })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(await status()).toEqual({ status: 'suspended', delivery_problems: 6 });
+  });
+
+  it('refuses the holder: a suspended sender cannot lift its own suspension', async () => {
+    await expect(as('bo').reactivateMailbox({ connectionId: 'bo-box' })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(await status()).toEqual({ status: 'suspended', delivery_problems: 6 });
+  });
+
+  it('refuses anyone else, and a mailbox that does not exist', async () => {
+    const refused: [user: string, connectionId: string][] = [
+      ['cy', 'bo-box'], // a member, not an admin
+      ['stranger', 'bo-box'],
+      ['ann', 'missing'],
+    ];
+    for (const [user, connectionId] of refused)
+      await expect(as(user).reactivateMailbox({ connectionId })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+    expect(await status()).toEqual({ status: 'suspended', delivery_problems: 6 });
+  });
+
+  it('returns false and changes nothing when the mailbox is not suspended', async () => {
+    await pg.exec("UPDATE mail0_hosted_mailbox SET status = 'active', delivery_problems = 2");
+    expect(await as('ann').reactivateMailbox({ connectionId: 'bo-box' })).toBe(false);
+    expect(told).toEqual([]);
+    expect(await status()).toEqual({ status: 'active', delivery_problems: 2 });
+  });
+});
+
+describe('team.remove', () => {
+  it('refuses an admin removing another admin: only the owner may', async () => {
+    await expect(as('ann').remove({ organizationId: 'biz', memberId: '5' })).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      reason: 'ownerOnlyChangesAdmin',
+    });
+    // The owner passes that check (it fails later here, on tables this test doesn't make).
+    await expect(
+      as('oz').remove({ organizationId: 'biz', memberId: '5' }),
+    ).rejects.not.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+  });
+
+  it('refuses an admin demoting or promoting an admin, so demote-then-remove is closed too', async () => {
+    const owner = { code: 'FORBIDDEN', reason: 'ownerOnlyChangesAdmin' };
+    await expect(
+      as('ann').updateRole({ organizationId: 'biz', memberId: '5', role: 'member' }),
+    ).rejects.toMatchObject(owner);
+    await expect(
+      as('ann').updateRole({ organizationId: 'biz', memberId: '3', role: 'admin' }),
+    ).rejects.toMatchObject(owner);
+  });
+});

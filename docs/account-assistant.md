@@ -15,7 +15,7 @@ no per-user agent, custom gateway router or feature flag.
 - `KEIKI_PHOTON_LINE`: the existing shared number in E.164 format; assign it to
   the shared agent in Keiki. Setup does not buy or provision numbers.
 - `KEIKI_PLATFORM_URL`: optional; defaults to `https://onkeiki.com`.
-- `KEIKI_MODEL`: optional underlying model configured during explicit setup.
+- The underlying model is the `assistant` entry in `apps/server/src/lib/ai-models.json`.
 - `KEIKI_CALLBACK_URL`: optional public callback origin, such as a dev tunnel.
   Defaults to the backend URL and does not change browser OAuth origins.
 

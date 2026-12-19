@@ -96,7 +96,7 @@ const setup = async () => {
         refreshToken: 'imap:managed',
       },
       storage: storage(),
-      imap: {
+      settings: {
         connectionId: 'conn-1',
         displayName: 'Me',
         imap: { host: 'imap.example.com', port: 993, security: 'tls', username: 'me@example.com' },
@@ -512,7 +512,7 @@ describe('ImapMailManager', () => {
           refreshToken: 'imap:managed',
         },
         storage: storage(),
-        imap: {
+        settings: {
           connectionId: 'conn-2',
           imap: {
             host: 'outlook.office365.com',

@@ -1,5 +1,6 @@
 import { mailboxSyncView, type MailboxSyncViewState } from './mailbox-sync-view';
 import { describe, expect, it } from 'vitest';
+import { brand } from '@zero/server/brand';
 
 const state: MailboxSyncViewState = {
   importedThreads: 7700,
@@ -21,7 +22,7 @@ describe('clear initial-import progress', () => {
     const view = mailboxSyncView(state, 0)!;
     expect(view.heading).toBe('Importing older mail · 7,700 of 45,800 threads stored');
     expect(view.detail).toContain('38,100 remaining');
-    expect(view.detail).toContain('You can keep using Mail0');
+    expect(view.detail).toContain(`You can keep using ${brand.name}`);
     expect(view.percent).toBe(16);
   });
 

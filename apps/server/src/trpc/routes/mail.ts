@@ -6,7 +6,6 @@ import {
 import { updateWritingStyleMatrix } from '../../services/writing-style-service';
 import { activeDriverProcedure, router, privateProcedure } from '../trpc';
 import { pickForwardedAttachments } from '../../lib/forward-attachments';
-import { getGmailQuotaGovernor } from '../../lib/gmail-quota-client';
 import { withThreadListSummaries } from '../../lib/thread-list-page';
 import { isConnectionActive } from '../../lib/connection-status';
 import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
@@ -16,6 +15,9 @@ import { defaultPageSize, FOLDERS } from '../../lib/utils';
 import { isAiEnabledForUser } from '../../lib/ai-access';
 import { serializedFileSchema } from '../../lib/schemas';
 import type { DeleteAllSpamResponse } from '../../types';
+import { mailProvider } from '../../lib/mail-providers';
+import { ReasonError } from '../../lib/error-reasons';
+import { logError } from '../../lib/log-error';
 import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -39,9 +41,7 @@ export const mailRouter = router({
     const agent = await getZeroAgent(ctx.activeConnection.id);
     const progress = await agent.syncProgress();
     const quota =
-      ctx.activeConnection.providerId === 'google'
-        ? await getGmailQuotaGovernor().status(ctx.activeConnection.email.trim().toLowerCase())
-        : null;
+      (await mailProvider(ctx.activeConnection.providerId).quota?.(ctx.activeConnection)) ?? null;
     return { ...progress, quota };
   }),
   labelSyncStatus: activeDriverProcedure.query(async ({ ctx }) => {
@@ -85,6 +85,12 @@ export const mailRouter = router({
       });
       return withServerTiming(ctx.c, 'thread_read', () => agent.getThread(input.id, true));
     }),
+  sendingStatus: activeDriverProcedure.query(async ({ ctx }) =>
+    (await getZeroAgent(ctx.activeConnection.id)).sendingStatus(),
+  ),
+  waitingOnReply: activeDriverProcedure.query(async ({ ctx }) =>
+    (await getZeroAgent(ctx.activeConnection.id)).waitingOnReply(),
+  ),
   count: activeDriverProcedure
     .output(
       z.array(
@@ -457,13 +463,8 @@ export const mailRouter = router({
     try {
       return await agent.deleteAllSpam();
     } catch (error) {
-      console.error('Error deleting spam emails:', error);
-      return {
-        success: false,
-        message: 'Failed to delete spam emails',
-        error: String(error),
-        count: 0,
-      };
+      logError('deleteAllSpam', error, ctx.c);
+      return { success: false, message: 'Failed to delete spam emails', count: 0 };
     }
   }),
   bulkUnmarkImportant: activeDriverProcedure
@@ -485,11 +486,13 @@ export const mailRouter = router({
         subject: z.string(),
         message: z.string(),
         attachments: z.array(serializedFileSchema).optional().default([]),
-        headers: z.record(z.string()).optional().default({}),
+        headers: z.record(z.string(), z.string()).optional().default({}),
         cc: z.array(senderSchema).optional(),
         bcc: z.array(senderSchema).optional(),
         threadId: z.string().optional(),
         fromEmail: z.string().optional(),
+        /** Another of the user's mailboxes to send from; the active one when left out. */
+        connectionId: z.string().optional(),
         draftId: z.string().optional(),
         isForward: z.boolean().optional(),
         originalMessage: z.string().optional(),
@@ -498,21 +501,32 @@ export const mailRouter = router({
         forwardAttachments: z
           .array(z.object({ filename: z.string(), size: z.number().optional() }))
           .optional(),
+        /** Send later, at this time; only from a mailbox whose provider can schedule. */
+        scheduledAt: z.string().datetime({ offset: true }).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { activeConnection } = ctx;
-      const agent = await getZeroAgent(activeConnection.id);
-      const { draftId, forwardAttachments, ...mail } = input;
+      const { draftId, forwardAttachments, connectionId, ...mail } = input;
+      const sendFrom =
+        connectionId && connectionId !== ctx.activeConnection.id
+          ? await (await getZeroDB(ctx.sessionUser.id)).findUserConnection(connectionId)
+          : ctx.activeConnection;
+      if (!sendFrom || !isConnectionActive(sendFrom)) throw new ReasonError('mailboxNotFound');
+      if (mail.scheduledAt) {
+        const maxDays = mailProvider(sendFrom.providerId).capabilities.sending?.schedule?.maxDays;
+        const ahead = Date.parse(mail.scheduledAt) - Date.now();
+        if (maxDays === undefined || ahead <= 0 || ahead > maxDays * 86_400_000)
+          throw maxDays === undefined
+            ? new ReasonError('scheduleUnsupported')
+            : new ReasonError('scheduleOutOfRange', { params: { days: maxDays } });
+      }
+      const agent = await getZeroAgent(sendFrom.id);
 
       if (mail.isForward && mail.replyToMessageId && forwardAttachments?.length) {
         const original = await agent.getMessageAttachments(mail.replyToMessageId);
         const carried = pickForwardedAttachments(original ?? [], forwardAttachments);
         if (carried.length < forwardAttachments.length) {
-          throw new TRPCError({
-            code: 'PRECONDITION_FAILED',
-            message: 'Some attachments of the original message could not be loaded',
-          });
+          throw new ReasonError('forwardAttachmentsMissing');
         }
         mail.attachments = [
           ...mail.attachments,
@@ -531,17 +545,19 @@ export const mailRouter = router({
           // Learning the writing style is an AI call; skip it when AI is off.
           if (!(await isAiEnabledForUser(ctx.sessionUser.id))) return;
           console.warn('Saving writing style matrix...');
-          await updateWritingStyleMatrix(activeConnection.id, input.message);
+          await updateWritingStyleMatrix(sendFrom.id, input.message);
           console.warn('Saved writing style matrix.');
         } catch (error) {
           console.error('Failed to save writing style matrix', error);
         }
       };
 
-      if (draftId) {
+      // A draft lives in the active mailbox; sending it from another one sends a copy.
+      if (draftId && sendFrom === ctx.activeConnection) {
         await agent.sendDraft(draftId, mail);
       } else {
         await agent.create(mail);
+        if (draftId) await (await getZeroAgent(ctx.activeConnection.id)).deleteDraft(draftId);
       }
 
       ctx.c.executionCtx.waitUntil(afterTask());

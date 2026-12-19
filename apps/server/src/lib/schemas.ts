@@ -1,5 +1,19 @@
 import { z } from 'zod';
 
+/** The part of a new address before the @. */
+export const localPartSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/, 'Invalid address');
+
+/** A domain name, lowercased. */
+export const domainSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, 'Invalid domain');
+
 export const serializedFileSchema = z.object({
   name: z.string(),
   type: z.string(),
@@ -177,6 +191,12 @@ export const userSettingsSchema = z.object({
   imageCompression: z.enum(['low', 'medium', 'original']).default('medium'),
   autoRead: z.boolean().default(true),
   animations: z.boolean().default(false),
+  // Mail screen layout: 'sidebar' (folders on the left, like Gmail) or 'minimal' (top bar only).
+  mailLayout: z.enum(['sidebar', 'minimal']).default('sidebar'),
+  // Threads pinned to the top of the inbox. shortcut: per user, not per mailbox; ids rarely collide.
+  pinnedThreadIds: z.string().array().max(500).default([]),
+  // Home screen (no email open): quieted to an empty pane.
+  homeQuiet: z.boolean().default(false),
   ai: aiSettingsSchema.default(defaultAiSettings),
 });
 
@@ -197,5 +217,8 @@ export const defaultUserSettings: UserSettings = {
   categories: defaultMailCategories,
   imageCompression: 'medium',
   animations: false,
+  mailLayout: 'sidebar',
+  pinnedThreadIds: [],
+  homeQuiet: false,
   ai: defaultAiSettings,
 };

@@ -6,7 +6,7 @@ import {
 import { activeConnectionProcedure, router } from '../trpc';
 import { summariesEnabled } from '../../lib/ai-settings';
 import { getUserAiSettings } from '../../lib/ai-access';
-import { getPrompts } from '../../lib/brain';
+import { promptSettings, savePrompt } from '../../lib/prompt-store';
 import { EPrompts } from '../../types';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -39,10 +39,7 @@ export const brainRouter = router({
       const short = await shortenThreadSummary(deps, input.threadId, connection.id, summary);
       return short ? { data: { short } } : null;
     }),
-  getPrompts: activeConnectionProcedure.query(async ({ ctx }) => {
-    const connection = ctx.activeConnection;
-    return await getPrompts({ connectionId: connection.id });
-  }),
+  getPrompts: activeConnectionProcedure.query(({ ctx }) => promptSettings(ctx.activeConnection.id)),
   updatePrompt: activeConnectionProcedure
     .input(
       z.object({
@@ -51,12 +48,7 @@ export const brainRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const connection = ctx.activeConnection;
-
-      const promptName = `${connection.id}-${input.promptType}`;
-
-      await env.prompts_storage.put(promptName, input.content);
-
+      await savePrompt(ctx.activeConnection.id, input.promptType, input.content);
       return { success: true };
     }),
 });

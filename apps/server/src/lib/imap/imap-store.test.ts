@@ -139,6 +139,27 @@ describe('ImapIndexStore threading', () => {
     expect(store.dirtyThreads(10)).toEqual(expect.arrayContaining([a.threadId, b.threadId]));
   });
 
+  it('indexes search fields when given and fills them in on a later write', () => {
+    const store = fixture();
+    const first = add(store, { messageId: 's1@x' });
+    expect(store.message(first.key)).toMatchObject({
+      to: null,
+      cc: null,
+      bcc: null,
+      hasAttachment: null,
+    });
+    const search = { to: 'a@x.test', cc: '', bcc: 'b@x.test, c@x.test', hasAttachment: true };
+    store.upsertMessage({
+      folder: 'Archive',
+      uidValidity: 1,
+      uid: nextUid++,
+      flags: [],
+      headers: headers({ messageId: 's1@x' }),
+      search,
+    });
+    expect(store.message(first.key)).toMatchObject(search);
+  });
+
   it('dedupes the same Message-ID across folders and keeps the key when moved', () => {
     const store = fixture();
     const inbox = store.upsertMessage({

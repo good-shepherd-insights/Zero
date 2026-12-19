@@ -10,6 +10,7 @@ import {
   Sparkles,
   Tabs,
   Users,
+  GroupPeople,
   ArrowLeft,
   Danger,
   Sheet,
@@ -17,7 +18,7 @@ import {
   LockIcon,
   Clock,
 } from '@/components/icons/icons';
-import { MessageSquareIcon } from 'lucide-react';
+import { ChartColumn, MessageSquareIcon, Send } from 'lucide-react';
 import { m } from '@/paraglide/messages';
 
 export interface NavItem {
@@ -167,6 +168,21 @@ export const navigationConfig: Record<string, NavConfig> = {
             title: m['navigation.settings.connections'](),
             url: '/settings/connections',
             icon: Users,
+          },
+          {
+            title: m['navigation.settings.team'](),
+            url: '/settings/team',
+            icon: GroupPeople,
+          },
+          {
+            title: m['navigation.settings.sending'](),
+            url: '/settings/sending',
+            icon: Send,
+          },
+          {
+            title: m['navigation.settings.usage'](),
+            url: '/settings/usage',
+            icon: ChartColumn,
           },
           {
             title: m['navigation.settings.privacy'](),

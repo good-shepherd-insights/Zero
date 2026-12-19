@@ -8,6 +8,7 @@ import {
   useNavigate,
   type MetaFunction,
 } from 'react-router';
+import { isStaleBuildError, reloadForNewBuild } from '@/lib/stale-build';
 import { Analytics as DubAnalytics } from '@dub/analytics/react';
 import { ServerProviders } from '@/providers/server-providers';
 import { ClientProviders } from '@/providers/client-providers';
@@ -17,6 +18,7 @@ import type { AppRouter } from '@zero/server/trpc';
 import { Button } from '@/components/ui/button';
 import { getLocale } from '@/paraglide/runtime';
 import { siteConfig } from '@/lib/site-config';
+import { brand } from '@zero/server/brand';
 import { signOut } from '@/lib/auth-client';
 import type { Route } from './+types/root';
 import { AlertCircle } from 'lucide-react';
@@ -46,10 +48,9 @@ export const meta: MetaFunction = () => {
     { name: 'description', content: siteConfig.description },
     { property: 'og:title', content: siteConfig.title },
     { property: 'og:description', content: siteConfig.description },
-    { property: 'og:image', content: siteConfig.openGraph.images[0].url },
-    { property: 'og:url', content: siteConfig.alternates.canonical },
+    { property: 'og:image', content: siteConfig.ogImage },
+    { property: 'og:url', content: siteConfig.canonical },
     { property: 'og:type', content: 'website' },
-    { rel: 'manifest', href: '/manifest.webmanifest' },
   ];
 };
 
@@ -59,9 +60,10 @@ export function Layout({ children }: PropsWithChildren) {
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)" />
-        <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-        <link rel="manifest" href="/manifest.json" />
+        <meta name="theme-color" content={brand.themeColor.dark} media="(prefers-color-scheme: dark)" />
+        <meta name="theme-color" content={brand.themeColor.light} media="(prefers-color-scheme: light)" />
+        <link rel="manifest" href="/manifest.webmanifest" />
+        <link rel="icon" href={brand.favicon} />
         <Meta />
         {import.meta.env.REACT_SCAN && (
           <script crossOrigin="anonymous" src="//unpkg.com/react-scan/dist/auto.global.js" />
@@ -105,13 +107,15 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
     message = error.status === 404 ? '404' : 'Error';
     details =
       error.status === 404 ? 'The requested page could not be found.' : error.statusText || details;
-  } else if (import.meta.env.DEV && error && error instanceof Error) {
+  } else if (error instanceof Error) {
     details = error.message;
-    stack = error.stack;
+    stack = import.meta.env.DEV ? error.stack : undefined;
   }
 
   useEffect(() => {
     if (isRouteErrorResponse(error) && error.status === 404) return;
+    // Imports that Vite doesn't wrap fail here instead of in vite:preloadError.
+    if (isStaleBuildError(error) && reloadForNewBuild()) return;
     console.error(error);
     console.error({ message, details, stack });
 
@@ -154,7 +158,9 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
         <div className="space-y-2">
           <h2 className="text-2xl font-semibold tracking-tight">Something went wrong!</h2>
           <p className="text-muted-foreground">See the console for more information.</p>
-          <pre className="text-muted-foreground">{JSON.stringify(error, null, 2)}</pre>
+          <pre className="text-muted-foreground whitespace-pre-wrap">
+            {error instanceof Error ? details : JSON.stringify(error, null, 2)}
+          </pre>
         </div>
 
         <div className="mt-2 flex gap-2">

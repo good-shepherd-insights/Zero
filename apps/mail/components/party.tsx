@@ -24,6 +24,7 @@ export enum IncomingMessageType {
   User_Topics = 'zero_user_topics',
   Mail_SyncStatus = 'zero_mail_sync_status',
   Mail_Count = 'zero_mail_count',
+  Mail_Usage = 'zero_mail_usage',
 }
 
 export enum OutgoingMessageType {
@@ -48,6 +49,9 @@ export const NotificationProvider = () => {
     void queryClient.invalidateQueries({
       queryKey: trpc.mail.listUnifiedInbox.infiniteQueryKey(),
     });
+    // The home screen's waiting list and send meters.
+    void queryClient.invalidateQueries({ queryKey: trpc.mail.waitingOnReply.queryKey() });
+    void queryClient.invalidateQueries({ queryKey: trpc.mail.sendingStatus.queryKey() });
     void refreshMailboxQueries(queryClient, {
       threads: trpc.mail.get.queryKey(),
       lists: trpc.mail.listThreads.infiniteQueryKey(),
@@ -92,10 +96,20 @@ export const NotificationProvider = () => {
     createCoalescedRunner(() => refreshMailboxRef.current(), MAILBOX_REFRESH_WINDOW_MS),
   );
   useEffect(() => () => mailboxRefresh.cancel(), [mailboxRefresh]);
+  // The home screen's waiting list, coalesced the same way over bursts of new mail.
+  const [homeRefresh] = useState(() =>
+    createCoalescedRunner(
+      () => void queryClient.invalidateQueries({ queryKey: trpc.mail.waitingOnReply.queryKey() }),
+      MAILBOX_REFRESH_WINDOW_MS,
+    ),
+  );
+  useEffect(() => () => homeRefresh.cancel(), [homeRefresh]);
 
   usePartySocket({
     party: 'zero-agent',
-    room: activeConnection?.id ? String(activeConnection.id) : 'general',
+    room: activeConnection?.id ? String(activeConnection.id) : '',
+    // Every room is one mailbox; with none selected there is nothing to sync.
+    enabled: !!activeConnection?.id,
     prefix: 'agents',
     maxRetries: 3,
     host: import.meta.env.VITE_PUBLIC_BACKEND_URL!,
@@ -112,6 +126,9 @@ export const NotificationProvider = () => {
           mailboxRefresh.trigger();
         } else if (type === IncomingMessageType.Mail_Count) {
           await queryClient.invalidateQueries({ queryKey: trpc.mail.count.queryKey() });
+        } else if (type === IncomingMessageType.Mail_Usage) {
+          // Anyone in the business sent: the shared send meters moved.
+          await queryClient.invalidateQueries({ queryKey: trpc.mail.sendingStatus.queryKey() });
         } else if (type === IncomingMessageType.Mail_SyncStatus) {
           await queryClient.invalidateQueries({ queryKey: trpc.mail.syncStatus.queryKey() });
         } else if (type === IncomingMessageType.Mail_List) {
@@ -123,6 +140,7 @@ export const NotificationProvider = () => {
               q: searchValue.value,
             }),
           });
+          homeRefresh.trigger();
         } else if (type === IncomingMessageType.User_Topics) {
           queryClient.invalidateQueries({
             queryKey: trpc.labels.list.queryKey(),

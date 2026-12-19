@@ -3,6 +3,7 @@ import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
+import { brand } from '@zero/server/brand';
 
 const errorMessages = ['required_scopes_missing'] as const;
 
@@ -22,7 +23,7 @@ const ErrorMessage = () => {
 
   useEffect(() => {
     if (error && isErrorToast(error)) {
-      toast.error(m[`errorMessages.${error}`]());
+      toast.error(m[`errorMessages.${error}`]({ brand: brand.name }));
     }
   });
 

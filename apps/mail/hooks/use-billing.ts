@@ -1,4 +1,5 @@
 import { useAutumn, useCustomer } from 'autumn-js/react';
+import { clientEnv } from '@/lib/client-env';
 import { signOut } from '@/lib/auth-client';
 import { useEffect, useMemo } from 'react';
 
@@ -80,11 +81,11 @@ export const useBilling = () => {
   const { attach, track, openBillingPortal } = useAutumn();
 
   useEffect(() => {
-    if (error) signOut();
+    if (error && clientEnv.billingEnabled) signOut();
   }, [error]);
 
   const { isPro, ...customerFeatures } = useMemo(() => {
-    if (IS_LOCAL_DEV) return { isPro: true, ...LOCAL_DEV_FEATURES };
+    if (IS_LOCAL_DEV || !clientEnv.billingEnabled) return { isPro: true, ...LOCAL_DEV_FEATURES };
 
     const isPro =
       customer?.products && Array.isArray(customer.products)
@@ -143,7 +144,8 @@ export const useBilling = () => {
   }, [customer]);
 
   return {
-    isLoading,
+    // Without billing there is nothing to wait for (the customer request just fails).
+    isLoading: clientEnv.billingEnabled && isLoading,
     customer,
     refetch,
     attach,

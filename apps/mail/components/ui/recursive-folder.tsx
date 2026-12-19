@@ -14,7 +14,7 @@ export const RecursiveFolder = ({
   count,
 }: {
   label: Label & { originalLabel?: Label };
-  activeAccount?: { providerId: string } | null;
+  activeAccount?: { capabilities: { labels: { open: 'filter' | 'route' } } | null } | null;
   count?: number;
 }) => {
   const { labels, setLabels } = useSearchLabels();
@@ -44,7 +44,7 @@ export const RecursiveFolder = ({
 
       const labelToUse = label;
 
-      if (activeAccount.providerId === 'microsoft') {
+      if (activeAccount.capabilities?.labels.open === 'route') {
         navigate(`/mail/${id}`);
       } else {
         handleFilterByLabel(labelToUse);
@@ -63,7 +63,7 @@ export const RecursiveFolder = ({
     <LabelSidebarContextMenu
       labelId={label.id}
       key={label.id}
-      hide={activeAccount?.providerId === 'microsoft' || hasChildren}
+      hide={activeAccount?.capabilities?.labels.open === 'route' || hasChildren}
     >
       <Folder
         element={label.name}

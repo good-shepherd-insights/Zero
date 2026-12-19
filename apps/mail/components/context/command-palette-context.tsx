@@ -53,6 +53,7 @@ import { useLabels } from '@/hooks/use-labels';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { brand } from '@zero/server/brand';
 import { format, subDays } from 'date-fns';
 import { VisuallyHidden } from 'radix-ui';
 import { m } from '@/paraglide/messages';
@@ -1907,7 +1908,9 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
       >
         <VisuallyHidden.VisuallyHidden>
           <DialogTitle>{m['common.commandPalette.title']()}</DialogTitle>
-          <DialogDescription>{m['common.commandPalette.description']()}</DialogDescription>
+          <DialogDescription>
+            {m['common.commandPalette.description']({ brand: brand.name })}
+          </DialogDescription>
         </VisuallyHidden.VisuallyHidden>
         {renderView()}
       </CommandDialog>

@@ -1,16 +1,10 @@
 import { activeDriverProcedure, createRateLimiterMiddleware, router } from '../trpc';
 import { getZeroAgent } from '../../lib/server-utils';
-import { Ratelimit } from '@upstash/ratelimit';
 import { z } from 'zod';
 
 export const labelsRouter = router({
   list: activeDriverProcedure
-    .use(
-      createRateLimiterMiddleware({
-        generatePrefix: ({ sessionUser }) => `ratelimit:get-labels-${sessionUser?.id}`,
-        limiter: Ratelimit.slidingWindow(120, '1m'),
-      }),
-    )
+    .use(createRateLimiterMiddleware('get-labels'))
     .output(
       z.array(
         z.object({
@@ -32,12 +26,7 @@ export const labelsRouter = router({
       return await agent.getUserLabels();
     }),
   create: activeDriverProcedure
-    .use(
-      createRateLimiterMiddleware({
-        generatePrefix: ({ sessionUser }) => `ratelimit:labels-post-${sessionUser?.id}`,
-        limiter: Ratelimit.slidingWindow(60, '1m'),
-      }),
-    )
+    .use(createRateLimiterMiddleware('labels-post'))
     .input(
       z.object({
         name: z.string(),
@@ -62,12 +51,7 @@ export const labelsRouter = router({
       return await agent.createLabel(label);
     }),
   update: activeDriverProcedure
-    .use(
-      createRateLimiterMiddleware({
-        generatePrefix: ({ sessionUser }) => `ratelimit:labels-patch-${sessionUser?.id}`,
-        limiter: Ratelimit.slidingWindow(60, '1m'),
-      }),
-    )
+    .use(createRateLimiterMiddleware('labels-patch'))
     .input(
       z.object({
         id: z.string(),
@@ -88,12 +72,7 @@ export const labelsRouter = router({
       return await agent.updateLabel(id, label);
     }),
   delete: activeDriverProcedure
-    .use(
-      createRateLimiterMiddleware({
-        generatePrefix: ({ sessionUser }) => `ratelimit:labels-delete-${sessionUser?.id}`,
-        limiter: Ratelimit.slidingWindow(60, '1m'),
-      }),
-    )
+    .use(createRateLimiterMiddleware('labels-delete'))
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
       const { activeConnection } = ctx;

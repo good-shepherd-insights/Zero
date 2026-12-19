@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { assistantRequest } from '@/lib/assistant-client';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
+import { brand } from '@zero/server/brand';
 
 type Status = {
   line?: string;
@@ -32,7 +33,7 @@ export function AssistantChannels() {
         <a className="underline" href={`sms:${status.data.line}`}>
           {status.data.line}
         </a>
-        , then follow the Zero login link to connect your account.
+        , then follow the {brand.name} login link to connect your account.
       </p>
       {status.data.identities.map((identity) => (
         <div key={identity.id} className="flex items-center justify-between gap-3 text-sm">

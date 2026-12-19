@@ -17,6 +17,7 @@ import { useMediaQuery } from '@/hooks/use-media-query';
 import { useHotkeysContext } from 'react-hotkeys-hook';
 import { useAiEnabled } from '@/hooks/use-ai-enabled';
 import { useTRPC } from '@/providers/query-provider';
+import { mailboxLabels } from '@/lib/mailbox-label';
 import AISidebar from '@/components/ui/ai-sidebar';
 import { useSettings } from '@/hooks/use-settings';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -46,7 +47,8 @@ const LOAD_MORE_THRESHOLD = 10;
 
 type UnifiedThread = ReturnType<typeof useUnifiedInbox>['threads'][number];
 type UnifiedConnection = ReturnType<typeof useUnifiedInbox>['connections'][number];
-type AccountInfo = UnifiedConnection & { color: string };
+/** `label` is the short part that tells this mailbox apart from the others. */
+type AccountInfo = UnifiedConnection & { color: string; label: string };
 
 export function UnifiedInboxLayout() {
   const isMobile = useIsMobile();
@@ -144,10 +146,12 @@ function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
 
   const accounts = useMemo(() => {
     const map = new Map<string, AccountInfo>();
+    const labels = mailboxLabels(connections.map((connection) => connection.email));
     connections.forEach((connection, i) => {
       map.set(connection.id, {
         ...connection,
         color: ACCOUNT_COLORS[i % ACCOUNT_COLORS.length],
+        label: labels[i]!,
       });
     });
     return map;
@@ -319,7 +323,7 @@ function AccountLegend({ accounts, failedIds }: { accounts: AccountInfo[]; faile
               )}
             >
               <span className={cn('size-2 shrink-0 rounded-full', account.color)} />
-              <span className="truncate">{account.email}</span>
+              <span className="truncate">{account.label}</span>
             </span>
           </TooltipTrigger>
           <TooltipContent>
@@ -372,7 +376,7 @@ const UnifiedThreadRow = memo(function UnifiedThreadRow({
     optimistic.optimisticRead !== null ? !optimistic.optimisticRead : summary.hasUnread;
   const senderName = latest.sender?.name?.trim().replace(/^['"]|['"]$/g, '') || '';
   const senderText = senderName || latest.sender?.email || '';
-  const date = latest.receivedOn ? formatListDate(latest.receivedOn.split('.')[0] || '') : null;
+  const date = latest.receivedOn ? formatListDate(latest.receivedOn) : null;
 
   const handleClick = async () => {
     setPending(true);
@@ -391,7 +395,7 @@ const UnifiedThreadRow = memo(function UnifiedThreadRow({
           aria-label={account.email}
         >
           <span className={cn('size-1.5 shrink-0 rounded-full', account.color)} />
-          <span className="text-muted-foreground truncate">{account.email}</span>
+          <span className="text-muted-foreground truncate">{account.label}</span>
         </span>
       </TooltipTrigger>
       <TooltipContent>{account.email}</TooltipContent>

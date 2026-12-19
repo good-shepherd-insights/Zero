@@ -1,8 +1,8 @@
 import { FileText, Image as ImageIcon, Paperclip, X } from 'lucide-react';
 import type { PendingAttachment } from './use-chat-attachments';
 import type { ChatAttachment } from './chat-parts';
-import { ZeroMark } from './thinking';
 import { cn } from '@/lib/utils';
+import { BrandLogo } from '@/components/brand-logo';
 
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -38,7 +38,7 @@ export function AttachmentChip({
   const body = (
     <>
       {isPending ? (
-        <ZeroMark className="text-neutral-subtle size-3 shrink-0 animate-spin" />
+        <BrandLogo alt="" className="text-neutral-subtle size-3 shrink-0 animate-spin" />
       ) : (
         <Icon className="text-neutral-subtle size-3.5 shrink-0" />
       )}
@@ -150,7 +150,7 @@ function ImageThumb({
       />
       {isPending && (
         <div className="absolute inset-0 grid place-items-center">
-          <ZeroMark className="text-neutral size-3.5 animate-spin" />
+          <BrandLogo alt="" className="text-neutral size-3.5 animate-spin" />
         </div>
       )}
       <button
@@ -168,8 +168,8 @@ function ImageThumb({
 /** Files on a sent message: images as thumbnails, other files as chips. */
 export function MessageAttachments({ attachments }: { attachments: ChatAttachment[] }) {
   if (attachments.length === 0) return null;
-  const images = attachments.filter((a) => isImage(a.contentType));
-  const files = attachments.filter((a) => !isImage(a.contentType));
+  const images = attachments.filter((a) => isImage(a.mediaType));
+  const files = attachments.filter((a) => !isImage(a.mediaType));
 
   return (
     <div className="flex flex-col items-end gap-1.5">
@@ -185,7 +185,7 @@ export function MessageAttachments({ attachments }: { attachments: ChatAttachmen
             >
               <img
                 src={image.url}
-                alt={image.name ?? 'Attachment'}
+                alt={image.filename ?? 'Attachment'}
                 className="max-h-40 max-w-[200px] object-contain"
               />
             </a>
@@ -197,8 +197,8 @@ export function MessageAttachments({ attachments }: { attachments: ChatAttachmen
           {files.map((file) => (
             <AttachmentChip
               key={file.url}
-              name={file.name ?? 'File'}
-              contentType={file.contentType}
+              name={file.filename ?? 'File'}
+              contentType={file.mediaType}
               href={file.url}
             />
           ))}

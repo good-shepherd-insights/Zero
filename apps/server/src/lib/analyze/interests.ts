@@ -14,8 +14,8 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 
-import { env } from 'cloudflare:workers';
-import { miniModel } from '../ai-models';
+import { env } from '../../env';
+import { modelFor } from '../ai-models';
 import { generateObject } from 'ai';
 import { z } from 'zod';
 
@@ -96,11 +96,11 @@ ${sample.join('\n')}`;
 
   try {
     const { object } = await generateObject({
-      model: miniModel(),
+      model: modelFor('interests'),
       schema,
       system: systemPrompt,
       prompt: userPrompt,
-      maxTokens: 150,
+      maxOutputTokens: 150,
       temperature: 0.2,
     });
 

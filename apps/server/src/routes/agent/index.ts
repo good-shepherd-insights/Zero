@@ -14,6 +14,7 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 
+import { scrub } from '../../lib/log-error';
 import {
   parseStoredThreadSummary,
   repairStoredThreadSummary,
@@ -29,20 +30,25 @@ import {
   splitLabelMutation,
   isSyntheticLabel,
 } from '../../lib/mail-label-policy';
+import { OutgoingMessageType, type OutgoingMessage } from './types';
 import {
-  IncomingMessageType,
-  OutgoingMessageType,
-  type IncomingMessage,
-  type OutgoingMessage,
-} from './types';
-import {
-  EProviders,
   type IOutgoingMessage,
   type ISnoozeBatch,
   type ParsedMessage,
 } from '../../types';
-import type { IGetThreadResponse, IGetThreadsResponse, MailManager } from '../../lib/driver/types';
-import { appendResponseMessages, createDataStreamResponse, generateText } from 'ai';
+import type {
+  IGetThreadResponse,
+  IGetThreadsResponse,
+  MailManager,
+  OutreachMethods,
+  OutreachSending,
+} from '../../lib/driver/types';
+import {
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  generateText,
+  type UIMessage,
+} from 'ai';
 
 const storedSummaryJson = (thread: IGetThreadResponse) => {
   const summary = toStoredThreadSummary(thread);
@@ -60,11 +66,8 @@ import {
   bindAssistantConversation,
   ownedMailbox,
 } from '../../lib/assistant';
-import {
-  connectionToDriver,
-  getZeroSocketAgent,
-  imapSettingsFromRow,
-} from '../../lib/server-utils';
+import { getZeroSocketAgent } from '../../lib/server-utils';
+import { mailProvider } from '../../lib/mail-providers';
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
@@ -87,16 +90,16 @@ import { Migratable, Queryable, Transfer } from 'dormroom';
 import type { CreateDraftData } from '../../lib/schemas';
 import { withRetry } from '../../lib/gmail-rate-limit';
 import { ConversationStore } from './conversations';
-import { AIChatAgent } from 'agents/ai-chat-agent';
+import { isV4Message } from './v4-messages';
+import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
 import type { gmail_v1 } from '@googleapis/gmail';
-import { miniModel } from '../../lib/ai-models';
+import { modelFor } from '../../lib/ai-models';
 import { Agent, type Connection } from 'agents';
 import { env, type ZeroEnv } from '../../env';
-import type { WSMessage } from 'partyserver';
 import { createDb } from '../../db';
 import { DriverRpcDO } from './rpc';
-import type { Message } from 'ai';
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { Effect } from 'effect';
 
 const shouldDropTables = false;
@@ -333,6 +336,18 @@ const IMAP_PRESENCE_KEY = 'imap_client_presence';
 const IMAP_IDLE_UNSUPPORTED_KEY = 'imap_idle_unsupported';
 const IMAP_IDLE_BACKOFF_KEY = 'imap_idle_backoff_until';
 
+/** Addresses that send mail nobody replies to (SQLite GLOB patterns, lower case). */
+const AUTOMATED_SENDERS = [
+  'no-reply*@*',
+  'noreply*@*',
+  'do-not-reply*@*',
+  'donotreply*@*',
+  'notification*@*',
+  'mailer-daemon@*',
+  'postmaster@*',
+  'bounce*@*',
+];
+
 @Migratable({
   migrations: {
     1: [
@@ -361,6 +376,16 @@ const IMAP_IDLE_BACKOFF_KEY = 'imap_idle_backoff_until';
       `CREATE INDEX IF NOT EXISTS threads_thread_id ON threads(thread_id)`,
       `CREATE INDEX IF NOT EXISTS threads_latest_received_on ON threads(latest_received_on)`,
     ],
+    // Bumped on any change to threads, so whole-table counts are redone only after one.
+    4: [
+      `CREATE TABLE IF NOT EXISTS threads_revision (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL)`,
+      `INSERT OR IGNORE INTO threads_revision VALUES (1, 0)`,
+      ...['INSERT', 'UPDATE', 'DELETE'].map(
+        (event) =>
+          `CREATE TRIGGER IF NOT EXISTS threads_revision_${event.toLowerCase()} AFTER ${event} ON threads
+          BEGIN UPDATE threads_revision SET revision = revision + 1 WHERE id = 1; END`,
+      ),
+    ],
   },
 })
 @Queryable()
@@ -370,11 +395,12 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   private syncThreadsInProgress: Map<string, boolean> = new Map();
   private driver: MailManager | null = null;
   /** Provider of this mailbox's connection, known once auth is set up. */
-  private providerId: EProviders = EProviders.google;
+  private providerId = 'google';
   private agent: DurableObjectStub<ZeroAgent> | null = null;
   private unreadFlushInProgress = false;
   private lastSyncProgress: string | undefined;
   private lastSyncProgressAt = 0;
+  private waiting: { revision: number; own: string; count: number } | undefined;
   private messageLabelStore: MailLabelStore | undefined;
   private mailboxHistoryStore: MailHistoryStore | undefined;
   private mailboxCountStore: MailCountStore | undefined;
@@ -489,8 +515,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     if (shouldDropTables) this.dropTables();
   }
 
-  // Agents invokes persisted schedules during construction, before PartyServer's
-  // in-memory name is restored by an RPC or websocket request.
+  private alarmNamed = false;
+
+  // The runtime names an object by its idFromName, but alarms set before 2026-03-15 carry no
+  // name; the stored identity names those (https://developers.cloudflare.com/changelog/post/2026-03-15-durable-object-id-name/).
   override get name(): string {
     const row = this.ctx.storage.sql
       .exec<{ name: string }>('SELECT name FROM mailbox_identity WHERE id = 1')
@@ -498,14 +526,20 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     return row?.name ?? super.name;
   }
 
-  override async setName(name: string) {
+  /** Stores the mailbox's identity once; it can never change. */
+  async rememberName(name: string) {
     if (!name) throw new Error('A mailbox name is required');
     const existing = this.ctx.storage.sql
       .exec<{ name: string }>('SELECT name FROM mailbox_identity WHERE id = 1')
       .toArray()[0];
     if (existing && existing.name !== name) throw new Error('Mailbox identity cannot change');
     this.ctx.storage.sql.exec('INSERT OR IGNORE INTO mailbox_identity VALUES (1, ?)', name);
-    await super.setName(name);
+    // An alarm set before 2026-03-15 (or by a handler such an alarm ran) has no name; setting it
+    // again from this named call names it (https://developers.cloudflare.com/durable-objects/api/id/).
+    if (this.alarmNamed || !this.ctx.id.name) return;
+    this.alarmNamed = true;
+    const at = await this.ctx.storage.getAlarm();
+    if (at !== null) await this.ctx.storage.setAlarm(at);
   }
 
   async onStart() {
@@ -675,7 +709,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       paused: false,
       reason: state.lastError,
       retryAt: state.lastError ? state.lastRunAt + 60_000 : 0,
-      reconciling: !state.complete,
+      // A push-only mailbox has nothing to reconcile; its passes only backfill search fields.
+      reconciling: !state.complete && !this.driver?.pushOnly,
     };
   }
 
@@ -1279,7 +1314,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   async setMetaData(connectionId: string, initializeSocket = true) {
-    await this.setName(connectionId);
+    await this.rememberName(connectionId);
     if (initializeSocket) {
       this.agent ??= await getZeroSocketAgent(connectionId);
     } else {
@@ -1525,21 +1560,11 @@ export class ZeroDriver extends Agent<ZeroEnv> {
           if (!isConnectionActive(_connection)) {
             throw Object.assign(new Error('Connection requires reauthorization'), { code: 401 });
           }
-          this.providerId = _connection.providerId as EProviders;
-          if (_connection.providerId === 'imap') {
-            const settings = await db.query.connectionImap.findFirst({
-              where: eq(connectionImap.connectionId, _connection.id),
-            });
-            if (!settings) throw new Error('IMAP connection settings are missing');
-            this.driver = connectionToDriver(_connection, {
-              imap: imapSettingsFromRow(_connection, settings, (secret) =>
-                this.persistImapSecret(secret),
-              ),
-              storage: this.mailboxStorage,
-            });
-          } else {
-            this.driver = connectionToDriver(_connection);
-          }
+          this.providerId = _connection.providerId;
+          this.driver = await mailProvider(_connection.providerId).open(_connection, {
+            db,
+            storage: this.mailboxStorage,
+          });
         }
       } finally {
         this.ctx.waitUntil(conn.end());
@@ -1564,26 +1589,27 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     };
   }
 
-  // ---- IMAP (pull-based) sync ------------------------------------------------------------
+  // ---- Push-delivered mailboxes ----------------------------------------------------------
 
-  private async persistImapSecret(secret: { ciphertext: string; iv: string; keyVersion: number }) {
-    const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
-    try {
-      await db
-        .update(connectionImap)
-        .set({
-          encryptedSecret: secret.ciphertext,
-          iv: secret.iv,
-          keyVersion: secret.keyVersion,
-          updatedAt: new Date(),
-        })
-        .where(eq(connectionImap.connectionId, this.name));
-    } finally {
-      this.ctx.waitUntil(conn.end());
-    }
+  /** Inbound delivery from Email Routing: file the message, then import what changed. */
+  async deliverMail(connectionId: string, raw: Uint8Array) {
+    await this.rememberName(connectionId);
+    if (!this.driver) await this.setupAuth();
+    const driver = this.driver as MailManager | null;
+    if (!driver?.deliver) throw new Error('This mailbox does not accept pushed mail');
+    const result = await driver.deliver(raw);
+    // Import the new mail now; the search-field backfill runs on its own alarm, not here.
+    if (await this.importImapWork(driver)) await this.scheduleImapSyncSoon(500);
+    await this.publishSyncProgress();
+    return result;
   }
 
+  // ---- IMAP (pull-based) sync ------------------------------------------------------------
+
   private async ensureImapSync() {
+    // A push-only mailbox has no poll to pick up work added since it started (the
+    // search-field backfill): every setup runs a pass, which does nothing once that is done.
+    if (this.driver?.pushOnly) return this.scheduleImapSyncSoon(1000);
     if (
       !this.getSchedules().some(
         (schedule) => schedule.callback === 'runImapSync' && schedule.type === 'cron',
@@ -1642,7 +1668,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         const message = error instanceof Error ? error.message : String(error);
         await this.ctx.storage.put('imap_sync_state', {
           lastRunAt: Date.now(),
-          lastError: message,
+          // Shown to the user as the sync's reason.
+          lastError: scrub(message),
           complete: false,
         });
         if (message.includes('invalid_grant')) {
@@ -1652,9 +1679,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         console.warn('[runImapSync] sync failed', { connectionId: this.name, error: message });
       }
       // Even a failed pass may have indexed some new mail before it stopped.
-      this.admitImapAiRuns(driver);
-      const remaining = await this.withMailboxWork(() => this.importImapChanges(driver));
-      this.dispatchDueAiRuns();
+      const remaining = await this.importImapWork(driver);
       if (this.imapSyncRequested) await this.scheduleImapSyncSoon(200);
       else if (!complete || remaining) await this.scheduleImapSyncSoon(remaining ? 500 : 3000);
       await this.publishSyncProgress();
@@ -1665,6 +1690,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     }
   }
 
+  /** Imports the threads the index changed and admits AI runs; returns how many are still queued. */
+  private async importImapWork(driver: MailManager) {
+    this.admitImapAiRuns(driver);
+    const remaining = await this.withMailboxWork(() => this.importImapChanges(driver));
+    this.dispatchDueAiRuns();
+    return remaining;
+  }
+
   // ---- IMAP push (IDLE), only while the user is active ------------------------------------
 
   private imapIdleRunning = false;
@@ -1672,7 +1705,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
   /** Browser sockets open on this mailbox's ZeroAgent, reported on connect/close. */
   async setClientPresence(connectionId: string, count: number) {
-    await this.setName(connectionId);
+    await this.rememberName(connectionId);
     await this.ctx.storage.put(IMAP_PRESENCE_KEY, { count, at: Date.now() });
     if (count > 0) await this.ensureImapIdle();
   }
@@ -2438,6 +2471,54 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     );
   }
 
+  async sendingStatus() {
+    return (await this.driver?.sendingStatus?.()) ?? null;
+  }
+
+  /** Outreach sending (MailManager.sending), for providers that declare it. */
+  async outreach<K extends keyof OutreachSending>(
+    method: K,
+    ...args: Parameters<OutreachSending[K]>
+  ): Promise<Awaited<ReturnType<OutreachSending[K]>>> {
+    if (!this.driver) await this.setupAuth();
+    const sending: OutreachMethods | undefined = this.driver?.sending;
+    if (!sending) throw new Error('This mailbox has no outreach sending');
+    return await sending[method](...args);
+  }
+
+  /**
+   * Inbox threads whose latest message is from a person other than this mailbox: they wait on a
+   * reply. The provider's own senders and the usual automated addresses never do. Counting reads
+   * every thread, so the count is kept until a thread or the mailbox's aliases change
+   * (threads_revision, own). Aliases are read each time: providers change them without telling us.
+   */
+  async waitingOnReply() {
+    const [row] = this.sql`SELECT revision FROM threads_revision WHERE id = 1`;
+    const revision = Number(row?.revision);
+    const own = JSON.stringify(
+      (await this.getEmailAliases()).map((alias) => alias.email.toLowerCase()).sort(),
+    );
+    if (this.waiting?.revision === revision && this.waiting.own === own) return this.waiting.count;
+    const count = this.countWaitingOnReply(own);
+    this.waiting = { revision, own, count };
+    return count;
+  }
+
+  private countWaitingOnReply(own: string) {
+    const notPeople = [...AUTOMATED_SENDERS, ...(this.driver?.automatedSenders?.() ?? [])];
+    const [row] = this.sql`
+      SELECT COUNT(*) AS waiting FROM threads
+      WHERE EXISTS (SELECT 1 FROM json_each(latest_label_ids) WHERE value = 'INBOX')
+        AND lower(json_extract(latest_sender, '$.email'))
+          NOT IN (SELECT value FROM json_each(${own}))
+        AND NOT EXISTS (
+          SELECT 1 FROM json_each(${JSON.stringify(notPeople)})
+          WHERE lower(json_extract(latest_sender, '$.email')) GLOB value
+        )
+    `;
+    return Number(row?.waiting ?? 0);
+  }
+
   // Additional mail operations
   async count() {
     if (!this.driver) {
@@ -3037,8 +3118,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
     const genQueryEffect = Effect.tryPromise(() =>
       generateText({
-        model: miniModel(),
-        system: searchAssistantSystemPrompt(this.providerId),
+        model: modelFor('searchQuery'),
+        system: searchAssistantSystemPrompt(mailProvider(this.providerId).capabilities.searchSyntax),
         prompt: params.query,
       }).then((response) => response.text),
     ).pipe(Effect.catchAll(() => Effect.succeed(query)));
@@ -3571,13 +3652,15 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UUID = '[0-9a-f-]{36}';
-type ChatFinish = (event: {
-  response: { messages: Parameters<typeof appendResponseMessages>[0]['responseMessages'] };
-}) => Promise<void>;
+/** How long a chat switch waits for a running reply to stop and be saved. */
+const SWITCH_WAIT_MS = 10_000;
+const chatContext = z.object({
+  threadId: z.string().nullish(),
+  currentFolder: z.string().nullish(),
+  currentFilter: z.string().nullish(),
+});
 
 export class ZeroAgent extends AIChatAgent<ZeroEnv> {
-  private chatMessageAbortControllers: Map<string, AbortController> = new Map();
-  private connectionThreadIds: Map<string, string | null> = new Map();
   private conversationStore?: ConversationStore;
 
   // A method, not a getter: the agents framework reads prototype getters in its constructor.
@@ -3585,23 +3668,22 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     if (this.conversationStore) return this.conversationStore;
     const store = new ConversationStore(this.sql.bind(this));
     // Chats from before conversation history existed become its first entry.
-    if (
-      this.name !== 'general' &&
-      !store.getState('current_conversation') &&
-      this.messages.length
-    ) {
+    if (!store.getState('current_conversation') && this.messages.length) {
       store.save(store.currentId(), this.messages);
     }
     return (this.conversationStore = store);
   }
 
   /** Mirrors every save of the open chat into its conversation record. */
-  override async persistMessages(messages: Message[], excludeBroadcastIds: string[] = []) {
-    await super.persistMessages(messages, excludeBroadcastIds);
-    if (this.name === 'general') return;
-    this.cleanUpRemovedConversations(
-      this.conversations().save(this.conversations().currentId(), messages),
-    );
+  override async persistMessages(...args: Parameters<AIChatAgent<ZeroEnv>['persistMessages']>) {
+    await super.persistMessages(...args);
+    this.cleanUpRemovedConversations(this.conversations().mirror(this.messages));
+  }
+
+  /** The library's chat-clear teardown: the tab has emptied the transcript after a switch. */
+  protected override resetTurnState() {
+    super.resetTurnState();
+    this.conversations().cleared();
   }
 
   /** Conversation history: list, start new, reopen, delete. */
@@ -3609,7 +3691,6 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     const { pathname } = new URL(request.url);
     const route = pathname.match(new RegExp(`/conversations(?:/(new|${UUID}))?(?:/(open))?$`));
     if (!route) return super.onRequest(request);
-    if (this.name === 'general') return new Response('Not Found', { status: 404 });
 
     const [, target, action] = route;
     const method = request.method;
@@ -3617,50 +3698,44 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
       return Response.json({
         currentId: this.conversations().currentId(),
         conversations: this.conversations().list(),
+        // A chat open since before the ai 7 upgrade; the client starts a new one.
+        legacyOpenChat: this.messages.some(isV4Message),
       });
     }
     if (method === 'POST' && target === 'new') {
-      this.startNewConversation();
+      await this.leaveConversation();
+      this.conversations().startNew();
       return Response.json({ ok: true });
     }
     if (method === 'POST' && target && action === 'open') {
-      return (await this.openConversation(target))
-        ? Response.json({ ok: true })
-        : new Response('Not Found', { status: 404 });
+      const messages = await this.conversations().get(target);
+      if (!messages) return new Response('Not Found', { status: 404 });
+      await this.leaveConversation();
+      this.conversations().setCurrent(target);
+      return Response.json({ messages });
     }
     if (method === 'DELETE' && target && target !== 'new' && !action) {
-      return this.deleteConversation(target)
-        ? Response.json({ ok: true })
-        : new Response('Not Found', { status: 404 });
+      if (target === this.conversations().currentId()) {
+        await this.leaveConversation();
+        this.conversations().startNew();
+      }
+      const removed = this.conversations().delete(target);
+      if (removed === undefined) return new Response('Not Found', { status: 404 });
+      this.cleanUpRemovedConversations([removed]);
+      return Response.json({ ok: true });
     }
     return new Response('Method Not Allowed', { status: 405 });
   }
 
-  private startNewConversation() {
-    this.destroyAbortControllers();
-    this.conversations().startNew();
-    void this.sql`delete from cf_ai_chat_agent_messages`;
-    this.messages = [];
-    this.broadcastChatMessage({ type: OutgoingMessageType.ChatClear });
-  }
-
-  private async openConversation(id: string): Promise<boolean> {
-    const messages = this.conversations().get(id);
-    if (!messages) return false;
-    if (id === this.conversations().currentId()) return true;
-    this.destroyAbortControllers();
-    this.conversations().setCurrent(id);
-    // Loads it as the open chat and broadcasts it to every tab, without bumping its date.
-    await super.persistMessages(messages);
-    return true;
-  }
-
-  private deleteConversation(id: string): boolean {
-    const removed = this.conversations().delete(id);
-    if (removed === undefined) return false;
-    if (id === this.conversations().currentId()) this.startNewConversation();
-    this.cleanUpRemovedConversations([removed]);
-    return true;
+  /**
+   * Stops a running reply and lets the library save what was written so far into the chat
+   * being left; then the mirror pauses until the tab clears the transcript.
+   */
+  private async leaveConversation() {
+    this.abortAllRequests('conversation switched');
+    if (!(await this.waitUntilStable({ timeout: SWITCH_WAIT_MS })))
+      console.warn('[chat] a reply was still stopping at a chat switch; its tail is not saved');
+    this.conversations().leave();
   }
 
   private referencedAttachments() {
@@ -3695,9 +3770,8 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
 
   /** Called when the mailbox is removed: drops all chat history and attachments. */
   async clearChatData() {
-    this.startNewConversation();
-    this.conversations().deleteAll();
     await deleteAllAttachments(this.name);
+    await this.destroy();
   }
 
   /** Tells the mailbox how many app tabs are open, so IMAP push runs only while used. */
@@ -3710,7 +3784,7 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
   }
 
   private reportPresence(closing?: string) {
-    if (this.name === 'general' || this.name.includes('aggregate')) return;
+    if (this.name.includes('aggregate')) return;
     const count = [...this.getConnections()].filter((c) => c.id !== closing).length;
     const connectionId = this.name;
     const mailbox = this.env.ZERO_DRIVER.get(this.env.ZERO_DRIVER.idFromName(connectionId));
@@ -3724,249 +3798,23 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     );
   }
 
-  private async tryCatchChat<T>(fn: () => T | Promise<T>) {
-    try {
-      return await fn();
-    } catch (e) {
-      throw this.onError(e);
-    }
-  }
-
-  private getAbortSignal(id: string): AbortSignal | undefined {
-    // Defensive check, since we're coercing message types at the moment
-    if (typeof id !== 'string') {
-      return undefined;
-    }
-
-    if (!this.chatMessageAbortControllers.has(id)) {
-      this.chatMessageAbortControllers.set(id, new AbortController());
-    }
-
-    return this.chatMessageAbortControllers.get(id)?.signal;
-  }
-
-  /**
-   * Remove an abort controller from the cache of pending message responses
-   */
-  private removeAbortController(id: string) {
-    this.chatMessageAbortControllers.delete(id);
-  }
-
+  /** Mail sync notices for the app's open tabs (see ./types). */
   broadcastChatMessage(message: OutgoingMessage, exclude?: string[]) {
     this.broadcast(JSON.stringify(message), exclude);
   }
 
-  private cancelChatRequest(id: string) {
-    if (this.chatMessageAbortControllers.has(id)) {
-      const abortController = this.chatMessageAbortControllers.get(id);
-      abortController?.abort();
-    }
-  }
-
-  async onMessage(connection: Connection, message: WSMessage) {
-    // 'general' is one room shared by every signed-in user with no mailbox selected,
-    // so chat state there (persisted and broadcast) would leak across users.
-    if (this.name === 'general') return;
-    if (typeof message === 'string') {
-      let data: IncomingMessage;
-      try {
-        data = JSON.parse(message) as IncomingMessage;
-      } catch (error) {
-        console.warn(error);
-        // silently ignore invalid messages for now
-        // TODO: log errors with log levels
-        return;
-      }
-      switch (data.type) {
-        case IncomingMessageType.UseChatRequest: {
-          if (data.init.method !== 'POST') break;
-
-          // The socket also carries mail sync, so only chat requests are refused.
-          if (!(await isAiEnabledForConnection(this.name))) {
-            connection.send(
-              JSON.stringify({
-                id: data.id,
-                type: OutgoingMessageType.UseChatResponse,
-                // Data stream protocol error part, surfaced by useChat as an error.
-                body: `3:${JSON.stringify(AI_DISABLED_MESSAGE)}\n`,
-                done: true,
-              }),
-            );
-            break;
-          }
-
-          const { body } = data.init;
-
-          const { messages, threadId, currentFolder, currentFilter } = JSON.parse(
-            body as string,
-          ) as {
-            threadId: string;
-            currentFolder: string;
-            currentFilter: string;
-            messages: Message[];
-          };
-          this.broadcastChatMessage(
-            {
-              type: OutgoingMessageType.ChatMessages,
-              messages,
-            },
-            [connection.id],
-          );
-          await this.persistMessages(messages, [connection.id]);
-          const conversationId = this.conversations().currentId();
-
-          const chatMessageId = data.id;
-          const abortSignal = this.getAbortSignal(chatMessageId);
-
-          return this.tryCatchChat(async () => {
-            const response = await this.onChatMessageWithContext(
-              async ({ response }) => {
-                const finalMessages = appendResponseMessages({
-                  messages,
-                  responseMessages: response.messages,
-                });
-
-                // If the user switched chats mid-reply, file it under the chat it belongs to.
-                if (this.conversations().currentId() === conversationId) {
-                  await this.persistMessages(finalMessages, [connection.id]);
-                } else {
-                  this.cleanUpRemovedConversations(
-                    this.conversations().save(conversationId, finalMessages),
-                  );
-                }
-                this.removeAbortController(chatMessageId);
-                this.maybeSweepAttachments();
-              },
-              threadId,
-              currentFolder,
-              currentFilter,
-              abortSignal,
-            );
-
-            if (response) {
-              await this.reply(data.id, response).finally(() =>
-                this.removeAbortController(chatMessageId),
-              );
-            } else {
-              console.warn(
-                `[AIChatAgent] onChatMessage returned no response for chatMessageId: ${chatMessageId}`,
-              );
-              this.broadcastChatMessage(
-                {
-                  id: data.id,
-                  type: OutgoingMessageType.UseChatResponse,
-                  body: 'No response was generated by the agent.',
-                  done: true,
-                },
-                [connection.id],
-              );
-            }
-          });
-        }
-        case IncomingMessageType.ChatClear: {
-          // Clearing deletes the open chat (and its files); "new chat" archives it instead.
-          const removed = this.conversations().delete(this.conversations().currentId());
-          this.startNewConversation();
-          if (removed !== undefined) this.cleanUpRemovedConversations([removed]);
-          break;
-        }
-        case IncomingMessageType.ChatMessages: {
-          await this.persistMessages(data.messages, [connection.id]);
-          break;
-        }
-        case IncomingMessageType.ChatRequestCancel: {
-          this.cancelChatRequest(data.id);
-          break;
-        }
-        // case IncomingMessageType.Mail_List: {
-        //   const result = await this.getThreadsFromDB({
-        //     labelIds: data.labelIds,
-        //     folder: data.folder,
-        //     q: data.query,
-        //     max: data.maxResults,
-        //     cursor: data.pageToken,
-        //   });
-        //   this.currentFolder = data.folder;
-        //   connection.send(
-        //     JSON.stringify({
-        //       type: OutgoingMessageType.Mail_List,
-        //       result,
-        //     }),
-        //   );
-        //   break;
-        // }
-        // case IncomingMessageType.Mail_Get: {
-        //   const result = await this.getThreadFromDB(data.threadId);
-        //   connection.send(
-        //     JSON.stringify({
-        //       type: OutgoingMessageType.Mail_Get,
-        //       result,
-        //       threadId: data.threadId,
-        //     }),
-        //   );
-        //   break;
-        // }
-      }
-    }
-  }
-
-  private async reply(id: string, response: Response) {
-    // now take chunks out from dataStreamResponse and send them to the client
-    return this.tryCatchChat(async () => {
-      const reader = response.body!.getReader();
-      const streamDecoder = new TextDecoder();
-      try {
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          this.broadcastChatMessage({
-            id,
-            type: OutgoingMessageType.UseChatResponse,
-            body: streamDecoder.decode(value, { stream: true }),
-            done: false,
-          });
-        }
-        const final = streamDecoder.decode();
-        if (final)
-          this.broadcastChatMessage({
-            id,
-            type: OutgoingMessageType.UseChatResponse,
-            body: final,
-            done: false,
-          });
-      } finally {
-        reader.releaseLock();
-      }
-
-      this.broadcastChatMessage({
-        id,
-        type: OutgoingMessageType.UseChatResponse,
-        body: '',
-        done: true,
-      });
-    });
-  }
-
-  private destroyAbortControllers() {
-    for (const controller of this.chatMessageAbortControllers.values()) {
-      controller?.abort();
-    }
-    this.chatMessageAbortControllers.clear();
-  }
-
-  async onChatMessageWithContext(
-    onFinish: ChatFinish,
-    currentThreadId: string,
-    currentFolder: string,
-    currentFilter: string,
-    abortSignal?: AbortSignal,
+  /** Streams the Keiki assistant's reply; this object stays a history and socket adapter. */
+  override async onChatMessage(
+    _onFinish: Parameters<AIChatAgent<ZeroEnv>['onChatMessage']>[0],
+    options?: OnChatMessageOptions,
   ) {
-    // The Durable Object remains a history/socket adapter, not an agent loop.
-    // Mailbox sync, presence, old conversations and attachment storage stay put.
+    this.maybeSweepAttachments();
     const conversationId = this.conversations().currentId();
     const messages = [...this.messages];
-    return createDataStreamResponse({
-      execute: async (stream) => {
+    const context = chatContext.parse(options?.body ?? {});
+    const stream = createUIMessageStream({
+      execute: async ({ writer }) => {
+        if (!(await isAiEnabledForConnection(this.name))) throw new Error(AI_DISABLED_MESSAGE);
         const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
         let userId: string | undefined;
         try {
@@ -3982,14 +3830,16 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
         if (!userId) throw new Error('Mailbox account not found');
         await ownedMailbox(userId, this.name);
         const agent = await bindAssistantConversation(userId, conversationId);
-        if (messages.some((message) => message.experimental_attachments?.length)) {
+        if (messages.some((message) => message.parts.some((part) => part.type === 'file'))) {
           throw new Error(
             'This conversation contains attachments, which the Keiki web gateway does not yet support. Start a new text-only chat.',
           );
         }
-        const transcript = messages
-          .filter((message) => message.role === 'user' || message.role === 'assistant')
-          .map((message) => ({ role: message.role, content: message.content }));
+        const transcript = messages.flatMap((message) =>
+          message.role === 'user' || message.role === 'assistant'
+            ? [{ role: message.role, content: textOf(message) }]
+            : [],
+        );
         const response = await assistantClient().completions({
           agentId: agent.agentId,
           conversationId,
@@ -3998,29 +3848,27 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
               role: 'system',
               content: JSON.stringify({
                 activeMailbox: this.name,
-                currentThreadId,
-                currentFolder,
-                currentFilter,
+                currentThreadId: context.threadId,
+                currentFolder: context.currentFolder,
+                currentFilter: context.currentFilter,
               }),
             },
             ...transcript,
           ],
-          signal: abortSignal,
+          signal: options?.abortSignal,
         });
-        let text = '';
+        const id = crypto.randomUUID();
+        writer.write({ type: 'text-start', id });
         for await (const delta of completionText(response)) {
-          text += delta;
-          stream.write(`0:${JSON.stringify(delta)}\n`);
+          writer.write({ type: 'text-delta', id, delta });
         }
-        await onFinish({
-          response: {
-            messages: [
-              { id: crypto.randomUUID(), role: 'assistant', content: [{ type: 'text', text }] },
-            ],
-          },
-        });
+        writer.write({ type: 'text-end', id });
       },
-      onError: (error) => (error instanceof Error ? error.message : 'Assistant request failed'),
+      onError: (error) => (error instanceof Error ? scrub(error.message) : 'Assistant request failed'),
     });
+    return createUIMessageStreamResponse({ stream });
   }
 }
+
+const textOf = (message: UIMessage) =>
+  message.parts.map((part) => (part.type === 'text' ? part.text : '')).join('');

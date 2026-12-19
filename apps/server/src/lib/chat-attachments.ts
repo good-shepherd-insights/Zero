@@ -206,7 +206,6 @@ export async function deleteAllAttachments(connectionId: string) {
 export async function clearMailboxChatData(connectionId: string) {
   try {
     const agent = env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId));
-    await agent.setName(connectionId);
     await agent.clearChatData();
   } catch (error) {
     console.warn('[chat] clearing chat data failed; deleting attachments directly', error);

@@ -39,6 +39,9 @@ export const iconButton =
 export const destructiveIconButton =
   'h-7 w-7 rounded-lg px-0 text-[#F43F5E] hover:bg-[#FDE4E9] hover:text-[#F43F5E] dark:hover:bg-[#411D23] [&_svg]:size-3.5';
 
+/** Text-only row action (Remove, Cancel…); use with `variant="ghost"`. */
+export const ghostButton = 'text-muted-foreground h-8 rounded-lg px-2.5 text-[13px] font-normal';
+
 /** Destructive button styled like the thread toolbar's delete button. */
 export const destructiveButton =
   'h-8 rounded-lg border border-[#FCCDD5] bg-[#FDE4E9] px-3 text-[13px] font-medium text-[#F43F5E] shadow-none hover:bg-[#FBD5DC] dark:border-[#6E2532] dark:bg-[#411D23] dark:hover:bg-[#4E222A]';

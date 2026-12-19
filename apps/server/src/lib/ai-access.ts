@@ -2,7 +2,8 @@ import { isAiEnabled, resolveAiSettings } from './ai-settings';
 import type { AiSettings } from './schemas';
 import { getZeroDB } from './server-utils';
 import { connection } from '../db/schema';
-import { TRPCError } from '@trpc/server';
+import type { TRPCError } from '@trpc/server';
+import { ReasonError } from './error-reasons';
 import { eq } from 'drizzle-orm';
 import { createDb } from '../db';
 import { env } from '../env';
@@ -13,6 +14,7 @@ import { env } from '../env';
  * background workflows).
  */
 
+/** For the chat agent and REST routes, which send text; tRPC sends the `aiDisabled` reason. */
 export const AI_DISABLED_MESSAGE = 'AI features are turned off in your settings.';
 
 /** A user's AI settings, with defaults applied. */
@@ -52,6 +54,20 @@ export async function isAiEnabledForConnection(connectionId: string): Promise<bo
 
 /** Throws FORBIDDEN when the user has turned AI off. */
 export async function assertAiEnabled(userId: string): Promise<void> {
-  if (!(await isAiEnabledForUser(userId)))
-    throw new TRPCError({ code: 'FORBIDDEN', message: AI_DISABLED_MESSAGE });
+  if (!(await isAiEnabledForUser(userId))) throw new ReasonError('aiDisabled');
 }
+
+/**
+ * Wraps an AI procedure: `aiDisabled` when the user has turned AI off, and `aiFailed` when a
+ * model call fails (the original error stays as the cause, which onError logs).
+ */
+export const guardAi = async <R extends { ok: boolean; error?: TRPCError }>(
+  userId: string,
+  next: () => Promise<R>,
+) => {
+  await assertAiEnabled(userId);
+  const res = await next();
+  if (!res.ok && res.error?.code === 'INTERNAL_SERVER_ERROR')
+    throw new ReasonError('aiFailed', { cause: res.error.cause ?? res.error });
+  return res;
+};

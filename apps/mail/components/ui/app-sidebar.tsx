@@ -1,4 +1,10 @@
-import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader } from '@/components/ui/sidebar';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarRail,
+} from '@/components/ui/sidebar';
 import { navigationConfig, bottomNavItems } from '@/config/navigation';
 import { prefetchComposer } from '@/components/mail/compose-dialog';
 import React, { useMemo, useState } from 'react';
@@ -17,8 +23,10 @@ import { useLocation } from 'react-router';
 import { m } from '@/paraglide/messages';
 import { FOLDERS } from '@/lib/utils';
 import { NavUser } from './nav-user';
+import { SendingNav, useSendingCapabilities } from '@/components/outreach/sending-nav';
 import { NavMain } from './nav-main';
 import { useQueryState } from 'nuqs';
+import { brand } from '@zero/server/brand';
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { isPro, isLoading } = useBilling();
@@ -39,6 +47,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   const location = useLocation();
   const { data: session } = useSession();
+  const hasSending = !!useSendingCapabilities();
   const { currentSection, navItems } = useMemo(() => {
     // Find which section we're in based on the pathname
     const section = Object.entries(navigationConfig).find(([, config]) =>
@@ -47,7 +56,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
     const currentSection = section?.[0] || 'mail';
     if (navigationConfig[currentSection]) {
-      const items = [...navigationConfig[currentSection].sections];
+      // Settings › Sending only for a mailbox whose provider declares outreach sending.
+      const items = navigationConfig[currentSection].sections.map((section) => ({
+        ...section,
+        items: section.items.filter((item) => hasSending || item.url !== '/settings/sending'),
+      }));
 
       if (currentSection === 'mail' && stats && stats.length) {
         const inboxItem = items[0]?.items.find((item) => item.id === 'inbox');
@@ -69,7 +82,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         navItems: [],
       };
     }
-  }, [location.pathname, stats]);
+  }, [location.pathname, stats, hasSending]);
 
   const showComposeButton = currentSection === 'mail';
   const { state } = useSidebar();
@@ -82,6 +95,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           {...props}
           className={`bg-sidebar dark:bg-sidebar flex h-screen flex-col items-center select-none ${state === 'collapsed' ? '' : ''} pb-2`}
         >
+          <SidebarRail />
           <SidebarHeader
             className={`relative top-2.5 flex flex-col gap-2 ${state === 'collapsed' ? 'px-2' : 'md:px-4'}`}
           >
@@ -98,6 +112,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           >
             <div className="flex-1 py-0">
               <NavMain items={navItems} />
+              {currentSection === 'mail' && <SendingNav />}
             </div>
           </SidebarContent>
 
@@ -118,7 +133,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 <div className="flex-1 space-y-1">
                   <div className="flex items-center gap-2">
                     <h3 className="text-sm font-semibold text-black dark:text-white/90">
-                      Get Zero Pro
+                      Get {brand.name} Pro
                     </h3>
                   </div>
                   <p className="text-[13px] leading-snug text-black dark:text-white/50">

@@ -34,6 +34,7 @@ import { emailProviders } from '@/lib/constants';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
 import { useEffect, useState } from 'react';
+import { brand } from '@zero/server/brand';
 import { useNavigate } from 'react-router';
 import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
@@ -53,6 +54,7 @@ export default function ConnectionsPage() {
   const [, setPricingDialog] = useQueryState('pricingDialog');
   const [imapError, setImapError] = useQueryState('imapError');
   const [imapConnected, setImapConnected] = useQueryState('imapConnected');
+  const [addParam] = useQueryState('add');
 
   // Result of the IMAP OAuth (XOAUTH2) redirect flow.
   useEffect(() => {
@@ -92,10 +94,12 @@ export default function ConnectionsPage() {
   return (
     <SettingsCard
       title={m['pages.settings.connections.title']()}
-      description={m['pages.settings.connections.description']()}
+      description={m['pages.settings.connections.description']({ brand: brand.name })}
       action={
         isPro ? (
-          <AddConnectionDialog>{addEmailButton()}</AddConnectionDialog>
+          <AddConnectionDialog initialMode={addParam === 'mailbox' ? 'mail-type' : undefined}>
+            {addEmailButton()}
+          </AddConnectionDialog>
         ) : (
           addEmailButton(() => setPricingDialog('true'))
         )
@@ -117,9 +121,8 @@ export default function ConnectionsPage() {
         <SettingsGroup>
           {data.connections.map((connection) => {
             const Icon =
-              emailProviders.find((p) => p.providerId === connection.providerId)?.icon ??
-              (connection.providerId === 'imap' ? Mail : undefined);
-            const isImap = connection.providerId === 'imap';
+              emailProviders.find((p) => p.providerId === connection.providerId)?.icon ?? Mail;
+            const reconnect = connection.capabilities?.reconnect;
             const isDisconnected = data.disconnectedIds?.includes(connection.id);
             return (
               <div key={connection.id} className={rowClass}>
@@ -170,7 +173,7 @@ export default function ConnectionsPage() {
                   </Tooltip>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                  {isImap && (
+                  {reconnect === 'server-settings' && (
                     <ImapReconnectDialog
                       connectionId={connection.id}
                       onDone={() => void refetchConnections()}
@@ -187,7 +190,7 @@ export default function ConnectionsPage() {
                       </Button>
                     </ImapReconnectDialog>
                   )}
-                  {isDisconnected && !isImap && (
+                  {isDisconnected && reconnect === 'oauth' && (
                     <Button
                       variant="ghost"
                       className={cn(subtleButton, 'gap-1.5')}

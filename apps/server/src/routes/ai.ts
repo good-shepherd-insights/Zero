@@ -1,17 +1,21 @@
 import { AI_DISABLED_MESSAGE, isAiEnabledForUser } from '../lib/ai-access';
 import { systemPrompt } from '../services/call-service/system-prompt';
-import { chatModel } from '../lib/ai-models';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { executeTool } from '../lib/execute-tool';
+import { sameSecret } from '../lib/same-secret';
+import { generateText, isStepCount } from 'ai';
+import { logError } from '../lib/log-error';
+import { modelFor } from '../lib/ai-models';
+import type { HonoContext } from '../ctx';
 import { tools } from './agent/tools';
-import { generateText } from 'ai';
 import { Tools } from '../types';
 import { createDb } from '../db';
 import { env } from '../env';
-import { Hono } from 'hono';
 import { z } from 'zod';
 
 type ToolsReturnType = Awaited<ReturnType<typeof tools>>;
 
-export const aiRouter = new Hono();
+export const aiRouter = new Hono<HonoContext>();
 
 aiRouter.get('/', (c) => c.text('Twilio + ElevenLabs + AI Phone System Ready'));
 
@@ -26,124 +30,86 @@ aiRouter.use('/do/*', async (c, next) => {
   return next();
 });
 
-aiRouter.post('/do/:action', async (c) => {
-  //   if (env.DISABLE_CALLS) return c.json({ success: false, error: 'Not implemented' }, 400);
-  if (env.VOICE_SECRET !== c.req.header('X-Voice-Secret'))
+/**
+ * The voice service's calls: shut while DISABLE_CALLS is 'true', and only with the shared
+ * secret, so a caller's phone number alone opens nothing.
+ */
+const voiceOnly: MiddlewareHandler<HonoContext> = async (c, next) => {
+  if (env.DISABLE_CALLS === 'true')
+    return c.json({ success: false, error: 'Not implemented' }, 400);
+  if (!(await sameSecret(env.VOICE_SECRET, c.req.header('X-Voice-Secret'))))
     return c.json({ success: false, error: 'Unauthorized' }, 401);
+  return next();
+};
+aiRouter.use('/do/*', voiceOnly);
+aiRouter.use('/call', voiceOnly);
+
+/** The verified caller's mailbox, or a refusal. */
+const callerMailbox = async (c: Context<HonoContext>) => {
   const caller = c.req.header('X-Caller');
   if (!caller) return c.json({ success: false, error: 'Unauthorized' }, 401);
   const { db, conn } = createDb(env.HYPERDRIVE.connectionString);
-  const user = await db.query.user.findFirst({
-    where: (user, { eq, and }) =>
-      and(eq(user.phoneNumber, caller), eq(user.phoneNumberVerified, true)),
-  });
-  if (!user) return c.json({ success: false, error: 'Unauthorized' }, 401);
+  try {
+    const user = await db.query.user.findFirst({
+      where: (user, { eq, and }) =>
+        and(eq(user.phoneNumber, caller), eq(user.phoneNumberVerified, true)),
+    });
+    if (!user) return c.json({ success: false, error: 'Unauthorized' }, 401);
+    const connection = await db.query.connection.findFirst({
+      where: (connection, { eq, or }) =>
+        or(eq(connection.id, user.defaultConnectionId!), eq(connection.userId, user.id)),
+    });
+    if (!connection) return c.json({ success: false, error: 'Unauthorized' }, 401);
+    if (!(await isAiEnabledForUser(user.id)))
+      return c.json({ success: false, error: AI_DISABLED_MESSAGE }, 403);
+    return connection;
+  } finally {
+    await conn.end().catch(() => {});
+  }
+};
 
-  const connection = await db.query.connection.findFirst({
-    where: (connection, { eq, or }) =>
-      or(eq(connection.id, user.defaultConnectionId!), eq(connection.userId, user.id)),
-  });
-  await conn.end();
-  if (!connection) return c.json({ success: false, error: 'Unauthorized' }, 401);
-  if (!(await isAiEnabledForUser(user.id)))
-    return c.json({ success: false, error: AI_DISABLED_MESSAGE }, 403);
+aiRouter.post('/do/:action', async (c) => {
+  const connection = await callerMailbox(c);
+  if (connection instanceof Response) return connection;
 
   try {
     const action = c.req.param('action') as keyof ToolsReturnType;
     const body = await c.req.json();
-    console.log('[DEBUG] action', action, body);
 
     // Get all tools for this connection
     const toolset: ToolsReturnType = await tools(connection.id, action === Tools.InboxRag);
-    const tool = toolset[action as keyof ToolsReturnType];
+    const tool = Object.hasOwn(toolset, action) ? toolset[action] : undefined;
 
     if (!tool) {
       return c.json({ success: false, error: `Tool '${action}' not found` }, 404);
     }
 
-    const result = await tool.execute?.(body || {}, {
-      toolCallId: crypto.randomUUID(),
-      messages: [],
-    });
+    const result = await executeTool(tool, body || {});
     return c.json({ success: true, result });
   } catch (error) {
-    console.error(`Error executing tool '${c.req.param('action')}':`, error);
-    return c.json(
-      { success: false, error: error instanceof Error ? error.message : String(error) },
-      400,
-    );
+    const requestId = logError(`ai tool ${c.req.param('action')}`, error, c);
+    return c.json({ success: false, error: 'The tool failed', requestId }, 400);
   }
 });
 
 aiRouter.post('/call', async (c) => {
-  console.log('[DEBUG] Received call request');
-
-  if (env.DISABLE_CALLS) {
-    console.log('[DEBUG] Calls are disabled');
-    return c.json({ success: false, error: 'Not implemented' }, 400);
-  }
-
-  if (env.VOICE_SECRET !== c.req.header('X-Voice-Secret')) {
-    console.log('[DEBUG] Invalid voice secret');
-    return c.json({ success: false, error: 'Unauthorized' }, 401);
-  }
-
-  if (!c.req.header('X-Caller')) {
-    console.log('[DEBUG] Missing caller header');
-    return c.json({ success: false, error: 'Unauthorized' }, 401);
-  }
-
-  console.log('[DEBUG] Parsing request body');
   const { success, data } = await z
     .object({
       query: z.string(),
     })
     .safeParseAsync(await c.req.json());
 
-  if (!success) {
-    console.log('[DEBUG] Invalid request body');
-    return c.json({ success: false, error: 'Invalid request' }, 400);
-  }
+  if (!success) return c.json({ success: false, error: 'Invalid request' }, 400);
+  const connection = await callerMailbox(c);
+  if (connection instanceof Response) return connection;
 
-  console.log('[DEBUG] Connecting to database');
-  const { db, conn } = createDb(env.HYPERDRIVE.connectionString);
-
-  console.log('[DEBUG] Finding user by phone number:', c.req.header('X-Caller'));
-  const user = await db.query.user.findFirst({
-    where: (user, { eq, and }) =>
-      and(eq(user.phoneNumber, c.req.header('X-Caller')!), eq(user.phoneNumberVerified, true)),
-  });
-
-  if (!user) {
-    console.log('[DEBUG] User not found or not verified');
-    return c.json({ success: false, error: 'Unauthorized' }, 401);
-  }
-
-  console.log('[DEBUG] Finding connection for user:', user.id);
-  const connection = await db.query.connection.findFirst({
-    where: (connection, { eq, or }) =>
-      or(eq(connection.id, user.defaultConnectionId!), eq(connection.userId, user.id)),
-  });
-
-  await conn.end();
-
-  if (!connection) {
-    console.log('[DEBUG] No connection found for user');
-    return c.json({ success: false, error: 'Unauthorized' }, 401);
-  }
-
-  if (!(await isAiEnabledForUser(user.id))) {
-    return c.json({ success: false, error: AI_DISABLED_MESSAGE }, 403);
-  }
-
-  console.log('[DEBUG] Creating toolset for connection:', connection.id);
   const toolset = await tools(connection.id);
   const { text } = await generateText({
-    model: chatModel(),
+    model: modelFor('voice'),
     system: systemPrompt,
     prompt: data.query,
     tools: toolset,
-    maxSteps: 10,
+    stopWhen: isStepCount(10),
   });
 
   return new Response(text, {

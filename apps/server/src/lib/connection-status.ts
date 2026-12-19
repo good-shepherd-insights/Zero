@@ -8,6 +8,9 @@ import type { connection } from '../db/schema';
  */
 export const IMAP_TOKEN_MARKER = 'imap:managed';
 
+/** Hosted mailboxes have no credentials at all; their token columns hold this (value kept for existing rows). */
+export const HOSTED_TOKEN_MARKER = 'cloudflare:hosted';
+
 type ConnectionTokens = Pick<
   typeof connection.$inferSelect,
   'accessToken' | 'refreshToken' | 'providerId'

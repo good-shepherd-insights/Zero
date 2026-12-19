@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
 import { useTRPC } from '@/providers/query-provider';
 import type { ImapPreset } from './imap-presets';
 import { OutlookColor } from '../icons/icons';
+import { errorText } from '@/lib/error-text';
 import { m } from '@/paraglide/messages';
 import { Button } from '../ui/button';
 import { Label } from '../ui/label';
@@ -202,11 +203,7 @@ export function ImapConnectionForm({
       await queryClient.invalidateQueries({ queryKey: trpc.connections.list.queryKey() });
       onDone?.(result.id);
     } catch (error) {
-      toast.error(
-        error instanceof Error && error.message
-          ? error.message
-          : m['pages.settings.connections.imap.error'](),
-      );
+      toast.error(errorText(error, m['pages.settings.connections.imap.error']()));
     }
   };
 

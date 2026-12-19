@@ -1,57 +1,22 @@
-import {
-  BookDashedIcon,
-  GitBranchPlus,
-  MessageSquareIcon,
-  RefreshCcwDotIcon,
-  RotateCcwIcon,
-  SendIcon,
-} from 'lucide-react';
-import {
-  SummarizeMessage,
-  SummarizeThread,
-  ReSummarizeThread,
-} from '../../../server/src/lib/brain.fallback.prompts';
+import { BookDashedIcon, RefreshCcwDotIcon, RotateCcwIcon, SendIcon } from 'lucide-react';
 import { PaneFooter, SectionHeader, hairline, primaryButton, subtleButton, surface } from './ui';
-import { AiChatPrompt, StyledEmailAssistantSystemPrompt } from '@/lib/prompts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
 import { EPrompts } from '../../../server/src/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
+import { errorText } from '@/lib/error-text';
 import { useForm } from 'react-hook-form';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
-const isPromptValid = (prompt: string): boolean => {
-  const trimmed = prompt.trim();
-  return trimmed !== '' && trimmed.toLowerCase() !== 'undefined';
-};
-
-const initialValues: Record<EPrompts, string> = {
-  [EPrompts.Chat]: '',
-  [EPrompts.Compose]: '',
-  [EPrompts.SummarizeThread]: '',
-  [EPrompts.ReSummarizeThread]: '',
-  [EPrompts.SummarizeMessage]: '',
-};
-
-const fallbackPrompts = {
-  [EPrompts.Chat]: AiChatPrompt(),
-  [EPrompts.Compose]: StyledEmailAssistantSystemPrompt(),
-  [EPrompts.SummarizeThread]: SummarizeThread,
-  [EPrompts.ReSummarizeThread]: ReSummarizeThread,
-  [EPrompts.SummarizeMessage]: SummarizeMessage,
-};
+const initialValues = Object.fromEntries(Object.values(EPrompts).map((key) => [key, ''])) as Record<
+  EPrompts,
+  string
+>;
 
 const PROMPTS: { key: EPrompts; label: string; icon: typeof SendIcon; description: string }[] = [
-  {
-    key: EPrompts.Chat,
-    label: 'Chat',
-    icon: MessageSquareIcon,
-    description: 'Used by the chat sidebar agent. The agent has multiple tools available.',
-  },
   {
     key: EPrompts.Compose,
     label: 'Compose',
@@ -83,7 +48,7 @@ export function PromptsEditor() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const { data: prompts } = useQuery(trpc.brain.getPrompts.queryOptions());
-  const [active, setActive] = useState<EPrompts>(EPrompts.Chat);
+  const [active, setActive] = useState<EPrompts>(EPrompts.Compose);
 
   const { mutateAsync: updatePrompt, isPending: isSavingPrompt } = useMutation(
     trpc.brain.updatePrompt.mutationOptions({
@@ -92,22 +57,20 @@ export function PromptsEditor() {
         queryClient.invalidateQueries({ queryKey: trpc.brain.getPrompts.queryKey() });
       },
       onError: (error) => {
-        toast.error(error.message ?? 'Failed to update prompt');
+        toast.error(errorText(error));
       },
     }),
   );
 
-  const mappedValues = useMemo(() => {
-    if (!prompts) return initialValues;
-    return Object.fromEntries(
-      Object.keys(initialValues).map((key) => [
-        key,
-        isPromptValid(prompts[key as EPrompts] ?? '')
-          ? prompts[key as EPrompts]
-          : fallbackPrompts[key as EPrompts],
-      ]),
-    ) as Record<EPrompts, string>;
-  }, [prompts]);
+  const mappedValues = useMemo(
+    () =>
+      prompts
+        ? (Object.fromEntries(
+            Object.values(EPrompts).map((key) => [key, prompts[key].value]),
+          ) as Record<EPrompts, string>)
+        : initialValues,
+    [prompts],
+  );
 
   const { register, getValues, setValue, watch, resetField, formState } = useForm<
     Record<EPrompts, string>
@@ -130,25 +93,14 @@ export function PromptsEditor() {
   const current = PROMPTS.find((prompt) => prompt.key === active)!;
   const value = watch(active) ?? '';
   const isDirty = !!formState.dirtyFields[active];
-  const isDefault = value === fallbackPrompts[active];
-  const isCustomized = (key: EPrompts) =>
-    !!prompts && isPromptValid(prompts[key] ?? '') && prompts[key] !== fallbackPrompts[key];
+  const isDefault = !!prompts && value === prompts[active].default;
+  const isCustomized = (key: EPrompts) => !!prompts?.[key].custom;
 
   return (
     <>
       <SectionHeader
         title="System prompts"
         description="We believe in open source, so our AI system prompts are open too."
-        action={
-          <Link
-            to="https://github.com/Mail-0/Zero.git"
-            target="_blank"
-            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[13px] transition-colors"
-          >
-            <GitBranchPlus className="size-3.5" />
-            Contribute
-          </Link>
-        }
       />
 
       <div role="tablist" aria-label="Prompt" className="flex flex-wrap gap-1.5">
@@ -163,7 +115,7 @@ export function PromptsEditor() {
               onClick={() => setActive(key)}
               className={cn(
                 'inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] transition-colors',
-                'focus-visible:ring-1 focus-visible:ring-[#006FFE]/60 focus-visible:outline-none',
+                'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#006FFE]/60',
                 selected
                   ? 'text-foreground border-[#D4D4D4] bg-white dark:border-[#3A3A3A] dark:bg-[#313131]'
                   : cn(
@@ -219,7 +171,9 @@ export function PromptsEditor() {
           variant="outline"
           className={subtleButton}
           disabled={isSavingPrompt || !prompts || isDefault}
-          onClick={() => setValue(active, fallbackPrompts[active], { shouldDirty: true })}
+          onClick={() =>
+            prompts && setValue(active, prompts[active].default, { shouldDirty: true })
+          }
         >
           <RotateCcwIcon className="size-3.5" />
           Reset to default

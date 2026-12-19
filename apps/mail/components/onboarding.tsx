@@ -1,28 +1,33 @@
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { useState, useEffect } from 'react';
+import { brand } from '@zero/server/brand';
 import confetti from 'canvas-confetti';
+
+/** A tour image, when the brand hosts them. */
+const tourMedia = (file: string) =>
+  brand.tourMediaUrl && `${brand.tourMediaUrl.replace(/\/+$/, '')}/${file}`;
 
 const steps = [
   {
-    title: 'Welcome to Zero Email!',
+    title: `Welcome to ${brand.name}!`,
     description: 'Your new intelligent email experience starts here.',
-    video: 'https://assets.0.email/get-started.png',
+    video: tourMedia('get-started.png'),
   },
   {
     title: 'Chat with your inbox',
-    description: 'Zero allows you to chat with your inbox, and take actions on your behalf.',
-    video: 'https://assets.0.email/step2.gif',
+    description: `${brand.name} allows you to chat with your inbox, and take actions on your behalf.`,
+    video: tourMedia('step2.gif'),
   },
   {
     title: 'AI Compose & Reply',
     description: 'Our AI assistant allows you to write emails that sound like you.',
-    video: 'https://assets.0.email/step1.gif',
+    video: tourMedia('step1.gif'),
   },
   {
     title: 'Label your emails',
-    description: 'Zero helps you label your emails to focus on what matters.',
-    video: 'https://assets.0.email/step3.gif',
+    description: `${brand.name} helps you label your emails to focus on what matters.`,
+    video: tourMedia('step3.gif'),
   },
   {
     title: 'Coming Soon',
@@ -33,12 +38,12 @@ const steps = [
         </span>
       </>
     ),
-    video: 'https://assets.0.email/coming-soon.png',
+    video: tourMedia('coming-soon.png'),
   },
   {
     title: 'Ready to start?',
     description: 'Click below to begin your intelligent email experience!',
-    video: 'https://assets.0.email/ready.png',
+    video: tourMedia('ready.png'),
   },
 ];
 

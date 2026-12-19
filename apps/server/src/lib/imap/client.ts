@@ -27,6 +27,7 @@ import {
   type TransportSecurity,
 } from '../mail-transport/socket';
 import { decodeMailboxName, encodeMailboxName } from './utf7';
+import { brand } from '../brand';
 
 export type ImapAuth =
   | { method: 'password'; username: string; password: string }
@@ -213,7 +214,7 @@ export class ImapClient {
     if (this.has('ID')) {
       await this.run([
         'ID',
-        [{ quoted: 'name' }, { quoted: this.options.clientName ?? 'Zero' }],
+        [{ quoted: 'name' }, { quoted: this.options.clientName ?? brand.name }],
       ]).catch(() => {});
     }
 

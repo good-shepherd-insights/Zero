@@ -63,16 +63,16 @@ export function shortSummaryDepsFromEnv(env: {
     bucket: env.THREADS_BUCKET,
     summarize: async (text) => {
       // Loaded lazily: ai-models reads the Workers env, which unit tests can't import.
-      const [{ generateText }, { miniModel }] = await Promise.all([
+      const [{ generateText }, { modelFor }] = await Promise.all([
         import('ai'),
         import('./ai-models'),
       ]);
       const { text: short } = await generateText({
-        model: miniModel(),
+        model: modelFor('shortSummary'),
         system:
           'Condense the email thread summary you are given into one or two plain sentences. Output only the condensed summary.',
         prompt: text,
-        maxTokens: 120,
+        maxOutputTokens: 120,
       });
       return short.trim() || undefined;
     },

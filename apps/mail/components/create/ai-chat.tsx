@@ -4,16 +4,17 @@ import { QueuedMessageStack } from '../ai-chat/queued-message-stack';
 import { useAIFullScreen, useAISidebar } from '../ui/ai-sidebar';
 import { useMessageQueue } from '../ai-chat/use-message-queue';
 import { ChatConversation } from '../ai-chat/message-renderer';
+import type { useAgentChat } from '@cloudflare/ai-chat/react';
 import type { ChatAttachment } from '../ai-chat/chat-parts';
 import { VoiceProvider } from '@/providers/voice-provider';
 import useComposeEditor from '@/hooks/use-compose-editor';
 import { ChatComposer } from '../ai-chat/chat-composer';
-import type { useAgentChat } from 'agents/ai-react';
+import { BrandLogo } from '@/components/brand-logo';
 import { useBilling } from '@/hooks/use-billing';
 import { TextShimmer } from '../ui/text-shimmer';
-import { ZeroMark } from '../ai-chat/thinking';
 import { VoiceButton } from '../voice-button';
 import { EditorContent } from '@tiptap/react';
+import { brand } from '@zero/server/brand';
 import { motion } from 'motion/react';
 import { Button } from '../ui/button';
 import { useQueryState } from 'nuqs';
@@ -32,11 +33,11 @@ const SUGGESTED_QUERIES = [
 
 export function AIChat({
   messages,
-  append,
+  sendMessage,
   error,
   status,
   stop,
-  reload,
+  regenerate,
 }: ReturnType<typeof useAgentChat>): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
   const { chatMessages } = useBilling();
@@ -56,11 +57,7 @@ export function AIChat({
 
   const queue = useMessageQueue<QueuedPayload, ComposerState>({
     isProcessing: isLoading,
-    send: ({ text, attachments }) =>
-      append(
-        { role: 'user', content: text },
-        attachments.length ? { experimental_attachments: attachments } : undefined,
-      ),
+    send: ({ text, attachments }) => sendMessage({ text, files: attachments }),
     stop,
   });
 
@@ -68,7 +65,7 @@ export function AIChat({
     chatMessages.enabled && hasContent && !files.isUploading && !(isLoading && queue.isFull);
 
   const editor = useComposeEditor({
-    placeholder: 'Ask Zero to do anything...',
+    placeholder: `Ask ${brand.name} to do anything...`,
     onLengthChange: () => setHasText(editor.getText().trim().length > 0),
     onKeydown(event) {
       if (event.key === '0' && event.metaKey) return toggleOpen();
@@ -88,7 +85,7 @@ export function AIChat({
     const queued = queue.enqueue({
       id: crypto.randomUUID(),
       payload: { text, attachments },
-      preview: text || attachments.map((a) => a.name).join(', '),
+      preview: text || attachments.map((a) => a.filename).join(', '),
       attachmentCount: attachments.length,
       composerState: { text, attachments: files.snapshot() },
       restoreIndex: restoreIndexRef.current,
@@ -153,7 +150,7 @@ export function AIChat({
             className="absolute inset-0 flex cursor-pointer flex-col items-center justify-center px-6"
           >
             <TextShimmer className="text-center text-xl font-medium">
-              Upgrade to Zero Pro for unlimited AI chat
+              {`Upgrade to ${brand.name} Pro for unlimited AI chat`}
             </TextShimmer>
             <Button className="mt-2 h-8 w-52">Start 7 day free trial</Button>
           </div>
@@ -172,7 +169,7 @@ export function AIChat({
                 <span className="text-copy text-neutral-subtle">Something went wrong.</span>
                 <button
                   type="button"
-                  onClick={() => reload()}
+                  onClick={() => regenerate()}
                   className="text-copy text-neutral cursor-pointer underline-offset-2 hover:underline"
                 >
                   Retry
@@ -183,7 +180,7 @@ export function AIChat({
         )}
       </div>
 
-      <div className={cn('flex shrink-0 flex-col gap-2 px-3 pt-1 pb-3', isFullScreen && 'px-0')}>
+      <div className={cn('flex shrink-0 flex-col gap-2 px-3 pb-3 pt-1', isFullScreen && 'px-0')}>
         <QueuedMessageStack
           items={queue.queue}
           onDismiss={queue.remove}
@@ -220,7 +217,7 @@ export function AIChat({
 
 function EmptyState({ onQueryClick }: { onQueryClick: (query: string) => void }) {
   return (
-    <div className="flex min-h-full flex-col items-center justify-center py-8 select-none">
+    <div className="flex min-h-full select-none flex-col items-center justify-center py-8">
       <div className="flex w-full max-w-md flex-col">
         <motion.div
           className="flex items-center gap-2"
@@ -228,7 +225,7 @@ function EmptyState({ onQueryClick }: { onQueryClick: (query: string) => void })
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, ease: 'easeOut' }}
         >
-          <ZeroMark className="text-neutral size-5" />
+          <BrandLogo alt="" className="text-neutral size-5" />
         </motion.div>
         <motion.h2
           className="mt-4 text-xl leading-snug"
@@ -248,7 +245,7 @@ function EmptyState({ onQueryClick }: { onQueryClick: (query: string) => void })
           <div className="px-3 py-2">
             <span className="text-neutral-subtle text-copy font-medium">Suggested</span>
           </div>
-          <div className="bg-surface flex flex-col gap-0.5 rounded-[10px] p-0.5 shadow-xs">
+          <div className="bg-surface shadow-xs flex flex-col gap-0.5 rounded-[10px] p-0.5">
             {SUGGESTED_QUERIES.map((query) => (
               <button
                 key={query}
