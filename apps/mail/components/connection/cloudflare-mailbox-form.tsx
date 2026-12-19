@@ -167,17 +167,25 @@ export function CloudflareMailboxForm({
  * leaves and `done` once the domain is live, by which point the server has opened the
  * mailbox, so the inbox is next.
  */
-function DomainSetupOverlay({ url, onClose }: { url: string; onClose: () => void }) {
+export function DomainSetupOverlay({
+  url,
+  onClose,
+  onDone = () => window.location.assign(INBOX_PATH),
+}: {
+  url: string;
+  onClose: () => void;
+  onDone?: () => void;
+}) {
   useEffect(() => {
     const origin = new URL(url).origin;
     const listen = (event: MessageEvent) => {
       if (event.origin !== origin || event.data?.source !== 'connect') return;
-      if (event.data.type === 'done') window.location.assign(INBOX_PATH);
+      if (event.data.type === 'done') onDone();
       else onClose();
     };
     window.addEventListener('message', listen);
     return () => window.removeEventListener('message', listen);
-  }, [url, onClose]);
+  }, [url, onClose, onDone]);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent

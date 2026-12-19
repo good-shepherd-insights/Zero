@@ -492,7 +492,7 @@
         "addEmail": "Add Connection",
         "connectEmail": "Connect Email",
         "connectEmailDescription": "Select an email provider to connect",
-        "moreComingSoon": "More coming soon",
+        "connect": "Connect",
         "reconnect": "Reconnect",
         "disconnected": "Disconnected",
         "otherProvider": "Other (IMAP/SMTP)",
@@ -1048,7 +1048,8 @@
     "connectDomain": "Connect your domain",
     "title": "Create your email address",
     "description": "Pick the address people will send mail to.",
-    "option": "Business email"
+    "option": "Business email",
+    "optionHint": "An address on your own domain, hosted for you"
   },
   "auth": {
     "name": "Your name",
@@ -1191,6 +1192,68 @@
       "dateRange": "{from} to {to}",
       "subjects": "{subjects} and {count} more",
       "notShown": "{count} more not shown"
+    }
+  },
+  "signup": {
+    "back": "Back",
+    "saveLater": "Save and finish later",
+    "skip": "Skip",
+    "continue": "Continue",
+    "progress": "Step {current} of {total}",
+    "website": {
+      "title": "What’s your business’s website?",
+      "description": "We’ll use it to set up your address on your own domain. You check everything before it’s used.",
+      "label": "Website address",
+      "none": "I don’t have a website yet"
+    },
+    "tell": {
+      "title": "Tell us about your business",
+      "description": "A few details. They help us set up your mail the way you work.",
+      "name": "Business name",
+      "about": "What you do, in a sentence",
+      "domain": "Your domain",
+      "domainHint": "Your mailbox runs on your own domain. No domain yet? Buy one from any domain seller, then come back."
+    },
+    "address": {
+      "title": "Choose your address",
+      "description": "Customers will write to this address. You can add one for each person on your team later.",
+      "name": "Name people see",
+      "nameHint": "From your account and business details.",
+      "connectNote": "Next you connect {domain}. You’ll type the domain again there: the setup never takes it from us, so nobody can start it for a domain they don’t control.",
+      "connect": "Connect {domain}"
+    },
+    "accounts": {
+      "title": "Bring in your other inboxes",
+      "description": "Optional. Read and answer Gmail or Outlook here too.",
+      "descriptionWith": "Optional. Read and answer Gmail or Outlook here too, next to {address}.",
+      "connect": "Connect",
+      "note": "You sign in with Google or Microsoft on their own page. We never see your password, and you can remove an inbox any time in Settings › Connections."
+    },
+    "ai": {
+      "title": "Use AI in your mail?",
+      "description": "Agents work inside your mail with these tools.",
+      "agents": "Agents",
+      "offNote": "Off means no agent touches your mail. Change it in Settings."
+    },
+    "theme": {
+      "title": "Make it yours",
+      "description": "Pick how your mail looks. Change it any time in Settings › Appearance.",
+      "mode": "Mode"
+    },
+    "ready": {
+      "title": "You’re all set, {name}",
+      "description": "Your new address works now. Here’s what we set up.",
+      "titlePending": "You’re in. Your domain is still connecting",
+      "descriptionPending": "{address} opens as soon as {domain} connects, and we’ll email you then. Until then, look around.",
+      "descriptionPendingNoAddress": "Your mailbox opens as soon as {domain} connects, and we’ll email you then. Until then, look around.",
+      "address": "Your address",
+      "on": "On",
+      "off": "Off",
+      "sending": "{daily} a day and {monthly} a month, free",
+      "waiting": "Waiting for the DNS change",
+      "open": "Open my inbox",
+      "lookAround": "Look around while you wait",
+      "team": "Next, when you like: give your team their own addresses."
     }
   }
 }

@@ -22,6 +22,7 @@ export default [
 
   layout('(routes)/layout.tsx', [
     route('/developer', '(routes)/developer/page.tsx'),
+    route('/onboarding', '(routes)/onboarding/page.tsx'),
     layout(
       '(routes)/mail/layout.tsx',
       prefix('/mail', [

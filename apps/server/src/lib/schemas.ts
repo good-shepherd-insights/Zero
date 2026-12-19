@@ -8,6 +8,15 @@ export const localPartSchema = z
   .toLowerCase()
   .regex(/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/, 'Invalid address');
 
+/** The owner's sign-in name as an address on their domain ("Ann.Lee+x@gmail.com" -> "ann.lee"). */
+export const localPartOf = (email: string) =>
+  email
+    .split('@')[0]!
+    .split('+')[0]!
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '')
+    .replace(/^[._-]+|[._-]+$/g, '') || 'hello';
+
 /** A domain name, lowercased. */
 export const domainSchema = z
   .string()
@@ -208,6 +217,25 @@ export const userSettingsSchema = z.object({
   // Home screen (no email open): quieted to an empty pane.
   homeQuiet: z.boolean().default(false),
   ai: aiSettingsSchema.default(defaultAiSettings),
+  // Sign-up flow progress, per user so another device resumes.
+  // shortcut: business name and line live here until the business_fact store lands with the website reader.
+  onboarding: z
+    .object({
+      step: z.string().max(40),
+      website: z.string().max(253).optional(),
+      domain: domainSchema.optional(),
+      /** The address picked for `domain`; the domain.live webhook opens it. */
+      localPart: localPartSchema.optional(),
+      displayName: z.string().max(200).optional(),
+      /** The AI step was answered, so its switch shows the saved setting, not config's start. */
+      aiChosen: z.boolean().optional(),
+      business: z
+        .object({ name: z.string().max(200), about: z.string().max(500) })
+        .partial()
+        .optional(),
+      done: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 export type UserSettings = z.infer<typeof userSettingsSchema>;

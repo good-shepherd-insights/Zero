@@ -4,9 +4,10 @@
  * the domain, marks it live, and opens the owner's first mailbox on it. A non-2xx reply makes
  * connect retry; each step picks up where a failed attempt stopped.
  */
-import { hostedMailbox, cloudflareMailDomain, user } from '../../db/schema';
+import { hostedMailbox, cloudflareMailDomain, user, userSettings } from '../../db/schema';
 import { claimPending, cloudflareApi, normalizeDomain } from './domains';
 import { verifyWebhookSignature } from '../webhook-signature';
+import { localPartOf, userSettingsSchema } from '../schemas';
 import { MailboxTakenError } from './mailboxes';
 import { openMailbox } from './open-mailbox';
 import { SUBSCRIBED_EVENTS } from './events';
@@ -223,13 +224,19 @@ export const connectWebhook = async (
       has: await db.query.hostedMailbox.findFirst({
         where: eq(hostedMailbox.domain, domain),
       }),
+      settings: await db.query.userSettings.findFirst({ where: eq(userSettings.userId, owner) }),
     }));
+    // The address picked during sign-up, when it was picked for this domain.
+    const picked = userSettingsSchema.shape.onboarding.safeParse(
+      (account.settings?.settings as { onboarding?: unknown } | undefined)?.onboarding,
+    ).data;
+    const chosen = picked?.domain === domain ? picked : undefined;
     if (account.user && !account.has)
       await openMailbox(withDb, env, {
         userId: account.user.id,
-        address: `${localPartOf(account.user.email)}@${domain}`,
+        address: `${chosen?.localPart ?? localPartOf(account.user.email)}@${domain}`,
         domain,
-        name: account.user.name,
+        name: chosen?.displayName || account.user.name,
         // connect waits 10 s for this reply; the welcome and first sync finish after it.
         later,
       });
@@ -242,11 +249,4 @@ export const connectWebhook = async (
   return new Response(null, { status: 204 });
 };
 
-/** The owner's sign-in name as an address on their domain ("Ann.Lee+x@gmail.com" -> "ann.lee"). */
-export const localPartOf = (email: string) =>
-  email
-    .split('@')[0]!
-    .split('+')[0]!
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]/g, '')
-    .replace(/^[._-]+|[._-]+$/g, '') || 'hello';
+export { localPartOf } from '../schemas';

@@ -3,6 +3,7 @@ import { cookiePreferencesRouter } from './routes/cookies';
 import { connectionsRouter } from './routes/connections';
 import { categoriesRouter } from './routes/categories';
 import { mailTypesRouter } from './routes/mail-types';
+import { onboardingRouter } from './routes/onboarding';
 import { templatesRouter } from './routes/templates';
 import { shortcutRouter } from './routes/shortcut';
 import { settingsRouter } from './routes/settings';
@@ -33,6 +34,7 @@ export const appRouter = router({
   mail: mailRouter,
   mailTypes: mailTypesRouter,
   notes: notesRouter,
+  onboarding: onboardingRouter,
   products: productsRouter,
   sending: sendingRouter,
   shortcut: shortcutRouter,

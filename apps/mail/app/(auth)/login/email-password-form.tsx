@@ -29,9 +29,9 @@ export function EmailPasswordForm() {
         : await signIn.email({ email, password, callbackURL });
     setPending(false);
     if (error) toast.error(error.message ?? m['auth.failed']());
-    // A new account has no mailbox yet: send it to create one.
-    else
-      window.location.href = mode === 'signUp' ? '/settings/connections?add=mailbox' : callbackURL;
+    // A new account has no mailbox yet: the sign-up flow sets one up (it hands over to
+    // Settings › Connections when switched off).
+    else window.location.href = mode === 'signUp' ? '/onboarding' : callbackURL;
   };
 
   return (

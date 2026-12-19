@@ -1,0 +1,29 @@
+/**
+ * The sign-up flow's options: on or off, where the AI switch starts, address suggestions, the
+ * agent tool rows and the AI apps shown beside the brand. A deployment changes these in
+ * onboarding.json, never in code.
+ */
+import config from './onboarding.json';
+import { z } from 'zod';
+
+export const onboardingConfig = z
+  .object({
+    /** Off sends new accounts to Settings › Connections as upstream does. */
+    enabled: z.boolean(),
+    aiStartsOn: z.boolean(),
+    addressSuggestions: z.array(z.string().regex(/^[a-z0-9._-]+$/)),
+    /** A row shows only when one of its chat tools is enabled (chat.json). */
+    agentTools: z.array(
+      z.object({
+        id: z.string(),
+        icon: z.enum(['pen', 'list', 'tag', 'search', 'archive', 'globe', 'send']),
+        title: z.string(),
+        hint: z.string(),
+        tools: z.array(z.string()).min(1),
+      }),
+    ),
+    aiApps: z.array(
+      z.object({ id: z.string(), name: z.string(), logo: z.string().startsWith('/') }),
+    ),
+  })
+  .parse(config);

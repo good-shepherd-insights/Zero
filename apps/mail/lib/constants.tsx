@@ -1,4 +1,4 @@
-import { GmailColor } from '../components/icons/icons';
+import { GmailColor, OutlookColor } from '../components/icons/icons';
 
 export const I18N_LOCALE_COOKIE_NAME = 'i18n:locale';
 export const SIDEBAR_COOKIE_NAME = 'sidebar:state';
@@ -19,17 +19,20 @@ export const INBOX_PATH = '/mail/inbox';
 export const MAX_URL_LENGTH = 2000;
 export const CACHE_BURST_KEY = 'cache-burst:v0.0.6';
 
+/** OAuth mailboxes; each shows only when the server offers its provider (connections.providers). */
 export const emailProviders = [
   {
     name: 'Gmail',
+    hint: 'Google Workspace or a gmail.com account',
     icon: GmailColor,
     providerId: 'google',
   },
-  //   {
-  //     name: 'Outlook',
-  //     icon: OutlookColor,
-  //     providerId: 'microsoft',
-  //   },
+  {
+    name: 'Outlook',
+    hint: 'Microsoft 365, Outlook.com or Hotmail',
+    icon: OutlookColor,
+    providerId: 'microsoft',
+  },
 ] as const;
 
 interface GmailColor {

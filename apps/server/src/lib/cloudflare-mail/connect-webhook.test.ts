@@ -216,7 +216,7 @@ describe('connectWebhook', () => {
     },
   };
   type Row = { domain?: string; userId: string; state: string; details: object | null };
-  const fakeDb = (start: Row | undefined, hasMailbox = false) => {
+  const fakeDb = (start: Row | undefined, hasMailbox = false, settings?: object) => {
     let row = start;
     const updates: unknown[] = [];
     const db = {
@@ -226,6 +226,7 @@ describe('connectWebhook', () => {
           findFirst: async () => ({ id: row?.userId, email: 'Ann.Lee+x@example.com', name: 'Ann' }),
         },
         hostedMailbox: { findFirst: async () => (hasMailbox ? {} : undefined) },
+        userSettings: { findFirst: async () => settings && { settings } },
       },
       insert: () => ({
         values: (v: Row) => ({
@@ -332,6 +333,37 @@ describe('connectWebhook', () => {
       domain: 'acme.test',
       name: 'Ann',
     });
+  });
+
+  it('opens the address picked at sign-up, only for the domain it was picked for', async () => {
+    const live = { ...event, session: { ...event.session, reference: 'u1' } };
+    const picked = (domain: string) => ({
+      onboarding: { step: 'accounts', domain, localPart: 'hello', displayName: 'Ann, Acme' },
+    });
+    vi.mocked(openMailbox).mockClear();
+    await connectWebhook(
+      await post(live),
+      env,
+      fakeDb(undefined, false, picked('acme.test')).withDb,
+      auth,
+    );
+    expect(openMailbox).toHaveBeenCalledWith(
+      expect.anything(),
+      env,
+      expect.objectContaining({ address: 'hello@acme.test', name: 'Ann, Acme' }),
+    );
+    vi.mocked(openMailbox).mockClear();
+    await connectWebhook(
+      await post(live),
+      env,
+      fakeDb(undefined, false, picked('other.test')).withDb,
+      auth,
+    );
+    expect(openMailbox).toHaveBeenCalledWith(
+      expect.anything(),
+      env,
+      expect.objectContaining({ address: 'ann.lee@acme.test', name: 'Ann' }),
+    );
   });
 
   it('goes live for the owner even if the claim changes hands during setup', async () => {
