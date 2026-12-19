@@ -2,6 +2,7 @@ import {
   isDurableLabelMutation,
   normalizeDurableLabelMutation,
   splitLabelMutation,
+  updatesLabelIndex,
 } from './mail-label-policy';
 import { describe, expect, it } from 'vitest';
 
@@ -45,5 +46,17 @@ describe('durable label routing', () => {
       expect(isDurableLabelMutation(['Label_123'], [label])).toBe(false);
     }
     expect(isDurableLabelMutation([], [])).toBe(false);
+  });
+});
+
+describe('label changes that reach the label index', () => {
+  it('sends a tag or folder change through the index on a driver without batch writes', () => {
+    // A hosted or IMAP tag: before this, it reached only the driver's store, never the thread.
+    expect(updatesLabelIndex(['K_WmVyb19QcmFjdGljZQ'], [], false)).toBe(true);
+    expect(updatesLabelIndex([], ['F_QXJjaGl2ZQ'], false)).toBe(true);
+    // Gmail keeps its outbox for its own ids and its existing path for the rest.
+    expect(updatesLabelIndex(['Label_1'], [], true)).toBe(true);
+    expect(updatesLabelIndex(['K_WmVyb19QcmFjdGljZQ'], [], true)).toBe(false);
+    expect(updatesLabelIndex([], [], false)).toBe(false);
   });
 });

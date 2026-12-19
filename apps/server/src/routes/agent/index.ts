@@ -36,6 +36,7 @@ import {
   normalizeDurableLabelMutation,
   splitLabelMutation,
   isSyntheticLabel,
+  updatesLabelIndex,
 } from '../../lib/mail-label-policy';
 import type {
   IGetThreadResponse,
@@ -2193,7 +2194,9 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       addLabelIds,
       removeLabelIds,
     );
-    if (isDurableLabelMutation(providerAdd, providerRemove)) {
+    if (
+      updatesLabelIndex(providerAdd, providerRemove, !!this.driver?.batchModifyMessageLabels)
+    ) {
       return this.setThreadLabels(
         threadIds,
         providerAdd,

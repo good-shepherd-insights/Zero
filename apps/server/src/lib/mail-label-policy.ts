@@ -23,6 +23,15 @@ export function isDurableLabelMutation(add: string[], remove: string[]) {
   );
 }
 
+/**
+ * Whether a label change goes through the mailbox's own label index (setThreadLabels):
+ * durable ids always, and any change on a driver without batch label writes (hosted, IMAP),
+ * whose tags and folders otherwise reach only the driver's store and never the thread.
+ */
+export function updatesLabelIndex(add: string[], remove: string[], batchWrites: boolean) {
+  return isDurableLabelMutation(add, remove) || (!batchWrites && add.length + remove.length > 0);
+}
+
 export function normalizeDurableLabelMutation(add: string[], remove: string[]) {
   // Gmail removes INBOX implicitly when moving mail to trash or spam. Persist
   // that removal too, so a later restore cannot be mistaken for a local no-op.
