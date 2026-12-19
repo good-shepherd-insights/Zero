@@ -21,6 +21,8 @@ export const recallConfig = z
     /** Words too common to say which mail a question is about, space-separated; never searched. */
     stopwords: z.string().transform((words) => new Set(words.split(/\s+/))),
     subjectMaxChars: count,
+    /** Text of the best threads, for a reader in another mailbox, who can't open them by id. */
+    excerpt: z.object({ threads: count, maxChars: count }).strict(),
   })
   .strict()
   .parse(config.recall);
@@ -56,6 +58,8 @@ export type RecallInput = {
   proactiveFacts: boolean;
   /** Only these threads, or threads under these labels: what a mailbox shares with its business. */
   within?: Within;
+  /** The reader is in another mailbox: the best threads come with their text. */
+  excerpts?: boolean;
 };
 
 export type Within = { threads: string[]; labels: string[] };
@@ -100,7 +104,8 @@ export const recallContext = (scope: AiScope, input: ContextInput, source = this
     return '';
   });
 
-const recall = async (scope: AiScope, input: ContextInput, { heading, within }: Source) => {
+const recall = async (scope: AiScope, input: ContextInput, source: Source) => {
+  const { heading, within } = source;
   if (!input.query.trim()) return '';
   const hits = await meaningIndex(scope).query(input.query, meaningConfig.topK);
   const mailbox = await getZeroAgent(scope.connectionId);
@@ -110,8 +115,10 @@ const recall = async (scope: AiScope, input: ContextInput, { heading, within }: 
     meaning: [...new Set(hits.map((hit) => hit.threadId))],
     proactiveFacts: !within && (await getUserAiSettings(scope.userId)).memoryFacts === 'proactive',
     within,
+    // Any source but this mailbox is another mailbox's mail.
+    excerpts: source !== thisMailbox,
   });
   const line = (b: (typeof briefs)[number]) =>
-    `thread ${b.threadId}, ${new Date(b.date).toISOString().slice(0, 10)}, from ${b.sender ?? 'this mailbox'}: ${b.subject.slice(0, recallConfig.subjectMaxChars)}`;
+    `thread ${b.threadId}, ${new Date(b.date).toISOString().slice(0, 10)}, from ${b.sender ?? 'this mailbox'}: ${b.subject.slice(0, recallConfig.subjectMaxChars)}${b.excerpt ? `. Text: ${b.excerpt}` : ''}`;
   return untrustedBlock(heading, 'recalled_mail', briefs.map(line));
 };

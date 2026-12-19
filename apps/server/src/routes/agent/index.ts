@@ -87,7 +87,7 @@ import { assistantSystem } from '../../lib/ai/context/assistant';
 import { drainFacts } from '../../lib/memory/facts';
 import { FactQueue } from '../../lib/memory/fact-queue';
 import { forgetMemory } from '../../lib/memory/forget';
-import { threadToXML } from '../../thread-workflow-utils/workflow-utils';
+import { htmlToText, threadToXML } from '../../thread-workflow-utils/workflow-utils';
 import { Migratable, Queryable, Transfer } from 'dormroom';
 import { logAiCall, modelFor } from '../../lib/ai-models';
 import type { CreateDraftData } from '../../lib/schemas';
@@ -102,7 +102,12 @@ import { env, type ZeroEnv } from '../../env';
 import { isV4Message } from './v4-messages';
 import { createDb } from '../../db';
 import { DriverRpcDO } from './rpc';
-import { mailboxRecall, type RecallInput, type Within } from '../../lib/memory/recall';
+import {
+  mailboxRecall,
+  recallConfig,
+  type RecallInput,
+  type Within,
+} from '../../lib/memory/recall';
 import { eq } from 'drizzle-orm';
 import { otherMailboxTools, tools } from './tools';
 import { Effect } from 'effect';
@@ -1512,17 +1517,33 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   /** AI recall over this mailbox (see mailboxRecall); threads in use are queued for facts. */
-  async recall(input: RecallInput) {
+  async recall(input: RecallInput): Promise<(ThreadBrief & { excerpt?: string })[]> {
     const { within } = input;
     const remember = (used: ThreadBrief[]) => {
       this.factQueue.mark(used);
       this.ctx.waitUntil(this.drainFacts());
     };
-    return mailboxRecall(
+    const briefs = mailboxRecall(
       this.driver,
       input,
       remember,
       within && ((ids) => this.within(ids, within)),
+    );
+    const driver = this.driver;
+    if (!input.excerpts || !driver) return briefs;
+    // A reader in another mailbox can't open these threads by id, so the best come with their text.
+    const { threads, maxChars } = recallConfig.excerpt;
+    const excerpt = async (threadId: string) => {
+      const latest = (await driver.get(threadId)).latest;
+      const text = await htmlToText(latest?.decodedBody ?? '');
+      return text.replace(/\s+/g, ' ').trim().slice(0, maxChars);
+    };
+    return Promise.all(
+      briefs.map(async (brief, rank) =>
+        rank < threads
+          ? { ...brief, excerpt: await excerpt(brief.threadId).catch(() => undefined) }
+          : brief,
+      ),
     );
   }
 
