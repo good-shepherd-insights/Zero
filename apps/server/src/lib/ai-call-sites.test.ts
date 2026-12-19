@@ -30,6 +30,7 @@ const SITES: [file: string, how: How, count: number][] = [
   ['thread-workflow-utils/workflow-functions.ts', 'model', 2],
   ['thread-workflow-utils/workflow-functions.ts', 'run', 1],
   ['trpc/routes/ai/compose.ts', 'model', 2],
+  ['trpc/routes/onboarding.ts', 'model', 1],
   ['trpc/routes/ai/search.ts', 'model', 1],
   ['trpc/routes/ai/webSearch.ts', 'model', 1],
   ['trpc/routes/ai/webSearch.ts', 'logged', 1],

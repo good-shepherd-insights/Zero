@@ -1127,7 +1127,8 @@
     "notInBusiness": "This mailbox isn't part of a business",
     "memoryAppOnly": "Outside AI apps can't use mail memory",
     "memoryFull": "This mailbox can remember at most {max} facts. Forget one first",
-    "memoryFactByUser": "The mailbox's owner wrote this fact, so only they can change it"
+    "memoryFactByUser": "The mailbox's owner wrote this fact, so only they can change it",
+    "websiteUnreadable": "We couldn’t open that website"
   },
   "layout": {
     "resizeHint": "Drag to resize, double-click to reset",
@@ -1233,9 +1234,46 @@
     "progress": "Step {current} of {total}",
     "website": {
       "title": "What’s your business’s website?",
-      "description": "We’ll use it to set up your address on your own domain. You check everything before it’s used.",
+      "description": "We’ll read it to fill in your details, your signature and your colors. You check everything before it’s used.",
+      "descriptionNoReader": "We’ll use it to set up your address on your own domain. You check everything before it’s used.",
       "label": "Website address",
       "none": "I don’t have a website yet"
+    },
+    "reading": {
+      "title": "Reading your website",
+      "home": "Opened your homepage",
+      "business": "Found your business",
+      "reach": "Found how people reach you",
+      "look": "Picked up your colors and logo",
+      "mail": "Checked your domain for email",
+      "noMail": "No email set up yet, so it’s ready",
+      "hasMail": "Already gets email through {host}",
+      "notFound": "Not found",
+      "failed": "We couldn’t open {website}. Tell us about your business instead.",
+      "tellInstead": "Tell us yourself",
+      "see": "See what we found"
+    },
+    "learned": {
+      "title": "Here’s what we learned",
+      "description": "Nothing is used until you say it’s right. Change anything that’s off.",
+      "line": "What you do, in one line",
+      "lineHint": "Helps the AI write and sort mail the way your business would.",
+      "help": "You help",
+      "topics": "Most mail is about",
+      "quote": "From {page}: “{quote}”",
+      "homepage": "your homepage",
+      "page": "your {name} page",
+      "from": "From {page}",
+      "missing": "Not found on your site. Add it if you like.",
+      "name": "Business name",
+      "phone": "Phone",
+      "address": "Address",
+      "jobTitle": "Your title",
+      "signature": "Your email signature",
+      "signatureHint": "Built from the details on the left. It updates as you type.",
+      "logo": "Add the logo to my signature",
+      "logoAlt": "{name} logo",
+      "confirm": "Looks right"
     },
     "tell": {
       "title": "Tell us about your business",

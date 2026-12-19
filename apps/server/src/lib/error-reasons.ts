@@ -60,6 +60,7 @@ export const ERROR_REASONS = {
   memoryAppOnly: 'FORBIDDEN',
   memoryFull: 'FORBIDDEN',
   memoryFactByUser: 'FORBIDDEN',
+  websiteUnreadable: 'BAD_REQUEST',
 } as const satisfies Record<string, Code>;
 
 export type ErrorReason = keyof typeof ERROR_REASONS;

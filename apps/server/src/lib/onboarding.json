@@ -1,6 +1,7 @@
 {
   "enabled": true,
   "aiStartsOn": true,
+  "readSeconds": 20,
   "addressSuggestions": ["hello", "office", "service"],
   "agentTools": [
     {

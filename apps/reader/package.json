@@ -1,0 +1,21 @@
+{
+  "name": "@zero/reader",
+  "private": true,
+  "type": "module",
+  "exports": { ".": { "types": "./src/index.ts" } },
+  "scripts": {
+    "deploy:dev": "wrangler deploy --env dev",
+    "check-types": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cloudflare/puppeteer": "3.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261216.1",
+    "@zero/tsconfig": "workspace:*",
+    "typescript": "catalog:",
+    "vitest": "3.2.4",
+    "wrangler": "catalog:"
+  }
+}

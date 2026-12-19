@@ -13,6 +13,7 @@ import { useDraft } from '@/hooks/use-drafts';
 import { useEffect, useState } from 'react';
 
 import { sentViaSignature } from '@/lib/site-config';
+import { signatureHtml } from '@/lib/signature';
 import { sendWithUndo } from '@/lib/undo-send';
 import type { Attachment } from '@/types';
 import { m } from '@/paraglide/messages';
@@ -115,7 +116,7 @@ export function CreateEmail({
       cc: data.cc?.map((email) => ({ email, name: email?.split('@')[0] || email })),
       bcc: data.bcc?.map((email) => ({ email, name: email?.split('@')[0] || email })),
       subject: data.subject,
-      message: data.message + zeroSignature,
+      message: data.message + signatureHtml(settings?.settings.signature) + zeroSignature,
       attachments: await serializeFiles(data.attachments),
       fromEmail: fromName.trim() ? `${fromName.replace(/[<>]/g, '')} <${fromEmail}>` : fromEmail,
       connectionId: sendFrom?.id,

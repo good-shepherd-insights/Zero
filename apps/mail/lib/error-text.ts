@@ -56,6 +56,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   notInBusiness: m['errors.notInBusiness'],
   memoryFull: m['errors.memoryFull'],
   memoryFactByUser: m['errors.memoryFactByUser'],
+  websiteUnreadable: m['errors.websiteUnreadable'],
   memoryAppOnly: m['errors.memoryAppOnly'],
 };
 

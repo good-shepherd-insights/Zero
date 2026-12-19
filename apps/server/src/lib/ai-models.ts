@@ -38,6 +38,8 @@ const schema = z
     interests: text,
     writingStyle: text,
     memoryFacts: text,
+    /** The business facts read from a website at sign-up (lib/website). */
+    readSite: text,
     threadSummary: text,
     category: text,
     /** A Clef decision model: the request names it by the id's last part. */

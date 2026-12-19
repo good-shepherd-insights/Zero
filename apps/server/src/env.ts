@@ -1,3 +1,4 @@
+import type { Reader } from '@zero/reader';
 import type { WorkflowRunner, ZeroDB } from './main';
 import type { ProviderEnv } from './lib/mail-providers/types';
 import type { ZeroAgent, ZeroDriver } from './routes/agent';
@@ -26,6 +27,8 @@ export type ZeroEnv = ProviderEnv & {
   gmail_sub_age: KVNamespace;
   subscribe_queue: Queue;
   AI: Ai;
+  /** The website reader worker (apps/reader); unset, sign-up asks about the business instead. */
+  READER?: Service<Reader>;
   prompts_storage: KVNamespace;
   NODE_ENV: 'local' | 'development' | 'production';
   JWT_SECRET: 'secret';

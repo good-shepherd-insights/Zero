@@ -14,6 +14,8 @@
       "routes": [{ "pattern": "api.dev-mail.marylandinsights.com", "custom_domain": true }],
       "triggers": { "crons": ["*/1 * * * *", "0 4 * * *"] },
       "ai": { "binding": "AI" },
+      // Reads a business's website at sign-up (apps/reader).
+      "services": [{ "binding": "READER", "service": "zero-reader-dev", "entrypoint": "Reader" }],
       "vectorize": [
         { "binding": "VECTORIZE", "index_name": "zero-mail-threads-dev" },
         { "binding": "VECTORIZE_MESSAGE", "index_name": "zero-mail-messages-dev" },

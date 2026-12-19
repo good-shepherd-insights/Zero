@@ -11,6 +11,8 @@ export const onboardingConfig = z
     /** Off sends new accounts to Settings › Connections as upstream does. */
     enabled: z.boolean(),
     aiStartsOn: z.boolean(),
+    /** How long reading the website's other pages may take, after its homepage. */
+    readSeconds: z.number().int().min(1).max(60),
     addressSuggestions: z.array(z.string().regex(/^[a-z0-9._-]+$/)),
     /** A row shows only when one of its chat tools is enabled (chat.json). */
     agentTools: z.array(

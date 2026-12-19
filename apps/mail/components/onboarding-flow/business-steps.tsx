@@ -8,7 +8,7 @@ import { domainOf } from './domain-of';
 import { useState } from 'react';
 import { Shell } from './shell';
 
-export function WebsiteStep({ state, nav, next }: StepProps) {
+export function WebsiteStep({ state, config, nav, next }: StepProps) {
   const [website, setWebsite] = useState(state.website ?? '');
   const [pending, setPending] = useState(false);
   const domain = domainOf(website);
@@ -16,7 +16,11 @@ export function WebsiteStep({ state, nav, next }: StepProps) {
     <Shell
       {...nav}
       title={m['signup.website.title']()}
-      description={m['signup.website.description']()}
+      description={
+        config.readsWebsites
+          ? m['signup.website.description']()
+          : m['signup.website.descriptionNoReader']()
+      }
     >
       <form
         className="flex flex-col gap-2"
@@ -24,7 +28,10 @@ export function WebsiteStep({ state, nav, next }: StepProps) {
           event.preventDefault();
           if (!domain) return;
           setPending(true);
-          await next({ website: website.trim(), domain }).finally(() => setPending(false));
+          // A new website is read afresh.
+          await next({ website: website.trim(), domain, found: undefined, unread: false }).finally(
+            () => setPending(false),
+          );
         }}
       >
         <Input
@@ -42,7 +49,7 @@ export function WebsiteStep({ state, nav, next }: StepProps) {
         <button
           type="button"
           className="text-sm text-[#B7B7B7] underline-offset-2 hover:text-white hover:underline"
-          onClick={() => next({ website: undefined, domain: undefined })}
+          onClick={() => next({ website: undefined, domain: undefined, found: undefined })}
         >
           {m['signup.website.none']()}
         </button>

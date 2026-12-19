@@ -217,8 +217,15 @@ export const userSettingsSchema = z.object({
   // Home screen (no email open): quieted to an empty pane.
   homeQuiet: z.boolean().default(false),
   ai: aiSettingsSchema.default(defaultAiSettings),
+  /** Lines added under mail the user writes, and a logo above them; built at sign-up. */
+  signature: z
+    .object({
+      lines: z.array(z.string().max(200)).max(6),
+      logo: z.string().url().startsWith('https://').max(2000).optional(),
+    })
+    .optional(),
   // Sign-up flow progress, per user so another device resumes.
-  // shortcut: business name and line live here until the business_fact store lands with the website reader.
+  // shortcut: what the user confirmed about the business lives here, per user, until a business-level store exists.
   onboarding: z
     .object({
       step: z.string().max(40),
@@ -230,8 +237,42 @@ export const userSettingsSchema = z.object({
       /** The AI step was answered, so its switch shows the saved setting, not config's start. */
       aiChosen: z.boolean().optional(),
       business: z
-        .object({ name: z.string().max(200), about: z.string().max(500) })
+        .object({
+          name: z.string().max(200),
+          about: z.string().max(500),
+          phone: z.string().max(200),
+          address: z.string().max(200),
+          title: z.string().max(200),
+        })
         .partial()
+        .optional(),
+      /** The website could not be read, so the flow asks about the business instead. */
+      unread: z.boolean().optional(),
+      /** What the website reader found, shown for checking; nothing in it is used until confirmed. */
+      found: z
+        .object({
+          facts: z
+            .array(
+              z.object({
+                field: z.string().max(40),
+                value: z.string().max(200),
+                from: z.string().max(200).nullable(),
+              }),
+            )
+            .max(10),
+          described: z
+            .array(
+              z.object({
+                part: z.string().max(40),
+                text: z.string().max(300),
+                quote: z.string().max(300),
+                from: z.string().max(200).nullable(),
+              }),
+            )
+            .max(5),
+          colours: z.array(z.string().regex(/^#[0-9a-f]{6}$/)).max(3),
+          logo: z.string().url().max(2000).optional(),
+        })
         .optional(),
       done: z.boolean().optional(),
     })
