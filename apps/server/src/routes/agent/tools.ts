@@ -192,6 +192,7 @@ const markAsUnread = (connectionId: string) =>
 const modifyLabels = (connectionId: string) =>
   tool({
     description: 'Modify labels on emails',
+    needsApproval: true,
     inputSchema: z.object({
       threadIds: z.array(z.string()).describe('The IDs of the threads to modify'),
       options: z.object({
@@ -250,6 +251,7 @@ export const sendEmailInput = z.object({
 const sendEmail = (connectionId: string) =>
   tool({
     description: 'Send a new email',
+    needsApproval: true,
     inputSchema: sendEmailInput,
     execute: async (data) => {
       try {
@@ -308,6 +310,7 @@ const createLabel = (connectionId: string) =>
 const bulkDelete = (connectionId: string) =>
   tool({
     description: 'Move multiple emails to trash by adding the TRASH label',
+    needsApproval: true,
     inputSchema: z.object({
       threadIds: z.array(z.string()).describe('Array of email IDs to move to trash'),
     }),
@@ -321,6 +324,7 @@ const bulkDelete = (connectionId: string) =>
 const bulkArchive = (connectionId: string) =>
   tool({
     description: 'Move multiple emails to the archive by removing the INBOX label',
+    needsApproval: true,
     inputSchema: z.object({
       threadIds: z.array(z.string()).describe('Array of email IDs to move to archive'),
     }),
@@ -334,6 +338,7 @@ const bulkArchive = (connectionId: string) =>
 const deleteLabel = (connectionId: string) =>
   tool({
     description: "Delete a label from the user's account",
+    needsApproval: true,
     inputSchema: z.object({
       id: z.string().describe('The ID of the label to delete'),
     }),

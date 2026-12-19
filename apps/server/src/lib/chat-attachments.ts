@@ -1,4 +1,5 @@
 import { parseFileToMarkdown } from './context-dev';
+import type { UIMessage } from 'ai';
 import { env } from '../env';
 
 /**
@@ -91,50 +92,42 @@ export async function readAttachment(connectionId: string, id: string) {
   return env.THREADS_BUCKET.get(key(connectionId, id));
 }
 
-type Attachment = { name?: string; contentType?: string; url: string };
-
 const ID_PATTERN = /^[0-9a-f-]{36}$/;
 
 /**
- * Resolves a message's attachments to what the model reads: images become data
- * URLs, documents become their Markdown as a text attachment. Only attachments
- * belonging to `connectionId` are resolved; anything else is dropped, so a
- * client can't make the agent fetch arbitrary URLs or another mailbox's files.
+ * A chat message with its file parts resolved to what the model reads: images become data
+ * URLs, documents become their Markdown as a text file. Only files belonging to `connectionId`
+ * are resolved; anything else is dropped, so a client can't make the agent fetch arbitrary URLs
+ * or another mailbox's files.
  */
-export async function resolveAttachmentsForModel(
-  connectionId: string,
-  attachments: Attachment[],
-): Promise<Attachment[]> {
+export async function resolveFilesForModel(connectionId: string, message: UIMessage) {
   const prefix = attachmentUrl(connectionId, '');
-  const resolved = await Promise.all(
-    attachments.map(async (attachment): Promise<Attachment | null> => {
-      if (!attachment.url.startsWith(prefix)) return null;
-      const id = attachment.url.slice(prefix.length);
+  const parts = await Promise.all(
+    message.parts.map(async (part): Promise<UIMessage['parts'][number] | null> => {
+      if (part.type !== 'file') return part;
+      if (!part.url.startsWith(prefix)) return null;
+      const id = part.url.slice(prefix.length);
       if (!ID_PATTERN.test(id)) return null;
-      const name = attachment.name ?? 'attachment';
+      const name = part.filename ?? 'attachment';
 
-      if (attachment.contentType && NATIVE_IMAGE_TYPES.has(attachment.contentType)) {
+      if (NATIVE_IMAGE_TYPES.has(part.mediaType)) {
         const object = await readAttachment(connectionId, id);
         if (!object) return null;
         const base64 = bytesToBase64(new Uint8Array(await object.arrayBuffer()));
-        return {
-          name,
-          contentType: attachment.contentType,
-          url: `data:${attachment.contentType};base64,${base64}`,
-        };
+        return { ...part, url: `data:${part.mediaType};base64,${base64}` };
       }
 
       const markdown = await env.THREADS_BUCKET.get(markdownKey(connectionId, id));
       if (!markdown) return null;
       const text = `<attachment name="${name.replace(/"/g, "'")}">\n${await markdown.text()}\n</attachment>`;
       return {
-        name,
-        contentType: 'text/plain',
+        ...part,
+        mediaType: 'text/plain',
         url: `data:text/plain;base64,${bytesToBase64(new TextEncoder().encode(text))}`,
       };
     }),
   );
-  return resolved.filter((a): a is Attachment => a !== null);
+  return { ...message, parts: parts.filter((part) => part !== null) };
 }
 
 function bytesToBase64(bytes: Uint8Array): string {

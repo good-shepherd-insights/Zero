@@ -14,7 +14,6 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 
-import { scrub } from '../../lib/log-error';
 import {
   parseStoredThreadSummary,
   repairStoredThreadSummary,
@@ -25,17 +24,19 @@ import {
   type ThreadListSummary,
 } from '../../lib/thread-list-summary';
 import {
+  convertToModelMessages,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  generateText,
+  isStepCount,
+  streamText,
+} from 'ai';
+import {
   isDurableLabelMutation,
   normalizeDurableLabelMutation,
   splitLabelMutation,
   isSyntheticLabel,
 } from '../../lib/mail-label-policy';
-import { OutgoingMessageType, type OutgoingMessage } from './types';
-import {
-  type IOutgoingMessage,
-  type ISnoozeBatch,
-  type ParsedMessage,
-} from '../../types';
 import type {
   IGetThreadResponse,
   IGetThreadsResponse,
@@ -43,12 +44,9 @@ import type {
   OutreachMethods,
   OutreachSending,
 } from '../../lib/driver/types';
-import {
-  createUIMessageStream,
-  createUIMessageStreamResponse,
-  generateText,
-  type UIMessage,
-} from 'ai';
+import { type IOutgoingMessage, type ISnoozeBatch, type ParsedMessage } from '../../types';
+import { OutgoingMessageType, type OutgoingMessage } from './types';
+import { scrub } from '../../lib/log-error';
 
 const storedSummaryJson = (thread: IGetThreadResponse) => {
   const summary = toStoredThreadSummary(thread);
@@ -58,49 +56,45 @@ import {
   deleteAllAttachments,
   deleteAttachments,
   referencedAttachmentIds,
+  resolveFilesForModel,
   sweepOrphanedAttachments,
 } from '../../lib/chat-attachments';
-import {
-  assistantClient,
-  completionText,
-  bindAssistantConversation,
-  ownedMailbox,
-} from '../../lib/assistant';
-import { getZeroSocketAgent } from '../../lib/server-utils';
-import { mailProvider } from '../../lib/mail-providers';
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
 import { AI_DISABLED_MESSAGE, isAiEnabledForConnection } from '../../lib/ai-access';
 import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
+import { AiChatPrompt, searchAssistantSystemPrompt } from '../../lib/prompts';
+import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
 import { gmailDeliveryFailure } from '../../lib/gmail-delivery-failure';
 import { compileLabelMatcher } from '../../lib/mail-search-overlay';
 import { scheduleMailContinuation } from '../../lib/mail-schedule';
 import { MailHistoryStore } from '../../lib/mail-history-store';
 import { MailContactStore } from '../../lib/mail-contact-store';
 import { MailCleanupStore } from '../../lib/mail-cleanup-store';
-import { searchAssistantSystemPrompt } from '../../lib/prompts';
 import { unwrapGmailError } from '../../lib/gmail-quota-error';
 import { MailSearchStore } from '../../lib/mail-search-store';
 import { withGmailPriority } from '../../lib/gmail-priority';
 import { connection, connectionImap } from '../../db/schema';
 import { MailDraftStore } from '../../lib/mail-draft-store';
 import { MailCountStore } from '../../lib/mail-count-store';
+import { getZeroSocketAgent } from '../../lib/server-utils';
 import { Migratable, Queryable, Transfer } from 'dormroom';
 import type { CreateDraftData } from '../../lib/schemas';
+import { mailProvider } from '../../lib/mail-providers';
 import { withRetry } from '../../lib/gmail-rate-limit';
 import { ConversationStore } from './conversations';
-import { isV4Message } from './v4-messages';
-import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
 import type { gmail_v1 } from '@googleapis/gmail';
-import { modelFor } from '../../lib/ai-models';
 import { Agent, type Connection } from 'agents';
+import { modelFor } from '../../lib/ai-models';
 import { env, type ZeroEnv } from '../../env';
+import { isV4Message } from './v4-messages';
 import { createDb } from '../../db';
 import { DriverRpcDO } from './rpc';
 import { eq } from 'drizzle-orm';
-import { z } from 'zod';
+import { tools } from './tools';
 import { Effect } from 'effect';
+import { z } from 'zod';
 
 const shouldDropTables = false;
 const maxCount = 20;
@@ -718,10 +712,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     // Progress changes on every tick while importing; recomputing it scans the
     // job queue, so broadcast at most once per interval until the queue drains.
     const now = Date.now();
-    if (
-      now - this.lastSyncProgressAt < SYNC_PROGRESS_INTERVAL_MS &&
-      this.historyStore.hasJobs()
-    )
+    if (now - this.lastSyncProgressAt < SYNC_PROGRESS_INTERVAL_MS && this.historyStore.hasJobs())
       return;
     this.lastSyncProgressAt = now;
     const progress = await this.syncProgress();
@@ -3119,7 +3110,9 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     const genQueryEffect = Effect.tryPromise(() =>
       generateText({
         model: modelFor('searchQuery'),
-        system: searchAssistantSystemPrompt(mailProvider(this.providerId).capabilities.searchSyntax),
+        system: searchAssistantSystemPrompt(
+          mailProvider(this.providerId).capabilities.searchSyntax,
+        ),
         prompt: params.query,
       }).then((response) => response.text),
     ).pipe(Effect.catchAll(() => Effect.succeed(query)));
@@ -3803,72 +3796,33 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     this.broadcast(JSON.stringify(message), exclude);
   }
 
-  /** Streams the Keiki assistant's reply; this object stays a history and socket adapter. */
+  /** Streams the assistant's reply: the chat model on Cloudflare, with this mailbox's tools. */
   override async onChatMessage(
     _onFinish: Parameters<AIChatAgent<ZeroEnv>['onChatMessage']>[0],
     options?: OnChatMessageOptions,
   ) {
     this.maybeSweepAttachments();
-    const conversationId = this.conversations().currentId();
+    const connectionId = this.name;
     const messages = [...this.messages];
     const context = chatContext.parse(options?.body ?? {});
     const stream = createUIMessageStream({
       execute: async ({ writer }) => {
-        if (!(await isAiEnabledForConnection(this.name))) throw new Error(AI_DISABLED_MESSAGE);
-        const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
-        let userId: string | undefined;
-        try {
-          userId = (
-            await db
-              .select({ userId: connection.userId })
-              .from(connection)
-              .where(eq(connection.id, this.name))
-          )[0]?.userId;
-        } finally {
-          await conn.end().catch(() => {});
-        }
-        if (!userId) throw new Error('Mailbox account not found');
-        await ownedMailbox(userId, this.name);
-        const agent = await bindAssistantConversation(userId, conversationId);
-        if (messages.some((message) => message.parts.some((part) => part.type === 'file'))) {
-          throw new Error(
-            'This conversation contains attachments, which the Keiki web gateway does not yet support. Start a new text-only chat.',
-          );
-        }
-        const transcript = messages.flatMap((message) =>
-          message.role === 'user' || message.role === 'assistant'
-            ? [{ role: message.role, content: textOf(message) }]
-            : [],
-        );
-        const response = await assistantClient().completions({
-          agentId: agent.agentId,
-          conversationId,
-          messages: [
-            {
-              role: 'system',
-              content: JSON.stringify({
-                activeMailbox: this.name,
-                currentThreadId: context.threadId,
-                currentFolder: context.currentFolder,
-                currentFilter: context.currentFilter,
-              }),
-            },
-            ...transcript,
-          ],
-          signal: options?.abortSignal,
+        if (!(await isAiEnabledForConnection(connectionId))) throw new Error(AI_DISABLED_MESSAGE);
+        const result = streamText({
+          model: modelFor('assistant'),
+          system: AiChatPrompt(context),
+          messages: await convertToModelMessages(
+            await Promise.all(messages.map((m) => resolveFilesForModel(connectionId, m))),
+          ),
+          tools: await tools(connectionId, true),
+          stopWhen: isStepCount(10),
+          abortSignal: options?.abortSignal,
         });
-        const id = crypto.randomUUID();
-        writer.write({ type: 'text-start', id });
-        for await (const delta of completionText(response)) {
-          writer.write({ type: 'text-delta', id, delta });
-        }
-        writer.write({ type: 'text-end', id });
+        writer.merge(result.toUIMessageStream());
       },
-      onError: (error) => (error instanceof Error ? scrub(error.message) : 'Assistant request failed'),
+      onError: (error) =>
+        error instanceof Error ? scrub(error.message) : 'Assistant request failed',
     });
     return createUIMessageStreamResponse({ stream });
   }
 }
-
-const textOf = (message: UIMessage) =>
-  message.parts.map((part) => (part.type === 'text' ? part.text : '')).join('');
