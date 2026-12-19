@@ -137,6 +137,9 @@ export function MailLayout() {
     }
   }, []);
 
+  // The search text keeps room for the shortcut hint or Clear only while one is shown.
+  const searchText = cn('truncate', activeFilters.length > 0 ? 'pr-20' : '@[11rem]:pr-20');
+
   return (
     <TooltipProvider delayDuration={0}>
       <PricingDialog />
@@ -203,7 +206,8 @@ export function MailLayout() {
                         <Button
                           variant="outline"
                           className={cn(
-                            'text-muted-foreground relative flex w-full items-center justify-start overflow-hidden rounded-lg border bg-white pl-2 text-left text-sm font-normal shadow-none ring-0 select-none focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-none dark:bg-[#141414]',
+                            // A container, so the shortcut hint leaves when the box, not the screen, is narrow.
+                            '@container text-muted-foreground relative flex w-full items-center justify-start overflow-hidden rounded-lg border bg-white pl-2 text-left text-sm font-normal shadow-none ring-0 select-none focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-none dark:bg-[#141414]',
                             topBarNavigation ? 'h-8' : 'h-9',
                           )}
                           data-tip="search"
@@ -211,12 +215,12 @@ export function MailLayout() {
                         >
                           <Search className="fill-[#71717A] dark:fill-[#6F6F6F]" />
 
-                          <span className="hidden truncate pr-20 lg:inline-block">
+                          <span className={cn('hidden lg:inline-block', searchText)}>
                             {activeFilters.length > 0
                               ? activeFilters.map((f) => f.display).join(', ')
                               : 'Search'}
                           </span>
-                          <span className="inline-block truncate pr-20 lg:hidden">
+                          <span className={cn('inline-block lg:hidden', searchText)}>
                             {activeFilters.length > 0
                               ? `${activeFilters.length} filter${activeFilters.length > 1 ? 's' : ''}`
                               : 'Search'}
@@ -241,7 +245,7 @@ export function MailLayout() {
                                 Clear
                               </Button>
                             )}
-                            <kbd className="bg-muted text-md pointer-events-none mr-0.5 hidden h-7 flex-row items-center gap-1 rounded-md border-none px-2 leading-[0]! font-medium opacity-100 select-none sm:flex dark:bg-[#262626] dark:text-[#929292]">
+                            <kbd className="bg-muted text-md pointer-events-none mr-0.5 hidden h-7 flex-row items-center gap-1 rounded-md border-none px-2 leading-[0]! font-medium opacity-100 select-none sm:@[11rem]:flex dark:bg-[#262626] dark:text-[#929292]">
                               <span
                                 className={cn(
                                   'h-min leading-[0.2]!',
@@ -394,9 +398,12 @@ function ZenCategories({
     observer.observe(bar);
     // A newly chosen name's margin animates in; measure again once it has.
     bar.addEventListener('transitionend', measure);
+    // A name measured in the fallback font is the wrong width once the web font loads.
+    document.fonts.addEventListener('loadingdone', measure);
     return () => {
       observer.disconnect();
       bar.removeEventListener('transitionend', measure);
+      document.fonts.removeEventListener('loadingdone', measure);
     };
   }, [expand, showCategories, category, categoryCount]);
 
