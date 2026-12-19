@@ -41,15 +41,19 @@ const sendInput = z.object({
 });
 
 /** Name, then the whole address, never cut (the Chat-Approve frame's To row). */
-const People = ({ list }: { list: z.infer<typeof recipients> }) =>
+const people = (list: z.infer<typeof recipients>) =>
   list?.length
     ? list.map((person, index) => (
         <span key={person.email}>
           {index > 0 && ', '}
-          {person.name && `${person.name} `}
-          <span className="text-neutral-subtle select-all">
-            {person.name ? `<${person.email}>` : person.email}
-          </span>
+          {person.name ? (
+            <>
+              {`${person.name} `}
+              <span className="text-neutral-subtle select-all">{`<${person.email}>`}</span>
+            </>
+          ) : (
+            <span className="select-all">{person.email}</span>
+          )}
         </span>
       ))
     : null;
@@ -63,9 +67,9 @@ function SendApproval({ call, approval }: { call: ToolCall; approval: Approval }
       </Title>
       <Rows
         rows={[
-          [m['chat.rows.to'](), <People list={input.to} />],
-          [m['chat.rows.cc'](), <People list={input.cc} />],
-          [m['chat.rows.bcc'](), <People list={input.bcc} />],
+          [m['chat.rows.to'](), people(input.to)],
+          [m['chat.rows.cc'](), people(input.cc)],
+          [m['chat.rows.bcc'](), people(input.bcc)],
           [m['chat.rows.subject'](), input.subject],
         ]}
       />
