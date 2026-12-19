@@ -8,10 +8,10 @@ import { mailProvider } from '../lib/mail-providers';
 import { aiModels, aiText, countModelCall, gatewayFor } from '../lib/ai-models';
 import type { AiScope } from '../lib/ai/scope';
 import { ownMetadata, vectorId } from '../lib/ai/vectors';
+import { meaningConfig, meaningIndex, type MeaningItem } from '../lib/memory/meaning';
 import { getZeroAgent } from '../lib/server-utils';
 import { getPrompt } from '../lib/prompt-store';
 import { logError } from '../lib/log-error';
-import { Effect } from 'effect';
 import { env } from '../env';
 
 export type WorkflowFunction = (context: WorkflowContext) => Promise<unknown>;
@@ -22,7 +22,7 @@ type WorkflowResults = {
   'analyze-email-intent': ReturnType<typeof analyzeEmailIntent>;
   'generate-draft-content': { draftContent: string };
   'find-messages-to-vectorize': { messagesToVectorize: ParsedMessage[] };
-  'vectorize-messages': { embeddings: VectorizeVector[]; failed?: number };
+  'vectorize-messages': { items: MeaningItem[] };
   'check-existing-summary': { existingSummary: { summary: string; lastMsg: string } | null };
   'generate-thread-summary': { summary: string | null };
   'generate-labels': { labels: string[]; userLabelsUsed?: { name: string; usecase: string }[] };
@@ -149,140 +149,32 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
   },
 
   findMessagesToVectorize: async (context) => {
-    console.log('[WORKFLOW_FUNCTIONS] Finding messages to vectorize');
-    const ids = await Promise.all(
-      context.thread.messages.map((message) => vectorId(context.connectionId, message.id)),
-    );
-    console.log('[WORKFLOW_FUNCTIONS] Found message IDs:', context.thread.messages.length);
-
-    const batchSize = 20;
-    const batches = [];
-    for (let i = 0; i < ids.length; i += batchSize) {
-      batches.push(ids.slice(i, i + batchSize));
-    }
-
+    const { messages } = context.thread;
     // A failed read fails the step, so the run retries; ids are fixed, so re-writing is harmless.
-    const getExistingMessagesBatch = (batch: string[]) =>
-      Effect.tryPromise(() => env.VECTORIZE_MESSAGE.getByIds(batch));
-
-    const batchEffects = batches.map(getExistingMessagesBatch);
-    const program = Effect.all(batchEffects, { concurrency: 3 }).pipe(
-      Effect.map((results) => {
-        const allExistingMessages = results.flat();
-        console.log('[WORKFLOW_FUNCTIONS] Found existing messages:', allExistingMessages.length);
-        return allExistingMessages;
-      }),
-    );
-
-    const existingMessages = await Effect.runPromise(program);
-
-    const existingMessageIds = new Set(existingMessages.map((message) => message.id));
-    const messagesToVectorize = context.thread.messages.filter(
-      (_, i) => !existingMessageIds.has(ids[i]),
-    );
-
-    console.log('[WORKFLOW_FUNCTIONS] Messages to vectorize:', messagesToVectorize.length);
-    return { messagesToVectorize, existingMessages };
+    const missing = new Set(await meaningIndex(context.scope).missing(messages.map((m) => m.id)));
+    console.log('[WORKFLOW_FUNCTIONS] Messages to vectorize:', missing.size);
+    return { messagesToVectorize: messages.filter((m) => missing.has(m.id)) };
   },
 
   vectorizeMessages: async (context) => {
-    const vectorizeResult = getWorkflowResult(context, 'find-messages-to-vectorize');
-    if (!vectorizeResult?.messagesToVectorize) {
-      console.log('[WORKFLOW_FUNCTIONS] No messages to vectorize, skipping');
-      return { embeddings: [] };
-    }
-
-    const messagesToVectorize = vectorizeResult.messagesToVectorize;
-    console.log(
-      '[WORKFLOW_FUNCTIONS] Starting message vectorization for',
-      messagesToVectorize.length,
-      'messages',
+    const messages =
+      getWorkflowResult(context, 'find-messages-to-vectorize')?.messagesToVectorize ?? [];
+    const items = await Promise.all(
+      messages.map(async (message) => ({
+        messageId: message.id,
+        threadId: context.threadId,
+        text: (await messageToXML(message))?.slice(0, meaningConfig.maxChars) ?? '',
+      })),
     );
-
-    type VectorizedMessage = {
-      id: string;
-      metadata: {
-        connection: string;
-        thread: string;
-        message: string;
-        summary: string;
-      };
-      values: number[];
-    };
-
-    const vectorizeSingleMessage = (
-      message: ParsedMessage,
-    ): Effect.Effect<VectorizedMessage | null, never> =>
-      Effect.tryPromise(async (): Promise<VectorizedMessage | null> => {
-        console.log('[WORKFLOW_FUNCTIONS] Converting message to XML:', message.id);
-        const prompt = await messageToXML(message);
-        if (!prompt) {
-          console.log('[WORKFLOW_FUNCTIONS] Message has no prompt, skipping:', message.id);
-          return null;
-        }
-
-        const SummarizeMessagePrompt = appendSecurePrompt(
-          await getPrompt(context.connectionId, EPrompts.SummarizeMessage),
-        );
-
-        const summary = await aiText('messageSummary', context.scope, [
-          { role: 'system', content: SummarizeMessagePrompt },
-          { role: 'user', content: prompt },
-        ]);
-        if (!summary) {
-          throw new Error(`Invalid summary response for message ${message.id}`);
-        }
-
-        const embeddingVector = await getEmbeddingVector(summary, context.scope);
-        if (!embeddingVector) {
-          throw new Error(`Message Embedding vector is null ${message.id}`);
-        }
-
-        return {
-          id: await vectorId(context.connectionId, message.id),
-          metadata: {
-            connection: context.connectionId,
-            thread: context.threadId,
-            message: message.id,
-            summary,
-          },
-          values: embeddingVector,
-        };
-      }).pipe(
-        // One bad message doesn't stop the rest; upsertEmbeddings fails the step afterwards.
-        Effect.catchAll((error) => {
-          logError('summarize message', error, undefined, {
-            id: context.connectionId,
-            org: context.scope.orgId,
-          });
-          return Effect.succeed(null);
-        }),
-      );
-
-    const vectorizeEffects: Effect.Effect<VectorizedMessage | null, never>[] =
-      messagesToVectorize.map(vectorizeSingleMessage);
-
-    const program = Effect.all(vectorizeEffects, { concurrency: 3 }).pipe(
-      Effect.map((results) => {
-        const validResults = results.filter(
-          (result): result is VectorizedMessage => result !== null,
-        );
-        console.log('[WORKFLOW_FUNCTIONS] Successfully vectorized messages:', validResults.length);
-        return { embeddings: validResults, failed: results.length - validResults.length };
-      }),
-    );
-
-    return Effect.runPromise(program);
+    return { items: items.filter((item) => item.text) };
   },
 
   upsertEmbeddings: async (context) => {
-    const vectorizeResult = getWorkflowResult(context, 'vectorize-messages');
-    const embeddings = vectorizeResult?.embeddings ?? [];
-    if (embeddings.length) await env.VECTORIZE_MESSAGE.upsert(embeddings);
+    const items = getWorkflowResult(context, 'vectorize-messages')?.items ?? [];
+    const { failed } = await meaningIndex(context.scope).upsert(items);
     // Fail after saving the rest, so the run retries only the messages that failed.
-    if (vectorizeResult?.failed)
-      throw new Error(`${vectorizeResult.failed} message(s) could not be vectorized`);
-    return { upserted: embeddings.length };
+    if (failed) throw new Error(`${failed} message(s) could not be vectorized`);
+    return { upserted: items.length - failed };
   },
 
   checkExistingSummary: async (context) => {

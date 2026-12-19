@@ -41,11 +41,22 @@ describe('AI workflow steps fail loudly instead of returning empty results', () 
   });
 
   it('saves the messages that vectorized, then fails the step for the rest', async () => {
-    const embeddings = [{ id: 'v1', values: [1] }];
+    run.mockResolvedValueOnce({ data: [[1]] }).mockRejectedValueOnce(new Error('model down'));
+    const items = ['m1', 'm2'].map((messageId) => ({ messageId, threadId: 't1', text: 'hi' }));
     await expect(
-      workflowFunctions.upsertEmbeddings(context([['vectorize-messages', { embeddings, failed: 1 }]])),
+      workflowFunctions.upsertEmbeddings(context([['vectorize-messages', { items }]])),
     ).rejects.toThrow('1 message(s) could not be vectorized');
-    expect(upsert).toHaveBeenCalledWith(embeddings);
+    expect(upsert).toHaveBeenCalledWith([expect.objectContaining({ values: [1] })]);
+  });
+
+  it('embeds the message text itself, with no summary model call', async () => {
+    const message = { id: 'm1', decodedBody: '<p>Your invoice is attached.</p>', subject: 'Bill' };
+    const { items } = (await workflowFunctions.vectorizeMessages(
+      context([['find-messages-to-vectorize', { messagesToVectorize: [message] }]]),
+    )) as { items: { text: string }[] };
+    expect(items).toMatchObject([{ messageId: 'm1', threadId: 't1' }]);
+    expect(items[0].text).toContain('Your invoice is attached.');
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('fails the step when the mailbox labels cannot be read', async () => {

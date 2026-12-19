@@ -35,9 +35,6 @@
     "model": "@cf/zai-org/glm-4.7-flash",
     "reasoningEffort": null
   },
-  "messageSummary": {
-    "model": "@cf/meta/llama-4-scout-17b-16e-instruct"
-  },
   "threadSummary": {
     "model": "@cf/meta/llama-4-scout-17b-16e-instruct"
   },
