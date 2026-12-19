@@ -4,6 +4,9 @@
   "compatibility_date": "2025-05-01",
   "compatibility_flags": ["nodejs_compat"],
   "main": "src/main.ts",
+  "minify": true,
+  // Readable stack traces in the logs despite minify.
+  "upload_source_maps": true,
   "env": {
     // Shared dev deployment for hosted (Cloudflare) mailboxes, Maryland Insights account.
     "dev": {
