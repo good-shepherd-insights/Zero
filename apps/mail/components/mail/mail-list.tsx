@@ -476,11 +476,12 @@ const Thread = memo(
       return (
         <div
           className={cn(
-            'relative flex w-full items-center justify-between gap-4 px-4',
+            // A container: below 8rem the avatar goes, since its 48px is what the time needs.
+            '@container relative flex w-full items-center justify-between gap-4 px-4',
             !displayUnread && 'opacity-60',
           )}
         >
-          <div>
+          <div className="@max-[8rem]:hidden">
             {isMailBulkSelected ? (
               <Avatar className={cn('h-8 w-8 rounded-full', avatarBorder)}>
                 <div
