@@ -48,7 +48,7 @@ import type {
 import { type IOutgoingMessage, type ISnoozeBatch, type ParsedMessage } from '../../types';
 import { OutgoingMessageType, type OutgoingMessage } from './types';
 import { logError, scrub } from '../../lib/log-error';
-import type { AiScope } from '../../lib/ai/scope';
+import { ownerAiScope, type AiScope } from '../../lib/ai/scope';
 
 const storedSummaryJson = (thread: IGetThreadResponse) => {
   const summary = toStoredThreadSummary(thread);
@@ -85,6 +85,7 @@ import { getZeroSocketAgent, withDb } from '../../lib/server-utils';
 import { contextFor, mailboxMemoryStore } from '../../lib/ai/context';
 import { extractFacts, factsConfig } from '../../lib/memory/facts';
 import { FactQueue } from '../../lib/memory/fact-queue';
+import { meaningIndex } from '../../lib/memory/meaning';
 import { threadToXML } from '../../thread-workflow-utils/workflow-utils';
 import { Migratable, Queryable, Transfer } from 'dormroom';
 import { logAiCall, modelFor } from '../../lib/ai-models';
@@ -1524,6 +1525,16 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     this.factQueue.mark(used.filter((b) => b.category !== 'promotions'));
     this.ctx.waitUntil(this.drainFacts());
     return briefs;
+  }
+
+  /**
+   * Removes what AI recall derived from this mailbox outside its own storage: its message vectors.
+   * Facts go with the mailbox row (foreign key cascade).
+   */
+  async forgetMemory() {
+    const scope = await withDb((db) => ownerAiScope(db, this.name));
+    await meaningIndex(scope).remove(this.driver?.messageIds?.() ?? []);
+    this.factQueue.clear();
   }
 
   /** Draws facts from due threads into the mailbox memory; one run at a time. */

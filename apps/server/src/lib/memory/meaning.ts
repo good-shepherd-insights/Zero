@@ -71,7 +71,9 @@ const vectorize = (scope: AiScope): MeaningIndex => {
       });
     },
     remove: async (messageIds) => {
-      if (messageIds.length) await index.deleteByIds(await Promise.all(messageIds.map(id)));
+      // shortcut: 1000 a call, Vectorize's upsert cap; its delete cap is undocumented.
+      for (let i = 0; i < messageIds.length; i += 1000)
+        await index.deleteByIds(await Promise.all(messageIds.slice(i, i + 1000).map(id)));
     },
   };
 };

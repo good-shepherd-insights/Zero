@@ -315,6 +315,10 @@ export class DriverRpcDO extends RpcTarget {
     return this.mainDo.recall(input);
   }
 
+  async forgetMemory() {
+    return this.mainDo.forgetMemory();
+  }
+
   async searchContacts(query: string, limit = 10) {
     return this.mainDo.searchContacts(query, limit);
   }

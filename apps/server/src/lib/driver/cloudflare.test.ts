@@ -645,6 +645,23 @@ describe('CloudflareMailManager', () => {
     warn.mockRestore();
   });
 
+  it('recalls threads by keyword and by shared sender, in brief, and lists every message', async () => {
+    const { driver } = setup({ fullText: { bodyMaxChars: 100 } });
+    const mail = (id: string, from: string, body: string) =>
+      driver.deliver(raw({ From: from, To: 'me@biz.test', Subject: id, 'Message-ID': `<${id}@x>` }, body));
+    const a = await mail('a', 'ann@x.test', 'the invoice');
+    const b = await mail('b', 'ann@x.test', 'lunch');
+    await mail('c', 'bo@x.test', 'hello');
+    expect(driver.recallThreads({ words: ['invoice'], threadId: b.threadId, limit: 5 })).toEqual({
+      keyword: [a.threadId],
+      graph: [a.threadId],
+    });
+    expect(driver.threadBriefs([a.threadId, 'gone'])).toMatchObject([
+      { threadId: a.threadId, subject: 'a', sender: 'ann@x.test' },
+    ]);
+    expect(driver.messageIds()).toHaveLength(3);
+  });
+
   it('matches body words once the keyword index is filled, keeping to: while it fills', async () => {
     const { driver } = setup({ fullText: { bodyMaxChars: 100 } });
     const found = async (query: string) =>
