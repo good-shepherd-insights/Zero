@@ -509,13 +509,14 @@ const Thread = memo(
           </div>
 
           <div className="flex w-full justify-between">
-            <div className="w-full">
+            {/* min-w-0 down the sender's chain, so it gives way and the time never gets cut. */}
+            <div className="w-full min-w-0">
               <div className="flex w-full flex-row items-center justify-between">
-                <div className="flex flex-row items-center gap-[4px]">
+                <div className="flex min-w-0 flex-row items-center gap-[4px]">
                   <span
                     className={cn(
                       displayUnread && !isMailSelected ? 'font-bold' : 'font-medium',
-                      'text-md flex items-baseline gap-1 group-hover:opacity-100',
+                      'text-md flex min-w-0 items-baseline gap-1 group-hover:opacity-100',
                     )}
                   >
                     {isFolderSent ? (
@@ -523,7 +524,7 @@ const Thread = memo(
                         {highlightText(latestMessage.subject, highlight)}
                       </span>
                     ) : (
-                      <div className="flex items-center gap-1">
+                      <div className="flex min-w-0 items-center gap-1">
                         <span className="line-clamp-1 overflow-hidden text-sm">
                           {highlightText(
                             cleanNameDisplay(latestMessage.sender.name) ||
@@ -532,7 +533,7 @@ const Thread = memo(
                           )}
                         </span>
                         {displayUnread && !isMailSelected ? (
-                          <span className="ml-0.5 size-2 rounded-full bg-[#006FFE]" />
+                          <span className="ml-0.5 size-2 shrink-0 rounded-full bg-[#006FFE]" />
                         ) : null}
                       </div>
                     )}{' '}
@@ -558,7 +559,7 @@ const Thread = memo(
                 {date !== null ? (
                   <p
                     className={cn(
-                      'text-muted-foreground text-nowrap text-xs font-normal opacity-70 transition-opacity group-hover:opacity-100 dark:text-[#8C8C8C]',
+                      'text-muted-foreground shrink-0 text-nowrap text-xs font-normal opacity-70 transition-opacity group-hover:opacity-100 dark:text-[#8C8C8C]',
                       isMailSelected && 'opacity-100',
                     )}
                   >
@@ -742,7 +743,7 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
                 {draft.rawMessage?.internalDate && (
                   <p
                     className={cn(
-                      'text-muted-foreground text-nowrap text-xs font-normal opacity-70 transition-opacity group-hover:opacity-100 dark:text-[#8C8C8C]',
+                      'text-muted-foreground shrink-0 text-nowrap text-xs font-normal opacity-70 transition-opacity group-hover:opacity-100 dark:text-[#8C8C8C]',
                     )}
                   >
                     {formatDate(Number(draft.rawMessage?.internalDate))}
