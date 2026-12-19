@@ -10,10 +10,14 @@ import { z } from 'zod';
 export const FIELDS = ['name', 'phone', 'address'] as const;
 /** Our own wording about the business, each led by a quote that is really on a page. */
 export const PARTS = ['help', 'topics'] as const;
+const LEAD = { help: /^you help\s+/i, topics: /^most (of your )?mail is about\s+/i };
 
 const quoted = { quote: z.string(), page: z.number().int() };
 const fact = z.object({ field: z.enum(FIELDS), value: z.string(), ...quoted });
-const said = z.object({ text: z.string(), ...quoted }).optional().catch(undefined);
+const said = z
+  .object({ text: z.string(), ...quoted })
+  .optional()
+  .catch(undefined);
 /** One malformed entry costs only itself. */
 export const siteAnswer = z.object({
   facts: z
@@ -35,14 +39,22 @@ export const numbered = (pages: Page[]) =>
   pages.map((page, number) => `<page number="${number}">\n${page.text}\n</page>`).join('\n\n');
 
 /** Compared as words, so punctuation and spacing cannot hide true text, and "art" is not in "heart". */
-const words = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+const words = (text: string) =>
+  ` ${text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()} `;
 const phoneKey = (phone: string) => phone.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
 
 /** The page a quote is really on, or nothing. */
 const source = (pages: Page[], { quote, page: number }: { quote: string; page: number }) => {
   const page = pages[number];
   if (!page || !words(quote).trim() || !words(page.text).includes(words(quote))) return undefined;
-  return { quote: quote.trim().slice(0, 300), url: page.url, from: page.name?.slice(0, 80) ?? null };
+  return {
+    quote: quote.trim().slice(0, 300),
+    url: page.url,
+    from: page.name?.slice(0, 80) ?? null,
+  };
 };
 
 /** A fact the AI copied: kept when its quote is on the page it names and holds the value. */
@@ -55,7 +67,9 @@ export const proven = (pages: Page[], answer: SiteAnswer) => {
     const held =
       field === 'phone'
         ? phoneKey(clean).length >= 7 &&
-          (quote.quote.match(/\+?\d[\d ().-]*\d/g) ?? []).some((run) => phoneKey(run) === phoneKey(clean))
+          (quote.quote.match(/\+?\d[\d ().-]*\d/g) ?? []).some(
+            (run) => phoneKey(run) === phoneKey(clean),
+          )
         : words(quote.quote).includes(words(clean));
     // A town alone is not an address.
     if (!held || (field === 'address' && !/\d/.test(clean))) return [];
@@ -70,7 +84,8 @@ export const described = (pages: Page[], answer: SiteAnswer) =>
   PARTS.flatMap((part) => {
     const said = answer[part];
     const from = said && source(pages, said);
-    const text = said?.text.trim().replace(/\.$/, '') ?? '';
+    // The model sometimes repeats the sentence's own start ("You help ..."), which the page adds.
+    const text = said?.text.trim().replace(LEAD[part], '').replace(/\.$/, '') ?? '';
     return from && text && text.split(/\s+/).length <= 15 ? [{ part, text, ...from }] : [];
   });
 

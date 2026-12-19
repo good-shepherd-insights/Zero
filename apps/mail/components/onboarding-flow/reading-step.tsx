@@ -115,8 +115,8 @@ export function ReadingStep({ state, nav, next }: StepProps) {
                   className="size-[18px] animate-spin rounded-full border-[1.5px] border-white/20 border-t-white"
                 />
               )}
-              <span className="flex-1 text-sm font-medium leading-snug">{label}</span>
-              <span className="text-muted-foreground text-[13px] leading-snug">{value}</span>
+              <span className="flex-1 whitespace-nowrap text-sm font-medium leading-snug">{label}</span>
+              <span className="text-muted-foreground text-right text-[13px] leading-snug">{value}</span>
             </div>
           ))}
         </div>
