@@ -168,7 +168,8 @@ export function MailLayout() {
               >
                 <div className="w-full">
                   {!topBarNavigation && (
-                    <div className="-mx-2 -mt-2 mb-3.5 flex h-13 items-center gap-2.5 border-b px-4">
+                    <div className="@container -mx-2 -mt-2 mb-3.5 flex h-13 items-center gap-2.5 border-b px-4">
+                      {/* A container, so Select all drops to its box before the title is ever cut. */}
                       {/* Phones have no sidebar column; this opens it as a sheet. */}
                       <SidebarToggle className="-ml-2 size-9 p-0 md:hidden" />
                       <h1 className="flex-1 truncate text-base font-medium">{folderTitle}</h1>

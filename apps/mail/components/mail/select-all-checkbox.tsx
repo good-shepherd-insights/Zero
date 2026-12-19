@@ -131,7 +131,8 @@ export default function SelectAllCheckbox({ className }: { className?: string })
             })}
           />
         </span>
-        Select all
+        {/* Below 16rem of header the words go (still read out), so the folder title keeps room. */}
+        <span className="sr-only @[16rem]:not-sr-only">Select all</span>
       </label>
     </div>
   );
