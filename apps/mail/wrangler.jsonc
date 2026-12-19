@@ -28,17 +28,18 @@
     },
     "staging": {
       "name": "zero-staging",
+      "routes": [{ "pattern": "staging-mail.marylandinsights.com", "custom_domain": true }],
       "vars": {
-        "VITE_PUBLIC_BACKEND_URL": "https://sapi.0.email",
-        "VITE_PUBLIC_APP_URL": "https://staging.0.email",
+        "VITE_PUBLIC_BACKEND_URL": "https://api.staging-mail.marylandinsights.com",
+        "VITE_PUBLIC_APP_URL": "https://staging-mail.marylandinsights.com",
       },
     },
     "production": {
       "name": "zero-production",
-      "routes": [{ "pattern": "app.0.email", "custom_domain": true }],
+      "routes": [{ "pattern": "inbox.marylandinsights.com", "custom_domain": true }],
       "vars": {
-        "VITE_PUBLIC_BACKEND_URL": "https://api.0.email",
-        "VITE_PUBLIC_APP_URL": "https://app.0.email",
+        "VITE_PUBLIC_BACKEND_URL": "https://api.inbox.marylandinsights.com",
+        "VITE_PUBLIC_APP_URL": "https://inbox.marylandinsights.com",
       },
     },
   },

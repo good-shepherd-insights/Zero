@@ -233,6 +233,7 @@
       ],
     },
     "staging": {
+      "routes": [{ "pattern": "api.staging-mail.marylandinsights.com", "custom_domain": true }],
       "triggers": {
         "crons": ["*/1 * * * *", "0 4 * * *"],
       },
@@ -351,9 +352,9 @@
         // The cron trigger below that runs the daily send-usage sweep (lib/usage).
         "USAGE_SWEEP_CRON": "0 4 * * *",
         "NODE_ENV": "development",
-        "COOKIE_DOMAIN": "0.email",
-        "VITE_PUBLIC_BACKEND_URL": "https://sapi.0.email",
-        "VITE_PUBLIC_APP_URL": "https://staging.0.email",
+        "COOKIE_DOMAIN": "staging-mail.marylandinsights.com",
+        "VITE_PUBLIC_BACKEND_URL": "https://api.staging-mail.marylandinsights.com",
+        "VITE_PUBLIC_APP_URL": "https://staging-mail.marylandinsights.com",
         "DISABLE_CALLS": "",
         "DROP_AGENT_TABLES": "false",
         "THREAD_SYNC_MAX_COUNT": "20",
@@ -376,7 +377,7 @@
       ],
     },
     "production": {
-      "routes": [{ "pattern": "api.0.email", "custom_domain": true }],
+      "routes": [{ "pattern": "api.inbox.marylandinsights.com", "custom_domain": true }],
       "triggers": {
         "crons": ["*/1 * * * *", "0 4 * * *"],
       },
@@ -491,9 +492,9 @@
         // The cron trigger below that runs the daily send-usage sweep (lib/usage).
         "USAGE_SWEEP_CRON": "0 4 * * *",
         "NODE_ENV": "production",
-        "COOKIE_DOMAIN": "0.email",
-        "VITE_PUBLIC_BACKEND_URL": "https://api.0.email",
-        "VITE_PUBLIC_APP_URL": "https://app.0.email",
+        "COOKIE_DOMAIN": "inbox.marylandinsights.com",
+        "VITE_PUBLIC_BACKEND_URL": "https://api.inbox.marylandinsights.com",
+        "VITE_PUBLIC_APP_URL": "https://inbox.marylandinsights.com",
         "DISABLE_CALLS": "true",
         "DROP_AGENT_TABLES": "false",
         "THREAD_SYNC_MAX_COUNT": "10",

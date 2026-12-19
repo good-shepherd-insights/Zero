@@ -9,9 +9,9 @@
     "build:dev": "react-router build --mode dev",
     "start": "wrangler dev --port 3000 --show-interactive-dev-session=false",
     "types": "wrangler types --strict-vars=false",
-    "deploy": "wrangler deploy --env production",
-    "deploy:staging": "wrangler deploy --env staging",
-    "deploy:dev": "wrangler deploy --env dev",
+    "deploy": "node ../../scripts/deploy-branch.mjs production && react-router build && wrangler deploy",
+    "deploy:staging": "node ../../scripts/deploy-branch.mjs staging && react-router build --mode staging && wrangler deploy",
+    "deploy:dev": "node ../../scripts/deploy-branch.mjs dev && react-router build --mode dev && wrangler deploy",
     "lint": "eslint .",
     "test": "vitest run",
     "machine-translate": "inlang machine translate --project project.inlang"
