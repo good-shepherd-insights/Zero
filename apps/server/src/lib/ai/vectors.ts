@@ -11,5 +11,8 @@ export const vectorId = async (connectionId: string, id: string) => {
 };
 
 /** A vector's metadata, only when the vector was written for `connectionId`. */
-export const ownMetadata = (vector: VectorizeVector | undefined, connectionId: string) =>
+export const ownMetadata = (
+  vector: Pick<VectorizeVector, 'metadata'> | undefined,
+  connectionId: string,
+) =>
   vector?.metadata?.connection === connectionId ? vector.metadata : undefined;
