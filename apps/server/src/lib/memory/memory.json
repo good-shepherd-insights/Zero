@@ -6,11 +6,15 @@
   },
   "recall": {
     "threads": 8,
-    "rrfK": 60,
+    "rrfK": {
+      "min": 30,
+      "max": 60
+    },
     "maxWords": 20,
     "subjectMaxChars": 200
   },
   "facts": {
+    "defaultMode": "button",
     "batch": 3,
     "perThread": 5
   }

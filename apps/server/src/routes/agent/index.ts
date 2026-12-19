@@ -29,7 +29,6 @@ import {
   createUIMessageStreamResponse,
   generateText,
   isStepCount,
-  isTextUIPart,
   streamText,
 } from 'ai';
 import {
@@ -82,10 +81,10 @@ import { connection, connectionImap } from '../../db/schema';
 import { MailDraftStore } from '../../lib/mail-draft-store';
 import { MailCountStore } from '../../lib/mail-count-store';
 import { getZeroSocketAgent, withDb } from '../../lib/server-utils';
-import { contextFor, mailboxMemoryStore } from '../../lib/ai/context';
-import { extractFacts, factsConfig } from '../../lib/memory/facts';
+import { assistantContext } from '../../lib/ai/context/assistant';
+import { drainFacts } from '../../lib/memory/facts';
 import { FactQueue } from '../../lib/memory/fact-queue';
-import { meaningIndex } from '../../lib/memory/meaning';
+import { forgetMemory } from '../../lib/memory/forget';
 import { threadToXML } from '../../thread-workflow-utils/workflow-utils';
 import { Migratable, Queryable, Transfer } from 'dormroom';
 import { logAiCall, modelFor } from '../../lib/ai-models';
@@ -1514,51 +1513,54 @@ export class ZeroDriver extends Agent<ZeroEnv> {
    * AI recall over this mailbox: keyword and related-thread hits fused with `meaning` (thread
    * ids found by meaning), best first, in brief. Empty where the provider can't recall.
    */
-  async recall(input: { words: string[]; threadId?: string; meaning: string[] }) {
-    const { threads, rrfK } = recallConfig;
+  async recall(input: {
+    words: string[];
+    threadId?: string;
+    meaning: string[];
+    /** The holder lets the AI draw facts on its own from threads in use. */
+    proactiveFacts: boolean;
+  }) {
+    const { threads } = recallConfig;
     const driver = this.driver;
     if (!driver?.recallThreads || !driver.threadBriefs) return [];
     const { keyword, graph } = driver.recallThreads({ ...input, limit: threads });
-    const briefs = driver.threadBriefs(fuse([keyword, input.meaning, graph], rrfK).slice(0, threads));
-    // Threads in use are worth remembering; promotions never are (as for new-mail alerts).
-    const used = [...driver.threadBriefs(input.threadId ? [input.threadId] : []), ...briefs];
-    this.factQueue.mark(used.filter((b) => b.category !== 'promotions'));
-    this.ctx.waitUntil(this.drainFacts());
+    const briefs = driver.threadBriefs(
+      fuse([keyword, input.meaning, graph], threads).slice(0, threads),
+    );
+    if (input.proactiveFacts) {
+      // Threads in use are worth remembering; promotions never are (as for new-mail alerts).
+      const used = [...driver.threadBriefs(input.threadId ? [input.threadId] : []), ...briefs];
+      this.factQueue.mark(used.filter((b) => b.category !== 'promotions'));
+      this.ctx.waitUntil(this.drainFacts());
+    }
     return briefs;
   }
 
-  /**
-   * Removes what AI recall derived from this mailbox outside its own storage: its message vectors.
-   * Facts go with the mailbox row (foreign key cascade).
-   */
+  /** Forgets what the AI learned from this mailbox; its mail stays. */
   async forgetMemory() {
     const scope = await withDb((db) => ownerAiScope(db, this.name));
-    await meaningIndex(scope).remove(this.driver?.messageIds?.() ?? []);
-    this.factQueue.clear();
+    await forgetMemory(scope, this.driver?.messageIds?.() ?? [], this.factQueue);
   }
 
-  /** Draws facts from due threads into the mailbox memory; one run at a time. */
+  /** Queues a thread for facts at its holder's request, then draws them. */
+  async rememberThread(threadId: string) {
+    this.factQueue.mark(this.driver?.threadBriefs?.([threadId]) ?? []);
+    this.ctx.waitUntil(this.drainFacts());
+  }
+
+  /** One run at a time; drainFacts holds the rules. */
   private async drainFacts() {
-    if (this.draining || !this.driver) return;
+    const driver = this.driver;
+    if (this.draining || !driver) return;
     this.draining = true;
     try {
-      for (const { threadId, newest } of this.factQueue.due(factsConfig.batch)) {
-        const scope = await startMailboxAi(this.name);
-        const { messages } = await this.driver.get(threadId);
-        const facts = await extractFacts(scope, await threadToXML(messages));
-        await withDb(async (db) => {
-          const memory = mailboxMemoryStore(db, scope);
-          for (const f of facts)
-            // A full memory or a fact the user wrote stops this fact only.
-            await memory.remember({ ...f, source: 'agent' }).catch((error: unknown) => {
-              if (!(error instanceof ReasonError) && !(error instanceof z.ZodError)) throw error;
-            });
-        });
-        this.factQueue.done(threadId, newest);
-      }
+      await drainFacts(this.name, this.factQueue, async (threadId) =>
+        threadToXML((await driver.get(threadId)).messages),
+      );
     } catch (error) {
       // AI off or over its limit, or a failed call: the thread stays due for the next run.
-      if (!(error instanceof ReasonError)) logError('memory facts', error, undefined, { id: this.name });
+      if (!(error instanceof ReasonError))
+        logError('memory facts', error, undefined, { id: this.name });
     } finally {
       this.draining = false;
     }
@@ -3904,13 +3906,8 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     };
     const stream = createUIMessageStream({
       execute: async ({ writer }) => {
-        const aiScope = (scope = await startMailboxAi(connectionId));
-        const query = (messages.findLast((m) => m.role === 'user')?.parts ?? [])
-          .filter(isTextUIPart)
-          .map((part) => part.text)
-          .join('\n');
-        const threadId = context.threadId ?? undefined;
-        const known = await withDb((db) => contextFor(db, aiScope, 'assistant', { query, threadId }));
+        scope = await startMailboxAi(connectionId);
+        const known = await assistantContext(scope, messages, context.threadId ?? undefined);
         const result = streamText({
           model: modelFor('assistant', scope),
           system: [AiChatPrompt(context), known].filter(Boolean).join('\n\n'),

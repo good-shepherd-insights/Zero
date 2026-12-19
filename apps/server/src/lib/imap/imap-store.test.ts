@@ -232,7 +232,10 @@ describe('ImapIndexStore ranked keyword threads', () => {
     store.setFullText(a.key, text('Lunch', 'invoice attached'));
     store.setFullText(b.key, text('Invoice overdue', 'invoice'));
     store.setFullText(c.key, text('Hi', 'nothing'));
-    expect(store.rankedThreads(['what', 'invoice', 'overdue'], 10)).toEqual([b.threadId, a.threadId]);
+    expect(store.rankedThreads(['what', 'invoice', 'overdue'], 10)).toEqual([
+      b.threadId,
+      a.threadId,
+    ]);
     expect(store.rankedThreads(['invoice'], 1)).toEqual([b.threadId]);
     expect(store.rankedThreads([], 10)).toEqual([]);
   });

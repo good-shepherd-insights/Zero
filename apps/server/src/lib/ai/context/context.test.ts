@@ -159,6 +159,17 @@ describe('contextFor', () => {
   });
 });
 
+describe('memory export', () => {
+  it("holds every fact of the caller's mailbox and none of another's", async () => {
+    await mailboxMemoryStore(db, acmeAnn).remember({ key: 'k', fact: 'ANN', source: 'user' });
+    await mailboxMemoryStore(db, acmeBo).remember({ key: 'k', fact: 'BO', source: 'agent' });
+    expect(await mailboxMemoryStore(db, acmeAnn).export()).toMatchObject({
+      mailbox: 'ann-box',
+      facts: [{ key: 'k', fact: 'ANN', source: 'user' }],
+    });
+  });
+});
+
 describe('agent-written memory', () => {
   it("can't replace a fact the user wrote", async () => {
     const store = mailboxMemoryStore(db, acmeAnn);

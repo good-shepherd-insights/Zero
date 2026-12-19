@@ -648,7 +648,9 @@ describe('CloudflareMailManager', () => {
   it('recalls threads by keyword and by shared sender, in brief, and lists every message', async () => {
     const { driver } = setup({ fullText: { bodyMaxChars: 100 } });
     const mail = (id: string, from: string, body: string) =>
-      driver.deliver(raw({ From: from, To: 'me@biz.test', Subject: id, 'Message-ID': `<${id}@x>` }, body));
+      driver.deliver(
+        raw({ From: from, To: 'me@biz.test', Subject: id, 'Message-ID': `<${id}@x>` }, body),
+      );
     const a = await mail('a', 'ann@x.test', 'the invoice');
     const b = await mail('b', 'ann@x.test', 'lunch');
     await mail('c', 'bo@x.test', 'hello');

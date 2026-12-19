@@ -1,7 +1,9 @@
 // Real Postgres, separate connections. Runs only with PG_URL set (throwaway local server).
-import { contextConfig, mailboxMemoryStore } from '.';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDb } from '../../../db';
+
+vi.mock('../../memory/recall', () => ({}));
+const { contextConfig, mailboxMemoryStore } = await import('.');
 
 describe.skipIf(!process.env.PG_URL)('memory cap on real Postgres', () => {
   it('holds under 10 concurrent writers, 20 rounds', async () => {

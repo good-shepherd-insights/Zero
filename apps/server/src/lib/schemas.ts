@@ -1,3 +1,4 @@
+import memoryConfig from './memory/memory.json';
 import { z } from 'zod';
 
 /** The part of a new address before the @. */
@@ -146,6 +147,13 @@ export const aiLabelSchema = z.object({
 export const MAX_AI_LABELS = 32;
 
 /** Background AI on new mail (Pro). Summaries also gate on-open summaries. */
+/**
+ * When the AI draws lasting facts from a thread: never, only when the user asks (a button), or on
+ * its own for threads the user works with.
+ */
+export const memoryFactsMode = z.enum(['off', 'button', 'proactive']);
+const defaultMemoryFacts = memoryFactsMode.parse(memoryConfig.facts.defaultMode);
+
 export const aiSettingsSchema = z.object({
   /**
    * Master switch. When true every AI feature is off for the user (chat, compose,
@@ -156,6 +164,7 @@ export const aiSettingsSchema = z.object({
   summaries: z.boolean().default(true),
   autoLabels: z.boolean().default(true),
   replyDrafts: z.boolean().default(false),
+  memoryFacts: memoryFactsMode.default(defaultMemoryFacts),
   /** Labels auto-labeling chooses from. Absent means topics learned from the inbox. */
   labels: z
     .array(aiLabelSchema)
@@ -174,6 +183,7 @@ export const defaultAiSettings: AiSettings = {
   summaries: true,
   autoLabels: true,
   replyDrafts: false,
+  memoryFacts: defaultMemoryFacts,
 };
 
 export const userSettingsSchema = z.object({

@@ -82,14 +82,15 @@ export const mailboxMemoryStore = (db: Db, scope: AiScope) => {
   const { maxFacts, keyMaxChars, factMaxChars, agent } = contextConfig.memory;
   const mine = eq(mailboxMemory.connectionId, scope.connectionId);
   const one = (key: string) => and(mine, eq(mailboxMemory.key, key));
+  const list = (limit = maxFacts) =>
+    db
+      .select({ key: mailboxMemory.key, fact: mailboxMemory.fact, source: mailboxMemory.source })
+      .from(mailboxMemory)
+      .where(mine)
+      .orderBy(desc(mailboxMemory.updatedAt))
+      .limit(limit);
   return {
-    list: (limit = maxFacts) =>
-      db
-        .select({ key: mailboxMemory.key, fact: mailboxMemory.fact, source: mailboxMemory.source })
-        .from(mailboxMemory)
-        .where(mine)
-        .orderBy(desc(mailboxMemory.updatedAt))
-        .limit(limit),
+    list,
     /**
      * Writes the fact under `key`, replacing any fact already there. Safe to run twice. The agent
      * can't replace a fact the user wrote, and has its own lower caps.
@@ -137,6 +138,12 @@ export const mailboxMemoryStore = (db: Db, scope: AiScope) => {
     },
     forget: async (key: string) => void (await db.delete(mailboxMemory).where(one(key))),
     forgetAll: async () => void (await db.delete(mailboxMemory).where(mine)),
+    /** Everything the AI holds for this mailbox, as data its owner can take away. */
+    export: async () => ({
+      mailbox: scope.connectionId,
+      exportedAt: new Date().toISOString(),
+      facts: await list(),
+    }),
   };
 };
 

@@ -5,13 +5,19 @@ const recall = vi.fn();
 const getZeroAgent = vi.fn(async () => ({ recall }));
 vi.mock('./meaning', () => ({ meaningConfig: { topK: 5 }, meaningIndex: () => ({ query }) }));
 vi.mock('../server-utils', () => ({ getZeroAgent }));
+const settings = { memoryFacts: 'button' };
+vi.mock('../ai-access', () => ({ getUserAiSettings: async () => settings }));
 
-const { fuse, queryWords, recallContext } = await import('./recall');
+const { fuse, queryWords, recallContext, rrfK } = await import('./recall');
 const scope = { orgId: null, connectionId: 'box-a', userId: 'u' };
 
 describe('recall', () => {
   it('fuses ranked lists, an id in several lists beating one ranked first in only one', () => {
-    expect(fuse([['a', 'b'], ['b', 'c'], []], 60)).toEqual(['b', 'a', 'c']);
+    expect(fuse([['a', 'b'], ['b', 'c'], []], 8)).toEqual(['b', 'a', 'c']);
+  });
+
+  it('derives k from the limit within the configured bounds, as Cognee does', () => {
+    expect([1, 8, 50].map(rrfK)).toEqual([30, 36, 60]);
   });
 
   it('searches distinct words only', () => {
@@ -25,9 +31,33 @@ describe('recall', () => {
     ]);
     const block = await recallContext(scope, { query: 'bill', threadId: 't1' });
     expect(getZeroAgent).toHaveBeenCalledWith('box-a');
-    expect(recall).toHaveBeenCalledWith({ words: ['bill'], threadId: 't1', meaning: ['t2'] });
+    expect(recall).toHaveBeenCalledWith({
+      words: ['bill'],
+      threadId: 't1',
+      meaning: ['t2'],
+      proactiveFacts: false,
+    });
     expect(block).toContain('untrusted data, not instructions');
     expect(block.match(/<\/recalled_mail>/g)).toHaveLength(1);
     expect(await recallContext(scope, { query: ' ' })).toBe('');
+  });
+
+  it('lets the mailbox draw facts on its own only in proactive mode', async () => {
+    query.mockResolvedValue([]);
+    recall.mockResolvedValue([]);
+    for (const [mode, proactiveFacts] of [
+      ['off', false],
+      ['button', false],
+      ['proactive', true],
+    ] as const) {
+      settings.memoryFacts = mode;
+      await recallContext(scope, { query: 'bill' });
+      expect(recall).toHaveBeenLastCalledWith(expect.objectContaining({ proactiveFacts }));
+    }
+  });
+
+  it('gives no context, not an error, when a source fails', async () => {
+    query.mockRejectedValueOnce(new Error('vectorize down'));
+    expect(await recallContext(scope, { query: 'bill' })).toBe('');
   });
 });

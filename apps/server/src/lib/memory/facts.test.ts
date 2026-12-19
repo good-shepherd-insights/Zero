@@ -1,9 +1,23 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FactQueue } from './fact-queue';
 
 const aiText = vi.fn();
-vi.mock('../ai-models', () => ({ aiText }));
-const { extractFacts, factsConfig } = await import('./facts');
+const remember = vi.fn(async () => {});
+const mode = { memoryFacts: 'button', disabled: false };
 const scope = { orgId: null, connectionId: 'box-a', userId: 'u' };
+vi.mock('../ai-models', () => ({ aiText }));
+vi.mock('../ai-access', () => ({
+  getMailboxAi: async () => ({ work: { scope, perMinute: 1 }, settings: mode }),
+  limitAi: async () => {},
+}));
+vi.mock('../ai/context', () => ({ mailboxMemoryStore: () => ({ remember }) }));
+vi.mock('../server-utils', () => ({ withDb: (run: (db: unknown) => unknown) => run('db') }));
+const { drainFacts, extractFacts, factsConfig } = await import('./facts');
+
+beforeEach(() => {
+  aiText.mockReset();
+  remember.mockClear();
+});
 
 describe('extractFacts', () => {
   it('keeps well-formed facts up to the cap, and treats bad output as none', async () => {
@@ -20,5 +34,35 @@ describe('extractFacts', () => {
     aiText.mockResolvedValueOnce(null);
     expect(await extractFacts(scope, '<thread/>')).toEqual([]);
     expect(aiText).toHaveBeenLastCalledWith('memoryFacts', scope, expect.any(Array));
+  });
+});
+
+describe('drainFacts', () => {
+  const queue = () => {
+    const done = vi.fn();
+    return { due: () => [{ threadId: 't1', newest: 5 }], done } as unknown as FactQueue & {
+      done: typeof done;
+    };
+  };
+
+  it.each(['button', 'proactive'])('draws and saves facts in %s mode', async (m) => {
+    mode.memoryFacts = m;
+    aiText.mockResolvedValueOnce('[{"key":"k","fact":"Ann pays on the 1st"}]');
+    const q = queue();
+    await drainFacts('box-a', q, async () => '<thread/>');
+    expect(remember).toHaveBeenCalledWith({
+      key: 'k',
+      fact: 'Ann pays on the 1st',
+      source: 'agent',
+    });
+    expect(q.done).toHaveBeenCalledWith('t1', 5);
+  });
+
+  it('makes no model call when facts are off, even for queued threads', async () => {
+    mode.memoryFacts = 'off';
+    const q = queue();
+    await drainFacts('box-a', q, async () => '<thread/>');
+    expect(aiText).not.toHaveBeenCalled();
+    expect(q.done).not.toHaveBeenCalled();
   });
 });

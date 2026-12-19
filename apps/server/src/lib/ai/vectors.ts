@@ -14,5 +14,4 @@ export const vectorId = async (connectionId: string, id: string) => {
 export const ownMetadata = (
   vector: Pick<VectorizeVector, 'metadata'> | undefined,
   connectionId: string,
-) =>
-  vector?.metadata?.connection === connectionId ? vector.metadata : undefined;
+) => (vector?.metadata?.connection === connectionId ? vector.metadata : undefined);

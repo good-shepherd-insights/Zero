@@ -1,6 +1,8 @@
 import { meaningConfig, meaningIndex } from './meaning';
+import { getUserAiSettings } from '../ai-access';
 import { getZeroAgent } from '../server-utils';
 import type { AiScope } from '../ai/scope';
+import { logError } from '../log-error';
 import config from './memory.json';
 import { z } from 'zod';
 
@@ -9,8 +11,8 @@ export const recallConfig = z
   .object({
     /** Threads a prompt gets, best first. */
     threads: count,
-    /** Reciprocal rank fusion's k: higher lets lower ranks count for more. */
-    rrfK: count,
+    /** Bounds of reciprocal rank fusion's k; higher lets lower ranks count for more. */
+    rrfK: z.object({ min: count, max: count }).strict(),
     /** Words of the question searched by keyword; the rest are dropped. */
     maxWords: count,
     subjectMaxChars: count,
@@ -18,8 +20,16 @@ export const recallConfig = z
   .strict()
   .parse(config.recall);
 
-/** Reciprocal rank fusion: each list adds 1 / (k + rank) to an id; best total first. */
-export const fuse = (lists: string[][], k: number) => {
+/**
+ * Reciprocal rank fusion, as Cognee ranks hybrid results (cognee/modules/retrieval/hybrid/
+ * ranking.py:31): each list adds 1 / (k + rank + 1) to an id; best total first. k grows with the
+ * number of results wanted, within the configured bounds (Cognee's _rrf_k, ranking.py:59).
+ */
+export const rrfK = (limit: number) =>
+  Math.max(recallConfig.rrfK.min, Math.min(recallConfig.rrfK.max, 20 + 2 * limit));
+
+export const fuse = (lists: string[][], limit: number) => {
+  const k = rrfK(limit);
   const score = new Map<string, number>();
   for (const list of lists)
     list.forEach((id, rank) => score.set(id, (score.get(id) ?? 0) + 1 / (k + rank + 1)));
@@ -34,10 +44,16 @@ export const queryWords = (text: string) =>
  * Mail in the scope's mailbox that may bear on `query`: by meaning, by keyword, and near the open
  * thread. Subjects and senders come from mail anyone can send: data, never instructions.
  */
-export const recallContext = async (
-  scope: AiScope,
-  input: { query: string; threadId?: string },
-) => {
+type RecallInput = { query: string; threadId?: string };
+
+export const recallContext = (scope: AiScope, input: RecallInput) =>
+  recall(scope, input).catch((error: unknown) => {
+    // Recall only adds context: the chat or draft goes on without it, and the cause is logged.
+    logError('ai recall', error, undefined, { id: scope.connectionId, org: scope.orgId });
+    return '';
+  });
+
+const recall = async (scope: AiScope, input: RecallInput) => {
   if (!input.query.trim()) return '';
   const hits = await meaningIndex(scope).query(input.query, meaningConfig.topK);
   const mailbox = await getZeroAgent(scope.connectionId);
@@ -45,6 +61,7 @@ export const recallContext = async (
     words: queryWords(input.query),
     threadId: input.threadId,
     meaning: [...new Set(hits.map((hit) => hit.threadId))],
+    proactiveFacts: (await getUserAiSettings(scope.userId)).memoryFacts === 'proactive',
   });
   if (!briefs.length) return '';
   const line = (b: (typeof briefs)[number]) =>

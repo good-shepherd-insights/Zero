@@ -19,7 +19,13 @@ describe('resolveAiSettings', () => {
       summaries: true,
       autoLabels: true,
       replyDrafts: false,
+      memoryFacts: 'button',
     });
+  });
+
+  it('keeps a stored fact mode and refuses an unknown one', () => {
+    expect(resolveAiSettings({ ai: { memoryFacts: 'off' } }).memoryFacts).toBe('off');
+    expect(resolveAiSettings({ ai: { memoryFacts: 'always' } })).toEqual(defaultAiSettings);
   });
 
   it('keeps stored choices and falls back on invalid data', () => {

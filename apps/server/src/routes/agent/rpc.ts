@@ -315,6 +315,10 @@ export class DriverRpcDO extends RpcTarget {
     return this.mainDo.recall(input);
   }
 
+  async rememberThread(threadId: string) {
+    return this.mainDo.rememberThread(threadId);
+  }
+
   async forgetMemory() {
     return this.mainDo.forgetMemory();
   }
