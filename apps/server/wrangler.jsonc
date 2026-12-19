@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "zero-server",
   "compatibility_date": "2025-05-01",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "enable_weak_ref"],
   "main": "src/main.ts",
   "minify": true,
   // Readable stack traces in the logs despite minify.
