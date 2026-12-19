@@ -23,8 +23,6 @@ vi.mock('../env', () => ({
     },
   },
 }));
-vi.mock('./server-utils', () => ({ withDb: async (run: (db: unknown) => unknown) => run({}) }));
-vi.mock('./usage', () => ({ aiPerMinuteOf: async () => 7 }));
 
 const { RateLimiter } = await import('../routes/rate-limiter');
 const { limitAi } = await import('./ai-access');
@@ -50,8 +48,8 @@ const passed = async (calls: Promise<unknown>[]) =>
 
 describe('AI limits under parallel load', () => {
   it("passes exactly the plan's aiPerMinute when 50 units of a business's work arrive at once", async () => {
-    const scope = { orgId: 'biz', connectionId: 'box', userId: 'u' };
-    expect(await passed(Array.from({ length: 50 }, () => limitAi(scope)))).toBe(7);
+    const work = { scope: { orgId: 'biz', connectionId: 'box', userId: 'u' }, perMinute: 7 };
+    expect(await passed(Array.from({ length: 50 }, () => limitAi(work)))).toBe(7);
   });
 
   it("passes exactly a model's account ceiling when 50 calls arrive at once, across orgs", async () => {

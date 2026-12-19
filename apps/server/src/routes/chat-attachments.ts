@@ -4,8 +4,9 @@ import {
   readAttachment,
   storeAttachment,
 } from '../lib/chat-attachments';
-import { getZeroDB, withDb } from '../lib/server-utils';
-import { mailboxScope } from '../lib/ai/scope';
+import { getZeroDB } from '../lib/server-utils';
+import { ReasonError } from '../lib/error-reasons';
+import { mailboxWork } from '../lib/ai-access';
 import type { HonoContext } from '../ctx';
 import { Hono } from 'hono';
 
@@ -33,9 +34,10 @@ export const chatAttachmentsRouter = new Hono<HonoContext>()
     }
 
     try {
-      const scope = await withDb((db) => mailboxScope(db, owned));
-      return c.json(await storeAttachment(scope, file));
+      return c.json(await storeAttachment(await mailboxWork(owned), file));
     } catch (error) {
+      if (error instanceof ReasonError && error.reason === 'rateLimited')
+        return c.json({ error: 'Too many requests. Please try again later.' }, 429);
       console.error('[chat-attachments] upload failed', error);
       return c.json({ error: `Couldn't read "${file.name}".` }, 422);
     }

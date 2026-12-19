@@ -73,16 +73,16 @@ export class WorkflowRunner extends DurableObject<ZeroEnv> {
       if (!user) return { status: 'skipped', draftAttempted: false, reason: 'no_connection' };
       const plan = planLiveRun(user.settings, { skipDraft });
       if (!plan) return { status: 'skipped', draftAttempted: false, reason: 'features_off' };
-      if (!(await hasBrainEntitlement(this.billing(), user.scope.userId)))
+      if (!(await hasBrainEntitlement(this.billing(), user.work.scope.userId)))
         return { status: 'skipped', draftAttempted: false, reason: 'not_entitled' };
       // Past the plan's AI limit the run waits for failAiRun's backoff, like a failed step.
-      if (await limitAi(user.scope).then(() => false, () => true))
+      if (await limitAi(user.work).then(() => false, () => true))
         return { status: 'retry', draftAttempted: false, reason: 'rate_limited' };
 
-      const outcome = await this.execute(params, plan.workflows, user);
+      const outcome = await this.execute(params, plan.workflows, { ...user.work, settings: user.settings });
       if (!outcome) return { status: 'skipped', draftAttempted: false, reason: 'no_messages' };
 
-      await trackBrainActivity(this.billing(), user.scope.userId, runKey);
+      await trackBrainActivity(this.billing(), user.work.scope.userId, runKey);
       const summary = outcome.results.get('generate-thread-summary') as SummaryStep;
       const status = liveRunStatus(outcome.errors.size, plan.summary, summary?.summary);
       return {
@@ -103,15 +103,18 @@ export class WorkflowRunner extends DurableObject<ZeroEnv> {
       if (this.workflowsDisabled()) return null;
       const user = await this.loadUser(params.connectionId);
       if (!user || !summariesEnabled(user.settings)) return null;
-      if (!(await hasBrainEntitlement(this.billing(), user.scope.userId))) return null;
-      if (await limitAi(user.scope).then(() => false, () => true)) return null;
-      const outcome = await this.execute(params, [AI_WORKFLOWS.summary], user);
+      if (!(await hasBrainEntitlement(this.billing(), user.work.scope.userId))) return null;
+      if (await limitAi(user.work).then(() => false, () => true)) return null;
+      const outcome = await this.execute(params, [AI_WORKFLOWS.summary], {
+        ...user.work,
+        settings: user.settings,
+      });
       const summary = (outcome?.results.get('generate-thread-summary') as SummaryStep)?.summary;
       if (!outcome || !summary) return null;
       const lastMsg = outcome.lastMessageId ?? 'none';
       await trackBrainActivity(
         this.billing(),
-        user.scope.userId,
+        user.work.scope.userId,
         `summary:${params.connectionId}:${params.threadId}:${lastMsg}`,
       );
       return summary;
@@ -129,7 +132,7 @@ export class WorkflowRunner extends DurableObject<ZeroEnv> {
     return new Autumn({ secretKey: this.env.AUTUMN_SECRET_KEY });
   }
 
-  /** The mailbox's AI scope and its holder's AI settings, resolved once per run. */
+  /** The mailbox's AI work and its holder's AI settings, resolved once per run. */
   private loadUser(connectionId: string) {
     return getMailboxAi(connectionId);
   }

@@ -3,7 +3,8 @@ import type { AiSettings } from './schemas';
 import { durableObjectStore, limitWithin } from './rate-limit-store';
 import { RATE_LIMIT_TIMEOUT_MS } from './rate-limits';
 import { aiPerMinuteOf, type PlanHolder } from './usage';
-import { AiScopeError, ownerAiScope, type AiScope } from './ai/scope';
+import { AiScopeError, mailboxScope, ownerAiScope, type AiScope, type Mailbox } from './ai/scope';
+import type { DB } from '../db';
 import { getZeroDB, withDb } from './server-utils';
 import type { TRPCError } from '@trpc/server';
 import { ReasonError } from './error-reasons';
@@ -24,51 +25,64 @@ export async function getUserAiSettings(userId: string): Promise<AiSettings> {
   return resolveAiSettings(stored?.settings);
 }
 
-/** A mailbox's AI scope and its holder's AI settings, or undefined if the mailbox is gone. */
+/**
+ * One unit of AI work: whose it is, and how much AI work a minute its holder's plan allows (the
+ * business's, or the user's for a mailbox on no business's domain).
+ */
+export type AiWork = { scope: AiScope; perMinute: number };
+
+const holderOf = (scope: AiScope): PlanHolder =>
+  scope.orgId ? `business:${scope.orgId}` : `user:${scope.userId}`;
+
+const workOf = async (db: DB, scope: AiScope): Promise<AiWork> => ({
+  scope,
+  perMinute: await aiPerMinuteOf(db, holderOf(scope)),
+});
+
+/** The AI work of a mailbox row its user already loaded, on the caller's connection. */
+export const aiWorkOf = async (db: DB, mailbox: Mailbox) => workOf(db, await mailboxScope(db, mailbox));
+
+/** aiWorkOf on a connection of its own. */
+export const mailboxWork = (mailbox: Mailbox) => withDb((db) => aiWorkOf(db, mailbox));
+
+/** A mailbox's AI work and its holder's AI settings, or undefined if the mailbox is gone. */
 export async function getMailboxAi(
   connectionId: string,
-): Promise<{ scope: AiScope; settings: AiSettings } | undefined> {
-  const scope = await mailboxAiScope(connectionId).catch((error: unknown) => {
-    if (error instanceof AiScopeError) return undefined;
-    throw error;
-  });
-  return scope && { scope, settings: await getUserAiSettings(scope.userId) };
+): Promise<{ work: AiWork; settings: AiSettings } | undefined> {
+  const work = await withDb(async (db) => workOf(db, await ownerAiScope(db, connectionId))).catch(
+    (error: unknown) => {
+      if (error instanceof AiScopeError) return undefined;
+      throw error;
+    },
+  );
+  return work && { work, settings: await getUserAiSettings(work.scope.userId) };
 }
-
-/** The scope of a mailbox's own background work; throws AiScopeError if the mailbox is gone. */
-export const mailboxAiScope = (connectionId: string) =>
-  withDb((db) => ownerAiScope(db, connectionId));
 
 /** The scope for one unit of a mailbox's AI work: `aiDisabled` when AI is off, see limitAi. */
 export async function startMailboxAi(connectionId: string) {
   const ai = await getMailboxAi(connectionId);
   if (!ai || !isAiEnabled(ai.settings)) throw new ReasonError('aiDisabled');
-  await limitAi(ai.scope);
-  return ai.scope;
+  await limitAi(ai.work);
+  return ai.work.scope;
 }
 
 /**
- * Counts one unit of AI work against the holder's plan's aiPerMinute: the business's, or the
- * user's for a mailbox on no business's domain; `rateLimited` past it. Counted in the holder's
- * RateLimiter object, one transaction per hit, so parallel work can't pass the limit together. A
- * limit that can't be checked lets the work through and is logged, as for the routes' limits.
+ * Counts one unit of AI work against its plan's aiPerMinute; `rateLimited` past it. Counted in
+ * the holder's RateLimiter object, one transaction per hit, so parallel work can't pass the limit
+ * together. A limit that can't be checked lets the work through and logs its key, every time.
  */
-export async function limitAi(scope: AiScope) {
-  const holder: PlanHolder = scope.orgId ? `business:${scope.orgId}` : `user:${scope.userId}`;
-  const key = `ratelimit:ai:${holder}`;
-  const result = await withDb((db) => aiPerMinuteOf(db, holder))
-    .then((tokens) =>
-      limitWithin(durableObjectStore, key, { tokens, window: '1m' }, RATE_LIMIT_TIMEOUT_MS),
-    )
-    .catch(
-      (error: unknown) =>
-        void logError('ai limit unchecked', error, undefined, {
-          path: key,
-          id: scope.connectionId,
-          org: scope.orgId,
-          level: 'warn',
-        }),
-    );
+export async function limitAi({ scope, perMinute }: AiWork) {
+  const key = `ratelimit:ai:${holderOf(scope)}`;
+  const limit = { tokens: perMinute, window: '1m' } as const;
+  const result = await limitWithin(durableObjectStore, key, limit, RATE_LIMIT_TIMEOUT_MS).catch(
+    (error: unknown) =>
+      void logError('ai limit unchecked', error, undefined, {
+        path: key,
+        id: scope.connectionId,
+        org: scope.orgId,
+        level: 'warn',
+      }),
+  );
   if (result?.success === false) throw new ReasonError('rateLimited');
 }
 
@@ -101,11 +115,11 @@ export const aiErrorReason = (error: unknown): 'rateLimited' | 'aiFailed' => {
  * stays as the cause, which onError logs).
  */
 export const guardAi = async <R extends { ok: boolean; error?: TRPCError }>(
-  scope: AiScope,
+  work: AiWork,
   next: () => Promise<R>,
 ) => {
-  await assertAiEnabled(scope.userId);
-  await limitAi(scope);
+  await assertAiEnabled(work.scope.userId);
+  await limitAi(work);
   const res = await next();
   if (!res.ok && res.error?.code === 'INTERNAL_SERVER_ERROR')
     throw new ReasonError(aiErrorReason(res.error.cause), { cause: res.error.cause ?? res.error });

@@ -29,12 +29,9 @@ vi.mock('../lib/ai-access', () => ({
   AI_DISABLED_MESSAGE: 'off',
   isAiEnabledForUser: async () => true,
   limitAi: async () => {},
-}));
-vi.mock('../lib/ai/scope', () => ({
-  mailboxScope: async (_db: unknown, mailbox: { id: string }) => ({
-    orgId: null,
-    connectionId: mailbox.id,
-    userId: 'u1',
+  aiWorkOf: async (_db: unknown, mailbox: { id: string }) => ({
+    scope: { orgId: null, connectionId: mailbox.id, userId: 'u1' },
+    perMinute: 5,
   }),
 }));
 vi.mock('../lib/ai-models', () => ({ modelFor: () => ({}) }));

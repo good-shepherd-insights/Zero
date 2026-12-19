@@ -63,7 +63,7 @@ import {
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
-import { aiErrorReason, mailboxAiScope, startMailboxAi } from '../../lib/ai-access';
+import { aiErrorReason, startMailboxAi } from '../../lib/ai-access';
 import { ReasonError } from '../../lib/error-reasons';
 import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
 import { AiChatPrompt, searchAssistantSystemPrompt } from '../../lib/prompts';
@@ -1191,7 +1191,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       existingLabels = existingLabelsResult;
 
       const topics = yield* Effect.tryPromise(async () =>
-        generateWhatUserCaresAbout(subjects, await mailboxAiScope(this.name), { existingLabels }),
+        generateWhatUserCaresAbout(subjects, await startMailboxAi(this.name), { existingLabels }),
       ).pipe(
         Effect.tap((topics) =>
           Effect.sync(() => {

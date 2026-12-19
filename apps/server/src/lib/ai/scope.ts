@@ -16,7 +16,7 @@ export class AiScopeError extends Error {
   }
 }
 
-type Mailbox = { id: string; userId: string; email: string };
+export type Mailbox = { id: string; userId: string; email: string };
 
 /** The scope of a mailbox row already loaded for the user who holds it. */
 export const mailboxScope = async (db: Pick<DB, 'select'>, mailbox: Mailbox): Promise<AiScope> => {

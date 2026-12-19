@@ -5,14 +5,14 @@ import {
   type RateLimit,
   type RateLimitStore,
 } from '../lib/rate-limit-store';
-import { getActiveConnection, getZeroDB, withDb } from '../lib/server-utils';
-import { mailboxScope } from '../lib/ai/scope';
+import { getActiveConnection, getZeroDB } from '../lib/server-utils';
+import type { Mailbox } from '../lib/ai/scope';
 import { errorShapeOf, ReasonError } from '../lib/error-reasons';
 import type { HonoContext, HonoVariables } from '../ctx';
 import { withServerTiming } from '../lib/server-timing';
 import { getConnInfo } from 'hono/cloudflare-workers';
 import { initTRPC, TRPCError } from '@trpc/server';
-import { guardAi } from '../lib/ai-access';
+import { guardAi, mailboxWork } from '../lib/ai-access';
 
 import {
   RATE_LIMIT_TIMEOUT_MS,
@@ -110,16 +110,21 @@ export const activeDriverProcedure = activeConnectionProcedure.use(async ({ ctx,
   return res;
 });
 
-/** AI procedures, with the active mailbox's AI scope as `ctx.aiScope`: see guardAi. */
-export const aiConnectionProcedure = activeConnectionProcedure.use(async ({ ctx, next }) => {
-  const aiScope = await withDb((db) => mailboxScope(db, ctx.activeConnection));
-  return guardAi(aiScope, () => next({ ctx: { ...ctx, aiScope } }));
-});
+/**
+ * The AI procedures' shared step, for any procedure with an active mailbox: the mailbox's AI work,
+ * read once, then guardAi; the procedure gets its scope as `ctx.aiScope`. Its own tRPC instance
+ * only types the context it needs (tRPC's reusable-middleware pattern, joined with .concat).
+ */
+const withAi = initTRPC
+  .context<{ activeConnection: Mailbox }>()
+  .create()
+  .procedure.use(async ({ ctx, next }) => {
+    const work = await mailboxWork(ctx.activeConnection);
+    return guardAi(work, () => next({ ctx: { aiScope: work.scope } }));
+  });
 
-export const aiDriverProcedure = activeDriverProcedure.use(async ({ ctx, next }) => {
-  const aiScope = await withDb((db) => mailboxScope(db, ctx.activeConnection));
-  return guardAi(aiScope, () => next({ ctx: { ...ctx, aiScope } }));
-});
+export const aiConnectionProcedure = activeConnectionProcedure.concat(withAi);
+export const aiDriverProcedure = activeDriverProcedure.concat(withAi);
 
 /**
  * Limits one route (lib/rate-limits), per signed-in user or per IP, and across everyone too

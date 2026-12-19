@@ -1,5 +1,4 @@
-import { AI_DISABLED_MESSAGE, isAiEnabledForUser, limitAi } from '../lib/ai-access';
-import { mailboxScope } from '../lib/ai/scope';
+import { AI_DISABLED_MESSAGE, isAiEnabledForUser, aiWorkOf, limitAi } from '../lib/ai-access';
 import { systemPrompt } from '../services/call-service/system-prompt';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { executeTool, unattendedTools } from '../lib/execute-tool';
@@ -63,11 +62,11 @@ const callerMailbox = async (c: Context<HonoContext>) => {
     if (!connection) return c.json({ success: false, error: 'Unauthorized' }, 401);
     if (!(await isAiEnabledForUser(user.id)))
       return c.json({ success: false, error: AI_DISABLED_MESSAGE }, 403);
-    const scope = await mailboxScope(db, connection);
+    const work = await aiWorkOf(db, connection);
     // limitAi refuses only with `rateLimited`.
-    if (await limitAi(scope).then(() => false, () => true))
+    if (await limitAi(work).then(() => false, () => true))
       return c.json({ success: false, error: 'Too many requests' }, 429);
-    return scope;
+    return work.scope;
   } finally {
     await conn.end().catch(() => {});
   }

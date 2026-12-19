@@ -2,15 +2,25 @@ import { initTRPC, TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const settings = vi.hoisted(() => ({ value: null as unknown }));
+const connections = vi.hoisted(() => ({ opened: 0 }));
 vi.mock('./server-utils', () => ({
   getZeroDB: async () => ({ findUserSettings: async () => settings.value }),
-  withDb: async (run: (db: unknown) => unknown) => run({}),
+  withDb: async (run: (db: unknown) => unknown) => (connections.opened++, run({})),
+}));
+vi.mock('./usage', () => ({
+  aiPerMinuteOf: async (_db: unknown, holder: string) => ({ 'business:biz': 9, 'user:solo': 3 })[holder],
+}));
+vi.mock('./ai/scope', () => ({
+  AiScopeError: class extends Error {},
+  ownerAiScope: vi.fn(),
+  mailboxScope: async (_db: unknown, m: { id: string; userId: string }) => ({
+    orgId: m.userId === 'solo' ? null : 'biz',
+    connectionId: m.id,
+    userId: m.userId,
+  }),
 }));
 vi.mock('../db', () => ({ createDb: vi.fn() }));
 vi.mock('../env', () => ({ env: {} }));
-// The plan's aiPerMinute per holder, as send-plans.json would give it.
-const perMinute = vi.hoisted(() => ({ 'business:biz': 2, 'user:solo': 1, 'user:user-1': 1000 }) as Record<string, number>);
-vi.mock('./usage', () => ({ aiPerMinuteOf: async (_db: unknown, holder: string) => perMinute[holder] }));
 // A shared in-memory count per key, standing in for the RateLimiter object.
 const hits = vi.hoisted(() => new Map<string, number>());
 const storeDown = vi.hoisted(() => ({ value: false }));
@@ -27,11 +37,11 @@ vi.mock('./rate-limit-store', () => ({
 const logError = vi.hoisted(() => vi.fn());
 vi.mock('./log-error', () => ({ logError }));
 
-const { aiErrorReason, guardAi, limitAi } = await import('./ai-access');
+const { aiErrorReason, guardAi, limitAi, mailboxWork } = await import('./ai-access');
 
 const scope = { orgId: null, connectionId: 'box-1', userId: 'user-1' };
 const t = initTRPC.create();
-const ai = t.procedure.use(({ next }) => guardAi(scope, next));
+const ai = t.procedure.use(({ next }) => guardAi({ scope, perMinute: 1000 }, next));
 const caller = t
   .router({
     modelDown: ai.mutation(() => {
@@ -103,7 +113,10 @@ describe('aiErrorReason', () => {
 });
 
 describe('limitAi', () => {
-  const biz = (connectionId: string) => ({ orgId: 'biz', connectionId, userId: connectionId });
+  const biz = (connectionId: string) => ({
+    scope: { orgId: 'biz', connectionId, userId: connectionId },
+    perMinute: 2,
+  });
   beforeEach(() => {
     hits.clear();
     logError.mockClear();
@@ -117,7 +130,7 @@ describe('limitAi', () => {
   });
 
   it("counts a mailbox on no business's domain against its user's plan", async () => {
-    const solo = { orgId: null, connectionId: 'solo-box', userId: 'solo' };
+    const solo = { scope: { orgId: null, connectionId: 'solo-box', userId: 'solo' }, perMinute: 1 };
     await limitAi(solo);
     await expect(limitAi(solo)).rejects.toMatchObject({ reason: 'rateLimited' });
     expect([...hits.keys()]).toEqual(['ratelimit:ai:user:solo']);
@@ -138,5 +151,19 @@ describe('limitAi', () => {
     } finally {
       storeDown.value = false;
     }
+  });
+});
+
+describe('mailboxWork', () => {
+  it("reads the scope and its holder's plan allowance on one connection", async () => {
+    connections.opened = 0;
+    expect(await mailboxWork({ id: 'ann-box', userId: 'ann', email: 'ann@acme.test' })).toEqual({
+      scope: { orgId: 'biz', connectionId: 'ann-box', userId: 'ann' },
+      perMinute: 9,
+    });
+    expect(await mailboxWork({ id: 's-box', userId: 'solo', email: 's@x.test' })).toMatchObject({
+      perMinute: 3,
+    });
+    expect(connections.opened).toBe(2);
   });
 });

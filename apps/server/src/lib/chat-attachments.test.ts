@@ -18,6 +18,8 @@ vi.mock('../env', () => ({
 
 const logAiCall = vi.fn();
 vi.mock('./ai-models', () => ({ logAiCall }));
+const limitAi = vi.fn(async () => {});
+vi.mock('./ai-access', () => ({ limitAi }));
 
 const { clearMailboxChatData, resolveFilesForModel, storeAttachment } = await import('./chat-attachments');
 
@@ -56,19 +58,40 @@ describe('storeAttachment', () => {
   beforeEach(() => vi.clearAllMocks());
   const pdf = new File(['%PDF'], 'report.pdf', { type: 'application/pdf' });
   const scope = { orgId: 'org-a', connectionId: 'mailbox-1', userId: 'user-1' };
+  const work = { scope, perMinute: 5 };
 
   it("stores a document's Workers AI Markdown beside the original", async () => {
     toMarkdown.mockResolvedValueOnce({ format: 'markdown', data: '# Report' });
-    await storeAttachment(scope, pdf);
+    await storeAttachment(work, pdf);
     expect(toMarkdown.mock.calls[0][0].name).toBe('report.pdf');
     expect(logAiCall).toHaveBeenCalledWith(scope, 'readFile');
+    expect(limitAi).toHaveBeenCalledWith(work);
     expect(bucketPut.mock.calls.map(([key]) => key.endsWith('.md'))).toEqual([false, true]);
     expect(bucketPut.mock.calls[1][1]).toBe('# Report');
   });
 
   it('stores nothing when the converter refuses the file', async () => {
     toMarkdown.mockResolvedValueOnce({ format: 'error', error: 'unsupported' });
-    await expect(storeAttachment(scope, pdf)).rejects.toThrow('Could not read report.pdf');
+    await expect(storeAttachment(work, pdf)).rejects.toThrow('Could not read report.pdf');
     expect(bucketPut).not.toHaveBeenCalled();
+  });
+});
+
+describe('storeAttachment AI usage', () => {
+  it('counts a document against the plan, and stores nothing when the plan is spent', async () => {
+    vi.clearAllMocks();
+    limitAi.mockRejectedValueOnce(new Error('rateLimited'));
+    const work = { scope: { orgId: 'org-a', connectionId: 'mailbox-1', userId: 'u' }, perMinute: 1 };
+    const pdf = new File(['%PDF'], 'report.pdf', { type: 'application/pdf' });
+    await expect(storeAttachment(work, pdf)).rejects.toThrow('rateLimited');
+    expect(toMarkdown).not.toHaveBeenCalled();
+    expect(bucketPut).not.toHaveBeenCalled();
+  });
+
+  it('never counts an image, which goes to the model as it is', async () => {
+    vi.clearAllMocks();
+    const work = { scope: { orgId: 'org-a', connectionId: 'mailbox-1', userId: 'u' }, perMinute: 1 };
+    await storeAttachment(work, new File(['png'], 'a.png', { type: 'image/png' }));
+    expect(limitAi).not.toHaveBeenCalled();
   });
 });

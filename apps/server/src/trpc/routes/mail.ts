@@ -8,12 +8,11 @@ import { activeDriverProcedure, router, privateProcedure } from '../trpc';
 import { pickForwardedAttachments } from '../../lib/forward-attachments';
 import { withThreadListSummaries } from '../../lib/thread-list-page';
 import { isConnectionActive } from '../../lib/connection-status';
-import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
-import { mailboxScope } from '../../lib/ai/scope';
+import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
 import { processEmailHtml } from '../../lib/email-processor';
 import { withServerTiming } from '../../lib/server-timing';
 import { defaultPageSize, FOLDERS } from '../../lib/utils';
-import { isAiEnabledForUser } from '../../lib/ai-access';
+import { isAiEnabledForUser, limitAi, mailboxWork } from '../../lib/ai-access';
 import { serializedFileSchema } from '../../lib/schemas';
 import type { DeleteAllSpamResponse } from '../../types';
 import { mailProvider } from '../../lib/mail-providers';
@@ -546,8 +545,10 @@ export const mailRouter = router({
           // Learning the writing style is an AI call; skip it when AI is off.
           if (!(await isAiEnabledForUser(ctx.sessionUser.id))) return;
           console.warn('Saving writing style matrix...');
-          const scope = await withDb((db) => mailboxScope(db, sendFrom));
-          await updateWritingStyleMatrix(scope, input.message);
+          // The org's AI usage like any other: counted against its plan.
+          const work = await mailboxWork(sendFrom);
+          await limitAi(work);
+          await updateWritingStyleMatrix(work.scope, input.message);
           console.warn('Saved writing style matrix.');
         } catch (error) {
           console.error('Failed to save writing style matrix', error);
