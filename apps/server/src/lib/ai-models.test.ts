@@ -17,7 +17,7 @@ vi.mock('./rate-limit-store', () => ({
 const logError = vi.hoisted(() => vi.fn());
 vi.mock('./log-error', () => ({ logError }));
 
-const { aiText, parseAiModels } = await import('./ai-models');
+const { aiText, gatewayFor, parseAiModels } = await import('./ai-models');
 const scope = { orgId: 'org-a', connectionId: 'mailbox-a', userId: 'user-a' };
 const scout = '@cf/meta/llama-4-scout-17b-16e-instruct';
 
@@ -31,12 +31,14 @@ describe('ai-models config', () => {
   it('takes Workers AI and gateway catalog ids, and rejects what Cloudflare cannot route', () => {
     const catalog = { model: 'anthropic/claude-opus-4.8' };
     const limits = { accountPerMinute: { 'anthropic/claude-opus-4.8': 200, [scout]: 300 } };
-    expect(() => parseAiModels({ ...config, compose: catalog }, withCeilings(limits))).not.toThrow();
+    expect(() =>
+      parseAiModels({ ...config, compose: catalog }, withCeilings(limits)),
+    ).not.toThrow();
     expect(() => parseAiModels({ ...config, compose: { model: 'gpt-4.1' } })).toThrow(/compose/);
     expect(() => parseAiModels({ ...config, labels: config.threadSummary })).toThrow(/labels/);
-    expect(() =>
-      parseAiModels({ ...config, embeddings: { model: 'openai/text-embed' } }),
-    ).toThrow(/embeddings/);
+    expect(() => parseAiModels({ ...config, embeddings: { model: 'openai/text-embed' } })).toThrow(
+      /embeddings/,
+    );
   });
 
   it('refuses a model with no account ceiling, and an effort outside the enum', () => {
@@ -66,6 +68,14 @@ describe('model calls', () => {
       },
     });
   });
+
+  it('leave out a null tag, since one null makes the gateway drop all of them', () => {
+    expect(gatewayFor({ ...scope, orgId: null }, 'category').metadata).toEqual({
+      connection: 'mailbox-a',
+      user: 'user-a',
+      task: 'category',
+    });
+  });
 });
 
 describe('account ceilings', () => {
@@ -79,9 +89,9 @@ describe('account ceilings', () => {
     run.mockClear();
     counted.full = true;
     try {
-      await expect(aiText('category', scope, [{ role: 'user', content: 'x' }])).rejects.toMatchObject(
-        { reason: 'rateLimited' },
-      );
+      await expect(
+        aiText('category', scope, [{ role: 'user', content: 'x' }]),
+      ).rejects.toMatchObject({ reason: 'rateLimited' });
       expect(run).not.toHaveBeenCalled();
     } finally {
       counted.full = false;

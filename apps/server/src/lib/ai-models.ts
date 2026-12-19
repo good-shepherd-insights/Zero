@@ -1,12 +1,12 @@
 import { generateText, wrapLanguageModel, type LanguageModel, type ModelMessage } from 'ai';
 import { durableObjectStore, limitWithin } from './rate-limit-store';
 import { RATE_LIMIT_TIMEOUT_MS } from './rate-limits';
-import { ReasonError } from './error-reasons';
-import { logError } from './log-error';
 import { createAI } from 'agents/models/ai-sdk';
+import { ReasonError } from './error-reasons';
+import type { AiScope } from './ai/scope';
+import { logError } from './log-error';
 import config from './ai-models.json';
 import limits from './ai-limits.json';
-import type { AiScope } from './ai/scope';
 import { env } from '../env';
 import { z } from 'zod';
 
@@ -76,7 +76,8 @@ export type AiTask = keyof typeof aiModels | 'inboxSearch' | 'readFile';
 export const gatewayFor = (scope: AiScope, task: AiTask) => ({
   id: env.AI_GATEWAY_ID,
   skipCache: true,
-  metadata: aiTags(scope, task),
+  // The gateway drops all of a call's metadata when any value is null (a mailbox off a business).
+  metadata: Object.fromEntries(Object.entries(aiTags(scope, task)).filter(([, v]) => v !== null)),
 });
 
 /** Whose an AI call is, as the gateway's metadata and the log carry it. */
@@ -91,7 +92,8 @@ const aiTags = (scope: AiScope, task: AiTask) => ({
  * One log line for an AI call the gateway can't tag from here (web search, AI Search), so every
  * AI call is attributable to its org and mailbox.
  */
-export const logAiCall = (scope: AiScope, task: AiTask) => console.info('[ai] call', aiTags(scope, task));
+export const logAiCall = (scope: AiScope, task: AiTask) =>
+  console.info('[ai] call', aiTags(scope, task));
 
 /**
  * Counts one call of `model` against its account ceiling (ai-limits.json), across every org and
