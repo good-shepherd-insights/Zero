@@ -108,8 +108,8 @@ export function OnboardingFlow() {
   const Step = step.Component;
   return (
     <Step
-      {...ctx}
       key={step.id}
+      {...ctx}
       nav={{
         current: index + 1,
         total: steps.length,

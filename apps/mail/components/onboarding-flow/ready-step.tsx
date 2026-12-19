@@ -1,17 +1,18 @@
 import { useTRPC } from '@/providers/query-provider';
 import { useQuery } from '@tanstack/react-query';
+import { primaryButton } from '@/lib/row-styles';
 import { Button } from '@/components/ui/button';
-import { Shell, primaryButton } from './shell';
 import { rowList } from '@/lib/row-styles';
 import { m } from '@/paraglide/messages';
 import type { StepProps } from './flow';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
+import { Shell } from './shell';
 
 const number = new Intl.NumberFormat('en-US');
 
 /** What was set up, and whether the address works yet or waits for the domain. */
-export function ReadyStep({ state, settings, user, nav, finish }: StepProps) {
+export function ReadyStep({ state, settings, user, nav: { current, total }, finish }: StepProps) {
   const trpc = useTRPC();
   const domain = state.domain;
   const { data: status } = useQuery({
@@ -38,12 +39,14 @@ export function ReadyStep({ state, settings, user, nav, finish }: StepProps) {
         monthly: number.format(free.plan.monthly),
       }),
     ],
+    domain && !live && [domain, m['signup.ready.waiting'](), 'waiting'],
   ].filter((row): row is string[] => !!row);
-  const waiting = domain && !live ? [domain, m['signup.ready.waiting']()] : null;
 
   return (
+    // The last screen: nothing to go back to or finish later.
     <Shell
-      {...nav}
+      current={current}
+      total={total}
       width={560}
       title={
         live || !domain
@@ -59,27 +62,26 @@ export function ReadyStep({ state, settings, user, nav, finish }: StepProps) {
       }
     >
       <div className={rowList}>
-        {rows.map(([label, value]) => (
+        {rows.map(([label, value, waiting]) => (
           <div key={label} className="flex items-center gap-3 px-4 py-3">
-            <span
-              aria-hidden="true"
-              className="flex size-[18px] items-center justify-center rounded-full bg-[#006FFE] text-white"
-            >
-              <Check className="size-3" />
-            </span>
+            {waiting ? (
+              // Not done yet: an amber ring, as in the approved frame.
+              <span
+                aria-hidden="true"
+                className="flex size-[18px] rounded-full border-[1.5px] border-amber-500"
+              />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="flex size-[18px] items-center justify-center rounded-full bg-[#006FFE] text-white"
+              >
+                <Check className="size-3" />
+              </span>
+            )}
             <span className="flex-1 text-sm font-medium leading-snug">{label}</span>
             <span className="text-muted-foreground text-[13px] leading-snug">{value}</span>
           </div>
         ))}
-        {waiting && (
-          <div className="flex items-center gap-3 px-4 py-3">
-            <span aria-hidden="true" className="flex size-[18px] items-center justify-center">
-              <span className="size-2 animate-pulse rounded-full bg-amber-400" />
-            </span>
-            <span className="flex-1 text-sm font-medium leading-snug">{waiting[0]}</span>
-            <span className="text-muted-foreground text-[13px] leading-snug">{waiting[1]}</span>
-          </div>
-        )}
       </div>
       <Button
         type="button"

@@ -8,12 +8,12 @@ export function MailTypeStepPage({ nav, next }: StepProps) {
   return (
     <Shell
       {...nav}
-      width={720}
+      width={760}
       title={m['pages.settings.connections.mailType.title']()}
       description={m['pages.settings.connections.mailType.description']()}
     >
       {/* shortcut: every chosen type continues to the hosted address step; add a step per mailbox kind when outreach gets its own. */}
-      <MailTypeStep onContinue={() => void next()} />
+      <MailTypeStep stacked onContinue={() => void next()} />
     </Shell>
   );
 }

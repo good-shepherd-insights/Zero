@@ -1,10 +1,11 @@
 import { iconTile, rowList } from '@/lib/row-styles';
+import { primaryButton } from '@/lib/row-styles';
 import { emailProviders } from '@/lib/constants';
 import { Button } from '@/components/ui/button';
 import { authClient } from '@/lib/auth-client';
-import { Shell, primaryButton } from './shell';
 import { m } from '@/paraglide/messages';
 import type { StepProps } from './flow';
+import { Shell } from './shell';
 
 /** Optional: Gmail or Outlook beside the new address, through the existing account link. */
 export function AccountsStep({ state, oauthProviders, nav, next }: StepProps) {
@@ -29,7 +30,10 @@ export function AccountsStep({ state, oauthProviders, nav, next }: StepProps) {
             <div className={iconTile}>
               <provider.icon />
             </div>
-            <span className="min-w-0 flex-1 text-sm font-medium leading-snug">{provider.name}</span>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <span className="text-sm font-medium leading-snug">{provider.name}</span>
+              <p className="text-muted-foreground text-[13px] leading-snug">{provider.hint}</p>
+            </div>
             <Button
               type="button"
               className="h-8 rounded-lg px-3 text-[13px]"

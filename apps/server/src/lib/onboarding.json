@@ -56,6 +56,6 @@
   "aiApps": [
     { "id": "claude", "name": "Claude", "logo": "/ai/claude.svg" },
     { "id": "chatgpt", "name": "ChatGPT", "logo": "/ai/chatgpt.svg" },
-    { "id": "gemini", "name": "Gemini", "logo": "/ai/gemini.png" }
+    { "id": "gemini", "name": "Gemini", "logo": "/ai/gemini.svg" }
   ]
 }

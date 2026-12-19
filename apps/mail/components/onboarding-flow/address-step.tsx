@@ -2,8 +2,8 @@ import { DomainSetupOverlay } from '@/components/connection/cloudflare-mailbox-f
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
 import { localPartOf } from '@zero/server/schemas';
+import { primaryButton } from '@/lib/row-styles';
 import { Button } from '@/components/ui/button';
-import { Shell, primaryButton } from './shell';
 import { Input } from '@/components/ui/input';
 import { useCallback, useState } from 'react';
 import { errorText } from '@/lib/error-text';
@@ -11,6 +11,7 @@ import { m } from '@/paraglide/messages';
 import { Field } from './business-steps';
 import type { StepProps } from './flow';
 import { cn } from '@/lib/utils';
+import { Shell } from './shell';
 import { toast } from 'sonner';
 
 /**

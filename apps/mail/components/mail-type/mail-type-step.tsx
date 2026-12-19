@@ -3,6 +3,7 @@ import { Check, Mail, Megaphone } from 'lucide-react';
 import { useTRPC } from '@/providers/query-provider';
 import type { AppRouter } from '@zero/server/trpc';
 import { useQuery } from '@tanstack/react-query';
+import { primaryButton } from '@/lib/row-styles';
 import { m } from '@/paraglide/messages';
 import { Button } from '../ui/button';
 import { cn } from '@/lib/utils';
@@ -30,9 +31,12 @@ const priceOf = ({ amount, currency }: { amount: number; currency: string }) =>
  */
 export function MailTypeStep({
   onContinue,
+  stacked = false,
 }: {
   /** Opens the mailbox step of the first chosen type that has one. */
   onContinue: (step: Step) => void;
+  /** Full-screen sign-up: the note above a full-width Continue. */
+  stacked?: boolean;
 }) {
   const trpc = useTRPC();
   const { data: types } = useQuery(trpc.mailTypes.list.queryOptions());
@@ -160,7 +164,7 @@ export function MailTypeStep({
         {m['pages.settings.connections.mailType.tieBreaker']()}
       </p>
 
-      <div className="flex items-center justify-between gap-3">
+      <div className={cn('flex gap-3', stacked ? 'flex-col' : 'items-center justify-between')}>
         <span className="text-muted-foreground">
           {paid.length
             ? [
@@ -181,6 +185,7 @@ export function MailTypeStep({
         </span>
         <Button
           type="button"
+          className={cn(stacked && primaryButton)}
           // Continue opens a mailbox step, so it needs a type that has one.
           disabled={!next}
           onClick={() => next?.step && onContinue(next.step)}

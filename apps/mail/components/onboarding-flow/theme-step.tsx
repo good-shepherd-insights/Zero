@@ -1,11 +1,12 @@
+import { primaryButton } from '@/lib/row-styles';
 import { Laptop, Moon, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Shell, primaryButton } from './shell';
 import { m } from '@/paraglide/messages';
 import type { StepProps } from './flow';
 import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
+import { Shell } from './shell';
 
 const modes = [
   { value: 'light', label: () => m['common.themes.light'](), icon: Sun },

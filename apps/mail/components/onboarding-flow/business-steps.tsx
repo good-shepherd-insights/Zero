@@ -1,10 +1,12 @@
+import { Textarea } from '@/components/ui/textarea';
+import { primaryButton } from '@/lib/row-styles';
 import { Button } from '@/components/ui/button';
-import { Shell, primaryButton } from './shell';
 import { Input } from '@/components/ui/input';
 import { m } from '@/paraglide/messages';
 import type { StepProps } from './flow';
-import { useState } from 'react';
 import { domainOf } from './domain-of';
+import { useState } from 'react';
+import { Shell } from './shell';
 
 export function WebsiteStep({ state, nav, next }: StepProps) {
   const [website, setWebsite] = useState(state.website ?? '');
@@ -56,7 +58,12 @@ export function TellStep({ state, nav, next }: StepProps) {
   const [pending, setPending] = useState(false);
   const bare = domainOf(domain);
   return (
-    <Shell {...nav} title={m['signup.tell.title']()} description={m['signup.tell.description']()}>
+    <Shell
+      {...nav}
+      width={520}
+      title={m['signup.tell.title']()}
+      description={m['signup.tell.description']()}
+    >
       <form
         className="flex flex-col gap-3"
         onSubmit={async (event) => {
@@ -78,7 +85,7 @@ export function TellStep({ state, nav, next }: StepProps) {
           />
         </Field>
         <Field label={m['signup.tell.about']()}>
-          <Input value={about} onChange={(event) => setAbout(event.target.value)} />
+          <Textarea value={about} onChange={(event) => setAbout(event.target.value)} rows={3} />
         </Field>
         <Field label={m['signup.tell.domain']()} hint={m['signup.tell.domainHint']()}>
           <Input

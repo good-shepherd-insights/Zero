@@ -87,7 +87,3 @@ export function Shell({
     </main>
   );
 }
-
-/** The white full-width button the sign-up page uses. */
-export const primaryButton =
-  'h-12 w-full rounded-lg bg-white text-base font-medium text-black hover:bg-white/90';

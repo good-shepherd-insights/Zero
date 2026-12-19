@@ -1,12 +1,13 @@
 import { Archive, Globe, List, PenLine, Search, Send, Tag } from 'lucide-react';
+import { primaryButton } from '@/lib/row-styles';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
-import { Shell, primaryButton } from './shell';
 import { iconTile } from '@/lib/row-styles';
 import { brand } from '@zero/server/brand';
 import { m } from '@/paraglide/messages';
 import type { StepProps } from './flow';
 import { useState } from 'react';
+import { Shell } from './shell';
 
 const icons = {
   pen: PenLine,
