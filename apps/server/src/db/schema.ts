@@ -340,6 +340,7 @@ export const invitation = createTable(
     role: text('role'),
     status: text('status').notNull(),
     expiresAt: timestamp('expires_at').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
     inviterId: text('inviter_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
@@ -504,6 +505,9 @@ export const jwks = createTable(
     publicKey: text('public_key').notNull(),
     privateKey: text('private_key').notNull(),
     createdAt: timestamp('created_at').notNull(),
+    expiresAt: timestamp('expires_at'),
+    alg: text('alg'),
+    crv: text('crv'),
   },
   (t) => [index('jwks_created_at_idx').on(t.createdAt)],
 );

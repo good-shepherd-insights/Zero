@@ -26,10 +26,10 @@ import {
   type SQL,
   type SQLWrapper,
 } from 'drizzle-orm';
-import { createAuthMiddleware, organization } from 'better-auth/plugins';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import type { MailProvider } from '../mail-providers/types';
 import type { MailProviderId } from '../mail-providers/ids';
-import { APIError } from 'better-auth/api';
+import { organization } from 'better-auth/plugins';
 import type { Auth } from '../auth';
 import type { DB } from '../../db';
 

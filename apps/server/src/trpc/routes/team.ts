@@ -42,7 +42,14 @@ const toTrpc =
       error.status === 'FORBIDDEN' || error.status === 'UNAUTHORIZED'
         ? error.status
         : 'BAD_REQUEST';
-    const known = Object.values<string>(auth.$ERROR_CODES).includes(error.message);
+    // Better Auth 1.7 keeps each code as { code, message }; plugin codes come through untyped.
+    const known = Object.values(auth.$ERROR_CODES).some(
+      (entry) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        'message' in entry &&
+        entry.message === error.message,
+    );
     throw new ReasonError('accountRefused', {
       code,
       detail: known ? error.message : undefined,
@@ -133,14 +140,6 @@ const findMember = (organizationId: string, memberId: string) =>
     return found;
   });
 
-/** What getFullOrganization returns (its own type comes back untyped in this version). */
-type FullBusiness = {
-  id: string;
-  name: string;
-  members: { id: string; role: string; userId: string; user: { name: string; email: string } }[];
-  invitations: (typeof invitation.$inferSelect)[];
-};
-
 export const teamRouter = router({
   /** The business that owns the active mailbox's domain, if the user belongs to it. */
   get: privateProcedure.query(async ({ ctx }) => {
@@ -149,7 +148,7 @@ export const teamRouter = router({
     const at = domain && (await withDb((db) => findBusiness(db, domain)));
     if (!at) return null;
     // The plugin returns it only to members.
-    const business: FullBusiness | null = await ctx.c.var.auth.api
+    const business = await ctx.c.var.auth.api
       .getFullOrganization({
         headers: ctx.c.req.raw.headers,
         query: { organizationId: at.business.id },
@@ -352,7 +351,7 @@ export const teamRouter = router({
             .set({ status: 'canceled' })
             .where(and(eq(invitation.organizationId, business.id), eq(invitation.email, address)));
       });
-      await (await ctx.c.var.auth.$context).internalAdapter.deleteSessions(target.userId);
+      await (await ctx.c.var.auth.$context).internalAdapter.deleteUserSessions(target.userId);
       await ctx.c.var.auth.api
         .removeMember({
           headers: ctx.c.req.raw.headers,
@@ -502,7 +501,8 @@ export const teamRouter = router({
       // opening the emailed link proves they hold the address the invite went to.
       const auth = await ctx.c.var.auth.$context;
       const registered = new ReasonError('inviteAddressRegistered');
-      const linkSeconds = auth.options.emailVerification?.expiresIn ?? VERIFY_LINK_DEFAULT_SECONDS;
+      // 0mail sets no emailVerification.expiresIn, so the link lives Better Auth's default hour.
+      const linkSeconds = VERIFY_LINK_DEFAULT_SECONDS;
       // Signed in as the address's own account (e.g. Google only): that is the proof; no password.
       const session = !!ctx.sessionUser && ctx.sessionUser.id === row.account?.id;
       const password = () => {
@@ -520,7 +520,10 @@ export const teamRouter = router({
       else {
         const chosen = password();
         const made = await auth.internalAdapter
-          .createUser({ email: invite.email, name: input.name, emailVerified: true })
+          .createUser(
+            { email: invite.email, name: input.name, emailVerified: true },
+            { method: 'admin' },
+          )
           // Someone signed up with the address since it was checked: the email is unique.
           .catch(async (error: unknown) => {
             const raced = await withDb((db) =>
@@ -570,7 +573,11 @@ export const teamRouter = router({
         );
         if (!joinedAlready)
           await ctx.c.var.auth.api.addMember({
-            body: { organizationId: business.id, userId, role: invite.role ?? 'member' },
+            body: {
+              organizationId: business.id,
+              userId,
+              role: invite.role === 'admin' ? 'admin' : 'member',
+            },
           });
       }
       const claim = row.handover;

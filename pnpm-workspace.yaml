@@ -9,7 +9,7 @@ catalog:
   agents: 0.37.1
   '@cloudflare/ai-chat': 0.13.0
   '@ai-sdk/react': ^4.0.211
-  better-auth: ^1.2.9
+  better-auth: 1.7.31
   autumn-js: ^0.0.48
   superjson: ^2.2.2
   '@trpc/server': ^11.1.4

@@ -27,12 +27,14 @@ export class OutlookMailManager implements MailManager {
   constructor(public config: ManagerConfig) {
     const getAccessToken = async () => {
       const c = getContext<HonoContext>();
+      // Better Auth 1.7 picks the account by its row id, not by provider.
+      const accounts = await (
+        await c.var.auth.$context
+      ).internalAdapter.findAccounts(config.auth.userId);
+      const account = accounts.find((a) => a.providerId === 'microsoft');
+      if (!account) throw new Error('No Microsoft account to get an access token from');
       const data = await c.var.auth.api.getAccessToken({
-        body: {
-          providerId: 'microsoft',
-          userId: config.auth.userId,
-          // accountId: config.auth.accountId,
-        },
+        body: { accountId: account.id, userId: config.auth.userId },
         headers: c.req.raw.headers,
       });
       if (!data.accessToken) throw new Error('Failed to get access token');

@@ -7,7 +7,7 @@ import {
   SuperSearchEmail,
   WelcomeEmail,
 } from './react-emails/email-sequences';
-import { createAuthMiddleware, phoneNumber, jwt, bearer } from 'better-auth/plugins';
+import { phoneNumber, jwt, bearer } from 'better-auth/plugins';
 import { type Account, betterAuth, type BetterAuthOptions } from 'better-auth';
 import { getBrowserTimezone, isValidTimezone } from './timezones';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
@@ -17,9 +17,8 @@ import { getAuthRecoveryURL } from './auth-recovery';
 import { redis, resend, twilio } from './services';
 import { getContext } from 'hono/context-storage';
 import type { CreateEmailOptions } from 'resend';
-import { dubAnalytics } from '@dub/better-auth';
 import { defaultUserSettings } from './schemas';
-import { APIError } from 'better-auth/api';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { getZeroDB } from './server-utils';
 import { teamsGuard, teamsPlugin } from './teams';
 import type { HonoContext } from '../ctx';
@@ -28,7 +27,6 @@ import { createDb } from '../db';
 import { brand } from './brand';
 import { Effect } from 'effect';
 import { env } from '../env';
-import { Dub } from 'dub';
 
 const accountMailFrom = `${brand.name} <${brand.mailFrom}>`;
 
@@ -171,9 +169,6 @@ export const createAuth = () => {
 
   return betterAuth({
     plugins: [
-      dubAnalytics({
-        dubClient: new Dub(),
-      }),
       jwt(),
       bearer(),
       teamsPlugin(),
@@ -350,6 +345,9 @@ export const createAuth = () => {
   });
 };
 
+// Upstash parses JSON values; Better Auth stores and reads strings.
+const asText = (value: unknown) => (typeof value === 'string' ? value : value ? JSON.stringify(value) : null);
+
 const createAuthConfig = () => {
   const cache = env.REDIS_URL ? redis() : null;
   const { db } = createDb(env.HYPERDRIVE.connectionString);
@@ -357,9 +355,12 @@ const createAuthConfig = () => {
     database: drizzleAdapter(db, { provider: 'pg' }),
     // Without Redis, sessions live in Postgres only.
     secondaryStorage: !cache ? undefined : {
-      get: async (key: string) => {
-        const value = await cache.get(key);
-        return typeof value === 'string' ? value : value ? JSON.stringify(value) : null;
+      get: async (key: string) => asText(await cache.get(key)),
+      getAndDelete: async (key: string) => asText(await cache.getdel(key)),
+      // Created with its ttl only when absent, so a counter never outlives its window.
+      increment: async (key: string, ttl: number) => {
+        await cache.set(key, 0, { nx: true, ex: ttl });
+        return cache.incr(key);
       },
       set: async (key: string, value: string, ttl?: number) => {
         if (ttl) await cache.set(key, value, { ex: ttl });
