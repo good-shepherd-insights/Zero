@@ -1,0 +1,32 @@
+{
+  "org": {
+    "kinds": [
+      "profile",
+      "tone",
+      "products",
+      "policies",
+      "people"
+    ],
+    "bodyMaxChars": 4000
+  },
+  "memory": {
+    "maxFacts": 200,
+    "keyMaxChars": 80,
+    "factMaxChars": 500,
+    "agent": {
+      "maxFacts": 100,
+      "factMaxChars": 300
+    },
+    "inPrompt": 50
+  },
+  "tasks": {
+    "assistant": [
+      "org",
+      "mailbox"
+    ],
+    "compose": [
+      "org",
+      "mailbox"
+    ]
+  }
+}

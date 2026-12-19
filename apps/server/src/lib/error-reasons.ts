@@ -55,6 +55,9 @@ export const ERROR_REASONS = {
   inviteAddressRegistered: 'CONFLICT',
   passwordRequired: 'UNAUTHORIZED',
   addressHasAccount: 'UNAUTHORIZED',
+  notInBusiness: 'FORBIDDEN',
+  memoryFull: 'FORBIDDEN',
+  memoryFactByUser: 'FORBIDDEN',
 } as const satisfies Record<string, Code>;
 
 export type ErrorReason = keyof typeof ERROR_REASONS;
@@ -67,6 +70,7 @@ type ReasonParams = {
   templateNameTooLong: { max: number };
   templateSubjectTooLong: { max: number };
   templateBodyTooLong: { max: number };
+  memoryFull: { max: number };
 };
 type NoParams = Record<string, never>;
 export type ParamsOf<R extends ErrorReason> = R extends keyof ReasonParams

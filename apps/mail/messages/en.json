@@ -1121,7 +1121,10 @@
     "inviteGone": "This invite has expired or was canceled",
     "inviteAddressRegistered": "Someone else registered this address. Ask whoever invited you to look into it.",
     "passwordRequired": "Sign in, or choose a password",
-    "addressHasAccount": "This address already has an account: sign in to it, or use its password"
+    "addressHasAccount": "This address already has an account: sign in to it, or use its password",
+    "notInBusiness": "This mailbox isn't part of a business",
+    "memoryFull": "This mailbox can remember at most {max} facts. Forget one first",
+    "memoryFactByUser": "The mailbox's owner wrote this fact, so only they can change it"
   },
   "layout": {
     "resizeHint": "Drag to resize, double-click to reset",

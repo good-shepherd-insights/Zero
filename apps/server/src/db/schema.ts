@@ -525,3 +525,34 @@ export const emailTemplate = createTable(
     unique('mail0_email_template_user_id_name_unique').on(t.userId, t.name),
   ],
 );
+
+/** A business's own context for the AI, one row per kind (lib/ai/context/context.json). */
+export const orgContext = createTable(
+  'org_context',
+  {
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    body: text('body').notNull(),
+    updatedBy: text('updated_by').references(() => user.id, { onDelete: 'set null' }),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.kind] })],
+);
+
+/** What the AI knows for one mailbox; it stays with the mailbox when the mailbox changes hands. */
+export const mailboxMemory = createTable(
+  'mailbox_memory',
+  {
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => connection.id, { onDelete: 'cascade' }),
+    /** The writer's own name for the fact: writing the same key again replaces it. */
+    key: text('key').notNull(),
+    fact: text('fact').notNull(),
+    source: text('source').$type<'user' | 'agent'>().notNull(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.connectionId, t.key] })],
+);
