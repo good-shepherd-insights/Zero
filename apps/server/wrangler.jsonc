@@ -65,7 +65,11 @@
       "vpc_services": [
         { "binding": "ZITADEL_PRIVATE", "service_id": "01a28fdd-0d6b-7e61-bbcb-51ca5f54d7db", "remote": true },
       ],
+      // billing-management's Api entrypoint: no public route (lib/billing).
+      "services": [{ "binding": "BILLING", "service": "billing-management", "entrypoint": "Api" }],
       "vars": {
+        // Plans and send usage come from billing-management (lib/billing); secret BILLING_API_KEY.
+        "BILLING_PROVIDER": "billing-management",
         // The cron trigger below that runs the daily send-usage sweep (lib/usage).
         "USAGE_SWEEP_CRON": "0 4 * * *",
         "NODE_ENV": "development",

@@ -5,7 +5,10 @@
     "free": {
       "name": "Free",
       "rank": 0,
-      "price": { "amount": 0, "currency": "USD" },
+      "price": {
+        "amount": 0,
+        "currency": "USD"
+      },
       "daily": 10,
       "monthly": 100,
       "attachmentPages": 0,
@@ -20,9 +23,30 @@
     "outreach": {
       "name": "Outreach",
       "rank": 1,
-      "price": { "amount": 5, "currency": "USD" },
+      "price": {
+        "amount": 5,
+        "currency": "USD"
+      },
       "daily": 100,
       "monthly": 1000,
+      "attachmentPages": 10,
+      "mailboxes": {
+        "google": "unlimited",
+        "microsoft": "unlimited",
+        "imap": "unlimited",
+        "cloudflare": "unlimited",
+        "aiinbx": 1
+      }
+    },
+    "mail-pro": {
+      "name": "Pro",
+      "rank": 2,
+      "price": {
+        "amount": 10,
+        "currency": "USD"
+      },
+      "daily": 1000,
+      "monthly": 100000,
       "attachmentPages": 10,
       "mailboxes": {
         "google": "unlimited",

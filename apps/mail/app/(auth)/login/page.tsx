@@ -18,6 +18,7 @@ const startSignIn = () =>
 const reasons: Record<string, () => string> = {
   zitadel_no_role: () => m['auth.refused.noRole']({ brand: brand.name }),
   zitadel_owner_first: () => m['auth.refused.ownerFirst'](),
+  billing_unavailable: () => m['auth.refused.billingUnavailable'](),
 };
 const reasonOf = (code: string) =>
   (Object.hasOwn(reasons, code) && reasons[code]?.()) || m['auth.refused.signInAgain']();

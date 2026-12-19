@@ -12,12 +12,14 @@
  *   daily cap; delivery problems are reported through `onDeliveryProblem`.
  */
 import {
-  evaluateSearchQuery,
-  matchSearchTerm,
-  parseSearchQueryLenient,
-  splitSearchTerm,
-  type QueryNode,
-} from '../mail-search-query';
+  MailSendError,
+  type IGetThreadResponse,
+  type IGetThreadsResponse,
+  type MailManager,
+  type MailTransport,
+  type ManagerConfig,
+  type ParsedDraft,
+} from './types';
 import {
   ImapIndexStore,
   headersFromBlock,
@@ -26,6 +28,13 @@ import {
   type SearchIndexFields,
   type StoredMessage,
 } from '../imap/imap-store';
+import {
+  evaluateSearchQuery,
+  matchSearchTerm,
+  parseSearchQueryLenient,
+  splitSearchTerm,
+  type QueryNode,
+} from '../mail-search-query';
 import {
   attachmentPayload,
   listedAttachments,
@@ -38,28 +47,19 @@ import {
   keywordFromLabelId,
   keywordLabelId,
 } from '../imap/keywords';
-import {
-  MailSendError,
-  type IGetThreadResponse,
-  type IGetThreadsResponse,
-  type MailManager,
-  type MailTransport,
-  type ManagerConfig,
-  type ParsedDraft,
-} from './types';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
+import { hasFlag, LOCAL_LABEL_TERMS, messageTags } from '../imap/message-tags';
 import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
-import { hostedSearchSql } from './hosted-search';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
 import { sanitizeContext, StandardizedError } from './errors';
 import type { MailCategory } from '../imap/categorize';
 import { emailAddresses } from '../imap/categorize';
-import { hasFlag, LOCAL_LABEL_TERMS, messageTags } from '../imap/message-tags';
 import { byLabels } from '../mail-search-overlay';
+import { hostedSearchSql } from './hosted-search';
 import type { CreateDraftData } from '../schemas';
-import type { SendPool } from '../usage';
 import { logError, scrub } from '../log-error';
+import type { SendPool } from '../usage';
 
 export interface BlobStore {
   get(key: string): Promise<Uint8Array | null>;
@@ -82,6 +82,8 @@ export interface HostedMailboxSettings {
   sendPool: SendPool;
   /** A send failed for a reason that counts against the sender (bounce, complaint, ...). */
   onDeliveryProblem?: (code: string) => Promise<void>;
+  /** `recipients` of the message `messageId` were sent: the count the pool kept, for billing. */
+  onSent?: (recipients: number, messageId: string) => Promise<void>;
   /**
    * Recipients that are hosted mailboxes here. Email Routing drops Email Sending mail addressed
    * to its own routed addresses, so they are handed the message directly.
@@ -114,6 +116,7 @@ export type HostedMailboxHooks = Pick<
   | 'onDeliveryProblem'
   | 'local'
   | 'sendPool'
+  | 'onSent'
   | 'searchBackfill'
   | 'automatedSenders'
 >;
@@ -737,9 +740,10 @@ export class CloudflareMailManager implements MailManager {
     const from = this.settings.displayName
       ? `"${this.settings.displayName.replace(/"/g, '')}" <${this.email}>`
       : this.email;
+    const messageId = this.messageIdFor();
     const { raw, recipients } = await buildOutgoingMime(
       { ...data, fromEmail: from, headers: this.threadingHeaders(data) },
-      { defaultFrom: from, messageId: this.messageIdFor() },
+      { defaultFrom: from, messageId },
     );
     if (!recipients.length) throw new MailSendError('No recipients', 'E_VALIDATION_ERROR');
     // Email Routing drops mail sent to its own addresses: self and hosted mailboxes get it here.
@@ -748,10 +752,7 @@ export class CloudflareMailManager implements MailManager {
     const toSelf = selfCopies > 0;
     const notSelf = recipients.filter((recipient) => recipient.toLowerCase() !== self);
     // Self and hosted copies are handed over at once, so a send for later can't include them.
-    if (
-      data.scheduledAt &&
-      (toSelf || (await this.settings.local?.recipients(notSelf))?.length)
-    )
+    if (data.scheduledAt && (toSelf || (await this.settings.local?.recipients(notSelf))?.length))
       throw new MailSendError(
         'Scheduled mail can only go to outside addresses',
         'E_VALIDATION_ERROR',
@@ -786,15 +787,14 @@ export class CloudflareMailManager implements MailManager {
           logError('Cloudflare Driver refund', reason, undefined, { level: 'warn' }),
         );
       if (error instanceof MailSendError && SENDER_PROBLEM_CODES.has(error.code))
-        await this.settings
-          .onDeliveryProblem?.(error.code)
-          .catch((reason) =>
-            logError('Cloudflare Driver delivery problem record', reason, undefined, {
-              level: 'warn',
-            }),
-          );
+        await this.settings.onDeliveryProblem?.(error.code).catch((reason) =>
+          logError('Cloudflare Driver delivery problem record', reason, undefined, {
+            level: 'warn',
+          }),
+        );
       const reached = (error instanceof MailSendError ? (error.delivered ?? 0) : 0) + local.size;
       if (!reached) throw error;
+      await this.settings.onSent?.(reached, messageId);
       // Some recipients have it: file the Sent copy (no self copy, it was refunded) and say who
       // got it, so a retry doesn't send it to them twice.
       await this.fileSent(raw, error instanceof MailSendError ? error.messageIds : [], false, data);
@@ -811,6 +811,7 @@ export class CloudflareMailManager implements MailManager {
         .catch((reason) =>
           logError('Cloudflare Driver refund', reason, undefined, { level: 'warn' }),
         );
+    await this.settings.onSent?.(recipients.length - refused, messageId);
     return this.fileSent(raw, delivered, toSelf, data);
   }
 
@@ -879,7 +880,8 @@ export class CloudflareMailManager implements MailManager {
       'createDraft',
       async () => {
         // Only a draft is rewritten in place; any other id starts a new draft.
-        const existing = data.id && this.draftLocations(data.id).length ? this.store.message(data.id) : null;
+        const existing =
+          data.id && this.draftLocations(data.id).length ? this.store.message(data.id) : null;
         const messageId = existing?.messageId ? `<${existing.messageId}>` : this.messageIdFor();
         const raw = encoder.encode(
           crlf(await buildDraftMime(data, { from: this.email, messageId })),
@@ -1033,9 +1035,7 @@ export class CloudflareMailManager implements MailManager {
         const folderLabels: readonly SystemFolderLabel[] = ['INBOX', 'SPAM', 'TRASH', 'ARCHIVE'];
         const isFolderLabel = (l: string): l is SystemFolderLabel =>
           folderLabels.some((f) => f === l);
-        const addFolder = addLabels
-          .map((l) => l.toUpperCase())
-          .find(isFolderLabel);
+        const addFolder = addLabels.map((l) => l.toUpperCase()).find(isFolderLabel);
         const removed = new Set<string>(
           removeLabels.map((l) => l.toUpperCase()).filter(isFolderLabel),
         );

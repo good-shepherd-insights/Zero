@@ -1,11 +1,11 @@
-import { APIError } from 'better-auth/api';
-import { authorizationCodeRequest, getOAuth2Tokens } from 'better-auth/oauth2';
-import { genericOAuth } from 'better-auth/plugins';
-import { and, eq } from 'drizzle-orm';
-import { createRemoteJWKSet, customFetch, decodeJwt, jwtVerify } from 'jose';
-import { z } from 'zod';
 import { account, member, organization, zitadelOrganization } from '../db/schema';
+import { authorizationCodeRequest, getOAuth2Tokens } from 'better-auth/oauth2';
+import { createRemoteJWKSet, customFetch, decodeJwt, jwtVerify } from 'jose';
+import { genericOAuth } from 'better-auth/plugins';
+import { APIError } from 'better-auth/api';
+import { and, eq } from 'drizzle-orm';
 import type { DB } from '../db';
+import { z } from 'zod';
 
 /** Better Auth's provider id for Zitadel; its callback is /api/auth/callback/zitadel. */
 export const ZITADEL = 'zitadel';
@@ -75,7 +75,14 @@ export function readPerson(raw: unknown) {
   if (!parsed.success) return null;
   const { sub, email, name, [ORG_ID]: orgId, [ROLES]: granted } = parsed.data;
   const role = ROLES_BY_RANK.find((key) => granted[key]?.[orgId] !== undefined) ?? null;
-  return { sub, email, name, orgId, orgName: parsed.data[BUSINESS_NAME] ?? parsed.data[ORG_NAME], role };
+  return {
+    sub,
+    email,
+    name,
+    orgId,
+    orgName: parsed.data[BUSINESS_NAME] ?? parsed.data[ORG_NAME],
+    role,
+  };
 }
 
 /** Sign in with Zitadel: code flow with PKCE; the code swap and keys go over the private service. */
@@ -104,7 +111,9 @@ export function zitadelSignIn(config: Config) {
           });
           const response = await serverFetch('/oauth/v2/token', { method: 'POST', body, headers });
           if (!response.ok) throw new Error(`Zitadel token endpoint returned ${response.status}`);
-          const { idToken } = getOAuth2Tokens(z.record(z.string(), z.unknown()).parse(await response.json()));
+          const { idToken } = getOAuth2Tokens(
+            z.record(z.string(), z.unknown()).parse(await response.json()),
+          );
           if (!idToken) throw new Error('Zitadel returned no ID token');
           const { payload } = await jwtVerify(idToken, keys, {
             issuer,
@@ -118,14 +127,24 @@ export function zitadelSignIn(config: Config) {
         },
         getUserInfo: async ({ raw }) => {
           const person = readPerson(raw);
-          return person && { id: person.sub, email: person.email, emailVerified: true, name: person.name || person.email };
+          return (
+            person && {
+              id: person.sub,
+              email: person.email,
+              emailVerified: true,
+              name: person.name || person.email,
+            }
+          );
         },
       },
     ],
   });
 }
 
-const callback = z.object({ path: z.literal('/callback/:id'), params: z.object({ id: z.literal(ZITADEL) }) });
+const callback = z.object({
+  path: z.literal('/callback/:id'),
+  params: z.object({ id: z.literal(ZITADEL) }),
+});
 /** Whether a database hook runs inside the Zitadel sign-in callback. */
 export const isZitadelCallback = (ctx: unknown) => callback.safeParse(ctx).success;
 
@@ -148,28 +167,49 @@ const refuse = (code: string, message: string) => new APIError('FORBIDDEN', { co
 /**
  * Runs as the Zitadel callback makes a session: finds (or, for its owner, creates) the business
  * of the person's Zitadel organization, makes their membership match their Zitadel role, and
- * returns it as the active business.
+ * returns it as the active business. `linkBilling` gets their verified ID token first, so the
+ * company is billing's customer before anything is used.
  */
-export async function signInBusiness(db: DB, userId: string, productName: string) {
+export async function signInBusiness(
+  db: DB,
+  userId: string,
+  productName: string,
+  linkBilling?: (idToken: string) => Promise<unknown>,
+) {
   const person = await personOf(db, userId);
   if (!person) throw refuse('zitadel_identity_invalid', 'Sign in again.');
   const { role } = person;
-  if (!role) throw refuse('zitadel_no_role', `Your business hasn't given you ${productName} access.`);
+  if (!role)
+    throw refuse('zitadel_no_role', `Your business hasn't given you ${productName} access.`);
   const mapped = async () =>
-    (await db.query.zitadelOrganization.findFirst({ where: eq(zitadelOrganization.zitadelOrgId, person.orgId) }))
-      ?.organizationId;
+    (
+      await db.query.zitadelOrganization.findFirst({
+        where: eq(zitadelOrganization.zitadelOrgId, person.orgId),
+      })
+    )?.organizationId;
+  await linkBilling?.(person.idToken).catch((error: unknown) => {
+    console.error('[zitadel] billing link failed', error);
+    throw refuse('billing_unavailable', 'Billing is unavailable. Try again shortly.');
+  });
   let organizationId = await mapped();
   if (!organizationId) {
-    if (role !== 'owner') throw refuse('zitadel_owner_first', "Ask your business's owner to sign in first.");
+    if (role !== 'owner')
+      throw refuse('zitadel_owner_first', "Ask your business's owner to sign in first.");
     // The business and its mapping land together; the slug means nothing here, the mapping is the join key.
     const id = crypto.randomUUID();
-    await db.transaction(async (tx) => {
-      await tx.insert(organization).values({ id, name: person.orgName || productName, slug: id, createdAt: new Date() });
-      await tx.insert(zitadelOrganization).values({ zitadelOrgId: person.orgId, organizationId: id });
-    }).catch(async (error: unknown) => {
-      // Another owner of this business signing in at the same instant made it first.
-      if (!(await mapped())) throw error;
-    });
+    await db
+      .transaction(async (tx) => {
+        await tx
+          .insert(organization)
+          .values({ id, name: person.orgName || productName, slug: id, createdAt: new Date() });
+        await tx
+          .insert(zitadelOrganization)
+          .values({ zitadelOrgId: person.orgId, organizationId: id });
+      })
+      .catch(async (error: unknown) => {
+        // Another owner of this business signing in at the same instant made it first.
+        if (!(await mapped())) throw error;
+      });
     organizationId = await mapped();
     if (!organizationId) throw new Error(`No business for Zitadel organization ${person.orgId}`);
   }
@@ -186,8 +226,12 @@ export const endSessionUrl = (config: Config, returnTo: string) =>
   `${config.issuer}/oidc/v1/end_session?${new URLSearchParams({ client_id: config.clientId, post_logout_redirect_uri: returnTo })}`;
 
 /** The Zitadel organization a business signs in from (written at its owner's first sign-in). */
-export const zitadelOrgOf = async (db: DB, organizationId: string) => {
-  const row = await db.query.zitadelOrganization.findFirst({ where: eq(zitadelOrganization.organizationId, organizationId) });
+export const zitadelOrgOf = async (db: Pick<DB, 'select'>, organizationId: string) => {
+  const [row] = await db
+    .select({ zitadelOrgId: zitadelOrganization.zitadelOrgId })
+    .from(zitadelOrganization)
+    .where(eq(zitadelOrganization.organizationId, organizationId))
+    .limit(1);
   if (!row) throw new Error(`Business ${organizationId} has no Zitadel organization`);
   return row.zitadelOrgId;
 };
@@ -204,7 +248,15 @@ export class ZitadelRejected extends Error {}
 export async function addPerson(
   config: Config,
   serviceToken: string,
-  person: { id: string; orgId: string; username: string; email: string; name: string; password: string; role: string },
+  person: {
+    id: string;
+    orgId: string;
+    username: string;
+    email: string;
+    name: string;
+    password: string;
+    role: string;
+  },
 ) {
   const call = async (path: string, body: unknown) => {
     const response = await config.serverFetch(path, {
@@ -213,7 +265,10 @@ export async function addPerson(
       body: JSON.stringify(body),
     });
     if (response.ok || response.status === 409) return;
-    const { message } = z.object({ message: z.string().default('') }).catch({ message: '' }).parse(await response.json().catch(() => ({})));
+    const { message } = z
+      .object({ message: z.string().default('') })
+      .catch({ message: '' })
+      .parse(await response.json().catch(() => ({})));
     if (response.status === 400) throw new ZitadelRejected(message);
     throw new Error(`Zitadel ${path} returned ${response.status}: ${message}`);
   };

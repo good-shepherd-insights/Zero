@@ -30,6 +30,7 @@ import type { CreateEmailOptions } from 'resend';
 import { mailProvider } from './mail-providers';
 import { defaultUserSettings } from './schemas';
 import type { HonoContext } from '../ctx';
+import { billing } from './billing';
 import { createDb } from '../db';
 import { brand } from './brand';
 import { Effect } from 'effect';
@@ -275,7 +276,12 @@ export const createAuth = () => {
         create: {
           before: async (session, ctx) => {
             if (!isZitadelCallback(ctx)) throw new APIError('FORBIDDEN');
-            const business = await withDb((db) => signInBusiness(db, session.userId, brand.name));
+            const linkBilling = env.BILLING_PROVIDER
+              ? (idToken: string) => billing(env).link(idToken)
+              : undefined;
+            const business = await withDb((db) =>
+              signInBusiness(db, session.userId, brand.name, linkBilling),
+            );
             return { data: { ...session, activeOrganizationId: business } };
           },
         },

@@ -8,7 +8,13 @@ import {
   reactivateMailbox,
   recordDeliveryProblem,
 } from '../cloudflare-mail/mailboxes';
-import { poolMailboxes, postgresSendPool, type PoolId, type PoolMailbox } from '../usage';
+import {
+  poolMailboxes,
+  postgresSendPool,
+  recordSent,
+  type PoolId,
+  type PoolMailbox,
+} from '../usage';
 import { assertSendable, type HostedMailboxHooks } from '../driver/cloudflare';
 import { getZeroAgent, getZeroSocketAgent, withDb } from '../server-utils';
 import { OutgoingMessageType } from '../../routes/agent/types';
@@ -93,6 +99,7 @@ export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
     // In the transaction that counts the send: no send is counted once a suspension commits.
     guard: async (tx) => assertSendable(await mailboxStatus(tx, conn.id)),
   }),
+  onSent: (recipients, messageId) => recordSent(withDb, conn, recipients, messageId),
   onDeliveryProblem: async (code) => {
     // A suspension concerns only this mailbox: `mailbox:<id>` tells it alone, in a business or not.
     if (await withDb((db) => recordDeliveryProblem(db, conn.id, code)))

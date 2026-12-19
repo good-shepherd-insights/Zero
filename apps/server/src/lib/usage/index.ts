@@ -7,6 +7,7 @@ import { connection, sendUsage, sendUsageSender } from '../../db/schema';
 import { allowanceOf, planCatalog, UNLIMITED, type Plan } from './plans';
 import { and, asc, count, eq, exists, gte, lt, sql } from 'drizzle-orm';
 import type { MailProviderId } from '../mail-providers/ids';
+import { billingManagementProvider } from '../billing';
 import { MAIL_TYPES } from '../mail-types';
 import { memberBusiness } from '../teams';
 import { logError } from '../log-error';
@@ -40,10 +41,14 @@ export type PlanHolder = `business:${string}` | `user:${string}`;
  * is an entry in `billingProviders`, picked by `BILLING_PROVIDER`.
  */
 export interface BillingProvider {
-  planOf(holder: PlanHolder): Promise<Plan>;
+  planOf(db: Pick<DB, 'select'>, holder: PlanHolder): Promise<Plan>;
+  /** Records `recipients` sent by the holder; `key` names the send, so a repeat counts once. */
+  sent(db: Pick<DB, 'select'>, holder: PlanHolder, recipients: number, key: string): Promise<void>;
 }
 
-const billingProviders: Record<string, BillingProvider> = {};
+const billingProviders: Record<string, BillingProvider> = {
+  'billing-management': billingManagementProvider(env),
+};
 
 // Read at startup: a BILLING_PROVIDER nothing registered fails the deploy, not the first send.
 const billing = env.BILLING_PROVIDER ? billingProviders[env.BILLING_PROVIDER] : undefined;
@@ -99,9 +104,28 @@ const unbilledPlanOf: PlanOf = async (db, holder) => {
 };
 
 /** The plan a holder is on: the billing provider's, else the unbilled one. */
-const planOf: PlanOf = (db, holder) => billing?.planOf(holder) ?? unbilledPlanOf(db, holder);
+const planOf: PlanOf = (db, holder) => billing?.planOf(db, holder) ?? unbilledPlanOf(db, holder);
 
 type WithDb = <T>(run: (db: DB) => Promise<T>) => Promise<T>;
+
+/** Tells billing what `mailbox` sent; never fails the send, which already left. */
+export const recordSent = async (
+  withDb: WithDb,
+  mailbox: PoolMailbox,
+  recipients: number,
+  key: string,
+) => {
+  if (!billing || !recipients) return;
+  try {
+    await withDb(async (db) => {
+      const [business] = await memberBusiness(db, mailbox);
+      const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;
+      await billing.sent(db, holder, recipients, key);
+    });
+  } catch (error) {
+    logError('usage billing record', error, undefined, { level: 'warn' });
+  }
+};
 
 /** A pool's id: `business:<organization id>` or `mailbox:<connection id>`. */
 export type PoolId = `${'business' | 'mailbox'}:${string}`;
@@ -141,7 +165,7 @@ export const assertMailboxAllowance = async (
   mailbox: { userId: string; email: string; providerId: MailProviderId },
   plan?: (holder: PlanHolder) => Plan | Promise<Plan>,
 ) => {
-  const planFor = plan ?? (billing && ((holder: PlanHolder) => billing.planOf(holder)));
+  const planFor = plan ?? (billing && ((holder: PlanHolder) => billing.planOf(tx, holder)));
   // Unbilled plans come from the mailboxes held, so limiting mailboxes by them would be circular.
   if (!planFor) return;
   const [business] = await memberBusiness(tx, mailbox);
