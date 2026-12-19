@@ -3066,10 +3066,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
           score_threshold: 0.3,
         },
         //   stream: true,
+        // Everything under this mailbox's folder, subfolders too, and nothing outside it:
+        // https://developers.cloudflare.com/ai-search/how-to/multitenancy/
         filters: {
-          type: 'eq',
-          key: 'folder',
-          value: `${this.name}/`,
+          type: 'and',
+          filters: [
+            { type: 'gte', key: 'folder', value: `${this.name}/` },
+            { type: 'lt', key: 'folder', value: `${this.name}0` },
+          ],
         },
       });
 

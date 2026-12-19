@@ -358,6 +358,13 @@
       "when": 1797540896708,
       "tag": "0049_hosted_mailbox_names",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797655234843,
+      "tag": "0050_ai_isolation_drop_keiki",
+      "breakpoints": true
     }
   ]
 }

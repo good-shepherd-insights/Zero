@@ -1,9 +1,10 @@
 import { MailAssetCache, type MailAssetBucket } from './mail-asset-cache';
+import { vectorId } from './ai/vectors';
 
 type SummaryMetadata = { summary?: unknown; connection?: unknown };
 
 export interface ShortSummaryDeps {
-  getMetadata(threadId: string): Promise<SummaryMetadata | undefined>;
+  getMetadata(threadId: string, connectionId: string): Promise<SummaryMetadata | undefined>;
   bucket: MailAssetBucket;
   summarize(text: string): Promise<string | undefined>;
 }
@@ -28,7 +29,7 @@ export async function getShortThreadSummary(
   threadId: string,
   connectionId: string,
 ): Promise<string | null> {
-  const metadata = await deps.getMetadata(threadId);
+  const metadata = await deps.getMetadata(threadId, connectionId);
   const summary = metadata?.summary;
   if (typeof summary !== 'string' || !summary) return null;
   if (metadata?.connection !== connectionId) return null;
@@ -56,8 +57,8 @@ export function shortSummaryDepsFromEnv(env: {
   THREADS_BUCKET: R2Bucket;
 }): ShortSummaryDeps {
   return {
-    getMetadata: async (threadId) => {
-      const [vector] = await env.VECTORIZE.getByIds([threadId]);
+    getMetadata: async (threadId, connectionId) => {
+      const [vector] = await env.VECTORIZE.getByIds([await vectorId(connectionId, threadId)]);
       return vector?.metadata as SummaryMetadata | undefined;
     },
     bucket: env.THREADS_BUCKET,

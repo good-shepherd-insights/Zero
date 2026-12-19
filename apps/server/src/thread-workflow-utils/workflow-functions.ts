@@ -6,6 +6,7 @@ import { messageToXML, threadToXML } from './workflow-utils';
 import type { WorkflowContext } from './workflow-engine';
 import { mailProvider } from '../lib/mail-providers';
 import { aiModels, aiText } from '../lib/ai-models';
+import { ownMetadata, vectorId } from '../lib/ai/vectors';
 import { getZeroAgent } from '../lib/server-utils';
 import { getPrompt } from '../lib/prompt-store';
 import { logError } from '../lib/log-error';
@@ -148,13 +149,15 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
 
   findMessagesToVectorize: async (context) => {
     console.log('[WORKFLOW_FUNCTIONS] Finding messages to vectorize');
-    const messageIds = context.thread.messages.map((message) => message.id);
-    console.log('[WORKFLOW_FUNCTIONS] Found message IDs:', messageIds);
+    const ids = await Promise.all(
+      context.thread.messages.map((message) => vectorId(context.connectionId, message.id)),
+    );
+    console.log('[WORKFLOW_FUNCTIONS] Found message IDs:', context.thread.messages.length);
 
     const batchSize = 20;
     const batches = [];
-    for (let i = 0; i < messageIds.length; i += batchSize) {
-      batches.push(messageIds.slice(i, i + batchSize));
+    for (let i = 0; i < ids.length; i += batchSize) {
+      batches.push(ids.slice(i, i + batchSize));
     }
 
     const getExistingMessagesBatch = (batch: string[]): Effect.Effect<VectorizeVector[], never> =>
@@ -181,7 +184,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
 
     const existingMessageIds = new Set(existingMessages.map((message) => message.id));
     const messagesToVectorize = context.thread.messages.filter(
-      (message) => !existingMessageIds.has(message.id),
+      (_, i) => !existingMessageIds.has(ids[i]),
     );
 
     console.log('[WORKFLOW_FUNCTIONS] Messages to vectorize:', messagesToVectorize.length);
@@ -207,6 +210,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
       metadata: {
         connection: string;
         thread: string;
+        message: string;
         summary: string;
       };
       values: number[];
@@ -241,10 +245,11 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
         }
 
         return {
-          id: message.id,
+          id: await vectorId(context.connectionId, message.id),
           metadata: {
             connection: context.connectionId,
             thread: context.threadId,
+            message: message.id,
             summary,
           },
           values: embeddingVector,
@@ -291,16 +296,12 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
 
   checkExistingSummary: async (context) => {
     console.log('[WORKFLOW_FUNCTIONS] Getting existing thread summary for:', context.threadId);
-    const threadSummary = await env.VECTORIZE.getByIds([context.threadId]);
-    if (!threadSummary.length) {
+    const [vector] = await env.VECTORIZE.getByIds([
+      await vectorId(context.connectionId, context.threadId),
+    ]);
+    const metadata = ownMetadata(vector, context.connectionId);
+    if (!metadata) {
       console.log('[WORKFLOW_FUNCTIONS] No existing thread summary found');
-      return { existingSummary: null };
-    }
-    console.log('[WORKFLOW_FUNCTIONS] Found existing thread summary');
-
-    const metadata = threadSummary[0].metadata;
-    if (!metadata || typeof metadata !== 'object') {
-      console.warn('[WORKFLOW_FUNCTIONS] Invalid metadata structure, returning null');
       return { existingSummary: null };
     }
 
@@ -364,7 +365,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     const newestMessage = context.thread.messages[context.thread.messages.length - 1];
     await env.VECTORIZE.upsert([
       {
-        id: context.threadId,
+        id: await vectorId(context.connectionId, context.threadId),
         metadata: {
           connection: context.connectionId,
           thread: context.threadId,
