@@ -60,19 +60,20 @@ describe('archiveChats', () => {
     const chat = JSON.stringify([
       { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] },
     ]);
-    await archiveChats('bo', 'bo-box', [chat]);
+    await archiveChats('bo', 'bo-box', 'removal-m1', [chat]);
+    await archiveChats('bo', 'bo-box', 'removal-m1', [chat]); // a retried removal
     await deleteAllAttachments('bo-box'); // what the agent's clear does next
 
     const archived = [...objects.keys()].filter((key) => key.startsWith('chat-archive/'));
-    expect(archived.filter((key) => !key.endsWith('.json')).sort()).toEqual([
-      `chat-archive/bo/bo-box/files/${file}`,
-      `chat-archive/bo/bo-box/files/${file}.md`,
-      `chat-archive/bo/bo-box/files/${otherFile}`,
+    const at = 'chat-archive/bo/bo-box/removal-m1/';
+    expect(archived.sort()).toEqual([
+      `${at}chats.json`,
+      `${at}files/${file}`,
+      `${at}files/${file}.md`,
+      `${at}files/${otherFile}`,
     ]);
-    const [transcript] = archived.filter((key) => key.endsWith('.json'));
-    expect(transcript).toMatch(/^chat-archive\/bo\/bo-box\/.+\.json$/);
-    expect(JSON.parse(objects.get(transcript!)!.body)).toEqual([JSON.parse(chat)]);
-    expect(objects.get(`chat-archive/bo/bo-box/files/${file}`)?.customMetadata).toEqual({
+    expect(JSON.parse(objects.get(`${at}chats.json`)!.body)).toEqual([JSON.parse(chat)]);
+    expect(objects.get(`${at}files/${file}`)?.customMetadata).toEqual({
       name: 'r.pdf',
     });
 
@@ -93,7 +94,7 @@ describe('archiveChats', () => {
 
   it('writes no transcript when there are no chats', async () => {
     objects.clear();
-    await archiveChats('bo', 'bo-box', []);
+    await archiveChats('bo', 'bo-box', 'removal-m1', []);
     expect([...objects.keys()]).toEqual([]);
   });
 });

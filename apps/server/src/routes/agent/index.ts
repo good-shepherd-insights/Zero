@@ -3774,10 +3774,10 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     );
   }
 
-  /** Its member was removed and the mailbox moves on: their chats go to R2 under their id first. */
-  async archiveChatsFor(userId: string) {
+  /** The mailbox moves to someone else: `userId`'s chats go to R2 under their id first. */
+  async archiveChatsFor(userId: string, handoverId: string) {
     await this.leaveConversation();
-    await archiveChats(userId, this.name, this.conversations().allMessagesJson());
+    await archiveChats(userId, this.name, handoverId, this.conversations().allMessagesJson());
     await this.clearChatData();
   }
 

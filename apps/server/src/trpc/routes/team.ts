@@ -325,7 +325,8 @@ export const teamRouter = router({
           findMailProvider,
         );
         // Their chats stay theirs, out of reach of whoever gets the mailbox next.
-        for (const { id } of theirs) await archiveMailboxChats(id, target.userId);
+        for (const { id } of theirs)
+          await archiveMailboxChats(id, target.userId, `removal-${target.id}`);
         // Each through the provider that hosts it.
         for (const providerId of new Set(theirs.map((c) => c.providerId)))
           await holdMailboxes(db, findMailProvider(providerId), {
@@ -578,6 +579,12 @@ export const teamRouter = router({
       }
       const claim = row.handover;
       if (claim) {
+        // The admin holding it keeps their chats, out of the new member's reach.
+        const holder = await withDb((db) =>
+          db.query.connection.findFirst({ where: eq(connection.id, claim.connectionId) }),
+        );
+        if (holder && holder.userId !== userId)
+          await archiveMailboxChats(claim.connectionId, holder.userId, `takeover-${invite.id}`);
         const taken = await withDb((db) =>
           takeOverMailbox(db, provider, {
             connectionId: claim.connectionId,

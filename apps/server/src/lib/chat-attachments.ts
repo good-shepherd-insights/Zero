@@ -1,7 +1,9 @@
 import { limitAi, type AiWork } from './ai-access';
+import archiveConfig from './archive.json';
 import { logAiCall } from './ai-models';
 import type { UIMessage } from 'ai';
 import { env } from '../env';
+import { z } from 'zod';
 
 /**
  * Files attached to AI chat messages. Stored in R2 under the mailbox
@@ -16,6 +18,10 @@ export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const MAX_MARKDOWN_CHARS = 100_000;
 const PREFIX = 'chat-attachments';
 const ARCHIVE = 'chat-archive';
+/** How long archived chats are kept; null keeps them. Nothing deletes them yet. */
+export const archiveRetentionDays = z
+  .object({ retentionDays: z.number().int().min(1).nullable() })
+  .parse(archiveConfig).retentionDays;
 
 const NATIVE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const TEXT_TYPES = new Set(['text/plain', 'text/markdown', 'text/csv', 'application/json']);
@@ -198,13 +204,18 @@ async function listAttachments(connectionId: string) {
 }
 
 /**
- * A removed member's chats on a mailbox that moves to someone else: copied, with their files,
- * to R2 under the member's own id. Nothing reads the archive, so the mailbox's next owner
- * can't. The caller clears the chat afterwards; a retry copies again over the same keys.
+ * Someone's chats on a mailbox that moves to someone else: copied, with their files, to R2
+ * under their own id. Nothing reads the archive, so the mailbox's next holder can't. `handoverId`
+ * names the move, so a retried move writes the same keys; the caller clears the chat afterwards.
  */
-export async function archiveChats(userId: string, connectionId: string, chats: string[]) {
+export async function archiveChats(
+  userId: string,
+  connectionId: string,
+  handoverId: string,
+  chats: string[],
+) {
   const from = `${PREFIX}/${connectionId}/`;
-  const to = `${ARCHIVE}/${userId}/${connectionId}/`;
+  const to = `${ARCHIVE}/${userId}/${connectionId}/${handoverId}/`;
   for (const { key } of await listObjects(from)) {
     const object = await env.THREADS_BUCKET.get(key);
     if (object)
@@ -218,14 +229,14 @@ export async function archiveChats(userId: string, connectionId: string, chats: 
       );
   }
   if (chats.length)
-    await env.THREADS_BUCKET.put(`${to}${new Date().toISOString()}.json`, `[${chats.join(',')}]`, {
+    await env.THREADS_BUCKET.put(`${to}chats.json`, `[${chats.join(',')}]`, {
       httpMetadata: { contentType: 'application/json' },
     });
 }
 
-/** Archives a removed member's chats on a mailbox, then empties it. Throws, so the removal stops. */
-export const archiveMailboxChats = (connectionId: string, userId: string) =>
-  env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId)).archiveChatsFor(userId);
+/** Archives `userId`'s chats on a mailbox before it moves on, then empties it. Throws, so the move stops. */
+export const archiveMailboxChats = (connectionId: string, userId: string, handoverId: string) =>
+  env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId)).archiveChatsFor(userId, handoverId);
 
 /**
  * Deletes attachments no conversation references. Files uploaded within
