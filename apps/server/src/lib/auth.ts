@@ -7,23 +7,29 @@ import {
   SuperSearchEmail,
   WelcomeEmail,
 } from './react-emails/email-sequences';
-import { phoneNumber, jwt, bearer } from 'better-auth/plugins';
+import {
+  isZitadelCallback,
+  signInBusiness,
+  ZITADEL,
+  zitadelConfig,
+  zitadelSignIn,
+} from './zitadel';
 import { type Account, betterAuth, type BetterAuthOptions } from 'better-auth';
 import { getBrowserTimezone, isValidTimezone } from './timezones';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { phoneNumber, jwt, bearer } from 'better-auth/plugins';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { clearMailboxChatData } from './chat-attachments';
 import { getSocialProviders } from './auth-providers';
 import { getAuthRecoveryURL } from './auth-recovery';
+import { getZeroDB, withDb } from './server-utils';
 import { redis, resend, twilio } from './services';
 import { getContext } from 'hono/context-storage';
-import type { CreateEmailOptions } from 'resend';
-import { defaultUserSettings } from './schemas';
-import { APIError, createAuthMiddleware } from 'better-auth/api';
-import { getZeroDB, withDb } from './server-utils';
-import { isZitadelCallback, signInBusiness, zitadelConfig, zitadelSignIn } from './zitadel';
 import { teamsGuard, teamsPlugin } from './teams';
-import type { HonoContext } from '../ctx';
+import type { CreateEmailOptions } from 'resend';
 import { mailProvider } from './mail-providers';
+import { defaultUserSettings } from './schemas';
+import type { HonoContext } from '../ctx';
 import { createDb } from '../db';
 import { brand } from './brand';
 import { Effect } from 'effect';
@@ -98,8 +104,8 @@ const scheduleCampaign = (userInfo: { address: string; name: string }) =>
   });
 
 const connectionHandlerHook = async (account: Account) => {
-  // A password login is not a mail connection; mailboxes are added after sign-in.
-  if (account.providerId === 'credential') return;
+  // The Zitadel sign-in is not a mail connection; mailboxes are added after sign-in.
+  if (account.providerId === ZITADEL) return;
   if (!account.accessToken || !account.refreshToken) {
     console.error('Missing Access/Refresh Tokens', {
       accountId: account.id,
@@ -140,11 +146,7 @@ const connectionHandlerHook = async (account: Account) => {
   };
 
   const db = await getZeroDB(account.userId);
-  const [result] = await db.createConnection(
-    account.providerId,
-    userInfo.address,
-    updatingInfo,
-  );
+  const [result] = await db.createConnection(account.providerId, userInfo.address, updatingInfo);
 
   if (env.NODE_ENV === 'production' && brand.welcomeEmails) {
     await Effect.runPromise(
@@ -319,7 +321,8 @@ export const createAuth = () => {
 };
 
 // Upstash parses JSON values; Better Auth stores and reads strings.
-const asText = (value: unknown) => (typeof value === 'string' ? value : value ? JSON.stringify(value) : null);
+const asText = (value: unknown) =>
+  typeof value === 'string' ? value : value ? JSON.stringify(value) : null;
 
 const createAuthConfig = () => {
   const cache = env.REDIS_URL ? redis() : null;
@@ -327,22 +330,24 @@ const createAuthConfig = () => {
   return {
     database: drizzleAdapter(db, { provider: 'pg' }),
     // Without Redis, sessions live in Postgres only.
-    secondaryStorage: !cache ? undefined : {
-      get: async (key: string) => asText(await cache.get(key)),
-      getAndDelete: async (key: string) => asText(await cache.getdel(key)),
-      // Created with its ttl only when absent, so a counter never outlives its window.
-      increment: async (key: string, ttl: number) => {
-        await cache.set(key, 0, { nx: true, ex: ttl });
-        return cache.incr(key);
-      },
-      set: async (key: string, value: string, ttl?: number) => {
-        if (ttl) await cache.set(key, value, { ex: ttl });
-        else await cache.set(key, value);
-      },
-      delete: async (key: string) => {
-        await cache.del(key);
-      },
-    },
+    secondaryStorage: !cache
+      ? undefined
+      : {
+          get: async (key: string) => asText(await cache.get(key)),
+          getAndDelete: async (key: string) => asText(await cache.getdel(key)),
+          // Created with its ttl only when absent, so a counter never outlives its window.
+          increment: async (key: string, ttl: number) => {
+            await cache.set(key, 0, { nx: true, ex: ttl });
+            return cache.incr(key);
+          },
+          set: async (key: string, value: string, ttl?: number) => {
+            if (ttl) await cache.set(key, value, { ex: ttl });
+            else await cache.set(key, value);
+          },
+          delete: async (key: string) => {
+            await cache.del(key);
+          },
+        },
     advanced: {
       ipAddress: {
         disableIpTracking: true,
