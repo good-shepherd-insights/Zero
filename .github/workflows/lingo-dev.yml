@@ -1,9 +1,6 @@
 name: lingo-dev
 
 on:
-  push:
-    branches:
-      - staging
   workflow_dispatch:
     inputs:
       skip_localization:
