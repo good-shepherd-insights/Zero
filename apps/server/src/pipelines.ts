@@ -14,7 +14,7 @@
 import {
   RunCoalescer,
   hasBrainEntitlement,
-  localDevBilling,
+  brainBilling,
   liveRunStatus,
   trackBrainActivity,
   type BrainBilling,
@@ -35,7 +35,6 @@ import type { AiSettings } from './lib/schemas';
 import { connection } from './db/schema';
 import { findMailProvider } from './lib/mail-providers';
 import type { ZeroEnv } from './env';
-import { Autumn } from 'autumn-js';
 import { eq } from 'drizzle-orm';
 import { createDb } from './db';
 
@@ -126,10 +125,8 @@ export class WorkflowRunner extends DurableObject<ZeroEnv> {
     return this.env.DISABLE_WORKFLOWS === 'true';
   }
 
-  /** Local dev (`NODE_ENV=local`) treats every user as paid. */
   private billing(): BrainBilling {
-    if (this.env.NODE_ENV === 'local') return localDevBilling;
-    return new Autumn({ secretKey: this.env.AUTUMN_SECRET_KEY });
+    return brainBilling(this.env);
   }
 
   /** The mailbox's AI work and its holder's AI settings, resolved once per run. */
