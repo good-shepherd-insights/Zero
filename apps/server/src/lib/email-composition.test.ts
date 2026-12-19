@@ -49,7 +49,7 @@ async function compose(
   connectionId: string,
   input: Record<string, unknown> = { prompt: 'Say hi' },
 ) {
-  const tool = (await tools(connectionId, true))[Tools.ComposeEmail];
+  const tool = (await tools(connectionId, { serverRag: true }))[Tools.ComposeEmail];
   return executeTool(tool, input);
 }
 

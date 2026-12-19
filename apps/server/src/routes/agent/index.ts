@@ -3814,7 +3814,7 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
           messages: await convertToModelMessages(
             await Promise.all(messages.map((m) => resolveFilesForModel(connectionId, m))),
           ),
-          tools: await tools(connectionId, true),
+          tools: await tools(connectionId, { serverRag: true }),
           stopWhen: isStepCount(10),
           abortSignal: options?.abortSignal,
         });

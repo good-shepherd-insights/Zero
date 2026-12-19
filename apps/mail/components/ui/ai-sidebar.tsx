@@ -440,7 +440,7 @@ function AISidebarPanel({ className }: AISidebarProps) {
       toast.error('Error, please try again later');
     },
     async onFinish() {
-      // Keiki runs mail tools on its side, so refresh what they may have changed.
+      // The assistant's tools change mail on the server, so refresh what they may have changed.
       await queryClient.invalidateQueries({ queryKey: trpc.mail.pathKey() });
       await refetchLabels();
     },

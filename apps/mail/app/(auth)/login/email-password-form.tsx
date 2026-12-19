@@ -1,4 +1,3 @@
-import { assistantReturnTo } from '@/lib/assistant-return-to';
 import { signIn, signUp } from '@/lib/auth-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,14 +10,13 @@ import { toast } from 'sonner';
 export function EmailPasswordForm() {
   const [mode, setMode] = useState<'signIn' | 'signUp'>('signIn');
   const [pending, setPending] = useState(false);
-  const [returnTo] = useQueryState('returnTo');
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const email = String(form.get('email') ?? '').trim();
     const password = String(form.get('password') ?? '');
-    const callbackURL = `${window.location.origin}${assistantReturnTo(returnTo)}`;
+    const callbackURL = `${window.location.origin}/mail`;
     setPending(true);
     const { error } =
       mode === 'signUp'

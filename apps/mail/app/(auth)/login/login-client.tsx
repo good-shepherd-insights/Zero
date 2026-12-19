@@ -3,7 +3,6 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { PixelatedBackground } from '@/components/home/pixelated-bg';
 import type { EnvVarInfo } from '@zero/server/auth-providers';
-import { assistantReturnTo } from '@/lib/assistant-return-to';
 import { Google, Microsoft } from '@/components/icons/icons';
 import ErrorMessage from '@/app/(auth)/login/error-message';
 import { EmailPasswordForm } from './email-password-form';
@@ -62,7 +61,6 @@ function LoginClientContent({ providers, isProd, emailPassword }: LoginClientPro
   const navigate = useNavigate();
   const [expandedProviders, setExpandedProviders] = useState<Record<string, boolean>>({});
   const [error, _] = useQueryState('error');
-  const [returnTo] = useQueryState('returnTo');
 
   useEffect(() => {
     const missing = providers.find((p) => p.required && !p.enabled);
@@ -106,7 +104,7 @@ function LoginClientContent({ providers, isProd, emailPassword }: LoginClientPro
       toast.promise(
         signIn.social({
           provider: provider.id as Parameters<typeof signIn.social>[0]['provider'],
-          callbackURL: `${window.location.origin}${assistantReturnTo(returnTo)}`,
+          callbackURL: `${window.location.origin}/mail`,
         }),
         {
           error: 'Login redirect failed',

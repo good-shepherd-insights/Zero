@@ -405,7 +405,8 @@ export const webSearch = () =>
     }),
   });
 
-export const tools = async (connectionId: string, ragEffect: boolean = false) => {
+/** `serverRag`: inbox search runs here; without it, the caller runs the search itself. */
+export const tools = async (connectionId: string, { serverRag = false } = {}) => {
   const _tools = {
     [Tools.GetThread]: getEmail(),
     [Tools.GetThreadSummary]: getThreadSummary(connectionId),
@@ -437,7 +438,7 @@ export const tools = async (connectionId: string, ragEffect: boolean = false) =>
       },
     }),
   };
-  if (ragEffect) return _tools;
+  if (serverRag) return _tools;
   return {
     ..._tools,
     [Tools.InboxRag]: tool({

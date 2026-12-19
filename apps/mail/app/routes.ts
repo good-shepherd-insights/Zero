@@ -19,9 +19,6 @@ export default [
   route('/login', '(auth)/login/page.tsx'),
   route('/login/reconnect', '(auth)/reconnect/page.tsx'),
   route('/invite/:id', '(auth)/invite/page.tsx'),
-  route('/assistant/connect', 'assistant/connect.tsx'),
-  route('/assistant/action/:id', 'assistant/action.tsx'),
-  route('/assistant/draft/:connectionId/:draftId', 'assistant/draft.tsx'),
 
   layout('(routes)/layout.tsx', [
     route('/developer', '(routes)/developer/page.tsx'),

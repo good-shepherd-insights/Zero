@@ -1,7 +1,7 @@
 import { AI_DISABLED_MESSAGE, isAiEnabledForUser } from '../lib/ai-access';
 import { systemPrompt } from '../services/call-service/system-prompt';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
-import { executeTool } from '../lib/execute-tool';
+import { executeTool, unattendedTools } from '../lib/execute-tool';
 import { sameSecret } from '../lib/same-secret';
 import { generateText, isStepCount } from 'ai';
 import { logError } from '../lib/log-error';
@@ -77,7 +77,7 @@ aiRouter.post('/do/:action', async (c) => {
     const body = await c.req.json();
 
     // Get all tools for this connection
-    const toolset: ToolsReturnType = await tools(connection.id, action === Tools.InboxRag);
+    const toolset = unattendedTools(await tools(connection.id, { serverRag: action === Tools.InboxRag }));
     const tool = Object.hasOwn(toolset, action) ? toolset[action] : undefined;
 
     if (!tool) {
@@ -103,7 +103,7 @@ aiRouter.post('/call', async (c) => {
   const connection = await callerMailbox(c);
   if (connection instanceof Response) return connection;
 
-  const toolset = await tools(connection.id);
+  const toolset = unattendedTools(await tools(connection.id));
   const { text } = await generateText({
     model: modelFor('voice'),
     system: systemPrompt,

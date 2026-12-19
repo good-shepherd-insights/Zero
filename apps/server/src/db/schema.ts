@@ -27,7 +27,7 @@ export const user = createTable('user', {
   phoneNumberVerified: boolean('phone_number_verified'),
 });
 
-/** Authorization binding only; Keiki owns the transcript and agent runtime. */
+// shortcut: the removed Keiki assistant's tables stay until a migration to drop them is approved.
 export const assistantConversation = createTable(
   'assistant_conversation',
   {

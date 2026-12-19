@@ -1,4 +1,8 @@
-import { asSchema, type FlexibleSchema, type ToolExecutionOptions } from 'ai';
+import { asSchema, type FlexibleSchema, type ToolExecutionOptions, type ToolSet } from 'ai';
+
+/** The tools that run without the user's approval, for callers with no one to ask (voice). */
+export const unattendedTools = <T extends ToolSet>(toolset: T) =>
+  Object.fromEntries(Object.entries(toolset).filter(([, t]) => !t.needsApproval)) as Partial<T>;
 
 /** Checks untrusted input against a tool's schema; throws the schema's error when it fails. */
 export const validateToolInput = async <INPUT>(

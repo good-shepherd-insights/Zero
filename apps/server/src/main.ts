@@ -46,7 +46,6 @@ export { GmailQuota } from './routes/gmail-quota';
 import { findMailProvider, mailProviders } from './lib/mail-providers';
 export { RateLimiter } from './routes/rate-limiter';
 import { chatAttachmentsRouter } from './routes/chat-attachments';
-import { assistantApi, assistantHooks } from './routes/assistant';
 import { clientErrorsOf } from './lib/client-error';
 import { imapOAuthApi } from './routes/imap-oauth';
 import { autumnApi } from './routes/autumn';
@@ -723,7 +722,6 @@ const api = new Hono<HonoContext>()
     c.set('sessionUser', undefined);
   })
   .route('/ai', aiRouter)
-  .route('/assistant', assistantApi)
   .route('/chat-attachments', chatAttachmentsRouter)
   .route('/autumn', autumnApi)
   .route('/imap-oauth', imapOAuthApi)
@@ -772,7 +770,6 @@ const app = new Hono<HonoContext>()
       exposeHeaders: ['X-Zero-Redirect', 'Server-Timing'],
     }),
   )
-  .route('/api/assistant/hooks', assistantHooks)
   .route('/api', api)
   .use(
     '*',
