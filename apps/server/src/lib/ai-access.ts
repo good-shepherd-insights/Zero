@@ -58,8 +58,22 @@ export async function assertAiEnabled(userId: string): Promise<void> {
 }
 
 /**
- * Wraps an AI procedure: `aiDisabled` when the user has turned AI off, and `aiFailed` when a
- * model call fails (the original error stays as the cause, which onError logs).
+ * The reason a failed model call shows the user: `rateLimited` when the gateway or provider said
+ * 429 anywhere in its cause chain (CloudflareAIError code 'rate-limit', or the AI SDK's
+ * APICallError status), else `aiFailed`.
+ */
+export const aiErrorReason = (error: unknown): 'rateLimited' | 'aiFailed' => {
+  for (let e = error, depth = 0; e instanceof Object && depth < 5; depth++) {
+    if (('code' in e && e.code === 'rate-limit') || ('statusCode' in e && e.statusCode === 429))
+      return 'rateLimited';
+    e = (e as { cause?: unknown }).cause;
+  }
+  return 'aiFailed';
+};
+
+/**
+ * Wraps an AI procedure: `aiDisabled` when the user has turned AI off, and `aiFailed` or
+ * `rateLimited` when a model call fails (the original error stays as the cause, which onError logs).
  */
 export const guardAi = async <R extends { ok: boolean; error?: TRPCError }>(
   userId: string,
@@ -68,6 +82,6 @@ export const guardAi = async <R extends { ok: boolean; error?: TRPCError }>(
   await assertAiEnabled(userId);
   const res = await next();
   if (!res.ok && res.error?.code === 'INTERNAL_SERVER_ERROR')
-    throw new ReasonError('aiFailed', { cause: res.error.cause ?? res.error });
+    throw new ReasonError(aiErrorReason(res.error.cause), { cause: res.error.cause ?? res.error });
   return res;
 };

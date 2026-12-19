@@ -15,6 +15,7 @@ import {
   RunCoalescer,
   hasBrainEntitlement,
   localDevBilling,
+  liveRunStatus,
   trackBrainActivity,
   type BrainBilling,
   type LiveRunResult,
@@ -28,6 +29,7 @@ import { isConnectionActive } from './lib/connection-status';
 import { getConnectionAiSettings } from './lib/ai-access';
 import { DurableObject } from 'cloudflare:workers';
 import { getZeroAgent } from './lib/server-utils';
+import { logError } from './lib/log-error';
 import type { AiSettings } from './lib/schemas';
 import { connection } from './db/schema';
 import { findMailProvider } from './lib/mail-providers';
@@ -78,15 +80,11 @@ export class WorkflowRunner extends DurableObject<ZeroEnv> {
 
       await trackBrainActivity(this.billing(), user.userId, runKey);
       const summary = outcome.results.get('generate-thread-summary') as SummaryStep;
-      const summaryFailed =
-        plan.summary &&
-        (outcome.errors.has('generate-thread-summary') ||
-          outcome.errors.has('upsert-thread-summary') ||
-          !summary?.summary);
+      const status = liveRunStatus(outcome.errors.size, plan.summary, summary?.summary);
       return {
-        status: summaryFailed ? 'retry' : 'done',
+        status,
         draftAttempted: plan.draft,
-        reason: summaryFailed ? 'summary_failed' : undefined,
+        reason: status === 'retry' ? 'step_failed' : undefined,
       };
     });
   }
@@ -174,11 +172,7 @@ export class WorkflowRunner extends DurableObject<ZeroEnv> {
     const { results, errors } = await engine.executeWorkflowChain(workflowNames, context);
     engine.clearContext(context);
     errors.forEach((error, step) =>
-      console.warn('[THREAD_WORKFLOW] step failed', {
-        threadId: params.threadId,
-        step,
-        error: error.message,
-      }),
+      logError(`thread workflow step ${step}`, error, undefined, { id: params.connectionId }),
     );
     return { results, errors, lastMessageId: thread.messages.at(-1)?.id };
   }

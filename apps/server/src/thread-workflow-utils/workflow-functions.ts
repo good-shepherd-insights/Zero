@@ -21,7 +21,7 @@ type WorkflowResults = {
   'analyze-email-intent': ReturnType<typeof analyzeEmailIntent>;
   'generate-draft-content': { draftContent: string };
   'find-messages-to-vectorize': { messagesToVectorize: ParsedMessage[] };
-  'vectorize-messages': { embeddings: VectorizeVector[] };
+  'vectorize-messages': { embeddings: VectorizeVector[]; failed?: number };
   'check-existing-summary': { existingSummary: { summary: string; lastMsg: string } | null };
   'generate-thread-summary': { summary: string | null };
   'generate-labels': { labels: string[]; userLabelsUsed?: { name: string; usecase: string }[] };
@@ -160,16 +160,9 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
       batches.push(ids.slice(i, i + batchSize));
     }
 
-    const getExistingMessagesBatch = (batch: string[]): Effect.Effect<VectorizeVector[], never> =>
-      Effect.tryPromise(async () => {
-        console.log('[WORKFLOW_FUNCTIONS] Fetching batch of', batch.length, 'message IDs');
-        return await env.VECTORIZE_MESSAGE.getByIds(batch);
-      }).pipe(
-        Effect.catchAll((error) => {
-          console.log('[WORKFLOW_FUNCTIONS] Failed to fetch batch:', error);
-          return Effect.succeed([]);
-        }),
-      );
+    // A failed read fails the step, so the run retries; ids are fixed, so re-writing is harmless.
+    const getExistingMessagesBatch = (batch: string[]) =>
+      Effect.tryPromise(() => env.VECTORIZE_MESSAGE.getByIds(batch));
 
     const batchEffects = batches.map(getExistingMessagesBatch);
     const program = Effect.all(batchEffects, { concurrency: 3 }).pipe(
@@ -255,8 +248,9 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
           values: embeddingVector,
         };
       }).pipe(
+        // One bad message doesn't stop the rest; upsertEmbeddings fails the step afterwards.
         Effect.catchAll((error) => {
-          logError('summarize message', error, undefined, { id: message.id });
+          logError('summarize message', error, undefined, { id: context.connectionId });
           return Effect.succeed(null);
         }),
       );
@@ -270,7 +264,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
           (result): result is VectorizedMessage => result !== null,
         );
         console.log('[WORKFLOW_FUNCTIONS] Successfully vectorized messages:', validResults.length);
-        return { embeddings: validResults };
+        return { embeddings: validResults, failed: results.length - validResults.length };
       }),
     );
 
@@ -279,19 +273,12 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
 
   upsertEmbeddings: async (context) => {
     const vectorizeResult = getWorkflowResult(context, 'vectorize-messages');
-    if (!vectorizeResult?.embeddings || vectorizeResult.embeddings.length === 0) {
-      console.log('[WORKFLOW_FUNCTIONS] No embeddings to upsert');
-      return { upserted: 0 };
-    }
-
-    console.log(
-      '[WORKFLOW_FUNCTIONS] Upserting message vectors:',
-      vectorizeResult.embeddings.length,
-    );
-    await env.VECTORIZE_MESSAGE.upsert(vectorizeResult.embeddings);
-    console.log('[WORKFLOW_FUNCTIONS] Successfully upserted message vectors');
-
-    return { upserted: vectorizeResult.embeddings.length };
+    const embeddings = vectorizeResult?.embeddings ?? [];
+    if (embeddings.length) await env.VECTORIZE_MESSAGE.upsert(embeddings);
+    // Fail after saving the rest, so the run retries only the messages that failed.
+    if (vectorizeResult?.failed)
+      throw new Error(`${vectorizeResult.failed} message(s) could not be vectorized`);
+    return { upserted: embeddings.length };
   },
 
   checkExistingSummary: async (context) => {
@@ -381,15 +368,8 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
   },
 
   getUserLabels: async (context) => {
-    try {
-      console.log('[WORKFLOW_FUNCTIONS] Getting user labels for connection:', context.results);
-      const agent = await getZeroAgent(context.connectionId);
-      const userAccountLabels = await agent.getUserLabels();
-      return { userAccountLabels };
-    } catch (error) {
-      console.error('[WORKFLOW_FUNCTIONS] Error in getUserLabels:', error);
-      return { userAccountLabels: [] };
-    }
+    const agent = await getZeroAgent(context.connectionId);
+    return { userAccountLabels: await agent.getUserLabels() };
   },
 
   generateLabels: async (context) => {
@@ -570,7 +550,9 @@ const labelCandidates = async (
       return userTopics.map((topic) => ({ name: topic.topic, usecase: topic.usecase }));
     console.log('[WORKFLOW_FUNCTIONS] No user topics found, using defaults');
   } catch (error) {
-    console.log('[WORKFLOW_FUNCTIONS] Failed to get user topics, using defaults:', error);
+    logError('get user topics, using default labels', error, undefined, {
+      id: context.connectionId,
+    });
   }
   return defaultLabels;
 };

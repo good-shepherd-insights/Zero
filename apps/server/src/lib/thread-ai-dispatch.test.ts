@@ -2,6 +2,7 @@ import {
   BRAIN_FEATURE_ID,
   RunCoalescer,
   hasBrainEntitlement,
+  liveRunStatus,
   localDevBilling,
   selectAiThreads,
   trackBrainActivity,
@@ -141,5 +142,14 @@ describe('RunCoalescer', () => {
     const runs = new RunCoalescer();
     await expect(runs.run('a', async () => Promise.reject(new Error('x')))).rejects.toThrow('x');
     expect(await runs.run('a', async () => 'ok')).toBe('ok');
+  });
+});
+
+describe('liveRunStatus', () => {
+  it('retries a run with any failed step, or a due summary that is missing', () => {
+    expect(liveRunStatus(1, false, undefined)).toBe('retry');
+    expect(liveRunStatus(0, true, null)).toBe('retry');
+    expect(liveRunStatus(0, true, 'A summary')).toBe('done');
+    expect(liveRunStatus(0, false, undefined)).toBe('done');
   });
 });

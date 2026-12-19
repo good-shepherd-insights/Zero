@@ -88,19 +88,13 @@ Return between 1 and 6 concise topic labels (≤5 words each) with a brief use c
 
 ${sample.join('\n')}`;
 
-  try {
-    const { object } = await generateObject({
-      model: modelFor('interests'),
-      schema,
-      system: systemPrompt,
-      prompt: userPrompt,
-      maxOutputTokens: 150,
-      temperature: 0.2,
-    });
-
-    return object.topics;
-  } catch (error) {
-    console.error('Failed to generate user topics:', error);
-    return [];
-  }
+  const { object } = await generateObject({
+    model: modelFor('interests'),
+    schema,
+    system: systemPrompt,
+    prompt: userPrompt,
+    maxOutputTokens: 150,
+    temperature: 0.2,
+  });
+  return object.topics;
 }

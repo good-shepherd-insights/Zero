@@ -25,6 +25,7 @@ import { useAgent } from 'agents/react';
 import { useQueryState } from 'nuqs';
 import { cn } from '@/lib/utils';
 import posthog from 'posthog-js';
+import { chatErrorText } from '@/lib/error-text';
 import { toast } from 'sonner';
 
 // AIChat embeds the tiptap editor; only load it once the sidebar is opened.
@@ -437,7 +438,7 @@ function AISidebarPanel({ className }: AISidebarProps) {
         currentFolder: folder ?? undefined,
         currentFilter: searchValue.value ?? undefined,
       });
-      toast.error('Error, please try again later');
+      toast.error(chatErrorText(error.message));
     },
     async onFinish() {
       // The assistant's tools change mail on the server, so refresh what they may have changed.

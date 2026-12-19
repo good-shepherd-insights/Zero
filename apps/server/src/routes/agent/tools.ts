@@ -358,7 +358,12 @@ const buildGmailSearchQuery = (connectionId: string) =>
     execute: async (params) => {
       console.log('[DEBUG] buildGmailSearchQuery', params);
 
-      const providerId = await connectionProviderId(connectionId).catch(() => 'google');
+      const providerId = await connectionProviderId(connectionId).catch((error: unknown) => {
+        logError('mailbox provider for search syntax, using Gmail syntax', error, undefined, {
+          id: connectionId,
+        });
+        return 'google';
+      });
       const result = await generateText({
         model: modelFor('searchQuery'),
         system: searchAssistantSystemPrompt(mailProvider(providerId).capabilities.searchSyntax),

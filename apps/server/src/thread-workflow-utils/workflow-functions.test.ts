@@ -1,0 +1,55 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const getByIds = vi.fn();
+const upsert = vi.fn();
+const run = vi.fn();
+const getUserLabels = vi.fn();
+vi.mock('../env', () => ({
+  env: { VECTORIZE_MESSAGE: { getByIds, upsert }, AI: { run }, AI_GATEWAY_ID: 'gw' },
+}));
+vi.mock('./index', () => ({}));
+vi.mock('../lib/ai-models', () => ({ aiModels: { embeddings: '@cf/x/y' }, aiText: vi.fn() }));
+vi.mock('../lib/server-utils', () => ({ getZeroAgent: async () => ({ getUserLabels }) }));
+vi.mock('../lib/prompt-store', () => ({}));
+vi.mock('../lib/mail-providers', () => ({}));
+
+const { workflowFunctions } = await import('./workflow-functions');
+const { getEmbeddingVector } = await import('../pipelines.effect');
+
+const context = (results: [string, unknown][] = []) =>
+  ({
+    connectionId: 'mailbox-a',
+    threadId: 't1',
+    thread: { messages: [{ id: 'm1' }, { id: 'm2' }] },
+    results: new Map(results),
+  }) as never;
+
+beforeEach(() => vi.resetAllMocks());
+
+// Each rejection below fails its workflow step; liveRunStatus then retries the run.
+describe('AI workflow steps fail loudly instead of returning empty results', () => {
+  it('fails the step when Vectorize cannot say which messages exist', async () => {
+    getByIds.mockRejectedValue(new Error('vectorize down'));
+    await expect(workflowFunctions.findMessagesToVectorize(context())).rejects.toThrow();
+  });
+
+  it('saves the messages that vectorized, then fails the step for the rest', async () => {
+    const embeddings = [{ id: 'v1', values: [1] }];
+    await expect(
+      workflowFunctions.upsertEmbeddings(context([['vectorize-messages', { embeddings, failed: 1 }]])),
+    ).rejects.toThrow('1 message(s) could not be vectorized');
+    expect(upsert).toHaveBeenCalledWith(embeddings);
+  });
+
+  it('fails the step when the mailbox labels cannot be read', async () => {
+    getUserLabels.mockRejectedValue(new Error('mailbox busy'));
+    await expect(workflowFunctions.getUserLabels(context())).rejects.toThrow('mailbox busy');
+  });
+
+  it('throws when the embedding model fails or returns no vector', async () => {
+    run.mockRejectedValueOnce(new Error('model down')).mockResolvedValueOnce({ data: [] });
+    await expect(getEmbeddingVector('hello')).rejects.toThrow('model down');
+    await expect(getEmbeddingVector('hello')).rejects.toThrow('no vector');
+    expect(await getEmbeddingVector('  ')).toBeNull();
+  });
+});

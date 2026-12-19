@@ -46,7 +46,7 @@ import type {
 } from '../../lib/driver/types';
 import { type IOutgoingMessage, type ISnoozeBatch, type ParsedMessage } from '../../types';
 import { OutgoingMessageType, type OutgoingMessage } from './types';
-import { scrub } from '../../lib/log-error';
+import { logError, scrub } from '../../lib/log-error';
 
 const storedSummaryJson = (thread: IGetThreadResponse) => {
   const summary = toStoredThreadSummary(thread);
@@ -62,7 +62,8 @@ import {
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
-import { AI_DISABLED_MESSAGE, isAiEnabledForConnection } from '../../lib/ai-access';
+import { aiErrorReason, isAiEnabledForConnection } from '../../lib/ai-access';
+import { ReasonError } from '../../lib/error-reasons';
 import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
 import { AiChatPrompt, searchAssistantSystemPrompt } from '../../lib/prompts';
 import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
@@ -1201,7 +1202,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
           }),
         ),
         Effect.catchAll((error) => {
-          console.error(`[getUserTopics] Failed to generate topics:`, error);
+          logError('generate user topics', error, undefined, { id: this.name });
           return Effect.succeed([]);
         }),
       );
@@ -3050,44 +3051,33 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       return { result: 'Not enabled', data: [] };
     }
 
-    try {
-      console.log(`[inboxRag] Executing AI search with parameters:`, {
-        query,
-        max_num_results: 3,
+    console.log(`[inboxRag] Executing AI search with parameters:`, {
+      query,
+      max_num_results: 3,
+      score_threshold: 0.3,
+      folder_filter: `${this.name}/`,
+    });
+
+    const answer = await this.env.AI.autorag(this.env.AUTORAG_ID).aiSearch({
+      query: query,
+      //   rewrite_query: true,
+      max_num_results: 3,
+      ranking_options: {
         score_threshold: 0.3,
-        folder_filter: `${this.name}/`,
-      });
+      },
+      //   stream: true,
+      // Everything under this mailbox's folder, subfolders too, and nothing outside it:
+      // https://developers.cloudflare.com/ai-search/how-to/multitenancy/
+      filters: {
+        type: 'and',
+        filters: [
+          { type: 'gte', key: 'folder', value: `${this.name}/` },
+          { type: 'lt', key: 'folder', value: `${this.name}0` },
+        ],
+      },
+    });
 
-      const answer = await this.env.AI.autorag(this.env.AUTORAG_ID).aiSearch({
-        query: query,
-        //   rewrite_query: true,
-        max_num_results: 3,
-        ranking_options: {
-          score_threshold: 0.3,
-        },
-        //   stream: true,
-        // Everything under this mailbox's folder, subfolders too, and nothing outside it:
-        // https://developers.cloudflare.com/ai-search/how-to/multitenancy/
-        filters: {
-          type: 'and',
-          filters: [
-            { type: 'gte', key: 'folder', value: `${this.name}/` },
-            { type: 'lt', key: 'folder', value: `${this.name}0` },
-          ],
-        },
-      });
-
-      return { result: answer.response, data: answer.data };
-    } catch (error) {
-      console.error(`[inboxRag] Search failed for query: "${query}"`, {
-        error: error instanceof Error ? error.message : 'Unknown error',
-        stack: error instanceof Error ? error.stack : undefined,
-        user: this.name,
-      });
-
-      // Return empty result on error to prevent breaking the flow
-      return { result: 'Search failed', data: [] };
-    }
+    return { result: answer.response, data: answer.data };
   }
 
   async searchThreads(params: {
@@ -3106,10 +3096,18 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     // Create parallel Effect operations
     const ragEffect = Effect.tryPromise(() =>
       this.inboxRag(query).then((rag) => {
-        const ids = rag?.data?.map((d) => d.attributes.threadId).filter(Boolean) ?? [];
+        const ids = rag.data
+          .map((d) => d.attributes.threadId)
+          .filter((id): id is string => typeof id === 'string' && id !== '');
         return ids.slice(0, maxResults);
       }),
-    ).pipe(Effect.catchAll(() => Effect.succeed([])));
+    ).pipe(
+      // Inbox RAG only adds results; the provider search below still answers.
+      Effect.catchAll((error) => {
+        logError('inbox rag search', error, undefined, { id: this.name });
+        return Effect.succeed([]);
+      }),
+    );
 
     const genQueryEffect = Effect.tryPromise(() =>
       generateText({
@@ -3119,7 +3117,13 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         ),
         prompt: params.query,
       }).then((response) => response.text),
-    ).pipe(Effect.catchAll(() => Effect.succeed(query)));
+    ).pipe(
+      // Without a built query, the user's own words still search.
+      Effect.catchAll((error) => {
+        logError('build search query', error, undefined, { id: this.name });
+        return Effect.succeed(query);
+      }),
+    );
 
     const genQueryResult = await Effect.runPromise(genQueryEffect);
 
@@ -3131,10 +3135,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         maxResults,
         pageToken,
       }).then((r) => r.threads.map((t) => t.id)),
-    ).pipe(Effect.catchAll(() => Effect.succeed([])));
+    );
 
-    const effects: Effect.Effect<string[]>[] = [rawEffect];
-    if (this.env.AUTORAG_ID) effects.unshift(ragEffect as Effect.Effect<string[]>);
+    const effects: Effect.Effect<string[], unknown>[] = [rawEffect];
+    if (this.env.AUTORAG_ID) effects.unshift(ragEffect);
 
     // Run both in parallel and wait for results
     const results = await Effect.runPromise(Effect.all(effects, { concurrency: 'unbounded' }));
@@ -3809,9 +3813,15 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     const connectionId = this.name;
     const messages = [...this.messages];
     const context = chatContext.parse(options?.body ?? {});
+    // The chat shows `errors.<reason>` from the client's messages; the cause is logged here.
+    const onError = (error: unknown) => {
+      if (error instanceof ReasonError) return error.reason;
+      logError('assistant chat', error, undefined, { id: connectionId });
+      return aiErrorReason(error);
+    };
     const stream = createUIMessageStream({
       execute: async ({ writer }) => {
-        if (!(await isAiEnabledForConnection(connectionId))) throw new Error(AI_DISABLED_MESSAGE);
+        if (!(await isAiEnabledForConnection(connectionId))) throw new ReasonError('aiDisabled');
         const result = streamText({
           model: modelFor('assistant'),
           system: AiChatPrompt(context),
@@ -3822,10 +3832,9 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
           stopWhen: isStepCount(10),
           abortSignal: options?.abortSignal,
         });
-        writer.merge(result.toUIMessageStream());
+        writer.merge(result.toUIMessageStream({ onError }));
       },
-      onError: (error) =>
-        error instanceof Error ? scrub(error.message) : 'Assistant request failed',
+      onError,
     });
     return createUIMessageStreamResponse({ stream });
   }

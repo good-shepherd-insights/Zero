@@ -16,16 +16,6 @@ import { aiModels } from './lib/ai-models';
 import dedent from 'dedent';
 import { env } from './env';
 
-const showLogs = true;
-
-const log = (message: string, ...args: unknown[]) => {
-  if (showLogs) {
-    console.log(message, ...args);
-    return message;
-  }
-  return 'no message';
-};
-
 /** The safety rules put in front of the background summary prompts. */
 export const appendSecurePrompt = (prompt: string) => {
   return dedent`<system_lock_prompts>
@@ -52,26 +42,20 @@ ${prompt}
   `;
 };
 
+/** The text's embedding, or null for empty text; a failed or malformed model call throws. */
 export const getEmbeddingVector = async (text: string) => {
-  try {
-    if (!text || typeof text !== 'string' || text.trim().length === 0) {
-      log('[getEmbeddingVector] Empty or invalid text provided');
-      return null;
-    }
-
-    const embedding = await env.AI.run(
-      aiModels.embeddings,
-      { text: text.trim() },
-      { gateway: { id: env.AI_GATEWAY_ID } },
-    );
-    const data =
-      typeof embedding === 'object' && embedding !== null && 'data' in embedding
-        ? embedding.data
-        : null;
-    const vector = Array.isArray(data) ? data[0] : null;
-    return Array.isArray(vector) && vector.every((n) => typeof n === 'number') ? vector : null;
-  } catch (error) {
-    log('[getEmbeddingVector] failed', error);
-    return null;
-  }
+  if (!text.trim()) return null;
+  const embedding = await env.AI.run(
+    aiModels.embeddings,
+    { text: text.trim() },
+    { gateway: { id: env.AI_GATEWAY_ID } },
+  );
+  const data =
+    typeof embedding === 'object' && embedding !== null && 'data' in embedding
+      ? embedding.data
+      : null;
+  const vector = Array.isArray(data) ? data[0] : null;
+  if (!Array.isArray(vector) || !vector.every((n) => typeof n === 'number'))
+    throw new Error('The embedding model returned no vector');
+  return vector;
 };

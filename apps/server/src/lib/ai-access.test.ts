@@ -8,7 +8,7 @@ vi.mock('./server-utils', () => ({
 vi.mock('../db', () => ({ createDb: vi.fn() }));
 vi.mock('../env', () => ({ env: {} }));
 
-const { guardAi } = await import('./ai-access');
+const { aiErrorReason, guardAi } = await import('./ai-access');
 
 const t = initTRPC.create();
 const ai = t.procedure.use(({ next }) => guardAi('user-1', next));
@@ -19,6 +19,12 @@ const caller = t
     }),
     badInput: ai.mutation(() => {
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'Subject is required' });
+    }),
+    rateLimited: ai.mutation(() => {
+      // The AI SDK wraps CloudflareAIError (code 'rate-limit') in its own APICallError.
+      throw new Error('Failed after 3 attempts', {
+        cause: Object.assign(new Error('Too many requests'), { statusCode: 429 }),
+      });
     }),
     works: ai.mutation(() => 'drafted'),
   })
@@ -51,5 +57,27 @@ describe('guardAi', () => {
     } finally {
       settings.value = null;
     }
+  });
+});
+
+describe('aiErrorReason', () => {
+  it('says rateLimited for a 429 or a rate-limit code anywhere in the cause chain', () => {
+    const gateway = Object.assign(new Error('limit'), { code: 'rate-limit' });
+    expect(aiErrorReason(new Error('wrapped', { cause: gateway }))).toBe('rateLimited');
+    expect(aiErrorReason(Object.assign(new Error('429'), { statusCode: 429 }))).toBe('rateLimited');
+  });
+
+  it('says aiFailed for any other failure', () => {
+    expect(aiErrorReason(Object.assign(new Error('down'), { code: 'gateway-error' }))).toBe(
+      'aiFailed',
+    );
+    expect(aiErrorReason('not an error')).toBe('aiFailed');
+  });
+
+  it('reaches tRPC: a rate-limited model call is the rateLimited reason', async () => {
+    await expect(caller.rateLimited()).rejects.toMatchObject({
+      code: 'TOO_MANY_REQUESTS',
+      reason: 'rateLimited',
+    });
   });
 });

@@ -56,6 +56,12 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
 
 const say = <R extends ErrorReason>(reason: R, params: ParamsOf<R>) => TEXT[reason](params);
 
+/** A reason the AI chat stream sent as its error text; `unexpected` for any other text. */
+export const chatErrorText = (text: string) =>
+  text === 'aiDisabled' || text === 'aiFailed' || text === 'rateLimited'
+    ? say(text, {})
+    : m['errors.unexpected']();
+
 /**
  * A failed call, in the user's language: the server's reason with the values it shows, and another
  * system's own detail after it; `fallback` when the error carries no reason.
