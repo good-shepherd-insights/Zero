@@ -72,7 +72,9 @@ export function ReadingStep({ state, nav, next }: StepProps) {
     [
       m['signup.reading.mail'](),
       mail &&
-        (mail.mx ? m['signup.reading.hasMail']({ host: mail.mx }) : m['signup.reading.noMail']()),
+        (mail.provider
+          ? m['signup.reading.hasMail']({ host: mail.provider })
+          : m['signup.reading.noMail']()),
       !!mail,
     ],
   ];
@@ -115,8 +117,12 @@ export function ReadingStep({ state, nav, next }: StepProps) {
                   className="size-[18px] animate-spin rounded-full border-[1.5px] border-white/20 border-t-white"
                 />
               )}
-              <span className="flex-1 whitespace-nowrap text-sm font-medium leading-snug">{label}</span>
-              <span className="text-muted-foreground text-right text-[13px] leading-snug">{value}</span>
+              <span className="flex-1 whitespace-nowrap text-sm font-medium leading-snug">
+                {label}
+              </span>
+              <span className="text-muted-foreground text-right text-[13px] leading-snug">
+                {value}
+              </span>
             </div>
           ))}
         </div>

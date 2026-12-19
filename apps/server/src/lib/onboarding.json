@@ -2,6 +2,10 @@
   "enabled": true,
   "aiStartsOn": true,
   "readSeconds": 20,
+  "switchMail": {
+    "warning": "{domain} gets its email through {provider} now. Once you switch, new mail to {domain} stops arriving there and comes here instead.",
+    "confirm": "I understand, switch my mail"
+  },
   "addressSuggestions": ["hello", "office", "service"],
   "agentTools": [
     {

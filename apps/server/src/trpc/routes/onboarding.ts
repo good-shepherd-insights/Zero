@@ -1,8 +1,9 @@
 import { described, instructions, numbered, parseAnswer, proven } from '../../lib/website/facts';
 import { createRateLimiterMiddleware, privateProcedure, router } from '../trpc';
+import { otherMailHost } from '../../lib/cloudflare-mail/domains';
+import { onboardingConfig } from '../../lib/onboarding';
 import { ReasonError } from '../../lib/error-reasons';
 import { lookupMx } from '../../lib/imap/discovery';
-import { onboardingConfig } from '../../lib/onboarding';
 import { webSearchOn } from '../../lib/ai-settings';
 import { domainSchema } from '../../lib/schemas';
 import { aiText } from '../../lib/ai-models';
@@ -47,8 +48,10 @@ export const onboardingRouter = router({
     return { facts: proven(pages, answer), described: described(pages, answer) };
   }),
 
-  /** The mail server the domain already uses, or null when it gets no email yet. */
+  /** Another provider's mail server the domain uses now, or null: switching takes its mail. */
   mailCheck: privateProcedure
     .input(z.object({ domain: domainSchema }))
-    .query(async ({ input }) => ({ mx: (await lookupMx(input.domain, fetch))[0]?.host ?? null })),
+    .query(async ({ input }) => ({
+      provider: otherMailHost((await lookupMx(input.domain, fetch)).map((record) => record.host)),
+    })),
 });

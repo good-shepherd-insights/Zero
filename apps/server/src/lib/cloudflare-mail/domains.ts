@@ -135,6 +135,12 @@ const MAIL_RECORDS: DnsRecord[] = [
   { type: 'TXT', name: '@', value: 'v=spf1 include:_spf.mx.cloudflare.net ~all' },
 ];
 
+/** The first mail server the domain uses that is not Email Routing, or null: switching takes its mail. */
+export const otherMailHost = (hosts: string[]) =>
+  hosts.find(
+    (host) => !MAIL_RECORDS.some((record) => record.type === 'MX' && record.value === host),
+  ) ?? null;
+
 export const normalizeDomain = (domain: string) => domain.trim().toLowerCase().replace(/\.$/, '');
 
 /** Role addresses (RFC 2142) and other system names: reserved on every shared domain. */
