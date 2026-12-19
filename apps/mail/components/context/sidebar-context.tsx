@@ -1,7 +1,10 @@
 import {
   SIDEBAR_COOKIE_MAX_AGE,
   SIDEBAR_COOKIE_NAME,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
   SIDEBAR_WIDTH,
+  SIDEBAR_WIDTH_COOKIE_NAME,
   SIDEBAR_WIDTH_ICON,
 } from '@/lib/constants';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -17,6 +20,9 @@ export type SidebarContext = {
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
   toggleSidebar: () => void;
+  /** Desktop width in px; null `setWidth` resets it to the default. */
+  width: number;
+  setWidth: (width: number | null) => void;
 };
 
 export const SidebarContext = React.createContext<SidebarContext | null>(null);
@@ -72,6 +78,16 @@ export const SidebarProvider = React.forwardRef<
       [setOpenProp, open],
     );
 
+    const [width, _setWidth] = React.useState(SIDEBAR_WIDTH);
+    const setWidth = React.useCallback((value: number | null) => {
+      const next =
+        value === null
+          ? SIDEBAR_WIDTH
+          : Math.round(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, value)));
+      _setWidth(next);
+      document.cookie = `${SIDEBAR_WIDTH_COOKIE_NAME}=${next}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`;
+    }, []);
+
     // Helper to toggle the sidebar.
     const toggleSidebar = React.useCallback(() => {
       return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open);
@@ -82,7 +98,9 @@ export const SidebarProvider = React.forwardRef<
       const sidebarCookie = getCookie(SIDEBAR_COOKIE_NAME);
       const isDefaultOpen = sidebarCookie ? sidebarCookie === 'true' : defaultOpen;
       _setOpen(isDefaultOpen);
-    }, [defaultOpen]);
+      const savedWidth = Number(getCookie(SIDEBAR_WIDTH_COOKIE_NAME));
+      if (savedWidth) setWidth(savedWidth);
+    }, [defaultOpen, setWidth]);
 
     // We add a state so that we can do data-state="expanded" or "collapsed".
     // This makes it easier to style the sidebar with Tailwind classes.
@@ -97,8 +115,10 @@ export const SidebarProvider = React.forwardRef<
         openMobile,
         setOpenMobile,
         toggleSidebar,
+        width,
+        setWidth,
       }),
-      [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar],
+      [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar, width, setWidth],
     );
 
     return (
@@ -107,7 +127,7 @@ export const SidebarProvider = React.forwardRef<
           <div
             style={
               {
-                '--sidebar-width': SIDEBAR_WIDTH,
+                '--sidebar-width': `${width}px`,
                 '--sidebar-width-icon': SIDEBAR_WIDTH_ICON,
                 ...style,
               } as React.CSSProperties

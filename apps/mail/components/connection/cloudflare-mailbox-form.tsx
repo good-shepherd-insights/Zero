@@ -18,9 +18,12 @@ type DnsRecord = { type: string; name: string; value: string; priority?: number 
 export function CloudflareMailboxForm({
   onDone,
   onBack,
+  onSetupOpenChange,
 }: {
   onDone?: (connectionId: string) => void;
   onBack?: () => void;
+  /** The domain setup overlay opened or closed, so the dialog holding this form can step aside. */
+  onSetupOpenChange?: (open: boolean) => void;
 }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
@@ -35,6 +38,7 @@ export function CloudflareMailboxForm({
   const createMailbox = useMutation(trpc.connections.cloudflare.createMailbox.mutationOptions());
   const connectDomain = useMutation(trpc.connections.cloudflare.connectDomain.mutationOptions());
   const [setupUrl, setSetupUrl] = useState<string | null>(null);
+  useEffect(() => onSetupOpenChange?.(!!setupUrl), [setupUrl, onSetupOpenChange]);
   // Stable, so the overlay's message listener is bound once per URL.
   const closeSetup = useCallback(() => setSetupUrl(null), []);
   const hosted = !!options?.domainSetupOrigin;

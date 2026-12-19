@@ -45,6 +45,7 @@ import { useTRPC } from '@/providers/query-provider';
 import { useThreadLabels } from '@/hooks/use-labels';
 import { useMutation } from '@tanstack/react-query';
 import { Markdown } from '@react-email/components';
+import { AttachmentName } from './attachment-name';
 import { useSummary } from '@/hooks/use-summary';
 import { TextShimmer } from '../ui/text-shimmer';
 import { useThread } from '@/hooks/use-threads';
@@ -319,9 +320,7 @@ const ThreadAttachments = ({ attachments }: { attachments: Attachment[] }) => {
             className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-[#F0F0F0] dark:bg-[#262626] dark:hover:bg-[#303030]"
           >
             <span className="text-muted-foreground">{getFileIcon(attachment.filename)}</span>
-            <span className="max-w-[200px] truncate" title={attachment.filename}>
-              {attachment.filename}
-            </span>
+            <AttachmentName filename={attachment.filename} className="max-w-[200px]" />
             <span className="text-muted-foreground">{formatFileSize(attachment.size)}</span>
           </button>
         ))}
@@ -1740,9 +1739,10 @@ const MailDisplay = ({
                           onClick={() => openAttachment(attachment)}
                         >
                           {getFileIcon(attachment.filename)}
-                          <span className="max-w-[15ch] truncate text-sm text-black dark:text-white">
-                            {attachment.filename}
-                          </span>{' '}
+                          <AttachmentName
+                            filename={attachment.filename}
+                            className="max-w-[200px] text-sm text-black dark:text-white"
+                          />{' '}
                           <span className="text-muted-foreground text-sm whitespace-nowrap dark:text-[#929292]">
                             {formatFileSize(attachment.size)}
                           </span>

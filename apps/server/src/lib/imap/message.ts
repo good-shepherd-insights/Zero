@@ -4,7 +4,7 @@
 import PostalMime, { type Address, type Email } from 'postal-mime';
 import type { ParsedMessage } from '../../types';
 import { wasSentWithTLS } from '../email-utils';
-import * as he from 'he';
+import { previewText } from './preview';
 
 export const ZERO_SUGGESTION_HEADER_LC = 'x-zero-suggestion';
 
@@ -72,10 +72,7 @@ export const toParsedMessage = (email: Email, context: MessageContext): ParsedMe
   const from = flatten(email.from)[0] ?? { email: 'unknown', name: undefined };
   const receivedHeaders = email.headers.filter((h) => h.key === 'received').map((h) => h.value);
   const date = email.date && !Number.isNaN(Date.parse(email.date)) ? email.date : undefined;
-  const snippet = he
-    .decode((email.text ?? html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' '))
-    .trim()
-    .slice(0, 200);
+  const snippet = previewText(email.text, html);
 
   return {
     id: context.id,

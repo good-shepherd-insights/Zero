@@ -56,6 +56,8 @@ export const AddConnectionDialog = ({
   const [open, setOpen] = useState(!!initialMode);
   const [mode, setMode] = useState<'providers' | 'mail-type' | Connect>(initialMode ?? 'providers');
   const [preset, setPreset] = useState<ImapPreset | undefined>();
+  // One dialog at a time: this one hides, keeping what was typed, while domain setup is open.
+  const [setupOpen, setSetupOpen] = useState(false);
   const presetIcons: Record<string, typeof ICloud> = { icloud: ICloud };
   const openImap = (selected?: ImapPreset) => {
     setPreset(selected);
@@ -100,7 +102,10 @@ export const AddConnectionDialog = ({
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent showOverlay={true} className={cn(mode === 'mail-type' && 'max-w-[720px]')}>
+      <DialogContent
+        showOverlay={true}
+        className={cn(mode === 'mail-type' && 'max-w-[720px]', setupOpen && 'invisible')}
+      >
         <DialogHeader>
           <DialogTitle>
             {mode === 'mail-type'
@@ -146,6 +151,7 @@ export const AddConnectionDialog = ({
           <MailTypeStep onContinue={setMode} />
         ) : mode === 'hosted' ? (
           <CloudflareMailboxForm
+            onSetupOpenChange={setSetupOpen}
             onBack={() => setMode('providers')}
             // The new mailbox is now the default; open its inbox with fresh state.
             onDone={() => window.location.assign(INBOX_PATH)}

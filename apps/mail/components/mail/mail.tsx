@@ -6,11 +6,18 @@ import {
   useCategorySettings,
   useDefaultCategoryId,
 } from '@/hooks/use-categories';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { Bell, Lightning, Mail, ScanEye, Tag, User, X, Search } from '../icons/icons';
-import { ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
+import { Bell, Lightning, Mail, ScanEye, Tag, User, X, Search, ThreeDots } from '../icons/icons';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useCommandPalette } from '../context/command-palette-context';
-import { useCallback, useEffect, useRef } from 'react';
+import type { ImperativePanelHandle } from 'react-resizable-panels';
 
 import { MailHome } from '@/components/mail/mail-home';
 import { ThreadDisplay } from '@/components/mail/thread-display';
@@ -40,6 +47,7 @@ import { useSession } from '@/lib/auth-client';
 
 import { cn } from '@/lib/utils';
 
+import { SidebarToggle } from '../ui/sidebar-toggle';
 import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
 import { useAtom } from 'jotai';
@@ -75,6 +83,7 @@ export function MailLayout() {
 
   const isDesktop = useMediaQuery('(min-width: 768px)');
   const split = readingPane === 'split' && isDesktop;
+  const listPanel = useRef<ImperativePanelHandle>(null);
   const folderTitle =
     navigationConfig.mail?.sections
       .flatMap((section) => section.items)
@@ -136,7 +145,8 @@ export function MailLayout() {
           className={cn('rounded-inherit relative overflow-hidden', threadId && 'bg-sidebar')}
         >
           <ResizablePanel
-            defaultSize={split ? 32 : 100}
+            ref={listPanel}
+            defaultSize={split ? LIST_SIZE : 100}
             minSize={split ? 24 : 30}
             className={cn(
               'bg-panelLight dark:bg-panelDark h-dvh min-w-0 md:rounded-2xl',
@@ -155,6 +165,8 @@ export function MailLayout() {
                 <div className="w-full">
                   {!topBarNavigation && (
                     <div className="-mx-2 -mt-2 mb-3.5 flex h-13 items-center gap-2.5 border-b px-4">
+                      {/* Phones have no sidebar column; this opens it as a sheet. */}
+                      <SidebarToggle className="-ml-2 size-9 p-0 md:hidden" />
                       <h1 className="flex-1 truncate text-base font-medium">{folderTitle}</h1>
                       <SelectAllCheckbox />
                     </div>
@@ -273,7 +285,13 @@ export function MailLayout() {
             </div>
           </ResizablePanel>
 
-          {/* <ResizableHandle className="mr-0.5 hidden opacity-0 md:block" /> */}
+          {split && (
+            <ResizableHandle
+              title="Drag to resize, double-click to reset"
+              onDoubleClick={() => listPanel.current?.resize(LIST_SIZE)}
+              className="mr-0.5 hidden bg-transparent hover:bg-blue-500 data-[resize-handle-state=drag]:bg-blue-500 md:flex"
+            />
+          )}
 
           {isDesktop && (threadId || split) && (
             <ResizablePanel
@@ -281,7 +299,7 @@ export function MailLayout() {
                 'relative z-10 h-dvh min-w-0',
                 split ? 'bg-panelLight dark:bg-panelDark md:ml-1 md:rounded-2xl' : 'bg-sidebar',
               )}
-              defaultSize={split ? 68 : 100}
+              defaultSize={split ? 100 - LIST_SIZE : 100}
               minSize={30}
             >
               {threadId ? (
@@ -335,13 +353,46 @@ function ZenCategories({
     Unread: 'bg-[#FF4800]',
   };
 
-  if (!topBarNavigation && !showCategories) return null;
-
   // Without the top bar, the bar spans the list: chosen categories grow and show their name.
   const expand = !topBarNavigation;
+  const barRef = useRef<HTMLDivElement>(null);
+  // How many unchosen categories fit as icons beside the chosen ones' whole names.
+  const [room, setRoom] = useState(Infinity);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!expand || !showCategories || !bar) return;
+    const measure = () => {
+      const named = [...bar.querySelectorAll('[aria-pressed="true"] > span')].reduce(
+        (width, label) => width + label.scrollWidth + LABEL_GAP + PILL,
+        0,
+      );
+      setRoom(Math.floor((bar.clientWidth - named) / PILL));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [expand, showCategories, category]);
+
+  if (!topBarNavigation && !showCategories) return null;
+
+  const toggle = (id: string) => {
+    const next = toggleCategoryId(selectedIds, id);
+    setCategory(serializeCategoryIds(next));
+    setSearchValue({
+      value: buildCategorySearchValue(next, categories),
+      highlight: '',
+      folder: '',
+    });
+  };
+  // Short on room, the last unchosen categories fold into More (which takes one slot).
+  const unchosen = categories.filter((item) => !selectedIds.includes(item.id));
+  const folded = expand && unchosen.length > room ? unchosen.slice(Math.max(0, room - 1)) : [];
+  const inBar = categories.filter((item) => !folded.includes(item));
 
   return (
     <div
+      ref={barRef}
       className={cn(
         'flex shrink-0 items-center',
         expand ? 'gap-1.5' : 'bg-muted gap-0.5 rounded-lg p-0.5 md:justify-self-center',
@@ -357,7 +408,7 @@ function ZenCategories({
       )}
       {topBarNavigation && showCategories && <div className="bg-border mx-1 h-4 w-px" />}
       {showCategories &&
-        categories.map((item) => {
+        inBar.map((item) => {
           const selected = selectedIds.includes(item.id);
           return (
             <Tooltip key={item.id}>
@@ -377,15 +428,7 @@ function ZenCategories({
                         : 'bg-muted [&_svg]:fill-muted-foreground grow-0'),
                     selected && [categoryColors[item.id] ?? 'bg-[#006FFE]', '[&_svg]:fill-white'],
                   )}
-                  onClick={() => {
-                    const next = toggleCategoryId(selectedIds, item.id);
-                    setCategory(serializeCategoryIds(next));
-                    setSearchValue({
-                      value: buildCategorySearchValue(next, categories),
-                      highlight: '',
-                      folder: '',
-                    });
-                  }}
+                  onClick={() => toggle(item.id)}
                 >
                   {item.icon}
                   {expand && (
@@ -405,9 +448,36 @@ function ZenCategories({
             </Tooltip>
           );
         })}
+      {folded.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              aria-label="More categories"
+              className="bg-muted h-8.5 flex w-9 shrink-0 items-center justify-center rounded-lg"
+            >
+              <ThreeDots className="fill-muted-foreground" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {folded.map((item) => (
+              <DropdownMenuItem key={item.id} onSelect={() => toggle(item.id)}>
+                {item.icon}
+                {item.name}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </div>
   );
 }
+
+/** The mail list's default share of the split view, in percent. */
+const LIST_SIZE = 32;
+
+/** Category bar sizes in px: an icon pill with its gap, and the space before a chosen pill's name. */
+const PILL = 42;
+const LABEL_GAP = 6;
 
 export const useMailCategories = () => {
   const defaultCategoryIdInner = useDefaultCategoryId();

@@ -6,6 +6,11 @@ import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import LZString from 'lz-string';
 
+/** onMouseEnter for cut-off text: its full text becomes the tooltip, only when it is cut. */
+export const titleIfCut = ({ currentTarget: el }: { currentTarget: HTMLElement }) => {
+  el.title = el.scrollWidth > el.clientWidth ? (el.textContent ?? '') : '';
+};
+
 export const FOLDERS = {
   SPAM: 'spam',
   INBOX: 'inbox',

@@ -9,7 +9,12 @@ export function SidebarToggle({ className }: ComponentProps<typeof SidebarTrigge
   const { toggleSidebar } = useSidebar();
 
   return (
-    <Button onClick={toggleSidebar} variant="ghost" className={cn('md:h-fit md:px-2', className)}>
+    <Button
+      onClick={toggleSidebar}
+      variant="ghost"
+      aria-label="Menu"
+      className={cn('md:h-fit md:px-2', className)}
+    >
       <PanelLeftOpen className="dark:fill-iconDark fill-iconLight" />
     </Button>
   );

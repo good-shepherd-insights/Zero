@@ -1,4 +1,10 @@
-import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader } from '@/components/ui/sidebar';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarRail,
+} from '@/components/ui/sidebar';
 import { navigationConfig, bottomNavItems } from '@/config/navigation';
 import { prefetchComposer } from '@/components/mail/compose-dialog';
 import React, { useMemo, useState } from 'react';
@@ -89,6 +95,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           {...props}
           className={`bg-sidebar dark:bg-sidebar flex h-screen flex-col items-center select-none ${state === 'collapsed' ? '' : ''} pb-2`}
         >
+          <SidebarRail />
           <SidebarHeader
             className={`relative top-2.5 flex flex-col gap-2 ${state === 'collapsed' ? 'px-2' : 'md:px-4'}`}
           >

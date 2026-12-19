@@ -1,5 +1,6 @@
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/accordion';
 import { formatFileSize, getFileIcon } from '@/lib/utils';
+import { AttachmentName } from './attachment-name';
 import type { Attachment } from '@/types';
 import { Paperclip } from 'lucide-react';
 
@@ -66,12 +67,10 @@ const AttachmentsAccordion = ({ attachments, setSelectedAttachment }: Props) => 
                       </div>
                       <div className="p-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span
-                            className="max-w-[150px] truncate overflow-hidden text-sm font-medium text-ellipsis whitespace-nowrap"
-                            title={attachment.filename}
-                          >
-                            {attachment.filename}
-                          </span>
+                          <AttachmentName
+                            filename={attachment.filename}
+                            className="max-w-[150px] text-sm font-medium"
+                          />
                           <span className="text-muted-foreground shrink-0 text-xs">
                             {formatFileSize(attachment.size)}
                           </span>

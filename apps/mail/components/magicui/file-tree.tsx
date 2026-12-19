@@ -13,9 +13,9 @@ import {
 } from '@/components/icons/icons';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
+import { cn, titleIfCut } from '@/lib/utils';
 import { FileIcon } from 'lucide-react';
 import { Accordion } from 'radix-ui';
-import { cn } from '@/lib/utils';
 
 type TreeViewElement = {
   id: string;
@@ -264,7 +264,8 @@ const Folder = ({
           </div>
         )}
         <span
-          className={cn('max-w-[124px] flex-1 truncate', {
+          onMouseEnter={titleIfCut}
+          className={cn('min-w-0 flex-1 truncate', {
             'cursor-pointer': canExpand && isSelectable && onFolderClick,
             'font-bold': isSelect,
           })}

@@ -12,6 +12,8 @@ import {
   Settings,
   Plus,
   CopyCheckIcon,
+  Check,
+  Copy,
   BadgeCheck,
   BanknoteIcon,
 } from 'lucide-react';
@@ -20,6 +22,7 @@ import { useActiveConnection, useConnections } from '@/hooks/use-connections';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
 import { CircleCheck, Inboxes, ThreeDots } from '../icons/icons';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useLoading } from '../context/loading-context';
@@ -81,6 +84,9 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
   }, [activeConnection]);
 
   const { data: activeAccount } = useActiveConnection();
+  const { copiedValue, copyToClipboard } = useCopyToClipboard();
+  const address = activeAccount?.email || session?.user.email || '';
+  const afterAt = address.lastIndexOf('@') + 1;
 
   useEffect(() => setIsRendered(true), []);
 
@@ -639,15 +645,26 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
         <div className="mt-2 flex items-center justify-between gap-2">
           <div className="mt-[2px] flex flex-col items-start gap-1 space-y-1">
             <div className="flex items-center gap-1 text-[13px] leading-none text-black dark:text-white">
-              <p className={cn('max-w-[14.5ch] truncate text-[13px]')}>
+              <p className="line-clamp-2 select-text break-words text-[13px] leading-tight">
                 {activeAccount?.name || session.user.name || 'User'}
               </p>
               {isPro ? (
                 <BadgeCheck className="h-4 w-4 text-white dark:text-[#141414]" fill="#1D9BF0" />
               ) : null}
+              <button
+                type="button"
+                aria-label={copiedValue ? 'Copied' : 'Copy address'}
+                onClick={() => copyToClipboard(address, 'address')}
+                className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[5px] text-[#898989] hover:text-black dark:hover:text-white"
+              >
+                {copiedValue ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+              </button>
             </div>
-            <div className="h-5 max-w-[200px] overflow-hidden truncate text-xs font-normal leading-none text-[#898989]">
-              {activeAccount?.email || session.user.email}
+            {/* The whole address; a long one breaks after the @ so the domain stays whole. */}
+            <div className="select-text break-words text-xs font-normal leading-tight text-[#898989]">
+              {address.slice(0, afterAt)}
+              <wbr />
+              {address.slice(afterAt)}
             </div>
             {!isPro && (
               <button

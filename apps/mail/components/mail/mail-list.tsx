@@ -24,7 +24,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { MailSelectMode, ParsedMessage, ThreadProps } from '@/types';
 import type { ParsedDraft } from '../../../server/src/lib/driver/types';
 import { useOptimisticActions } from '@/hooks/use-optimistic-actions';
-import { cn, FOLDERS, formatDate, formatListDate } from '@/lib/utils';
 import { type ThreadDestination } from '@/lib/thread-actions';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useSearchValue } from '@/hooks/use-search-value';
@@ -55,6 +54,7 @@ import { m } from '@/paraglide/messages';
 import { useParams } from 'react-router';
 
 import { buildCategorySearchValue, parseCategoryIds } from '@/hooks/use-categories';
+import { cn, FOLDERS, formatDate, formatListDate, titleIfCut } from '@/lib/utils';
 import { useAtom, useSetAtom } from 'jotai';
 import { useMailCategories } from './mail';
 import { Button } from '../ui/button';
@@ -570,7 +570,10 @@ const Thread = memo(
               </div>
               <div className="flex justify-between">
                 {isFolderSent ? (
-                  <p className="mt-1 line-clamp-1 max-w-[50ch] overflow-hidden text-sm text-[#8C8C8C]">
+                  <p
+                    onMouseEnter={titleIfCut}
+                    className="mt-1 min-w-0 truncate text-sm text-[#8C8C8C]"
+                  >
                     {latestMessage.to.map((e) => e.email).join(', ')}
                   </p>
                 ) : (
@@ -723,17 +726,17 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
           )}
         />
         <div className="flex w-full items-center justify-between gap-4 px-4">
-          <div className="flex w-full justify-between">
-            <div className="w-full">
+          <div className="flex w-full min-w-0 justify-between">
+            <div className="w-full min-w-0">
               <div className="flex w-full flex-row items-center justify-between">
-                <div className="flex flex-row items-center gap-[4px]">
+                <div className="flex min-w-0 flex-row items-center gap-[4px]">
                   <span
                     className={cn(
                       'font-medium',
-                      'text-md flex items-baseline gap-1 group-hover:opacity-100',
+                      'text-md flex min-w-0 items-baseline gap-1 group-hover:opacity-100',
                     )}
                   >
-                    <span className={cn('max-w-[25ch] truncate text-sm')}>
+                    <span onMouseEnter={titleIfCut} className="min-w-0 truncate text-sm">
                       {cleanNameDisplay(draft?.to?.[0] || 'No Recipient') || ''}
                     </span>
                   </span>
@@ -750,9 +753,8 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
               </div>
               <div className="flex justify-between">
                 <p
-                  className={cn(
-                    'mt-1 line-clamp-1 max-w-[50ch] text-sm text-[#8C8C8C] md:max-w-[30ch]',
-                  )}
+                  onMouseEnter={titleIfCut}
+                  className="mt-1 min-w-0 truncate text-sm text-[#8C8C8C]"
                 >
                   {draft?.subject}
                 </p>

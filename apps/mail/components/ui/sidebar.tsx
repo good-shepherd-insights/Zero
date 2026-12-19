@@ -1,9 +1,9 @@
+import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_MOBILE } from '@/lib/constants';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { type VariantProps, cva } from 'class-variance-authority';
 import { SidebarProvider } from '../context/sidebar-context';
 import { useSidebar } from '../context/sidebar-context';
-import { SIDEBAR_WIDTH_MOBILE } from '@/lib/constants';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
@@ -86,7 +86,7 @@ const Sidebar = React.forwardRef<
         {/* This is what handles the sidebar gap on desktop */}
         <div
           className={cn(
-            'relative h-svh w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-in-out',
+            'w-(--sidebar-width) in-data-sidebar-resizing:transition-none relative h-svh bg-transparent transition-[width] duration-200 ease-in-out',
             'group-data-[collapsible=offcanvas]:w-0',
             'group-data-[side=right]:rotate-180',
             variant === 'floating' || variant === 'inset'
@@ -96,7 +96,7 @@ const Sidebar = React.forwardRef<
         />
         <div
           className={cn(
-            'fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-in-out md:flex',
+            'w-(--sidebar-width) in-data-sidebar-resizing:transition-none in-data-sidebar-resizing:select-none fixed inset-y-0 z-10 hidden h-svh transition-[left,right,width] duration-200 ease-in-out md:flex',
             side === 'left'
               ? 'left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]'
               : 'right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]',
@@ -147,25 +147,45 @@ const SidebarTrigger = React.forwardRef<
 });
 SidebarTrigger.displayName = 'SidebarTrigger';
 
-const SidebarRail = React.forwardRef<HTMLButtonElement, React.ComponentProps<'button'>>(
+/** The sidebar's edge: drag or arrow keys resize it, double-click resets it. */
+const SidebarRail = React.forwardRef<HTMLDivElement, React.ComponentProps<'div'>>(
   ({ className, ...props }, ref) => {
-    const { toggleSidebar } = useSidebar();
+    const { width, setWidth } = useSidebar();
+
+    const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      const from = event.clientX - width;
+      const move = (e: PointerEvent) => setWidth(e.clientX - from);
+      const stop = () => {
+        delete document.body.dataset.sidebarResizing;
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', stop);
+      };
+      document.body.dataset.sidebarResizing = '';
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', stop);
+    };
 
     return (
-      <button
+      <div
         ref={ref}
         data-sidebar="rail"
-        aria-label="Toggle Sidebar"
-        tabIndex={-1}
-        onClick={toggleSidebar}
-        title="Toggle Sidebar"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize sidebar"
+        aria-valuenow={width}
+        aria-valuemin={SIDEBAR_MIN_WIDTH}
+        aria-valuemax={SIDEBAR_MAX_WIDTH}
+        tabIndex={0}
+        title="Drag to resize, double-click to reset"
+        onPointerDown={startDrag}
+        onDoubleClick={() => setWidth(null)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+            setWidth(width + (e.key === 'ArrowLeft' ? -16 : 16));
+        }}
         className={cn(
-          'hover:after:bg-sidebar-border absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-all ease-in-out group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] sm:flex',
-          'in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize',
-          '[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize',
-          'group-data-[collapsible=offcanvas]:hover:bg-sidebar group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full',
-          '[[data-side=left][data-collapsible=offcanvas]_&]:-right-2',
-          '[[data-side=right][data-collapsible=offcanvas]_&]:-left-2',
+          'hover:after:bg-sidebar-border focus-visible:after:bg-sidebar-border in-data-sidebar-resizing:after:bg-blue-500 absolute inset-y-0 right-0 z-20 hidden w-2 cursor-col-resize outline-none after:absolute after:inset-y-0 after:right-0 after:w-[2px] group-data-[state=collapsed]:hidden sm:flex',
           className,
         )}
         {...props}
