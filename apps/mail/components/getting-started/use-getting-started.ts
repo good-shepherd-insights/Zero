@@ -18,9 +18,9 @@ const items = z
       hintPending: z.string().optional(),
       /** signedUp: done by finishing sign-up. Otherwise done once its tip or link is used. */
       doneWhen: z.literal('signedUp').optional(),
-      /** Show me: a link, or the tip over the practice mail (practice) or the inbox. */
+      /** Show me: a link, or the tip over the inbox. */
       show: z
-        .object({ to: z.string().startsWith('/').optional(), practice: z.boolean().optional() })
+        .object({ to: z.string().startsWith('/').optional() })
         .optional(),
       tip: z.string().optional(),
     }),

@@ -1,6 +1,7 @@
 import { useGettingStarted } from './use-getting-started';
 import { useTRPC } from '@/providers/query-provider';
 import { useQuery } from '@tanstack/react-query';
+import { useLabels } from '@/hooks/use-labels';
 import { m } from '@/paraglide/messages';
 import { Link } from 'react-router';
 import { X } from 'lucide-react';
@@ -55,14 +56,15 @@ export function MailboxNote() {
 }
 
 /** "Practice: only you see this" beside a practice thread's subject. */
-export function PracticeChip({ tags }: { tags?: { name: string }[] }) {
+export function PracticeChip({ tags }: { tags?: { id: string }[] }) {
   const trpc = useTRPC();
   const { state } = useGettingStarted();
+  const { userLabels } = useLabels();
   const { data: options } = useQuery(trpc.connections.cloudflare.options.queryOptions());
-  // Only a mailbox opened before its domain was live got practice mail; a Gmail label of the
-  // same name is not it.
-  if (!state?.pending || !options || !tags?.some((tag) => tag.name === options.practiceLabel))
-    return null;
+  // By id: a thread's stored tags carry a label's name only if it had it on arrival. Only a
+  // mailbox opened before its domain was live got practice mail; a Gmail label of that name is not it.
+  const practice = userLabels.find((label) => label.name === options?.practiceLabel)?.id;
+  if (!state?.pending || !practice || !tags?.some((tag) => tag.id === practice)) return null;
   return (
     <span className="bg-muted shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-normal">
       {m['gettingStarted.practiceChip']()}

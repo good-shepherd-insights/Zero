@@ -1,29 +1,21 @@
 import { useGettingStarted, type Item } from './use-getting-started';
-import { useTRPC } from '@/providers/query-provider';
 import { Progress } from '@/components/ui/progress';
-import { useQuery } from '@tanstack/react-query';
-import { useLabels } from '@/hooks/use-labels';
 import { rowList } from '@/lib/row-styles';
 import { useNavigate } from 'react-router';
 import { m } from '@/paraglide/messages';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-/** Where an item's Show me goes: its link, or the practice mail or inbox with its tip open. */
+/** Where an item's Show me goes: its link, or the inbox (practice mail included) with its tip open. */
 export function useShowMe() {
-  const trpc = useTRPC();
   const navigate = useNavigate();
-  const { userLabels } = useLabels();
-  const { data: options } = useQuery(trpc.connections.cloudflare.options.queryOptions());
   const { markDone } = useGettingStarted();
-  const practice = userLabels.find((label) => label.name === options?.practiceLabel)?.id;
   return (item: Item) => {
     if (item.show?.to) {
       void markDone(item.id);
       return navigate(item.show.to);
     }
-    const folder = item.show?.practice && practice ? encodeURIComponent(practice) : 'inbox';
-    return navigate(`/mail/${folder}?tip=${item.id}`);
+    return navigate(`/mail/inbox?tip=${item.id}`);
   };
 }
 

@@ -6,14 +6,14 @@
       "id": "summarize",
       "title": "Sum up a customer email",
       "hint": "Open a practice email and press Summary under its subject.",
-      "show": { "practice": true },
+      "show": {},
       "tip": "AI reads the email and puts the gist in a line or two, so you know what the customer wants before you read it all."
     },
     {
       "id": "draft",
       "title": "Draft a reply in your words",
       "hint": "Open a practice email, press Reply, type a few words, then press Generate.",
-      "show": { "practice": true },
+      "show": {},
       "tip": "AI writes it from the email and what you told us about your business. You edit it, and nothing sends until you press Send."
     },
     {

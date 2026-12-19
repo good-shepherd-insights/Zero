@@ -7,25 +7,31 @@ import { useQueryState } from 'nuqs';
 const WIDTH = 320;
 
 /**
- * Where the card sits: under the last element marked `data-tip="<id>"` (the control the tip is
+ * Where the card sits: by the last element marked `data-tip="<id>"` (the control the tip is
  * about), or in the corner while that isn't on screen yet (the composer before Reply).
  */
 function usePlace(id: string | null) {
-  const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
+  const [place, setPlace] = useState<{ top?: number; bottom?: number; left: number } | null>(
+    null,
+  );
   useEffect(() => {
     if (!id) return;
     const measure = () => {
       const anchors = document.querySelectorAll(`[data-tip="${CSS.escape(id)}"]`);
       const box = anchors[anchors.length - 1]?.getBoundingClientRect();
-      const next =
-        box && box.width
-          ? {
-              top: box.bottom + 8,
-              left: Math.max(8, Math.min(box.left, window.innerWidth - WIDTH - 8)),
-            }
-          : null;
+      const left = Math.max(8, Math.min(box?.left ?? 0, window.innerWidth - WIDTH - 8));
+      // Under the anchor, or above it when it sits in the lower half (the composer's Generate).
+      const next = !box?.width
+        ? null
+        : box.top > window.innerHeight / 2
+          ? { bottom: window.innerHeight - box.top + 8, left }
+          : { top: box.bottom + 8, left };
       // Same spot: keep the old object, so the card doesn't re-render every tick.
-      setPlace((old) => (old?.top === next?.top && old?.left === next?.left ? old : next));
+      setPlace((old) =>
+        old?.top === next?.top && old?.bottom === next?.bottom && old?.left === next?.left
+          ? old
+          : next,
+      );
     };
     measure();
     // shortcut: re-measures on a timer to follow anchors that open, move or scroll; an observer
