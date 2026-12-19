@@ -9,6 +9,8 @@ export const SIDEBAR_WIDTH_COOKIE_NAME = 'sidebar:width';
 export const SIDEBAR_WIDTH = 224;
 export const SIDEBAR_MIN_WIDTH = 200;
 export const SIDEBAR_MAX_WIDTH = 360;
+/** How far one arrow key press moves the sidebar edge, in px. */
+export const SIDEBAR_WIDTH_STEP = 16;
 export const SIDEBAR_WIDTH_MOBILE = '14rem';
 export const SIDEBAR_WIDTH_ICON = '3rem';
 export const SIDEBAR_KEYBOARD_SHORTCUT = 'b';

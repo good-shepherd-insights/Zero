@@ -653,7 +653,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
               ) : null}
               <button
                 type="button"
-                aria-label={copiedValue ? 'Copied' : 'Copy address'}
+                aria-label={copiedValue ? m['layout.copied']() : m['layout.copyAddress']()}
                 onClick={() => copyToClipboard(address, 'address')}
                 className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[5px] text-[#898989] hover:text-black dark:hover:text-white"
               >

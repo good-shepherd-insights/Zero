@@ -1,4 +1,9 @@
-import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_MOBILE } from '@/lib/constants';
+import {
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  SIDEBAR_WIDTH_MOBILE,
+  SIDEBAR_WIDTH_STEP,
+} from '@/lib/constants';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { type VariantProps, cva } from 'class-variance-authority';
@@ -8,6 +13,7 @@ import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { m } from '@/paraglide/messages';
 import { Menu } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Slot } from 'radix-ui';
@@ -176,17 +182,17 @@ const SidebarRail = React.forwardRef<HTMLDivElement, React.ComponentProps<'div'>
         data-sidebar="rail"
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize sidebar"
+        aria-label={m['layout.resizeSidebar']()}
         aria-valuenow={width}
         aria-valuemin={SIDEBAR_MIN_WIDTH}
         aria-valuemax={SIDEBAR_MAX_WIDTH}
         tabIndex={0}
-        title="Drag to resize, double-click to reset"
+        title={m['layout.resizeHint']()}
         onPointerDown={startDrag}
         onDoubleClick={() => setWidth(null)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
-            setWidth(width + (e.key === 'ArrowLeft' ? -16 : 16));
+            setWidth(width + (e.key === 'ArrowLeft' ? -SIDEBAR_WIDTH_STEP : SIDEBAR_WIDTH_STEP));
         }}
         className={cn(
           'hover:after:bg-sidebar-border focus-visible:after:bg-sidebar-border in-data-sidebar-resizing:after:bg-blue-500 absolute inset-y-0 right-0 z-20 hidden w-2 cursor-col-resize outline-none after:absolute after:inset-y-0 after:right-0 after:w-[2px] group-data-[state=collapsed]:hidden md:flex',

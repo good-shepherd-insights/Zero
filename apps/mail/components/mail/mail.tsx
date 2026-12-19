@@ -287,7 +287,7 @@ export function MailLayout() {
 
           {split && (
             <ResizableHandle
-              title="Drag to resize, double-click to reset"
+              title={m['layout.resizeHint']()}
               onDoubleClick={() => listPanel.current?.resize(LIST_SIZE)}
               className="mr-0.5 hidden bg-transparent hover:bg-blue-500 data-[resize-handle-state=drag]:bg-blue-500 md:flex"
             />
@@ -362,16 +362,27 @@ function ZenCategories({
     const bar = barRef.current;
     if (!expand || !showCategories || !bar) return;
     const measure = () => {
+      // Sizes come from the bar itself: an icon pill (or More) and the gap after it make a slot;
+      // a chosen pill is a slot plus its name and the space before the name.
+      const icon = bar.querySelector<HTMLElement>('[aria-pressed="false"], [aria-haspopup]');
+      if (!icon) return;
+      const slot = icon.offsetWidth + parseFloat(getComputedStyle(bar).columnGap || '0');
       const named = [...bar.querySelectorAll('[aria-pressed="true"] > span')].reduce(
-        (width, label) => width + label.scrollWidth + LABEL_GAP + PILL,
+        (width, label) =>
+          width + slot + label.scrollWidth + parseFloat(getComputedStyle(label).marginLeft),
         0,
       );
-      setRoom(Math.floor((bar.clientWidth - named) / PILL));
+      setRoom(Math.floor((bar.clientWidth - named) / slot));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(bar);
-    return () => observer.disconnect();
+    // A newly chosen name's margin animates in; measure again once it has.
+    bar.addEventListener('transitionend', measure);
+    return () => {
+      observer.disconnect();
+      bar.removeEventListener('transitionend', measure);
+    };
   }, [expand, showCategories, category]);
 
   if (!topBarNavigation && !showCategories) return null;
@@ -452,7 +463,7 @@ function ZenCategories({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
-              aria-label="More categories"
+              aria-label={m['layout.moreCategories']()}
               className="bg-muted h-8.5 flex w-9 shrink-0 items-center justify-center rounded-lg"
             >
               <ThreeDots className="fill-muted-foreground" />
@@ -474,10 +485,6 @@ function ZenCategories({
 
 /** The mail list's default share of the split view, in percent. */
 const LIST_SIZE = 32;
-
-/** Category bar sizes in px: an icon pill with its gap, and the space before a chosen pill's name. */
-const PILL = 42;
-const LABEL_GAP = 6;
 
 export const useMailCategories = () => {
   const defaultCategoryIdInner = useDefaultCategoryId();

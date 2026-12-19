@@ -1122,5 +1122,14 @@
     "inviteAddressRegistered": "Someone else registered this address. Ask whoever invited you to look into it.",
     "passwordRequired": "Sign in, or choose a password",
     "addressHasAccount": "This address already has an account: sign in to it, or use its password"
+  },
+  "layout": {
+    "resizeHint": "Drag to resize, double-click to reset",
+    "resizeSidebar": "Resize sidebar",
+    "menu": "Menu",
+    "moreCategories": "More categories",
+    "copyAddress": "Copy address",
+    "copied": "Copied",
+    "copyFailed": "Could not copy"
   }
 }
