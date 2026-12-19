@@ -1,6 +1,7 @@
 import {
   ImapIndexStore,
   decodeEncodedWords,
+  ftsQuery,
   headersFromBlock,
   normalizeSubject,
   type ParsedHeaders,
@@ -207,5 +208,42 @@ describe('ImapIndexStore threading', () => {
     store.removeLocations('INBOX', [1]);
     expect(store.message(m.key)).toBeNull();
     expect(store.threadMessages(m.threadId)).toEqual([]);
+  });
+});
+
+describe('ImapIndexStore related threads', () => {
+  it('links threads through shared senders, never through bulk mail', () => {
+    const store = fixture();
+    const mail = (id: string, from: string, fields: [string, string[]][] = []) =>
+      add(store, { messageId: `<${id}@x>`, subject: id, from, fields: new Map(fields) });
+    const anchor = mail('a', 'b@y.com');
+    const same = mail('b', 'b@y.com');
+    mail('c', 'q@w.com');
+    mail('d', 'b@y.com', [['list-unsubscribe', ['<mailto:u@y.com>']]]);
+    expect(store.relatedThreads(anchor.threadId, 10)).toEqual([same.threadId]);
+  });
+});
+
+describe('ImapIndexStore keyword index', () => {
+  it('matches body words as plain text, replaces on rewrite, forgets removed mail', () => {
+    const store = fixture();
+    const m = add(store, { messageId: '<fts@x>' });
+    const text = (body: string) => ({ subject: 'Hi', sender: '', recipients: '', body });
+    const matches = (...words: string[]) =>
+      store.threadsMatching(
+        {
+          sql: 'm.key IN (SELECT key FROM mail_fts WHERE mail_fts MATCH ?)',
+          params: [ftsQuery(words)],
+        },
+        10,
+        0,
+      );
+    store.setFullText(m.key, text('the café bill "OR" NEAR'));
+    expect(matches('cafe', '"OR"', 'bill)')).toEqual([m.threadId]);
+    expect(matches(m.key)).toEqual([]);
+    store.setFullText(m.key, text('paid'));
+    expect(matches('cafe')).toEqual([]);
+    store.removeLocations('INBOX', [nextUid - 1]);
+    expect([...store['storage'].exec('SELECT count(*) AS n FROM mail_fts')]).toEqual([{ n: 0 }]);
   });
 });

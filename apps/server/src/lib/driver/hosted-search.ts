@@ -17,6 +17,7 @@ import {
 } from '../mail-search-query';
 import { LOCAL_LABEL_TERMS } from '../imap/message-tags';
 import { keywordFromLabelId } from '../imap/keywords';
+import { ftsQuery } from '../imap/imap-store';
 
 type Sql = { sql: string; params: (string | number)[] };
 
@@ -26,6 +27,8 @@ interface SearchContext {
   email: string;
   /** Every message has to/cc/bcc/has:attachment indexed (the search backfill is complete). */
   indexed: boolean;
+  /** Every message is in the keyword index: plain words match the body too. */
+  fullText: boolean;
   now: number;
 }
 
@@ -112,7 +115,9 @@ const term = (value: string, context: SearchContext): Sql | null => {
   );
   switch (field) {
     case null:
-      return join([contains(subject, words), contains(from, words)], 'OR');
+      return context.fullText
+        ? sql('m.key IN (SELECT key FROM mail_fts WHERE mail_fts MATCH ?)', ftsQuery(words))
+        : join([contains(subject, words), contains(from, words)], 'OR');
     case 'subject':
       return contains(subject, words);
     case 'from':

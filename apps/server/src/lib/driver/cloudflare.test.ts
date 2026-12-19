@@ -84,6 +84,7 @@ const setup = (
     sentThisMonth?: number;
     transport?: MailTransport;
     searchBackfill?: Partial<SearchBackfillLimits>;
+    fullText?: { bodyMaxChars: number };
     storage?: LabelStorage;
     /** false: a provider with no hosted mailboxes of its own. */
     local?: false;
@@ -122,6 +123,7 @@ const setup = (
           },
         }),
         searchBackfill: { batch: 25, intervalMs: 0, attempts: 3, ...options.searchBackfill },
+        fullText: options.fullText,
       },
     },
     {
@@ -641,6 +643,31 @@ describe('CloudflareMailManager', () => {
     expect((await driver.syncMailbox()).complete).toBe(true);
     expect(reads).toHaveBeenCalledTimes(30);
     warn.mockRestore();
+  });
+
+  it('matches body words once the keyword index is filled, keeping to: while it fills', async () => {
+    const { driver } = setup({ fullText: { bodyMaxChars: 100 } });
+    const found = async (query: string) =>
+      (await driver.list({ folder: 'inbox', query })).threads.length;
+    await driver.deliver(
+      raw({ To: 'me@biz.test', Subject: 'Hi', 'Message-ID': '<b1@x>' }, 'the café bill'),
+    );
+    expect((await driver.syncMailbox()).complete).toBe(true);
+    expect(await found('cafe')).toBe(1);
+    // As if the index was turned on after this mail arrived.
+    const storage = driver.config.storage!;
+    storage.exec('DELETE FROM mail_fts');
+    storage.exec("UPDATE imap_search_backfill SET cursor = '', complete = 0 WHERE id = 2");
+    expect(await found('cafe')).toBe(0);
+    expect(await found('hi')).toBe(1);
+    expect(await found('to:me@biz.test')).toBe(1);
+    expect((await driver.syncMailbox()).complete).toBe(true);
+    expect(await found('cafe')).toBe(1);
+    // Turned off, the index is marked for a refill when it comes back on.
+    setup({ storage });
+    expect([...storage.exec('SELECT complete FROM imap_search_backfill WHERE id = 2')]).toEqual([
+      { complete: 0 },
+    ]);
   });
 
   it('takes its backfill limits from settings and resumes from the stored cursor', async () => {

@@ -34,6 +34,15 @@ export interface SearchIndexFields {
   hasAttachment: boolean;
 }
 
+export type FullTextFields = Record<'subject' | 'sender' | 'recipients' | 'body', string>;
+
+const phrase = (text: string) => `"${text.replaceAll('"', '""')}"`;
+/** Every word as a quoted phrase over the text columns: user input never reaches FTS syntax. */
+export const ftsQuery = (words: string[]) =>
+  `{subject sender recipients body} : (${words.map(phrase).join(' ')})`;
+/** Keys are one token, so this is an exact, indexed row lookup. */
+const ftsKey = (key: string) => `key : ${phrase(key)}`;
+
 export interface ParsedHeaders {
   messageId: string | null;
   inReplyTo: string | null;
@@ -223,7 +232,8 @@ export class ImapIndexStore {
     exec(`CREATE TABLE IF NOT EXISTS imap_search_backfill (
       id INTEGER PRIMARY KEY, cursor TEXT NOT NULL DEFAULT '', complete INTEGER NOT NULL DEFAULT 0
     )`);
-    exec('INSERT OR IGNORE INTO imap_search_backfill (id) VALUES (1)');
+    // Row 1: search fields. Row 2: keyword index, filled only when the provider turns it on.
+    exec('INSERT OR IGNORE INTO imap_search_backfill (id) VALUES (1), (2)');
     exec('CREATE INDEX IF NOT EXISTS imap_messages_sender ON imap_messages(sender)');
     exec('CREATE INDEX IF NOT EXISTS imap_messages_thread ON imap_messages(thread_id)');
     // A thread's category chosen by the AI workflow (or the user); wins over header rules.
@@ -257,6 +267,10 @@ export class ImapIndexStore {
     exec(`CREATE TABLE IF NOT EXISTS imap_keyword_labels (
       keyword TEXT PRIMARY KEY COLLATE NOCASE, name TEXT NOT NULL,
       source TEXT NOT NULL DEFAULT 'app', created_at INTEGER NOT NULL
+    )`);
+    // Keyword index over message text, filled only when the provider passes `fullText`.
+    exec(`CREATE VIRTUAL TABLE IF NOT EXISTS mail_fts USING fts5(
+      key, subject, sender, recipients, body, tokenize = 'unicode61 remove_diacritics 2'
     )`);
   }
 
@@ -465,6 +479,7 @@ export class ImapIndexStore {
     headers: ParsedHeaders;
     /** Indexed for search when given; also fills them in on a message indexed without. */
     search?: SearchIndexFields;
+    fullText?: FullTextFields;
   }): { key: string; threadId: string; created: boolean; category: MailCategory | null } {
     const { folder, uid, headers } = input;
     const key = headers.messageId
@@ -504,6 +519,7 @@ export class ImapIndexStore {
       }
 
       if (input.search) this.setSearchFields(key, input.search);
+      if (input.fullText) this.setFullText(key, input.fullText);
       this.storage.exec(
         `INSERT INTO imap_locations (folder, uid, key, flags, modseq, size) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(folder, uid) DO UPDATE SET key = excluded.key, flags = excluded.flags,
@@ -792,8 +808,21 @@ export class ImapIndexStore {
       if (!this.rows('SELECT 1 FROM imap_locations WHERE key = ? LIMIT 1', key).length) {
         this.storage.exec('DELETE FROM imap_messages WHERE key = ?', key);
         this.storage.exec('DELETE FROM imap_refs WHERE key = ?', key);
+        this.storage.exec('DELETE FROM mail_fts WHERE mail_fts MATCH ?', ftsKey(key));
       }
     }
+  }
+
+  setFullText(key: string, text: FullTextFields) {
+    this.storage.exec('DELETE FROM mail_fts WHERE mail_fts MATCH ?', ftsKey(key));
+    this.storage.exec(
+      'INSERT INTO mail_fts (key, subject, sender, recipients, body) VALUES (?, ?, ?, ?, ?)',
+      key,
+      text.subject,
+      text.sender,
+      text.recipients,
+      text.body,
+    );
   }
 
   setSearchFields(key: string, fields: SearchIndexFields) {
@@ -809,16 +838,17 @@ export class ImapIndexStore {
   }
 
   /** Where the search-field backfill stands: the last key it passed, and whether it is done. */
-  searchBackfill(): { cursor: string; complete: boolean } {
-    const row = this.rows('SELECT cursor, complete FROM imap_search_backfill WHERE id = 1')[0];
+  searchBackfill(id = 1): { cursor: string; complete: boolean } {
+    const row = this.rows('SELECT cursor, complete FROM imap_search_backfill WHERE id = ?', id)[0];
     return { cursor: String(row?.cursor ?? ''), complete: Number(row?.complete) === 1 };
   }
 
-  saveSearchBackfill(cursor: string, complete: boolean) {
+  saveSearchBackfill(cursor: string, complete: boolean, id = 1) {
     this.storage.exec(
-      'UPDATE imap_search_backfill SET cursor = ?, complete = ? WHERE id = 1',
+      'UPDATE imap_search_backfill SET cursor = ?, complete = ? WHERE id = ?',
       cursor,
       complete ? 1 : 0,
+      id,
     );
   }
 
@@ -979,6 +1009,18 @@ export class ImapIndexStore {
       this.storage.exec('DELETE FROM imap_dirty_threads WHERE thread_id = ?', id);
   }
 
+  /** Threads sent by anyone who wrote on `threadId`, most shared senders first. Bulk mail never links. */
+  relatedThreads(threadId: string, limit: number): string[] {
+    return this.rows(
+      `SELECT thread_id FROM imap_messages
+       WHERE thread_id <> ?1 AND coalesce(bulk, 0) = 0
+         AND sender IN (SELECT sender FROM imap_messages WHERE thread_id = ?1)
+       GROUP BY thread_id ORDER BY count(DISTINCT sender) DESC, max(date) DESC LIMIT ?2`,
+      threadId,
+      limit,
+    ).map((row) => String(row.thread_id));
+  }
+
   dropAll() {
     for (const table of [
       'imap_folders',
@@ -990,6 +1032,7 @@ export class ImapIndexStore {
       'imap_keyword_labels',
       'imap_thread_category',
       'imap_contacts',
+      'mail_fts',
     ])
       this.storage.exec(`DELETE FROM ${table}`);
   }
