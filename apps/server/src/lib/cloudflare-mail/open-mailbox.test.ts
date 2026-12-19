@@ -5,8 +5,10 @@ const deliverMail = vi.fn();
 const logError = vi.fn();
 
 vi.mock('../../env', () => ({ env: {} }));
+const transitionMailbox = vi.fn(async () => true);
 vi.mock('./mailboxes', () => ({
   createHostedMailbox: () => createHostedMailbox(),
+  transitionMailbox: (...args: unknown[]) => transitionMailbox(...(args as [])),
   MailboxTakenError: class extends Error {},
 }));
 vi.mock('./domains', async (actual) => ({
@@ -22,7 +24,8 @@ vi.mock('../server-utils', () => ({
   getZeroAgent: async () => ({ retryMailboxSync: vi.fn(), deliverMail }),
 }));
 
-const { openHostedMailbox, openMailbox } = await import('./open-mailbox');
+const { openHostedMailbox, openMailbox, activatePendingMailbox } = await import('./open-mailbox');
+const { domainSetup } = await import('./domains');
 
 const env = {
   CLOUDFLARE_MAIL_WELCOME_FROM: 'hi@brand.test',
@@ -73,5 +76,24 @@ describe('openHostedMailbox', () => {
       }),
     ).rejects.toThrow('addressTaken');
     expect(createHostedMailbox).not.toHaveBeenCalled();
+  });
+});
+
+describe('activatePendingMailbox', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const mailbox = { connectionId: 'p1', address: 'hello@acme.test', name: 'Ann' };
+
+  it('routes the address, turns the mailbox on and greets it once', async () => {
+    const registerAddress = vi.fn();
+    vi.mocked(domainSetup).mockReturnValue({ registerAddress } as never);
+    await activatePendingMailbox((run) => run({} as never), env, mailbox);
+    expect(registerAddress).toHaveBeenCalledWith('hello@acme.test');
+    expect(transitionMailbox).toHaveBeenCalledWith({}, 'p1', 'pending', 'active');
+    expect(deliverMail).toHaveBeenCalledTimes(1);
+
+    // A redelivered domain.live finds it already on: no second welcome.
+    transitionMailbox.mockResolvedValueOnce(false);
+    await activatePendingMailbox((run) => run({} as never), env, mailbox);
+    expect(deliverMail).toHaveBeenCalledTimes(1);
   });
 });

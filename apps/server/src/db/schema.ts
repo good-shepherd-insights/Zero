@@ -192,7 +192,8 @@ export const hostedMailbox = createTable(
       .unique()
       .references(() => connection.id, { onDelete: 'cascade' }),
     domain: text('domain').notNull(),
-    status: text('status').$type<'active' | 'suspended'>().notNull().default('active'),
+    /** `pending`: opened at sign-up before its domain is live; no mail in or out until then. */
+    status: text('status').$type<'pending' | 'active' | 'suspended'>().notNull().default('active'),
     // shortcut: unused since send limits moved to business pools (lib/usage); kept with defaults
     // so a worker from before that still opens mailboxes mid-deploy. Drop once every
     // environment runs the pooled worker.

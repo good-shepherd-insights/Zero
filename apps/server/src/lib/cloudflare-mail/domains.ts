@@ -24,6 +24,8 @@ interface DomainStatus {
   /** Shared domains take addresses from any user; others belong to `ownerId`. */
   shared: boolean;
   ownerId: string | null;
+  /** When the owner last claimed it (pending) or it went live, where the provider knows. */
+  since?: Date;
 }
 
 export interface DomainSetupProvider {
@@ -241,6 +243,7 @@ export class ManualDomainSetup implements DomainSetupProvider {
       records: row.state === 'live' ? [] : this.requiredRecords(domain),
       shared: false,
       ownerId: row.userId,
+      since: row.updatedAt,
     };
   }
 

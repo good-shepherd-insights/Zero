@@ -1,7 +1,7 @@
 import { findMailProvider, isOffered, mailProviders, setupRouters } from '../../lib/mail-providers';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
-import { getActiveConnection, getZeroAgent, getZeroDB } from '../../lib/server-utils';
-import { clearMailboxChatData } from '../../lib/chat-attachments';
+import { getActiveConnection, getZeroDB } from '../../lib/server-utils';
+import { removeMailbox } from '../../lib/remove-mailbox';
 import { isConnectionActive } from '../../lib/connection-status';
 import { ReasonError } from '../../lib/error-reasons';
 
@@ -59,11 +59,7 @@ export const connectionsRouter = router({
       const db = await getZeroDB(user.id);
       // Only the owner's own mailbox: the chat cleanup below is not scoped to the user.
       if (!(await db.findUserConnection(connectionId))) throw new ReasonError('mailboxNotFound');
-      // Before the row goes, while the mailbox still resolves. If the delete then fails, the
-      // vectorize workflow writes the missing vectors again.
-      await (await getZeroAgent(connectionId)).forgetMemory();
-      await db.deleteConnection(connectionId);
-      await clearMailboxChatData(connectionId);
+      await removeMailbox(connectionId, () => db.deleteConnection(connectionId));
 
       const activeConnection = await getActiveConnection();
       if (connectionId === activeConnection.id) await db.updateUser({ defaultConnectionId: null });

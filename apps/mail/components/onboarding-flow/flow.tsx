@@ -35,7 +35,8 @@ export type StepProps = Ctx & {
   save: (patch: Partial<OnboardingState>) => Promise<void>;
   /** Saves settings outside the flow's own state (AI, colour mode). */
   saveSettings: (patch: Partial<UserSettings>) => Promise<void>;
-  finish: () => Promise<void>;
+  /** Marks sign-up done (with `patch`) and opens the inbox. */
+  finish: (patch?: Partial<OnboardingState>) => Promise<void>;
 };
 
 export type OnboardingStep = {
@@ -119,8 +120,11 @@ export function OnboardingFlow() {
       next={(patch, extra) => go(1, patch, extra)}
       saveSettings={saveSettings}
       save={(patch) => saveSettings({ onboarding: { ...ctx.state, ...patch } })}
-      finish={async () => {
-        await saveSettings({ isOnboarded: true, onboarding: { ...ctx.state, done: true } });
+      finish={async (patch) => {
+        await saveSettings({
+          isOnboarded: true,
+          onboarding: { ...ctx.state, ...patch, done: true },
+        });
         window.location.assign(INBOX_PATH);
       }}
     />

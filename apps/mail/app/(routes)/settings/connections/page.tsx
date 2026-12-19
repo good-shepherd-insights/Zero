@@ -17,6 +17,7 @@ import {
   DialogTrigger,
   DialogClose,
 } from '@/components/ui/dialog';
+import { DomainWait, WaitingBadge } from '@/components/getting-started/domain-wait';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ImapReconnectDialog } from '@/components/connection/imap-reconnect';
 import { SettingsCard } from '@/components/settings/settings-card';
@@ -140,6 +141,7 @@ export default function ConnectionsPage() {
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="flex items-center gap-2">
                     <span className={cn(rowTitle, 'truncate')}>{connection.name}</span>
+                    <WaitingBadge email={connection.email} />
                     {isDisconnected && (
                       <span className="rounded-md bg-[#FDE4E9] px-1.5 py-0.5 text-[11px] font-medium text-[#F43F5E] dark:bg-[#411D23]">
                         {m['pages.settings.connections.disconnected']()}
@@ -251,6 +253,7 @@ export default function ConnectionsPage() {
           })}
         </SettingsGroup>
       ) : null}
+      <DomainWait />
     </SettingsCard>
   );
 }

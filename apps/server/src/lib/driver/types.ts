@@ -288,6 +288,8 @@ export const IGetThreadsResponseSchema = z.object({
 
 export interface SendingStatus extends SendUsage {
   active: boolean;
+  /** Opened before its domain is live: nothing sends or arrives yet. */
+  pending?: boolean;
 }
 
 /** A send held back by sending hours or a pace limit: the Waiting to send folder. */

@@ -915,6 +915,7 @@ export function ThreadDisplay() {
                     setActiveReplyId(emailData?.latest?.id ?? '');
                   }}
                   aria-label={m['common.threadDisplay.replyAll']()}
+                  data-tip="draft"
                   className="bg-muted inline-flex h-7.5 items-center justify-center gap-1 overflow-hidden rounded-lg px-2.5"
                 >
                   <Reply className="fill-muted-foreground dark:fill-[#9B9B9B]" />

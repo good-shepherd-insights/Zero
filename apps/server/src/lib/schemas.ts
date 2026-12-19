@@ -275,6 +275,14 @@ export const userSettingsSchema = z.object({
         })
         .optional(),
       done: z.boolean().optional(),
+      /** The pending mailbox was opened at sign-up, before the domain was live. */
+      pending: z.boolean().optional(),
+      /** Getting-started items the user finished or skipped. */
+      tried: z.array(z.string().max(40)).max(40).optional(),
+      /** The getting-started checklist is off the home screen (still in Settings). */
+      checklistHidden: z.boolean().optional(),
+      /** The "your address is live" note was closed. */
+      liveSeen: z.boolean().optional(),
     })
     .optional(),
 });

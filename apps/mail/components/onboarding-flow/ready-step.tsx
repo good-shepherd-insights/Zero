@@ -1,13 +1,15 @@
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
-import { useQuery } from '@tanstack/react-query';
 import { primaryButton } from '@/lib/row-styles';
 import { Button } from '@/components/ui/button';
+import { errorText } from '@/lib/error-text';
 import { rowList } from '@/lib/row-styles';
 import { m } from '@/paraglide/messages';
 import type { StepProps } from './flow';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
 import { Shell } from './shell';
+import { toast } from 'sonner';
 
 const number = new Intl.NumberFormat('en-US');
 
@@ -21,6 +23,7 @@ export function ReadyStep({ state, settings, user, nav: { current, total }, fini
   });
   const { data: types } = useQuery(trpc.mailTypes.list.queryOptions());
   const free = types?.find((type) => type.plan.price.amount === 0);
+  const openPending = useMutation(trpc.connections.cloudflare.openPending.mutationOptions());
   const [pending, setPending] = useState(false);
   const live = status?.state === 'live';
   const address = state.localPart && domain ? `${state.localPart}@${domain}` : null;
@@ -87,9 +90,24 @@ export function ReadyStep({ state, settings, user, nav: { current, total }, fini
         type="button"
         className={primaryButton}
         disabled={pending}
-        onClick={() => {
+        onClick={async () => {
           setPending(true);
-          void finish().finally(() => setPending(false));
+          try {
+            // The domain still connects: open the address now, with practice mail to look around.
+            if (domain && !live && state.localPart) {
+              await openPending.mutateAsync({
+                localPart: state.localPart,
+                domain,
+                name: state.displayName || undefined,
+                business: state.business?.name,
+              });
+              await finish({ pending: true });
+            } else await finish();
+          } catch (error) {
+            toast.error(errorText(error, m['hostedMailbox.setupFailed']()));
+          } finally {
+            setPending(false);
+          }
         }}
       >
         {live || !domain ? m['signup.ready.open']() : m['signup.ready.lookAround']()}

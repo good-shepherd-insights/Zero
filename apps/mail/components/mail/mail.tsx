@@ -19,6 +19,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useCommandPalette } from '../context/command-palette-context';
 import type { ImperativePanelHandle } from 'react-resizable-panels';
 
+import { MailboxNote } from '@/components/getting-started/mailbox-note';
 import { MailHome } from '@/components/mail/mail-home';
 import { ThreadDisplay } from '@/components/mail/thread-display';
 import { useActiveConnection } from '@/hooks/use-connections';
@@ -205,6 +206,7 @@ export function MailLayout() {
                             'text-muted-foreground relative flex w-full items-center justify-start overflow-hidden rounded-lg border bg-white pl-2 text-left text-sm font-normal shadow-none ring-0 select-none focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-none dark:bg-[#141414]',
                             topBarNavigation ? 'h-8' : 'h-9',
                           )}
+                          data-tip="search"
                           onClick={() => setIsCommandPaletteOpen('true')}
                         >
                           <Search className="fill-[#71717A] dark:fill-[#6F6F6F]" />
@@ -279,6 +281,7 @@ export function MailLayout() {
                 </div>
               </div>
 
+              <MailboxNote />
               <div className="relative z-1 min-h-0 flex-1 overflow-hidden pt-0">
                 <MailList />
               </div>

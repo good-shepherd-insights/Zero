@@ -215,6 +215,7 @@ describe('CloudflareMailManager', () => {
     await expect(driver.create(outgoing())).rejects.toThrow(/Daily sending limit/);
     await expect(driver.sendingStatus()).resolves.toEqual({
       active: true,
+      pending: false,
       plan: { name: 'Free', price: { amount: 0, currency: 'USD' } },
       sentToday: 1,
       dailyLimit: 1,
@@ -228,6 +229,9 @@ describe('CloudflareMailManager', () => {
     mailbox.status = 'suspended';
     await expect(driver.create(outgoing())).rejects.toThrow(/Sending is suspended/);
     await expect(driver.sendingStatus()).resolves.toMatchObject({ active: false });
+    mailbox.status = 'pending';
+    await expect(driver.create(outgoing())).rejects.toThrow(/sends once its domain is live/);
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ active: false, pending: true });
     mailbox.status = 'active';
     await driver.create(outgoing());
     await expect(driver.sendingStatus()).resolves.toMatchObject({ active: true });

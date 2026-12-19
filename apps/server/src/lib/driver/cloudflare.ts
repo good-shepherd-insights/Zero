@@ -128,6 +128,8 @@ export type HostedMailboxHooks = Pick<
 export const assertSendable = (status: MailboxStatus | null) => {
   if (status === null)
     throw new MailSendError('This mailbox no longer exists', 'E_MAILBOX_MISSING');
+  if (status === 'pending')
+    throw new MailSendError('This mailbox sends once its domain is live', 'E_MAILBOX_PENDING');
   if (status !== 'active')
     throw new MailSendError('Sending is suspended for this mailbox', 'E_MAILBOX_SUSPENDED');
 };
@@ -753,7 +755,7 @@ export class CloudflareMailManager implements MailManager {
       this.settings.readStatus(),
       this.settings.sendPool.usage(),
     ]);
-    return { active: status === 'active', ...usage };
+    return { active: status === 'active', pending: status === 'pending', ...usage };
   }
 
   /** Counts `recipients` against the mailbox's pool; throws when a limit would be passed. */
