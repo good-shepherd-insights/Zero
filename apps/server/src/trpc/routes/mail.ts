@@ -4,6 +4,7 @@ import {
   type IGetThreadsResponse,
 } from '../../lib/driver/types';
 import { updateWritingStyleMatrix } from '../../services/writing-style-service';
+import { isAiEnabledForUser, limitAi, mailboxWork } from '../../lib/ai-access';
 import { activeDriverProcedure, router, privateProcedure } from '../trpc';
 import { pickForwardedAttachments } from '../../lib/forward-attachments';
 import { withThreadListSummaries } from '../../lib/thread-list-page';
@@ -12,7 +13,6 @@ import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
 import { processEmailHtml } from '../../lib/email-processor';
 import { withServerTiming } from '../../lib/server-timing';
 import { defaultPageSize, FOLDERS } from '../../lib/utils';
-import { isAiEnabledForUser, limitAi, mailboxWork } from '../../lib/ai-access';
 import { serializedFileSchema } from '../../lib/schemas';
 import type { DeleteAllSpamResponse } from '../../types';
 import { mailProvider } from '../../lib/mail-providers';
@@ -85,6 +85,12 @@ export const mailRouter = router({
       });
       return withServerTiming(ctx.c, 'thread_read', () => agent.getThread(input.id, true));
     }),
+  /** Body-free row data for a few threads in one call: the chat's bulk approval card. */
+  threadSummaries: activeDriverProcedure
+    .input(z.object({ ids: z.array(z.string()).max(defaultPageSize) }))
+    .query(async ({ input, ctx }) =>
+      (await getZeroAgent(ctx.activeConnection.id)).getThreadListSummaries(input.ids),
+    ),
   sendingStatus: activeDriverProcedure.query(async ({ ctx }) =>
     (await getZeroAgent(ctx.activeConnection.id)).sendingStatus(),
   ),

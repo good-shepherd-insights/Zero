@@ -9,6 +9,7 @@ import type { ChatAttachment } from '../ai-chat/chat-parts';
 import { VoiceProvider } from '@/providers/voice-provider';
 import useComposeEditor from '@/hooks/use-compose-editor';
 import { ChatComposer } from '../ai-chat/chat-composer';
+import { ToolApproval } from '../ai-chat/approval-card';
 import { BrandLogo } from '@/components/brand-logo';
 import { useBilling } from '@/hooks/use-billing';
 import { TextShimmer } from '../ui/text-shimmer';
@@ -38,6 +39,7 @@ export function AIChat({
   status,
   stop,
   regenerate,
+  addToolApprovalResponse,
 }: ReturnType<typeof useAgentChat>): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement>(null);
   const { chatMessages } = useBilling();
@@ -158,11 +160,13 @@ export function AIChat({
           <EmptyState onQueryClick={handleQueryClick} />
         ) : (
           <>
-            <ChatConversation
-              messages={messages}
-              isLoading={isLoading}
-              lastPairMinHeight={viewportHeight ? viewportHeight - 8 : undefined}
-            />
+            <ToolApproval value={addToolApprovalResponse}>
+              <ChatConversation
+                messages={messages}
+                isLoading={isLoading}
+                lastPairMinHeight={viewportHeight ? viewportHeight - 8 : undefined}
+              />
+            </ToolApproval>
             {showError && !isLoading && (
               <div className="-mt-4 mb-4 flex items-center gap-2 px-2 py-1">
                 <div className="bg-danger size-1.5 shrink-0 rounded-full" />

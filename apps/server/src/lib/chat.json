@@ -1,0 +1,17 @@
+{
+  "tools": [
+    "getThread",
+    "getThreadSummary",
+    "composeEmail",
+    "markThreadsRead",
+    "markThreadsUnread",
+    "getUserLabels",
+    "sendEmail",
+    "createLabel",
+    "bulkArchive",
+    "buildGmailSearchQuery",
+    "getCurrentDate",
+    "webSearch",
+    "inboxRag"
+  ]
+}

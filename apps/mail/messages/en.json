@@ -1135,5 +1135,62 @@
     "copyAddress": "Copy address",
     "copied": "Copied",
     "copyFailed": "Could not copy"
+  },
+  "chat": {
+    "rows": {
+      "to": "To",
+      "cc": "Cc",
+      "bcc": "Bcc",
+      "subject": "Subject",
+      "from": "From",
+      "dates": "Dates"
+    },
+    "approval": {
+      "approve": "Approve",
+      "deny": "Deny",
+      "sendTitle": "Send this email?",
+      "email": "Email",
+      "sending": "Sending...",
+      "sent": "Approved and sent",
+      "sendDenied": "Denied. Nothing was sent.",
+      "sendFailed": "Approved, but it could not be sent.",
+      "archiveTitle": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "Archive {count} email?",
+            "countPlural=other": "Archive {count} emails?"
+          }
+        }
+      ],
+      "emails": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "{count} email",
+            "countPlural=other": "{count} emails"
+          }
+        }
+      ],
+      "archiving": "Archiving...",
+      "archived": "Approved and archived",
+      "archiveDenied": "Denied. Nothing was archived.",
+      "archiveFailed": "Approved, but they could not be archived.",
+      "senders": [
+        {
+          "declarations": ["input count", "input first", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "{first}, {count} other",
+            "countPlural=other": "{first}, {count} others"
+          }
+        }
+      ],
+      "dateRange": "{from} to {to}",
+      "subjects": "{subjects} and {count} more",
+      "notShown": "{count} more not shown"
+    }
   }
 }

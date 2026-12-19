@@ -44,6 +44,22 @@ export function toToolCall(part: ToolPart, isLoading: boolean): ToolCall {
   };
 }
 
+export type Approval = { id: string; state: 'waiting' | 'running' | 'done' | 'denied' | 'failed' };
+
+const APPROVAL_STATES: Partial<Record<ToolPart['state'], Approval['state']>> = {
+  'approval-requested': 'waiting',
+  'approval-responded': 'running',
+  'output-available': 'done',
+  'output-denied': 'denied',
+  'output-error': 'failed',
+};
+
+/** Where a call that asked the user's approval stands; undefined for one that never asked. */
+export function toApproval(part: ToolPart): Approval | undefined {
+  const state = APPROVAL_STATES[part.state];
+  return part.approval && state ? { id: part.approval.id, state } : undefined;
+}
+
 /** Tools that render real UI (a card) once they have a result. */
 export const DISPLAY_TOOL_NAMES = new Set<string>([
   Tools.GetThread,

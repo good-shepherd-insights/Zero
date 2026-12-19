@@ -88,6 +88,7 @@ import { mailProvider } from '../../lib/mail-providers';
 import { withRetry } from '../../lib/gmail-rate-limit';
 import { ReasonError } from '../../lib/error-reasons';
 import { ConversationStore } from './conversations';
+import { chatTools } from '../../lib/execute-tool';
 import type { gmail_v1 } from '@googleapis/gmail';
 import { Agent, type Connection } from 'agents';
 import { env, type ZeroEnv } from '../../env';
@@ -3841,7 +3842,7 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
           messages: await convertToModelMessages(
             await Promise.all(messages.map((m) => resolveFilesForModel(connectionId, m))),
           ),
-          tools: await tools(scope, { serverRag: true }),
+          tools: chatTools(await tools(scope, { serverRag: true })),
           stopWhen: isStepCount(10),
           abortSignal: options?.abortSignal,
         });
