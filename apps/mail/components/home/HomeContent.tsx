@@ -1200,7 +1200,7 @@ export default function HomeContent() {
                   </div>
                 </div>
                 <div className="relative flex h-full flex-1 flex-col items-center justify-between gap-8 self-stretch overflow-hidden px-5 py-4">
-                  <BrandLogo on="dark" alt="chat" size={28} className="h-7 w-7" />
+                  <BrandLogo alt="chat" size={28} className="h-7 w-7" />
                   <div className="flex flex-col items-center justify-start gap-3">
                     <div className="text-base-gray-950 justify-start text-sm leading-none">
                       Ask anything about your emails

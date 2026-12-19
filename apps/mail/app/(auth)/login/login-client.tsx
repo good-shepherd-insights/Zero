@@ -137,7 +137,7 @@ function LoginClientContent({ providers, isProd, emailPassword }: LoginClientPro
       <header className="relative z-10 flex w-full justify-center px-4 pt-6">
         <nav className="flex w-full max-w-4xl items-center justify-between rounded-xl border-t border-[#2A2A2A] bg-[#1E1E1E] p-3 px-6">
           <Link to="/" className="relative bottom-0.5 flex items-center gap-2">
-            <BrandLogo on="dark" size={22} />
+            <BrandLogo size={22} />
           </Link>
           <Link
             to="/"

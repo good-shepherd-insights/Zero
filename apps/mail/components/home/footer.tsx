@@ -86,7 +86,7 @@ export default function Footer() {
           <div className="inline-flex flex-col items-start justify-between self-stretch">
             <div className="inline-flex w-8 items-center justify-start gap-3">
               <a href="/">
-                <BrandLogo on="dark" size={100} />
+                <BrandLogo size={100} />
               </a>
             </div>
             <div className="inline-flex items-center justify-start gap-4">

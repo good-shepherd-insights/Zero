@@ -3,10 +3,7 @@
   "description": "Email from Maryland Insights.",
   "url": "https://marylandinsights.com",
   "mailFrom": "no-reply@marylandinsights.com",
-  "logo": {
-    "light": "/brand/mark-light.svg",
-    "dark": "/brand/mark-dark.svg"
-  },
+  "logo": "/brand/mark.svg",
   "favicon": "/brand/favicon.ico",
   "appIcons": ["/brand/icon-512.png", "/brand/icon-192.png", "/brand/icon-180.png"],
   "ogImage": "/brand/og.png",
