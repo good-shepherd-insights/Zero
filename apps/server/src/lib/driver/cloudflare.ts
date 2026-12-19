@@ -560,7 +560,9 @@ export class CloudflareMailManager implements MailManager {
   threadBriefs(threadIds: string[]): ThreadBrief[] {
     return threadIds.flatMap((threadId) => {
       const newest = this.store.threadMessages(threadId).at(-1);
-      return newest ? [{ threadId, subject: newest.subject, sender: newest.sender, date: newest.date }] : [];
+      if (!newest) return [];
+      const { subject, sender, date, category, threadCategory } = newest;
+      return [{ threadId, subject, sender, date, category: threadCategory ?? category }];
     });
   }
 

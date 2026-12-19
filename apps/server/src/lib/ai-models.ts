@@ -37,6 +37,7 @@ const schema = z
     shortSummary: text,
     interests: text,
     writingStyle: text,
+    memoryFacts: text,
     threadSummary: text,
     category: text,
     /** A Clef decision model: the request names it by the id's last part. */

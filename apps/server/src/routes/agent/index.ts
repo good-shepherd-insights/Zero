@@ -82,7 +82,10 @@ import { connection, connectionImap } from '../../db/schema';
 import { MailDraftStore } from '../../lib/mail-draft-store';
 import { MailCountStore } from '../../lib/mail-count-store';
 import { getZeroSocketAgent, withDb } from '../../lib/server-utils';
-import { contextFor } from '../../lib/ai/context';
+import { contextFor, mailboxMemoryStore } from '../../lib/ai/context';
+import { extractFacts, factsConfig } from '../../lib/memory/facts';
+import { FactQueue } from '../../lib/memory/fact-queue';
+import { threadToXML } from '../../thread-workflow-utils/workflow-utils';
 import { Migratable, Queryable, Transfer } from 'dormroom';
 import { logAiCall, modelFor } from '../../lib/ai-models';
 import type { CreateDraftData } from '../../lib/schemas';
@@ -408,6 +411,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   private mailboxSearchStore: MailSearchStore | undefined;
   private mailboxDraftStore: MailDraftStore | undefined;
   private mailboxContactStore: MailContactStore | undefined;
+  private mailboxFactQueue: FactQueue | undefined;
+  private draining = false;
+  private get factQueue() {
+    return (this.mailboxFactQueue ??= new FactQueue({
+      exec: (query, ...args) => this.ctx.storage.sql.exec(query, ...args),
+      transaction: (fn) => this.ctx.storage.transactionSync(fn),
+    }));
+  }
   private get contactStore() {
     if (this.mailboxContactStore) return this.mailboxContactStore;
     const store = new MailContactStore({
@@ -1507,7 +1518,39 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     const driver = this.driver;
     if (!driver?.recallThreads || !driver.threadBriefs) return [];
     const { keyword, graph } = driver.recallThreads({ ...input, limit: threads });
-    return driver.threadBriefs(fuse([keyword, input.meaning, graph], rrfK).slice(0, threads));
+    const briefs = driver.threadBriefs(fuse([keyword, input.meaning, graph], rrfK).slice(0, threads));
+    // Threads in use are worth remembering; promotions never are (as for new-mail alerts).
+    const used = [...driver.threadBriefs(input.threadId ? [input.threadId] : []), ...briefs];
+    this.factQueue.mark(used.filter((b) => b.category !== 'promotions'));
+    this.ctx.waitUntil(this.drainFacts());
+    return briefs;
+  }
+
+  /** Draws facts from due threads into the mailbox memory; one run at a time. */
+  private async drainFacts() {
+    if (this.draining || !this.driver) return;
+    this.draining = true;
+    try {
+      for (const { threadId, newest } of this.factQueue.due(factsConfig.batch)) {
+        const scope = await startMailboxAi(this.name);
+        const { messages } = await this.driver.get(threadId);
+        const facts = await extractFacts(scope, await threadToXML(messages));
+        await withDb(async (db) => {
+          const memory = mailboxMemoryStore(db, scope);
+          for (const f of facts)
+            // A full memory or a fact the user wrote stops this fact only.
+            await memory.remember({ ...f, source: 'agent' }).catch((error: unknown) => {
+              if (!(error instanceof ReasonError) && !(error instanceof z.ZodError)) throw error;
+            });
+        });
+        this.factQueue.done(threadId, newest);
+      }
+    } catch (error) {
+      // AI off or over its limit, or a failed call: the thread stays due for the next run.
+      if (!(error instanceof ReasonError)) logError('memory facts', error, undefined, { id: this.name });
+    } finally {
+      this.draining = false;
+    }
   }
 
   async searchContacts(query: string, limit = 10) {

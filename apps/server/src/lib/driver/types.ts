@@ -95,7 +95,13 @@ export type ManagerConfig<S = unknown> = {
   storage?: LabelStorage;
 };
 
-export type ThreadBrief = { threadId: string; subject: string; sender: string | null; date: number };
+export type ThreadBrief = {
+  threadId: string;
+  subject: string;
+  sender: string | null;
+  date: number;
+  category: 'personal' | 'promotions' | 'updates' | null;
+};
 
 export interface MailManager {
   config: ManagerConfig;

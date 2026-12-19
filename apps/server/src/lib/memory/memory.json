@@ -9,5 +9,9 @@
     "rrfK": 60,
     "maxWords": 20,
     "subjectMaxChars": 200
+  },
+  "facts": {
+    "batch": 3,
+    "perThread": 5
   }
 }
