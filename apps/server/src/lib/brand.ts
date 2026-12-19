@@ -26,6 +26,11 @@ export const brand = z
     themeColor: z.object({ light: colour, dark: colour }),
     /** Splash background of the installed app. */
     appBackground: colour,
+    /**
+     * Sends the onboarding series in react-emails/email-sequences.tsx after a mailbox is
+     * connected. Off unless set: that copy is upstream Zero's (its founder, its pricing).
+     */
+    welcomeEmails: z.boolean().default(false),
     /** Where the sidebar's Feedback link goes; no link when unset. */
     feedbackUrl: z.string().url().optional(),
     /** Base URL of the welcome tour's images; the tour shows text only when unset. */

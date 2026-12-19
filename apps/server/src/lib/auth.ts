@@ -147,7 +147,7 @@ const connectionHandlerHook = async (account: Account) => {
     updatingInfo,
   );
 
-  if (env.NODE_ENV === 'production') {
+  if (env.NODE_ENV === 'production' && brand.welcomeEmails) {
     await Effect.runPromise(
       scheduleCampaign({ address: userInfo.address, name: userInfo.name || 'there' }),
     ).catch((error) => {
