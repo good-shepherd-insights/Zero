@@ -11,7 +11,7 @@
     "types": "wrangler types --strict-vars=false",
     "deploy": "node ../../scripts/deploy-branch.mjs production && react-router build && wrangler deploy",
     "deploy:staging": "node ../../scripts/deploy-branch.mjs staging && react-router build --mode staging && wrangler deploy",
-    "deploy:dev": "node ../../scripts/deploy-branch.mjs dev && react-router build --mode dev && wrangler deploy",
+    "deploy:dev": "node ../../scripts/deploy-branch.mjs dev && react-router build --mode dev && wrangler deploy && node ../../packages/testing/smoke.mjs dev",
     "lint": "eslint .",
     "test": "vitest run",
     "machine-translate": "inlang machine translate --project project.inlang"
