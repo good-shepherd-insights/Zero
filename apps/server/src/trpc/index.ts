@@ -9,6 +9,7 @@ import { settingsRouter } from './routes/settings';
 import { productsRouter } from './routes/products';
 import { getContext } from 'hono/context-storage';
 import { sendingRouter } from './routes/sending';
+import { billingRouter } from './routes/billing';
 import { draftsRouter } from './routes/drafts';
 import { labelsRouter } from './routes/label';
 import { notesRouter } from './routes/notes';
@@ -23,6 +24,7 @@ import { router } from './trpc';
 
 export const appRouter = router({
   ai: aiRouter,
+  billing: billingRouter,
   bimi: bimiRouter,
   brain: brainRouter,
   categories: categoriesRouter,
