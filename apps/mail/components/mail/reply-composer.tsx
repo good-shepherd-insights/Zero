@@ -31,6 +31,7 @@ import { useQueryState } from 'nuqs';
 import posthog from 'posthog-js';
 import { sendWithUndo } from '@/lib/undo-send';
 import { sentViaSignature } from '@/lib/site-config';
+import { signatureHtml } from '@/lib/signature';
 
 /** Don't hold the composer back forever if aliases are slow; fall back to the account address. */
 const ALIAS_WAIT_MS = 1500;
@@ -405,7 +406,7 @@ function ReplyComposerBody({
       cc: data.cc?.map((email) => toSender(email, names)),
       bcc: data.bcc?.map((email) => toSender(email, names)),
       subject: data.subject,
-      message: data.message + zeroSignature,
+      message: data.message + signatureHtml(settings?.settings.signature) + zeroSignature,
       attachments: await serializeFiles(data.attachments),
       fromEmail,
       draftId: data.draftId ?? undefined,

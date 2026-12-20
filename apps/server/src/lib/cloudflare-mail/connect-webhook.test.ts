@@ -1,10 +1,19 @@
+import { activatePendingMailbox, openMailbox, removePendingMailboxes } from './open-mailbox';
 import { connectWebhook, enableHostedMail, localPartOf } from './connect-webhook';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openMailbox } from './open-mailbox';
 import type { ZeroEnv } from '../../env';
+import { pendingOn } from './mailboxes';
 import { attachDomain } from '../teams';
 
-vi.mock('./open-mailbox', () => ({ openMailbox: vi.fn(async () => ({ id: 'c1', address: '' })) }));
+vi.mock('./open-mailbox', () => ({
+  openMailbox: vi.fn(async () => ({ id: 'c1', address: '' })),
+  activatePendingMailbox: vi.fn(async () => {}),
+  removePendingMailboxes: vi.fn(async () => {}),
+}));
+vi.mock('./mailboxes', async (actual) => ({
+  ...(await actual<typeof import('./mailboxes')>()),
+  pendingOn: vi.fn(async () => []),
+}));
 vi.mock('../teams', () => ({ attachDomain: vi.fn(async () => {}) }));
 vi.mock('../../env', () => ({ env: {} }));
 
@@ -215,7 +224,11 @@ describe('connectWebhook', () => {
     },
   };
   type Row = { domain?: string; userId: string; state: string; details: object | null };
-  const fakeDb = (start: Row | undefined, hasMailbox = false) => {
+  const fakeDb = (
+    start: Row | undefined,
+    hasMailbox: boolean | object = false,
+    settings?: object,
+  ) => {
     let row = start;
     const updates: unknown[] = [];
     const db = {
@@ -224,7 +237,10 @@ describe('connectWebhook', () => {
         user: {
           findFirst: async () => ({ id: row?.userId, email: 'Ann.Lee+x@example.com', name: 'Ann' }),
         },
-        hostedMailbox: { findFirst: async () => (hasMailbox ? {} : undefined) },
+        hostedMailbox: {
+          findFirst: async () => (hasMailbox === true ? {} : hasMailbox || undefined),
+        },
+        userSettings: { findFirst: async () => settings && { settings } },
       },
       insert: () => ({
         values: (v: Row) => ({
@@ -236,6 +252,8 @@ describe('connectWebhook', () => {
         // Like the real write: only a row that is not live yet changes.
         set: (v: Partial<Row>) => ({
           where: () => ({
+            // Awaited without returning(): a plain update (the user's default mailbox).
+            then: (done: (value: undefined) => void) => done(void updates.push(v)),
             returning: async () => {
               if (row?.state === 'live') return [];
               updates.push(v);
@@ -321,6 +339,67 @@ describe('connectWebhook', () => {
       domain: 'acme.test',
       name: 'Ann',
     });
+  });
+
+  it("turns on the owner's pending mailbox and drops anyone else's", async () => {
+    const live = { ...event, session: { ...event.session, reference: 'u1' } };
+    const pending = { status: 'pending', connectionId: 'p1', address: 'hello@acme.test' };
+    vi.mocked(openMailbox).mockClear();
+    vi.mocked(pendingOn).mockResolvedValueOnce([{ id: 'squat' }]);
+    const db = fakeDb(undefined, pending);
+    expect((await connectWebhook(await post(live), env, db.withDb)).status).toBe(204);
+    expect(pendingOn).toHaveBeenCalledWith(expect.anything(), 'acme.test', 'u1', false);
+    expect(activatePendingMailbox).toHaveBeenCalledWith(
+      expect.anything(),
+      env,
+      { connectionId: 'p1', address: 'hello@acme.test', name: 'Ann' },
+      undefined,
+    );
+    expect(openMailbox).not.toHaveBeenCalled();
+    expect(removePendingMailboxes).toHaveBeenCalledWith(expect.anything(), ['squat']);
+  });
+
+  it('a different domain than sign-up went live: its mailbox becomes the default, the stale one goes', async () => {
+    const live = { ...event, session: { ...event.session, reference: 'u1' } };
+    const signUp = { onboarding: { step: 'ready', domain: 'other.test', localPart: 'hello' } };
+    vi.mocked(removePendingMailboxes).mockClear();
+    vi.mocked(pendingOn)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 'stale' }]);
+    const db = fakeDb(undefined, false, signUp);
+    expect((await connectWebhook(await post(live), env, db.withDb)).status).toBe(204);
+    expect(pendingOn).toHaveBeenLastCalledWith(expect.anything(), 'other.test', 'u1', true);
+    expect(removePendingMailboxes).toHaveBeenLastCalledWith(expect.anything(), ['stale']);
+    expect(db.updates).toContainEqual({ defaultConnectionId: 'c1' });
+  });
+
+  it('opens the address picked at sign-up, only for the domain it was picked for', async () => {
+    const live = { ...event, session: { ...event.session, reference: 'u1' } };
+    const picked = (domain: string) => ({
+      onboarding: { step: 'accounts', domain, localPart: 'hello', displayName: 'Ann, Acme' },
+    });
+    vi.mocked(openMailbox).mockClear();
+    await connectWebhook(
+      await post(live),
+      env,
+      fakeDb(undefined, false, picked('acme.test')).withDb,
+    );
+    expect(openMailbox).toHaveBeenCalledWith(
+      expect.anything(),
+      env,
+      expect.objectContaining({ address: 'hello@acme.test', name: 'Ann, Acme' }),
+    );
+    vi.mocked(openMailbox).mockClear();
+    await connectWebhook(
+      await post(live),
+      env,
+      fakeDb(undefined, false, picked('other.test')).withDb,
+    );
+    expect(openMailbox).toHaveBeenCalledWith(
+      expect.anything(),
+      env,
+      expect.objectContaining({ address: 'ann.lee@acme.test', name: 'Ann' }),
+    );
   });
 
   it('goes live for the owner even if the claim changes hands during setup', async () => {

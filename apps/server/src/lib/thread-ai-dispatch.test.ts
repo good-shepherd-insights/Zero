@@ -2,12 +2,14 @@ import {
   BRAIN_FEATURE_ID,
   RunCoalescer,
   hasBrainEntitlement,
-  localDevBilling,
+  liveRunStatus,
+  brainBilling,
   selectAiThreads,
   trackBrainActivity,
   type BrainBilling,
 } from './thread-ai-dispatch';
 import { describe, expect, it, vi } from 'vitest';
+import { Autumn } from 'autumn-js';
 
 const added = (threadId: string, labelIds: string[] = ['INBOX', 'UNREAD']) => ({
   messagesAdded: [{ message: { threadId, labelIds } }],
@@ -53,8 +55,14 @@ function billing(overrides: Partial<BrainBilling> = {}): BrainBilling {
 }
 
 describe('brain entitlement', () => {
-  it('treats every user as entitled with local dev billing', async () => {
-    expect(await hasBrainEntitlement(localDevBilling, 'u1')).toBe(true);
+  it('blocks nothing without a billing key, as in local dev', async () => {
+    expect(await hasBrainEntitlement(brainBilling({ NODE_ENV: 'development' }), 'u1')).toBe(true);
+    expect(
+      await hasBrainEntitlement(brainBilling({ NODE_ENV: 'local', AUTUMN_SECRET_KEY: 'k' }), 'u1'),
+    ).toBe(true);
+    expect(brainBilling({ NODE_ENV: 'development', AUTUMN_SECRET_KEY: 'k' })).toBeInstanceOf(
+      Autumn,
+    );
   });
 
   it('asks Autumn about the brain-activity feature for the user', async () => {
@@ -141,5 +149,14 @@ describe('RunCoalescer', () => {
     const runs = new RunCoalescer();
     await expect(runs.run('a', async () => Promise.reject(new Error('x')))).rejects.toThrow('x');
     expect(await runs.run('a', async () => 'ok')).toBe('ok');
+  });
+});
+
+describe('liveRunStatus', () => {
+  it('retries a run with any failed step, or a due summary that is missing', () => {
+    expect(liveRunStatus(1, false, undefined)).toBe('retry');
+    expect(liveRunStatus(0, true, null)).toBe('retry');
+    expect(liveRunStatus(0, true, 'A summary')).toBe('done');
+    expect(liveRunStatus(0, false, undefined)).toBe('done');
   });
 });

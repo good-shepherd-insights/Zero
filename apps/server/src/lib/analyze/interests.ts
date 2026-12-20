@@ -14,7 +14,7 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 
-import { env } from '../../env';
+import type { AiScope } from '../ai/scope';
 import { modelFor } from '../ai-models';
 import { generateObject } from 'ai';
 import { z } from 'zod';
@@ -35,14 +35,10 @@ export interface UserTopic {
  */
 export async function generateWhatUserCaresAbout(
   subjects: string[],
+  scope: AiScope,
   opts: GenerateTopicsOptions = {},
 ): Promise<UserTopic[]> {
   if (!subjects.length) {
-    return [];
-  }
-
-  if (!env.OPENROUTER_API_KEY) {
-    console.warn('OPENROUTER_API_KEY not configured - topics generation disabled');
     return [];
   }
 
@@ -94,19 +90,13 @@ Return between 1 and 6 concise topic labels (≤5 words each) with a brief use c
 
 ${sample.join('\n')}`;
 
-  try {
-    const { object } = await generateObject({
-      model: modelFor('interests'),
-      schema,
-      system: systemPrompt,
-      prompt: userPrompt,
-      maxOutputTokens: 150,
-      temperature: 0.2,
-    });
-
-    return object.topics;
-  } catch (error) {
-    console.error('Failed to generate user topics:', error);
-    return [];
-  }
+  const { object } = await generateObject({
+    model: modelFor('interests', scope),
+    schema,
+    system: systemPrompt,
+    prompt: userPrompt,
+    maxOutputTokens: 150,
+    temperature: 0.2,
+  });
+  return object.topics;
 }

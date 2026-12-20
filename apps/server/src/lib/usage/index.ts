@@ -106,6 +106,10 @@ const unbilledPlanOf: PlanOf = async (db, holder) => {
 /** The plan a holder is on: the billing provider's, else the unbilled one. */
 const planOf: PlanOf = (db, holder) => billing?.planOf(db, holder) ?? unbilledPlanOf(db, holder);
 
+/** How much AI work a minute `holder`'s plan allows. */
+export const aiPerMinuteOf = async (db: Pick<DB, 'select' | 'selectDistinct'>, holder: PlanHolder) =>
+  (await planOf(db, holder)).aiPerMinute;
+
 type WithDb = <T>(run: (db: DB) => Promise<T>) => Promise<T>;
 
 /** Tells billing what `mailbox` sent; never fails the send, which already left. */

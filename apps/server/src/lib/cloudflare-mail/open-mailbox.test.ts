@@ -2,11 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const createHostedMailbox = vi.fn(async () => ({ id: 'conn-1', address: 'me@hosted.test' }));
 const deliverMail = vi.fn();
+const wipeMailStore = vi.fn();
 const logError = vi.fn();
 
 vi.mock('../../env', () => ({ env: {} }));
+const transitionMailbox = vi.fn(async () => true);
 vi.mock('./mailboxes', () => ({
   createHostedMailbox: () => createHostedMailbox(),
+  transitionMailbox: (...args: unknown[]) => transitionMailbox(...(args as [])),
   MailboxTakenError: class extends Error {},
 }));
 vi.mock('./domains', async (actual) => ({
@@ -19,10 +22,15 @@ vi.mock('../server-utils', () => ({
     findUser: async () => ({ defaultConnectionId: 'x' }),
     updateUser: vi.fn(),
   }),
-  getZeroAgent: async () => ({ retryMailboxSync: vi.fn(), deliverMail }),
+  getZeroAgent: async () => ({ retryMailboxSync: vi.fn(), deliverMail, wipeMailStore }),
+}));
+vi.mock('../remove-mailbox', () => ({
+  removeMailbox: async (_id: string, deleteRow: () => Promise<unknown>) => deleteRow(),
 }));
 
-const { openHostedMailbox, openMailbox } = await import('./open-mailbox');
+const { openHostedMailbox, openMailbox, activatePendingMailbox, removePendingMailboxes } =
+  await import('./open-mailbox');
+const { domainSetup } = await import('./domains');
 
 const env = {
   CLOUDFLARE_MAIL_WELCOME_FROM: 'hi@brand.test',
@@ -73,5 +81,37 @@ describe('openHostedMailbox', () => {
       }),
     ).rejects.toThrow('addressTaken');
     expect(createHostedMailbox).not.toHaveBeenCalled();
+  });
+});
+
+describe('activatePendingMailbox', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const mailbox = { connectionId: 'p1', address: 'hello@acme.test', name: 'Ann' };
+
+  it('routes the address, turns the mailbox on and greets it once', async () => {
+    const registerAddress = vi.fn();
+    vi.mocked(domainSetup).mockReturnValue({ registerAddress } as never);
+    await activatePendingMailbox((run) => run({} as never), env, mailbox);
+    expect(registerAddress).toHaveBeenCalledWith('hello@acme.test');
+    expect(transitionMailbox).toHaveBeenCalledWith({}, 'p1', 'pending', 'active');
+    expect(deliverMail).toHaveBeenCalledTimes(1);
+
+    // A redelivered domain.live finds it already on: no second welcome.
+    transitionMailbox.mockResolvedValueOnce(false);
+    await activatePendingMailbox((run) => run({} as never), env, mailbox);
+    expect(deliverMail).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('removePendingMailboxes', () => {
+  it('wipes each mailbox\'s practice mail before its row goes', async () => {
+    const order: string[] = [];
+    wipeMailStore.mockImplementation(async () => order.push('wipe'));
+    const db = {
+      update: () => ({ set: () => ({ where: async () => order.push('unset default') }) }),
+      delete: () => ({ where: async () => order.push('delete row') }),
+    };
+    await removePendingMailboxes((run) => run(db as never), ['p1']);
+    expect(order).toEqual(['unset default', 'wipe', 'delete row']);
   });
 });

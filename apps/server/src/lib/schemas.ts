@@ -1,3 +1,4 @@
+import memoryConfig from './memory/memory.json';
 import { z } from 'zod';
 
 /** The part of a new address before the @. */
@@ -6,6 +7,15 @@ export const localPartSchema = z
   .trim()
   .toLowerCase()
   .regex(/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/, 'Invalid address');
+
+/** The owner's sign-in name as an address on their domain ("Ann.Lee+x@gmail.com" -> "ann.lee"). */
+export const localPartOf = (email: string) =>
+  email
+    .split('@')[0]!
+    .split('+')[0]!
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '')
+    .replace(/^[._-]+|[._-]+$/g, '') || 'hello';
 
 /** A domain name, lowercased. */
 export const domainSchema = z
@@ -146,6 +156,13 @@ export const aiLabelSchema = z.object({
 export const MAX_AI_LABELS = 32;
 
 /** Background AI on new mail (Pro). Summaries also gate on-open summaries. */
+/**
+ * When the AI draws lasting facts from a thread: never, only when the user asks (a button), or on
+ * its own for threads the user works with.
+ */
+export const memoryFactsMode = z.enum(['off', 'button', 'proactive']);
+const defaultMemoryFacts = memoryFactsMode.parse(memoryConfig.factsDefaultMode);
+
 export const aiSettingsSchema = z.object({
   /**
    * Master switch. When true every AI feature is off for the user (chat, compose,
@@ -156,6 +173,7 @@ export const aiSettingsSchema = z.object({
   summaries: z.boolean().default(true),
   autoLabels: z.boolean().default(true),
   replyDrafts: z.boolean().default(false),
+  memoryFacts: memoryFactsMode.default(defaultMemoryFacts),
   /** Labels auto-labeling chooses from. Absent means topics learned from the inbox. */
   labels: z
     .array(aiLabelSchema)
@@ -174,6 +192,7 @@ export const defaultAiSettings: AiSettings = {
   summaries: true,
   autoLabels: true,
   replyDrafts: false,
+  memoryFacts: defaultMemoryFacts,
 };
 
 export const userSettingsSchema = z.object({
@@ -198,6 +217,74 @@ export const userSettingsSchema = z.object({
   // Home screen (no email open): quieted to an empty pane.
   homeQuiet: z.boolean().default(false),
   ai: aiSettingsSchema.default(defaultAiSettings),
+  /** Lines added under mail the user writes, and a logo above them; built at sign-up. */
+  signature: z
+    .object({
+      lines: z.array(z.string().max(200)).max(6),
+      logo: z.string().url().startsWith('https://').max(2000).optional(),
+    })
+    .optional(),
+  // Sign-up flow progress, per user so another device resumes.
+  // shortcut: what the user confirmed about the business lives here, per user, until a business-level store exists.
+  onboarding: z
+    .object({
+      step: z.string().max(40),
+      website: z.string().max(253).optional(),
+      domain: domainSchema.optional(),
+      /** The address picked for `domain`; the domain.live webhook opens it. */
+      localPart: localPartSchema.optional(),
+      displayName: z.string().max(200).optional(),
+      /** The AI step was answered, so its switch shows the saved setting, not config's start. */
+      aiChosen: z.boolean().optional(),
+      business: z
+        .object({
+          name: z.string().max(200),
+          about: z.string().max(500),
+          phone: z.string().max(200),
+          address: z.string().max(200),
+          title: z.string().max(200),
+        })
+        .partial()
+        .optional(),
+      /** The website could not be read, so the flow asks about the business instead. */
+      unread: z.boolean().optional(),
+      /** What the website reader found, shown for checking; nothing in it is used until confirmed. */
+      found: z
+        .object({
+          facts: z
+            .array(
+              z.object({
+                field: z.string().max(40),
+                value: z.string().max(200),
+                from: z.string().max(200).nullable(),
+              }),
+            )
+            .max(10),
+          described: z
+            .array(
+              z.object({
+                part: z.string().max(40),
+                text: z.string().max(300),
+                quote: z.string().max(300),
+                from: z.string().max(200).nullable(),
+              }),
+            )
+            .max(5),
+          colours: z.array(z.string().regex(/^#[0-9a-f]{6}$/)).max(3),
+          logo: z.string().url().max(2000).optional(),
+        })
+        .optional(),
+      done: z.boolean().optional(),
+      /** The pending mailbox was opened at sign-up, before the domain was live. */
+      pending: z.boolean().optional(),
+      /** Getting-started items the user finished or skipped. */
+      tried: z.array(z.string().max(40)).max(40).optional(),
+      /** The getting-started checklist is off the home screen (still in Settings). */
+      checklistHidden: z.boolean().optional(),
+      /** The "your address is live" note was closed. */
+      liveSeen: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 export type UserSettings = z.infer<typeof userSettingsSchema>;

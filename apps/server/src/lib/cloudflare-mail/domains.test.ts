@@ -4,6 +4,7 @@ import {
   domainSetup,
   errorCodesOf,
   isReservedAddress,
+  otherMailHost,
 } from './domains';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -125,5 +126,15 @@ describe('isReservedAddress', () => {
       isReservedAddress({ ...env, CLOUDFLARE_MAIL_RESERVED_LOCAL_PARTS: '' }, 'abuse@shared.test'),
     ).toBe(true);
     expect(isReservedAddress(more, '@shared.test')).toBe(false);
+  });
+});
+
+describe('otherMailHost', () => {
+  it('names a mail server that is not Email Routing, so the switch must be confirmed', () => {
+    expect(otherMailHost(['inbound-smtp.us-east-1.amazonaws.com'])).toBe(
+      'inbound-smtp.us-east-1.amazonaws.com',
+    );
+    expect(otherMailHost(['route1.mx.cloudflare.net', 'route2.mx.cloudflare.net'])).toBeNull();
+    expect(otherMailHost([])).toBeNull();
   });
 });

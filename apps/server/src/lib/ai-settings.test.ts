@@ -3,6 +3,7 @@ import {
   isAiEnabled,
   planLiveRun,
   resolveAiSettings,
+  webSearchOn,
   summariesEnabled,
 } from './ai-settings';
 import { aiSettingsSchema, defaultAiSettings, type AiSettings } from './schemas';
@@ -18,7 +19,13 @@ describe('resolveAiSettings', () => {
       summaries: true,
       autoLabels: true,
       replyDrafts: false,
+      memoryFacts: 'button',
     });
+  });
+
+  it('keeps a stored fact mode and refuses an unknown one', () => {
+    expect(resolveAiSettings({ ai: { memoryFacts: 'off' } }).memoryFacts).toBe('off');
+    expect(resolveAiSettings({ ai: { memoryFacts: 'always' } })).toEqual(defaultAiSettings);
   });
 
   it('keeps stored choices and falls back on invalid data', () => {
@@ -84,5 +91,13 @@ describe('planLiveRun', () => {
       draft: false,
       summary: false,
     });
+  });
+});
+
+describe('webSearchOn', () => {
+  it('is on only where AI_WEB_SEARCH is exactly "on"', () => {
+    expect(webSearchOn({ AI_WEB_SEARCH: 'on' })).toBe(true);
+    for (const value of [undefined, '', 'off', 'ON', 'true'])
+      expect(webSearchOn({ AI_WEB_SEARCH: value })).toBe(false);
   });
 });

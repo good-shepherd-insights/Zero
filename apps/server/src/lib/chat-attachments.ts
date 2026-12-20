@@ -1,5 +1,9 @@
-import { parseFileToMarkdown } from './context-dev';
+import { limitAi, type AiWork } from './ai-access';
+import archiveConfig from './archive.json';
+import { logAiCall } from './ai-models';
+import type { UIMessage } from 'ai';
 import { env } from '../env';
+import { z } from 'zod';
 
 /**
  * Files attached to AI chat messages. Stored in R2 under the mailbox
@@ -7,36 +11,57 @@ import { env } from '../env';
  * the only one that can resolve them.
  *
  * Images go to the model as-is. Everything else is converted to Markdown once
- * at upload time (context.dev Parse) and stored alongside the original.
+ * at upload time (Workers AI toMarkdown) and stored alongside the original.
  */
 
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const MAX_MARKDOWN_CHARS = 100_000;
 const PREFIX = 'chat-attachments';
+const ARCHIVE = 'chat-archive';
+/** How long archived chats are kept; null keeps them. Nothing deletes them yet. */
+export const archiveRetentionDays = z
+  .object({ retentionDays: z.number().int().min(1).nullable() })
+  .parse(archiveConfig).retentionDays;
 
 const NATIVE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const TEXT_TYPES = new Set(['text/plain', 'text/markdown', 'text/csv', 'application/json']);
+/** Read as text as they are. */
+const TEXT_EXTENSIONS = new Set(['txt', 'md', 'markdown', 'json', 'yaml', 'yml', 'csv', 'tsv']);
+/**
+ * Converted by Workers AI's toMarkdown: the documents among the formats the account's
+ * /ai/tomarkdown/supported listed on 2026-12-19 (images go to the model as they are).
+ */
 const PARSEABLE_EXTENSIONS = new Set([
   'pdf',
   'docx',
-  'doc',
+  'odt',
   'xlsx',
+  'xlsm',
+  'xlsb',
   'xls',
+  'ods',
+  'numbers',
+  'et',
   'pptx',
-  'ppt',
-  'rtf',
+  'pptm',
+  'ppsx',
+  'ppsm',
+  'potx',
+  'odp',
+  'otp',
   'html',
   'htm',
-  'csv',
-  'tsv',
-  'txt',
-  'md',
-  'markdown',
-  'json',
   'xml',
-  'yaml',
-  'yml',
 ]);
+
+/** A document's Markdown from Workers AI; throws the converter's own error when it refuses. */
+const toMarkdown = async (work: AiWork, name: string, blob: Blob) => {
+  await limitAi(work);
+  logAiCall(work.scope, 'readFile');
+  const result = await env.AI.toMarkdown({ name, blob });
+  if (result.format === 'error') throw new Error(`Could not read ${name}: ${result.error}`);
+  return result.data;
+};
 
 export type StoredAttachment = { name: string; contentType: string; size: number; url: string };
 
@@ -54,11 +79,13 @@ export function isSupportedAttachment(file: File): boolean {
     NATIVE_IMAGE_TYPES.has(file.type) ||
     TEXT_TYPES.has(file.type) ||
     file.type.startsWith('text/') ||
+    TEXT_EXTENSIONS.has(extension(file.name)) ||
     PARSEABLE_EXTENSIONS.has(extension(file.name))
   );
 }
 
-export async function storeAttachment(connectionId: string, file: File): Promise<StoredAttachment> {
+export async function storeAttachment(work: AiWork, file: File): Promise<StoredAttachment> {
+  const { connectionId } = work.scope;
   const id = crypto.randomUUID();
   const bytes = await file.arrayBuffer();
   const contentType = file.type || 'application/octet-stream';
@@ -66,9 +93,11 @@ export async function storeAttachment(connectionId: string, file: File): Promise
   let markdown: string | null = null;
   if (!NATIVE_IMAGE_TYPES.has(contentType)) {
     markdown =
-      TEXT_TYPES.has(contentType) || contentType.startsWith('text/')
+      TEXT_TYPES.has(contentType) ||
+      contentType.startsWith('text/') ||
+      TEXT_EXTENSIONS.has(extension(file.name))
         ? new TextDecoder().decode(bytes)
-        : await parseFileToMarkdown(bytes, file.name, contentType);
+        : await toMarkdown(work, file.name, new Blob([bytes], { type: contentType }));
     markdown = markdown.slice(0, MAX_MARKDOWN_CHARS);
   }
 
@@ -91,50 +120,42 @@ export async function readAttachment(connectionId: string, id: string) {
   return env.THREADS_BUCKET.get(key(connectionId, id));
 }
 
-type Attachment = { name?: string; contentType?: string; url: string };
-
 const ID_PATTERN = /^[0-9a-f-]{36}$/;
 
 /**
- * Resolves a message's attachments to what the model reads: images become data
- * URLs, documents become their Markdown as a text attachment. Only attachments
- * belonging to `connectionId` are resolved; anything else is dropped, so a
- * client can't make the agent fetch arbitrary URLs or another mailbox's files.
+ * A chat message with its file parts resolved to what the model reads: images become data
+ * URLs, documents become their Markdown as a text file. Only files belonging to `connectionId`
+ * are resolved; anything else is dropped, so a client can't make the agent fetch arbitrary URLs
+ * or another mailbox's files.
  */
-export async function resolveAttachmentsForModel(
-  connectionId: string,
-  attachments: Attachment[],
-): Promise<Attachment[]> {
+export async function resolveFilesForModel(connectionId: string, message: UIMessage) {
   const prefix = attachmentUrl(connectionId, '');
-  const resolved = await Promise.all(
-    attachments.map(async (attachment): Promise<Attachment | null> => {
-      if (!attachment.url.startsWith(prefix)) return null;
-      const id = attachment.url.slice(prefix.length);
+  const parts = await Promise.all(
+    message.parts.map(async (part): Promise<UIMessage['parts'][number] | null> => {
+      if (part.type !== 'file') return part;
+      if (!part.url.startsWith(prefix)) return null;
+      const id = part.url.slice(prefix.length);
       if (!ID_PATTERN.test(id)) return null;
-      const name = attachment.name ?? 'attachment';
+      const name = part.filename ?? 'attachment';
 
-      if (attachment.contentType && NATIVE_IMAGE_TYPES.has(attachment.contentType)) {
+      if (NATIVE_IMAGE_TYPES.has(part.mediaType)) {
         const object = await readAttachment(connectionId, id);
         if (!object) return null;
         const base64 = bytesToBase64(new Uint8Array(await object.arrayBuffer()));
-        return {
-          name,
-          contentType: attachment.contentType,
-          url: `data:${attachment.contentType};base64,${base64}`,
-        };
+        return { ...part, url: `data:${part.mediaType};base64,${base64}` };
       }
 
       const markdown = await env.THREADS_BUCKET.get(markdownKey(connectionId, id));
       if (!markdown) return null;
       const text = `<attachment name="${name.replace(/"/g, "'")}">\n${await markdown.text()}\n</attachment>`;
       return {
-        name,
-        contentType: 'text/plain',
+        ...part,
+        mediaType: 'text/plain',
         url: `data:text/plain;base64,${bytesToBase64(new TextEncoder().encode(text))}`,
       };
     }),
   );
-  return resolved.filter((a): a is Attachment => a !== null);
+  return { ...message, parts: parts.filter((part) => part !== null) };
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -161,20 +182,61 @@ export async function deleteAttachments(connectionId: string, ids: Iterable<stri
   }
 }
 
-async function listAttachments(connectionId: string) {
-  const prefix = `${PREFIX}/${connectionId}/`;
-  const objects: { id: string; uploaded: Date }[] = [];
+async function listObjects(prefix: string) {
+  const objects: R2Object[] = [];
   let cursor: string | undefined;
   do {
     const page = await env.THREADS_BUCKET.list({ prefix, cursor, limit: 1000 });
-    for (const object of page.objects) {
-      const id = object.key.slice(prefix.length).replace(/\.md$/, '');
-      if (ID_PATTERN.test(id)) objects.push({ id, uploaded: object.uploaded });
-    }
+    objects.push(...page.objects);
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   return objects;
 }
+
+async function listAttachments(connectionId: string) {
+  const prefix = `${PREFIX}/${connectionId}/`;
+  return (await listObjects(prefix))
+    .map((object) => ({
+      id: object.key.slice(prefix.length).replace(/\.md$/, ''),
+      uploaded: object.uploaded,
+    }))
+    .filter(({ id }) => ID_PATTERN.test(id));
+}
+
+/**
+ * Someone's chats on a mailbox that moves to someone else: copied, with their files, to R2
+ * under their own id. Nothing reads the archive, so the mailbox's next holder can't. `handoverId`
+ * names the move, so a retried move writes the same keys; the caller clears the chat afterwards.
+ */
+export async function archiveChats(
+  userId: string,
+  connectionId: string,
+  handoverId: string,
+  chats: string[],
+) {
+  const from = `${PREFIX}/${connectionId}/`;
+  const to = `${ARCHIVE}/${userId}/${connectionId}/${handoverId}/`;
+  for (const { key } of await listObjects(from)) {
+    const object = await env.THREADS_BUCKET.get(key);
+    if (object)
+      await env.THREADS_BUCKET.put(
+        `${to}files/${key.slice(from.length)}`,
+        await object.arrayBuffer(),
+        {
+          httpMetadata: object.httpMetadata,
+          customMetadata: object.customMetadata,
+        },
+      );
+  }
+  if (chats.length)
+    await env.THREADS_BUCKET.put(`${to}chats.json`, `[${chats.join(',')}]`, {
+      httpMetadata: { contentType: 'application/json' },
+    });
+}
+
+/** Archives `userId`'s chats on a mailbox before it moves on, then empties it. Throws, so the move stops. */
+export const archiveMailboxChats = (connectionId: string, userId: string, handoverId: string) =>
+  env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId)).archiveChatsFor(userId, handoverId);
 
 /**
  * Deletes attachments no conversation references. Files uploaded within

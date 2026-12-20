@@ -19,12 +19,14 @@ import {
   type MailTransport,
   type ManagerConfig,
   type ParsedDraft,
+  type ThreadBrief,
 } from './types';
 import {
   ImapIndexStore,
   headersFromBlock,
   normalizeMessageId,
   stableId,
+  type ParsedHeaders,
   type SearchIndexFields,
   type StoredMessage,
 } from '../imap/imap-store';
@@ -59,6 +61,7 @@ import { byLabels } from '../mail-search-overlay';
 import { hostedSearchSql } from './hosted-search';
 import type { CreateDraftData } from '../schemas';
 import { logError, scrub } from '../log-error';
+import { toText } from '../imap/preview';
 import type { SendPool } from '../usage';
 
 export interface BlobStore {
@@ -95,6 +98,8 @@ export interface HostedMailboxSettings {
     recipients: (recipients: string[]) => Promise<string[]>;
   };
   searchBackfill: SearchBackfillLimits;
+  /** Keyword index over message text (FTS5), off when absent. */
+  fullText?: { bodyMaxChars: number };
   /** Senders of mail filed by us, not people (see MailManager.automatedSenders). */
   automatedSenders?: string[];
 }
@@ -118,6 +123,7 @@ export type HostedMailboxHooks = Pick<
   | 'sendPool'
   | 'onSent'
   | 'searchBackfill'
+  | 'fullText'
   | 'automatedSenders'
 >;
 
@@ -125,6 +131,8 @@ export type HostedMailboxHooks = Pick<
 export const assertSendable = (status: MailboxStatus | null) => {
   if (status === null)
     throw new MailSendError('This mailbox no longer exists', 'E_MAILBOX_MISSING');
+  if (status === 'pending')
+    throw new MailSendError('This mailbox sends once its domain is live', 'E_MAILBOX_PENDING');
   if (status !== 'active')
     throw new MailSendError('Sending is suspended for this mailbox', 'E_MAILBOX_SUSPENDED');
 };
@@ -150,6 +158,8 @@ const FOLDERS: Record<SystemFolderLabel, string> = {
   ARCHIVE: 'Archive',
 };
 const UID_VALIDITY = 1;
+/** The backfill row that fills the keyword index (row 1 fills search fields). */
+const FULL_TEXT_BACKFILL = 2;
 /** Threads read from the index per step of a search scan. */
 const SEARCH_BATCH = 200;
 
@@ -161,6 +171,17 @@ const searchFields = (fields: Map<string, string[]> | undefined): SearchIndexFie
     cc: addresses('cc'),
     bcc: addresses('bcc'),
     hasAttachment: /^\s*multipart\/mixed/i.test(fields?.get('content-type')?.[0] ?? ''),
+  };
+};
+
+const fullTextFields = async (raw: Uint8Array, headers: ParsedHeaders, maxChars: number) => {
+  const { text, html } = await parseRawMessage(raw);
+  const search = searchFields(headers.fields);
+  return {
+    subject: headers.subject,
+    sender: headers.from ?? '',
+    recipients: `${search.to}, ${search.cc}`,
+    body: (text ?? toText(html ?? '')).slice(0, maxChars),
   };
 };
 
@@ -229,6 +250,8 @@ export class CloudflareMailManager implements MailManager {
     if (!config.storage) throw new Error('Hosted mailbox driver requires mailbox storage');
     this.store = new ImapIndexStore(config.storage);
     this.store.initialize();
+    // Mail filed while the keyword index is off is missing from it: refill when it comes back on.
+    if (!config.settings.fullText) this.store.saveSearchBackfill('', false, FULL_TEXT_BACKFILL);
     for (const label of SYSTEM_FOLDER_LABELS)
       if (!this.store.folder(FOLDERS[label])) {
         this.store.upsertFolder({
@@ -316,6 +339,7 @@ export class CloudflareMailManager implements MailManager {
       return { key, threadId: existing.threadId, created: false, category: existing.category };
     // Bytes first: an index row must never point at a missing message.
     if (!existing) await deps.blobs.put(this.rawKey(key), raw);
+    const { fullText } = this.settings;
     const result = this.store.upsertMessage({
       folder,
       uidValidity: UID_VALIDITY,
@@ -325,6 +349,7 @@ export class CloudflareMailManager implements MailManager {
       internalDate: internalDate ?? Date.now(),
       headers,
       search: searchFields(headers.fields),
+      fullText: fullText && (await fullTextFields(raw, headers, fullText.bodyMaxChars)),
     });
     return result;
   }
@@ -333,9 +358,10 @@ export class CloudflareMailManager implements MailManager {
    * Inbound delivery (from Email Routing). Idempotent: Cloudflare may redeliver.
    * Queues the thread for the AI workflow like IMAP live sync does.
    */
-  deliver(raw: Uint8Array) {
+  deliver(raw: Uint8Array, labelIds: string[] = []) {
     return this.withErrorHandler('deliver', async () => {
-      const result = await this.file(raw, FOLDERS.INBOX, []);
+      const keywords = labelIds.map(keywordFromLabelId).filter((k): k is string => !!k);
+      const result = await this.file(raw, FOLDERS.INBOX, keywords);
       if (result.created && result.category !== 'promotions')
         this.store.recordNewMail(result.threadId);
       return { threadId: result.threadId, created: result.created };
@@ -418,7 +444,10 @@ export class CloudflareMailManager implements MailManager {
    * arrives by push, so the only work is the search-field backfill.
    */
   async syncMailbox() {
-    return { complete: await this.backfillSearchFields(), fetched: 0 };
+    const complete =
+      (await this.backfillSearchFields()) &&
+      (!this.settings.fullText || (await this.backfillSearchFields(FULL_TEXT_BACKFILL)));
+    return { complete, fetched: 0 };
   }
 
   /**
@@ -430,8 +459,8 @@ export class CloudflareMailManager implements MailManager {
    * forever or reported as a sync error. A call sooner than `limits.intervalMs` after the last
    * pass does nothing, however often the sync loop runs.
    */
-  private async backfillSearchFields() {
-    const state = this.store.searchBackfill();
+  private async backfillSearchFields(backfill = 1) {
+    const state = this.store.searchBackfill(backfill);
     if (state.complete) return true;
     const limits = this.settings.searchBackfill;
     const now = Date.now();
@@ -439,17 +468,21 @@ export class CloudflareMailManager implements MailManager {
     this.searchBackfillAt = now;
     const rows = this.store.messageKeysAfter(state.cursor, limits.batch);
     const deps = await this.depsPromise;
+    const fullText = backfill === FULL_TEXT_BACKFILL && this.settings.fullText;
     const failed: string[] = [];
     await Promise.all(
       rows
-        .filter((row) => row.missing)
+        .filter((row) => row.missing || fullText)
         .map(async ({ key }) => {
           try {
             const raw = await deps.blobs.get(this.rawKey(key));
-            if (raw)
-              this.store.setSearchFields(
+            if (!raw) return;
+            const headers = headersFromBlock(headerBlock(raw));
+            if (!fullText) this.store.setSearchFields(key, searchFields(headers.fields));
+            else
+              this.store.setFullText(
                 key,
-                searchFields(headersFromBlock(headerBlock(raw)).fields),
+                await fullTextFields(raw, headers, fullText.bodyMaxChars),
               );
           } catch {
             failed.push(key);
@@ -465,7 +498,7 @@ export class CloudflareMailManager implements MailManager {
     }
     this.searchBackfillFailures = 0;
     const complete = rows.length < limits.batch;
-    this.store.saveSearchBackfill(rows.at(-1)?.key ?? state.cursor, complete);
+    this.store.saveSearchBackfill(rows.at(-1)?.key ?? state.cursor, complete, backfill);
     return complete;
   }
 
@@ -523,6 +556,30 @@ export class CloudflareMailManager implements MailManager {
     );
   }
 
+  recallThreads({ words, threadId, limit }: { words: string[]; threadId?: string; limit: number }) {
+    return {
+      keyword: this.store.rankedThreads(words, limit),
+      graph: threadId ? this.store.relatedThreads(threadId, limit) : [],
+    };
+  }
+
+  messageIds() {
+    const ids: string[] = [];
+    let page;
+    while ((page = this.store.messageKeysAfter(ids.at(-1) ?? '', 1000)).length)
+      ids.push(...page.map((row) => row.key));
+    return ids;
+  }
+
+  threadBriefs(threadIds: string[]): ThreadBrief[] {
+    return threadIds.flatMap((threadId) => {
+      const newest = this.store.threadMessages(threadId).at(-1);
+      if (!newest) return [];
+      const { subject, sender, date, category, threadCategory } = newest;
+      return [{ threadId, subject, sender, date, category: threadCategory ?? category }];
+    });
+  }
+
   list(params: {
     folder: string;
     query?: string;
@@ -570,6 +627,7 @@ export class CloudflareMailManager implements MailManager {
     const where = hostedSearchSql(node, labelIds, {
       email: this.email,
       indexed: searchIndexed,
+      fullText: !!this.settings.fullText && this.store.searchBackfill(FULL_TEXT_BACKFILL).complete,
       now: Date.now(),
     });
     if (where) {
@@ -701,7 +759,7 @@ export class CloudflareMailManager implements MailManager {
       this.settings.readStatus(),
       this.settings.sendPool.usage(),
     ]);
-    return { active: status === 'active', ...usage };
+    return { active: status === 'active', pending: status === 'pending', ...usage };
   }
 
   /** Counts `recipients` against the mailbox's pool; throws when a limit would be passed. */

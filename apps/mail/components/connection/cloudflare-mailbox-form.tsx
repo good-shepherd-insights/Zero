@@ -36,11 +36,8 @@ export function CloudflareMailboxForm({
   const [records, setRecords] = useState<DnsRecord[] | null>(null);
   const startDomain = useMutation(trpc.connections.cloudflare.startDomain.mutationOptions());
   const createMailbox = useMutation(trpc.connections.cloudflare.createMailbox.mutationOptions());
-  const connectDomain = useMutation(trpc.connections.cloudflare.connectDomain.mutationOptions());
-  const [setupUrl, setSetupUrl] = useState<string | null>(null);
-  useEffect(() => onSetupOpenChange?.(!!setupUrl), [setupUrl, onSetupOpenChange]);
-  // Stable, so the overlay's message listener is bound once per URL.
-  const closeSetup = useCallback(() => setSetupUrl(null), []);
+  const setup = useDomainSetup();
+  useEffect(() => onSetupOpenChange?.(!!setup.url), [setup.url, onSetupOpenChange]);
   const hosted = !!options?.domainSetupOrigin;
   const noSharedDomains = !!options && options.sharedDomains.length === 0;
   const usingOwnDomain = !hosted && (ownDomain || noSharedDomains);
@@ -105,18 +102,8 @@ export function CloudflareMailboxForm({
         <button
           type="button"
           className="text-muted-foreground self-start text-xs underline"
-          disabled={connectDomain.isPending}
-          onClick={async () => {
-            try {
-              const url = new URL((await connectDomain.mutateAsync()).setupUrl);
-              // Only the configured setup site may be framed.
-              if (url.protocol === 'https:' && url.origin === options?.domainSetupOrigin)
-                setSetupUrl(url.href);
-              else toast.error(m['hostedMailbox.unexpectedSetupAddress']());
-            } catch (error) {
-              toast.error(errorText(error, m['hostedMailbox.setupFailed']()));
-            }
-          }}
+          disabled={setup.opening}
+          onClick={() => void setup.open()}
         >
           {m['hostedMailbox.connectOwnDomain']()}
         </button>
@@ -147,7 +134,7 @@ export function CloudflareMailboxForm({
           </ul>
         </div>
       )}
-      {setupUrl && <DomainSetupOverlay url={setupUrl} onClose={closeSetup} />}
+      {setup.url && <DomainSetupOverlay url={setup.url} onClose={setup.close} />}
       <div className="flex justify-between gap-2">
         {onBack && (
           <Button type="button" variant="ghost" onClick={onBack}>
@@ -162,22 +149,52 @@ export function CloudflareMailboxForm({
   );
 }
 
+/** Starts hosted domain setup; `url` is the page to frame in DomainSetupOverlay. */
+export function useDomainSetup() {
+  const trpc = useTRPC();
+  const { data: options } = useQuery(trpc.connections.cloudflare.options.queryOptions());
+  const connect = useMutation(trpc.connections.cloudflare.connectDomain.mutationOptions());
+  const [url, setUrl] = useState<string | null>(null);
+  // Stable, so the overlay's message listener is bound once per URL.
+  const close = useCallback(() => setUrl(null), []);
+  const open = async () => {
+    try {
+      const next = new URL((await connect.mutateAsync()).setupUrl);
+      // Only the configured setup site may be framed.
+      if (next.protocol === 'https:' && next.origin === options?.domainSetupOrigin)
+        setUrl(next.href);
+      else toast.error(m['hostedMailbox.unexpectedSetupAddress']());
+    } catch (error) {
+      toast.error(errorText(error, m['hostedMailbox.setupFailed']()));
+    }
+  };
+  return { url, open, close, opening: connect.isPending };
+}
+
 /**
  * The hosted domain setup in an overlay over the app. It posts `close` when the customer
  * leaves and `done` once the domain is live, by which point the server has opened the
  * mailbox, so the inbox is next.
  */
-function DomainSetupOverlay({ url, onClose }: { url: string; onClose: () => void }) {
+export function DomainSetupOverlay({
+  url,
+  onClose,
+  onDone = () => window.location.assign(INBOX_PATH),
+}: {
+  url: string;
+  onClose: () => void;
+  onDone?: () => void;
+}) {
   useEffect(() => {
     const origin = new URL(url).origin;
     const listen = (event: MessageEvent) => {
       if (event.origin !== origin || event.data?.source !== 'connect') return;
-      if (event.data.type === 'done') window.location.assign(INBOX_PATH);
+      if (event.data.type === 'done') onDone();
       else onClose();
     };
     window.addEventListener('message', listen);
     return () => window.removeEventListener('message', listen);
-  }, [url, onClose]);
+  }, [url, onClose, onDone]);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent

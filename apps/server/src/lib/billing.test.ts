@@ -17,7 +17,11 @@ const binding = (account: { status: number; body: unknown }) => {
   return { env: { BILLING: { fetch }, BILLING_API_KEY: 'k' }, calls };
 };
 const db = { select: vi.fn() };
-const pro = { plans: [{ id: 'mail-pro', status: 'active', priced: true }], hasPaymentMethod: true };
+const pro = {
+  plans: [{ id: 'mail-pro', status: 'active', priced: true }],
+  balances: {},
+  hasPaymentMethod: true,
+};
 
 describe('billingManagementProvider', () => {
   it('puts a business on the catalog plan its company holds, and records its sends', async () => {

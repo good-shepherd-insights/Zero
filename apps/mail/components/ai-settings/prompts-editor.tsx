@@ -35,12 +35,6 @@ const PROMPTS: { key: EPrompts; label: string; icon: typeof SendIcon; descriptio
     icon: RefreshCcwDotIcon,
     description: 'Used when a thread’s messages change and a fresh summary is needed.',
   },
-  {
-    key: EPrompts.SummarizeMessage,
-    label: 'Summarize message',
-    icon: BookDashedIcon,
-    description: 'Takes a single message and summarizes it.',
-  },
 ];
 
 /** Editor for the per-connection AI system prompts. */

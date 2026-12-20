@@ -1,11 +1,12 @@
 import { MailAssetCache, type MailAssetBucket } from './mail-asset-cache';
+import { vectorId } from './ai/vectors';
 
 type SummaryMetadata = { summary?: unknown; connection?: unknown };
 
 export interface ShortSummaryDeps {
-  getMetadata(threadId: string): Promise<SummaryMetadata | undefined>;
+  getMetadata(threadId: string, connectionId: string): Promise<SummaryMetadata | undefined>;
   bucket: MailAssetBucket;
-  summarize(text: string): Promise<string | undefined>;
+  summarize(text: string, connectionId: string): Promise<string | undefined>;
 }
 
 const caches = new WeakMap<MailAssetBucket, MailAssetCache>();
@@ -28,7 +29,7 @@ export async function getShortThreadSummary(
   threadId: string,
   connectionId: string,
 ): Promise<string | null> {
-  const metadata = await deps.getMetadata(threadId);
+  const metadata = await deps.getMetadata(threadId, connectionId);
   const summary = metadata?.summary;
   if (typeof summary !== 'string' || !summary) return null;
   if (metadata?.connection !== connectionId) return null;
@@ -46,7 +47,7 @@ export async function shortenThreadSummary(
   summary: string,
 ): Promise<string | null> {
   const short = await cacheFor(deps.bucket).read(['v1', connectionId, threadId, summary], () =>
-    deps.summarize(summary),
+    deps.summarize(summary, connectionId),
   );
   return short ?? null;
 }
@@ -56,19 +57,20 @@ export function shortSummaryDepsFromEnv(env: {
   THREADS_BUCKET: R2Bucket;
 }): ShortSummaryDeps {
   return {
-    getMetadata: async (threadId) => {
-      const [vector] = await env.VECTORIZE.getByIds([threadId]);
+    getMetadata: async (threadId, connectionId) => {
+      const [vector] = await env.VECTORIZE.getByIds([await vectorId(connectionId, threadId)]);
       return vector?.metadata as SummaryMetadata | undefined;
     },
     bucket: env.THREADS_BUCKET,
-    summarize: async (text) => {
+    summarize: async (text, connectionId) => {
       // Loaded lazily: ai-models reads the Workers env, which unit tests can't import.
-      const [{ generateText }, { modelFor }] = await Promise.all([
+      const [{ generateText }, { modelFor }, { startMailboxAi }] = await Promise.all([
         import('ai'),
         import('./ai-models'),
+        import('./ai-access'),
       ]);
       const { text: short } = await generateText({
-        model: modelFor('shortSummary'),
+        model: modelFor('shortSummary', await startMailboxAi(connectionId)),
         system:
           'Condense the email thread summary you are given into one or two plain sentences. Output only the condensed summary.',
         prompt: text,

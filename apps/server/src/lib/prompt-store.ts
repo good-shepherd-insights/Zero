@@ -3,13 +3,12 @@
  * default reaches every mailbox at once. A mailbox's own prompt is stored only when its
  * owner saves one that differs from the default; saving the default (or nothing) removes it.
  */
-import { ReSummarizeThread, SummarizeMessage, SummarizeThread } from './brain.fallback.prompts';
+import { ReSummarizeThread, SummarizeThread } from './brain.fallback.prompts';
 import { StyledEmailAssistantSystemPrompt } from './prompts';
 import { EPrompts } from '../types';
 import { env } from '../env';
 
 const DEFAULTS: Record<EPrompts, () => string> = {
-  [EPrompts.SummarizeMessage]: () => SummarizeMessage,
   [EPrompts.ReSummarizeThread]: () => ReSummarizeThread,
   [EPrompts.SummarizeThread]: () => SummarizeThread,
   [EPrompts.Compose]: StyledEmailAssistantSystemPrompt,

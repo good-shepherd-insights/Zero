@@ -14,6 +14,7 @@ export const microsoft = {
     connect: 'oauth',
     reconnect: 'oauth',
     heldByBusiness: false,
+    recall: false,
   },
   available: (env) => oauthConfigured('microsoft', env),
   open: async (conn) => new OutlookMailManager({ auth: tokenAuth(conn) }),

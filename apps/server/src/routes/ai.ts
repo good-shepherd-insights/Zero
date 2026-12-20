@@ -1,7 +1,7 @@
-import { AI_DISABLED_MESSAGE, isAiEnabledForUser } from '../lib/ai-access';
+import { AI_DISABLED_MESSAGE, isAiEnabledForUser, aiWorkOf, limitAi } from '../lib/ai-access';
 import { systemPrompt } from '../services/call-service/system-prompt';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
-import { executeTool } from '../lib/execute-tool';
+import { executeTool, unattendedTools } from '../lib/execute-tool';
 import { sameSecret } from '../lib/same-secret';
 import { generateText, isStepCount } from 'ai';
 import { logError } from '../lib/log-error';
@@ -44,7 +44,7 @@ const voiceOnly: MiddlewareHandler<HonoContext> = async (c, next) => {
 aiRouter.use('/do/*', voiceOnly);
 aiRouter.use('/call', voiceOnly);
 
-/** The verified caller's mailbox, or a refusal. */
+/** The verified caller's mailbox's AI scope, counted against its plan's AI limit, or a refusal. */
 const callerMailbox = async (c: Context<HonoContext>) => {
   const caller = c.req.header('X-Caller');
   if (!caller) return c.json({ success: false, error: 'Unauthorized' }, 401);
@@ -62,22 +62,26 @@ const callerMailbox = async (c: Context<HonoContext>) => {
     if (!connection) return c.json({ success: false, error: 'Unauthorized' }, 401);
     if (!(await isAiEnabledForUser(user.id)))
       return c.json({ success: false, error: AI_DISABLED_MESSAGE }, 403);
-    return connection;
+    const work = await aiWorkOf(db, connection);
+    // limitAi refuses only with `rateLimited`.
+    if (await limitAi(work).then(() => false, () => true))
+      return c.json({ success: false, error: 'Too many requests' }, 429);
+    return work.scope;
   } finally {
     await conn.end().catch(() => {});
   }
 };
 
 aiRouter.post('/do/:action', async (c) => {
-  const connection = await callerMailbox(c);
-  if (connection instanceof Response) return connection;
+  const scope = await callerMailbox(c);
+  if (scope instanceof Response) return scope;
 
   try {
     const action = c.req.param('action') as keyof ToolsReturnType;
     const body = await c.req.json();
 
     // Get all tools for this connection
-    const toolset: ToolsReturnType = await tools(connection.id, action === Tools.InboxRag);
+    const toolset = unattendedTools(await tools(scope, { serverRag: action === Tools.InboxRag }));
     const tool = Object.hasOwn(toolset, action) ? toolset[action] : undefined;
 
     if (!tool) {
@@ -87,7 +91,10 @@ aiRouter.post('/do/:action', async (c) => {
     const result = await executeTool(tool, body || {});
     return c.json({ success: true, result });
   } catch (error) {
-    const requestId = logError(`ai tool ${c.req.param('action')}`, error, c);
+    const requestId = logError(`ai tool ${c.req.param('action')}`, error, c, {
+      id: scope.connectionId,
+      org: scope.orgId,
+    });
     return c.json({ success: false, error: 'The tool failed', requestId }, 400);
   }
 });
@@ -100,12 +107,12 @@ aiRouter.post('/call', async (c) => {
     .safeParseAsync(await c.req.json());
 
   if (!success) return c.json({ success: false, error: 'Invalid request' }, 400);
-  const connection = await callerMailbox(c);
-  if (connection instanceof Response) return connection;
+  const scope = await callerMailbox(c);
+  if (scope instanceof Response) return scope;
 
-  const toolset = await tools(connection.id);
+  const toolset = unattendedTools(await tools(scope));
   const { text } = await generateText({
-    model: modelFor('voice'),
+    model: modelFor('voice', scope),
     system: systemPrompt,
     prompt: data.query,
     tools: toolset,

@@ -44,7 +44,23 @@ vi.mock('../../lib/server-utils', () => ({
   withDb: <T>(run: (db: DB) => Promise<T>) => run(db),
 }));
 const openMailbox = vi.fn(async () => {});
-vi.mock('../../lib/mail-providers', () => ({ findMailProvider: () => ({ openMailbox }) }));
+// The real providers (team.remove keeps only mailboxes a business holds), opening through the mock.
+vi.mock('../../lib/mail-providers', async (actual) => {
+  const real = await actual<typeof import('../../lib/mail-providers')>();
+  return {
+    ...real,
+    findMailProvider: (id: string) => {
+      const provider = real.findMailProvider(id);
+      return provider && { ...provider, openMailbox };
+    },
+  };
+});
+
+const archiveMailboxChats = vi.fn();
+vi.mock('../../lib/chat-attachments', async (actual) => ({
+  ...(await actual<typeof import('../../lib/chat-attachments')>()),
+  archiveMailboxChats,
+}));
 
 const internalAdapter = {
   createUser: vi.fn(async () => ({ id: 'made' })),
@@ -58,7 +74,7 @@ const internalAdapter = {
 };
 const auth = { $context: Promise.resolve({ internalAdapter }), $ERROR_CODES: {} };
 const { teamRouter } = await import('./team');
-const accept = (password = 'A-password1!') =>
+const accept = (password = 'A-password1!', id = 'inv') =>
   teamRouter
     .createCaller({
       c: {
@@ -69,7 +85,7 @@ const accept = (password = 'A-password1!') =>
         header: vi.fn(),
       },
     } as never)
-    .accept({ id: 'inv', name: 'New Person', password });
+    .accept({ id, name: 'New Person', password });
 
 const migrations = join(__dirname, '../../db/migrations');
 beforeAll(async () => {
@@ -94,8 +110,15 @@ afterAll(() => pg.close());
 
 describe('team.accept', () => {
   it("refuses a password Zitadel rejects, with Zitadel's reason, before anything is made", async () => {
-    answer = () => Response.json({ code: 'invalid_argument', message: 'Password must contain a symbol' }, { status: 400 });
-    await expect(accept('weak')).rejects.toMatchObject({ reason: 'passwordRejected', detail: 'Password must contain a symbol' });
+    answer = () =>
+      Response.json(
+        { code: 'invalid_argument', message: 'Password must contain a symbol' },
+        { status: 400 },
+      );
+    await expect(accept('weak')).rejects.toMatchObject({
+      reason: 'passwordRejected',
+      detail: 'Password must contain a symbol',
+    });
     expect(internalAdapter.createUser).not.toHaveBeenCalled();
     expect(openMailbox).not.toHaveBeenCalled();
   });
@@ -111,12 +134,28 @@ describe('team.accept', () => {
       organizationId: 'zorg',
       userId: 'inv',
       username: 'new@acme.test',
-      human: { email: { email: 'new@home.test', isVerified: true }, profile: { givenName: 'New', familyName: 'Person' } },
+      human: {
+        email: { email: 'new@home.test', isVerified: true },
+        profile: { givenName: 'New', familyName: 'Person' },
+      },
     });
-    expect(zitadelCalls[1]?.body).toEqual({ userId: 'inv', projectId: 'project', organizationId: 'zorg', roleKeys: ['admin'] });
-    expect(internalAdapter.linkAccount).toHaveBeenCalledWith({ userId: 'made', providerId: 'zitadel', accountId: 'inv' });
-    expect(openMailbox).toHaveBeenCalledWith(expect.objectContaining({ userId: 'made', address: 'new@acme.test' }));
-    const [invite] = (await pg.query<{ status: string }>("SELECT status FROM mail0_invitation WHERE id = 'inv'")).rows;
+    expect(zitadelCalls[1]?.body).toEqual({
+      userId: 'inv',
+      projectId: 'project',
+      organizationId: 'zorg',
+      roleKeys: ['admin'],
+    });
+    expect(internalAdapter.linkAccount).toHaveBeenCalledWith({
+      userId: 'made',
+      providerId: 'zitadel',
+      accountId: 'inv',
+    });
+    expect(openMailbox).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'made', address: 'new@acme.test' }),
+    );
+    const [invite] = (
+      await pg.query<{ status: string }>("SELECT status FROM mail0_invitation WHERE id = 'inv'")
+    ).rows;
     expect(invite?.status).toBe('accepted');
   });
 
@@ -126,5 +165,97 @@ describe('team.accept', () => {
     await accept();
     expect(internalAdapter.createUser).not.toHaveBeenCalled();
     expect(openMailbox).toHaveBeenCalledWith(expect.objectContaining({ userId: 'made' }));
+  });
+});
+
+describe('team.remove', () => {
+  const remove = () =>
+    teamRouter
+      .createCaller({ sessionUser: { id: 'ann' }, c: { var: { auth } } } as never)
+      .remove({ organizationId: 'biz', memberId: 'm-bo' });
+  const holder = async () =>
+    (
+      await pg.query<{ user_id: string }>(
+        "SELECT user_id FROM mail0_connection WHERE id = 'bo-box'",
+      )
+    ).rows[0]?.user_id;
+  const handovers = async () => (await pg.query('SELECT 1 FROM mail0_handover')).rows.length;
+
+  beforeAll(() =>
+    pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
+        VALUES ('bo', 'Bo', 'bo@acme.test', true, now(), now());
+      INSERT INTO mail0_member (id, organization_id, user_id, role, created_at)
+        VALUES ('m-ann', 'biz', 'ann', 'admin', now()), ('m-bo', 'biz', 'bo', 'member', now());
+      INSERT INTO mail0_connection (id, user_id, email, provider_id, scope, expires_at, created_at, updated_at)
+        VALUES ('bo-box', 'bo', 'bo@acme.test', 'cloudflare', '', now(), now(), now());`),
+  );
+
+  it("archives the member's chats under their own id before the mailbox moves to the admin", async () => {
+    const seen: unknown[] = [];
+    archiveMailboxChats.mockImplementationOnce(
+      async () => void seen.push(await holder(), await handovers()),
+    );
+    // Past the handover it signs out and removes the member, which this test doesn't wire.
+    await remove().catch(() => {});
+    expect(archiveMailboxChats.mock.calls).toEqual([['bo-box', 'bo', 'removal-m-bo']]);
+    expect(seen).toEqual(['bo', 0]);
+    expect(await holder()).toBe('ann');
+  });
+
+  it('stops before the mailbox moves when the archive fails, so the removal can be retried', async () => {
+    await pg.exec(
+      "UPDATE mail0_connection SET user_id = 'bo' WHERE id = 'bo-box'; DELETE FROM mail0_handover",
+    );
+    archiveMailboxChats.mockRejectedValueOnce(new Error('r2 down'));
+    await expect(remove()).rejects.toThrow('r2 down');
+    expect(await holder()).toBe('bo');
+    expect(await handovers()).toBe(0);
+  });
+});
+
+describe('team.accept of a held mailbox', () => {
+  const holder = async () =>
+    (
+      await pg.query<{ user_id: string }>(
+        "SELECT user_id FROM mail0_connection WHERE id = 'old-box'",
+      )
+    ).rows[0]?.user_id;
+  const hold = (by: string) =>
+    pg.exec(`UPDATE mail0_connection SET user_id = '${by}' WHERE id = 'old-box';
+      INSERT INTO mail0_handover (connection_id, organization_id) VALUES ('old-box', 'biz')
+        ON CONFLICT DO NOTHING;`);
+
+  beforeAll(() =>
+    pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
+        VALUES ('made2', 'Next', 'next@acme.test', true, now(), now());
+      INSERT INTO mail0_connection (id, user_id, email, provider_id, scope, expires_at, created_at, updated_at)
+        VALUES ('old-box', 'ann', 'next@acme.test', 'cloudflare', '', now(), now(), now());
+      INSERT INTO mail0_account (id, account_id, provider_id, user_id, created_at, updated_at)
+        VALUES ('acc2', 'inv2', 'zitadel', 'made2', now(), now());
+      INSERT INTO mail0_invitation (id, organization_id, email, role, status, expires_at, inviter_id, send_to)
+        VALUES ('inv2', 'biz', 'next@acme.test', 'member', 'pending', now() + interval '1 day', 'ann', 'next@home.test');`),
+  );
+
+  it("archives the admin's chats under the admin's id before the mailbox moves to the new member", async () => {
+    await hold('ann');
+    const seen: unknown[] = [];
+    archiveMailboxChats.mockImplementationOnce(async () => void seen.push(await holder()));
+    await accept('A-password1!', 'inv2');
+    expect(archiveMailboxChats.mock.calls).toEqual([['old-box', 'ann', 'takeover-inv2']]);
+    expect(seen).toEqual(['ann']);
+    expect(await holder()).toBe('made2');
+  });
+
+  it('stops before the mailbox moves when the archive fails, so the accept can be retried', async () => {
+    await hold('ann');
+    archiveMailboxChats.mockRejectedValueOnce(new Error('r2 down'));
+    await expect(accept('A-password1!', 'inv2')).rejects.toThrow('r2 down');
+    expect(await holder()).toBe('ann');
+  });
+
+  it("never archives the new member's own chats, when a raced accept already gave it to them", async () => {
+    await hold('made2');
+    await accept('A-password1!', 'inv2').catch(() => {});
+    expect(archiveMailboxChats).not.toHaveBeenCalled();
   });
 });

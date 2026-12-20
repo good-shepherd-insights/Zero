@@ -1,0 +1,5 @@
+{
+  "extends": "@zero/tsconfig/base",
+  "include": ["src/**/*.ts", "src/**/*.js"],
+  "compilerOptions": { "types": ["@cloudflare/workers-types"] }
+}

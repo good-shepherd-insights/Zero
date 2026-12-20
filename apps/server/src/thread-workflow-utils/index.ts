@@ -1,7 +1,9 @@
+import type { AiScope } from '../lib/ai/scope';
 import type { IGetThreadResponse } from '../lib/driver/types';
 import { composeEmail } from '../trpc/routes/ai/compose';
 import { type ParsedMessage } from '../types';
 import { connection } from '../db/schema';
+import { logError } from '../lib/log-error';
 
 const shouldGenerateDraft = async (
   thread: IGetThreadResponse,
@@ -47,21 +49,9 @@ const shouldGenerateDraft = async (
     }
   }
 
-  try {
-    const threadId = thread.messages[0]?.threadId;
-    if (!threadId) {
-      console.log('[SHOULD_GENERATE_DRAFT] No thread ID found, skipping draft check');
-      return true;
-    }
-
-    const latestDraft = thread.isLatestDraft;
-
-    if (latestDraft) {
-      console.log('[SHOULD_GENERATE_DRAFT] Draft already exists in thread, skipping draft');
-      return false;
-    }
-  } catch (error) {
-    console.error('[SHOULD_GENERATE_DRAFT] Error checking for existing drafts:', error);
+  if (thread.isLatestDraft) {
+    console.log('[SHOULD_GENERATE_DRAFT] Draft already exists in thread, skipping draft');
+    return false;
   }
 
   console.log('[SHOULD_GENERATE_DRAFT] Draft should be generated for this thread');
@@ -85,7 +75,7 @@ const analyzeEmailIntent = (message: ParsedMessage) => {
 };
 
 const generateAutomaticDraft = async (
-  connectionId: string,
+  scope: AiScope,
   thread: IGetThreadResponse,
   foundConnection: typeof connection.$inferSelect,
 ): Promise<string | null> => {
@@ -122,14 +112,14 @@ const generateAutomaticDraft = async (
       prompt,
       threadMessages,
       username: foundConnection.name || foundConnection.email || 'User',
-      connectionId,
+      scope,
     });
 
     return draftContent;
   } catch (error) {
-    console.log('[THREAD_WORKFLOW] Failed to generate automatic draft:', {
-      connectionId,
-      error: error instanceof Error ? error.message : String(error),
+    logError('generate automatic draft', error, undefined, {
+      id: scope.connectionId,
+      org: scope.orgId,
     });
     return null;
   }

@@ -95,6 +95,14 @@ export type ManagerConfig<S = unknown> = {
   storage?: LabelStorage;
 };
 
+export type ThreadBrief = {
+  threadId: string;
+  subject: string;
+  sender: string | null;
+  date: number;
+  category: 'personal' | 'promotions' | 'updates' | null;
+};
+
 export interface MailManager {
   config: ManagerConfig;
   getMessageAttachments(
@@ -137,6 +145,15 @@ export interface MailManager {
   }>;
   count(): Promise<{ count?: number; label?: string; labelId?: string }[]>;
   /** Providers that meter sending report it here; others leave it out. */
+  /** Threads for AI recall: by keyword over `words`, and related to `threadId` by sender. */
+  recallThreads?(input: { words: string[]; threadId?: string; limit: number }): {
+    keyword: string[];
+    graph: string[];
+  };
+  /** Every message id this mailbox holds, for removing what was derived from them. */
+  messageIds?(): string[];
+  /** Each thread's newest message, in brief, in the order given; unknown ids are left out. */
+  threadBriefs?(threadIds: string[]): ThreadBrief[];
   sendingStatus?(): Promise<SendingStatus>;
   /** Addresses the provider files mail from itself (e.g. a welcome), which waits on no reply. */
   automatedSenders?(): string[];
@@ -182,7 +199,8 @@ export interface MailManager {
   /** Mail arrives only by push (`deliver`), so the mailbox needs no polling alarm. */
   readonly pushOnly?: boolean;
   /** Push-delivered providers: files one inbound raw RFC 5322 message. Idempotent. */
-  deliver?(raw: Uint8Array): Promise<{ threadId: string; created: boolean }>;
+  /** `labelIds`: tag labels the message arrives with (filed already tagged, so the import sees them). */
+  deliver?(raw: Uint8Array, labelIds?: string[]): Promise<{ threadId: string; created: boolean }>;
   /** Releases open protocol connections. */
   dispose?(): Promise<void>;
   /**
@@ -271,6 +289,8 @@ export const IGetThreadsResponseSchema = z.object({
 
 export interface SendingStatus extends SendUsage {
   active: boolean;
+  /** Opened before its domain is live: nothing sends or arrives yet. */
+  pending?: boolean;
 }
 
 /** A send held back by sending hours or a pace limit: the Waiting to send folder. */

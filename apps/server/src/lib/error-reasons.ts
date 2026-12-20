@@ -16,6 +16,7 @@ export const ERROR_REASONS = {
   connectionLimit: 'FORBIDDEN',
   aiDisabled: 'FORBIDDEN',
   aiFailed: 'SERVICE_UNAVAILABLE',
+  webSearchOff: 'PRECONDITION_FAILED',
   mailboxNotFound: 'NOT_FOUND',
   mailboxLimit: 'FORBIDDEN',
   mailboxLacksFeature: 'FORBIDDEN',
@@ -54,6 +55,11 @@ export const ERROR_REASONS = {
   inviteGone: 'NOT_FOUND',
   inviteAddressRegistered: 'CONFLICT',
   passwordRejected: 'BAD_REQUEST',
+  notInBusiness: 'FORBIDDEN',
+  memoryAppOnly: 'FORBIDDEN',
+  memoryFull: 'FORBIDDEN',
+  memoryFactByUser: 'FORBIDDEN',
+  websiteUnreadable: 'BAD_REQUEST',
 } as const satisfies Record<string, Code>;
 
 export type ErrorReason = keyof typeof ERROR_REASONS;
@@ -66,6 +72,7 @@ type ReasonParams = {
   templateNameTooLong: { max: number };
   templateSubjectTooLong: { max: number };
   templateBodyTooLong: { max: number };
+  memoryFull: { max: number };
 };
 type NoParams = Record<string, never>;
 export type ParamsOf<R extends ErrorReason> = R extends keyof ReasonParams

@@ -1874,6 +1874,7 @@ export function EmailComposer({
                     ? 'border-[#8B5CF6]/70'
                     : 'border-transparent text-[#8C8C8C]',
                 )}
+                data-tip="draft"
                 onClick={async () => {
                   if (!subjectInput.trim()) {
                     await handleGenerateSubject();

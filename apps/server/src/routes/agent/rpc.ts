@@ -13,15 +13,13 @@
  *
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
-import { isDurableLabelMutation, splitLabelMutation } from '../../lib/mail-label-policy';
+import type { AiScope } from '../../lib/ai/scope';
 import { withThreadListSummaries } from '../../lib/thread-list-page';
 import type { OutreachSending } from '../../lib/driver/types';
 import type { CreateDraftData } from '../../lib/schemas';
 import { ZeroDriver, type FolderSyncResult } from '.';
 import type { IOutgoingMessage } from '../../types';
 import { RpcTarget } from 'cloudflare:workers';
-
-const shouldReSyncThreadsAfterActions = false;
 
 export class DriverRpcDO extends RpcTarget {
   constructor(
@@ -130,33 +128,7 @@ export class DriverRpcDO extends RpcTarget {
   }
 
   async modifyLabels(threadIds: string[], addLabelIds: string[], removeLabelIds: string[]) {
-    const { providerAdd, providerRemove, syntheticAdd, syntheticRemove } = splitLabelMutation(
-      addLabelIds,
-      removeLabelIds,
-    );
-    if (isDurableLabelMutation(providerAdd, providerRemove)) {
-      return this.mainDo.setThreadLabels(
-        threadIds,
-        providerAdd,
-        providerRemove,
-        syntheticAdd,
-        syntheticRemove,
-      );
-    } else if (providerAdd.length || providerRemove.length) {
-      await Promise.all(
-        threadIds.map((id) => this.mainDo.modifyThreadLabelsInDB(id, providerAdd, providerRemove)),
-      );
-    }
-    const result = await Promise.all(
-      syntheticAdd.length || syntheticRemove.length
-        ? threadIds.map((id) =>
-            this.mainDo.modifyThreadLabelsInDB(id, syntheticAdd, syntheticRemove),
-          )
-        : [],
-    );
-    if (shouldReSyncThreadsAfterActions)
-      await Promise.all(threadIds.map((id) => this.mainDo.syncThread({ threadId: id })));
-    return result;
+    return this.mainDo.modifyLabels(threadIds, addLabelIds, removeLabelIds);
   }
 
   async createDraft(draftData: CreateDraftData) {
@@ -252,8 +224,8 @@ export class DriverRpcDO extends RpcTarget {
     return this.mainDo.syncProgress();
   }
 
-  async deliverMail(raw: Uint8Array) {
-    return this.mainDo.deliverMail(this.connectionId, raw);
+  async deliverMail(raw: Uint8Array, labelIds?: string[]) {
+    return this.mainDo.deliverMail(this.connectionId, raw, labelIds);
   }
 
   async retryMailboxSync() {
@@ -310,6 +282,22 @@ export class DriverRpcDO extends RpcTarget {
     return await this.mainDo.getEmailAliases();
   }
 
+  async recall(input: Parameters<ZeroDriver['recall']>[0]) {
+    return this.mainDo.recall(input);
+  }
+
+  async rememberThread(threadId: string) {
+    return this.mainDo.rememberThread(threadId);
+  }
+
+  async forgetMemory() {
+    return this.mainDo.forgetMemory();
+  }
+
+  async wipeMailStore() {
+    return this.mainDo.wipeMailStore();
+  }
+
   async searchContacts(query: string, limit = 10) {
     return this.mainDo.searchContacts(query, limit);
   }
@@ -356,11 +344,8 @@ export class DriverRpcDO extends RpcTarget {
     return await this.mainDo.syncThreads(folder);
   }
 
-  async inboxRag(query: string) {
-    return await this.mainDo.inboxRag(query);
-  }
-
   async searchThreads(params: {
+    scope: AiScope;
     query: string;
     folder?: string;
     maxResults?: number;

@@ -1,0 +1,63 @@
+{
+  "enabled": true,
+  "aiStartsOn": true,
+  "readSeconds": 20,
+  "mailElsewhere": "{domain} already gets its email through {provider}. Connecting a domain that already has email isn't possible yet, so nothing has been changed and your mail there keeps working.",
+  "addressSuggestions": ["hello", "office", "service"],
+  "agentTools": [
+    {
+      "id": "draft",
+      "icon": "pen",
+      "title": "Draft replies",
+      "hint": "In your voice, from how you write.",
+      "tools": ["composeEmail"]
+    },
+    {
+      "id": "summarize",
+      "icon": "list",
+      "title": "Summarize threads",
+      "hint": "Long threads in a few lines.",
+      "tools": ["getThreadSummary"]
+    },
+    {
+      "id": "label",
+      "icon": "tag",
+      "title": "Sort and label",
+      "hint": "Files new mail under labels.",
+      "tools": ["createLabel", "getUserLabels"]
+    },
+    {
+      "id": "search",
+      "icon": "search",
+      "title": "Search your inbox",
+      "hint": "Ask in plain words.",
+      "tools": ["inboxRag", "buildGmailSearchQuery"]
+    },
+    {
+      "id": "clear",
+      "icon": "archive",
+      "title": "Clear the clutter",
+      "hint": "Archive, trash or mark read in bulk.",
+      "tools": ["bulkArchive", "markThreadsRead"]
+    },
+    {
+      "id": "lookup",
+      "icon": "globe",
+      "title": "Look things up",
+      "hint": "Prices, companies and news.",
+      "tools": ["webSearch"]
+    },
+    {
+      "id": "send",
+      "icon": "send",
+      "title": "Send",
+      "hint": "Only after you approve it.",
+      "tools": ["sendEmail"]
+    }
+  ],
+  "aiApps": [
+    { "id": "claude", "name": "Claude", "logo": "/ai/claude.svg" },
+    { "id": "chatgpt", "name": "ChatGPT", "logo": "/ai/chatgpt.svg" },
+    { "id": "gemini", "name": "Gemini", "logo": "/ai/gemini.svg" }
+  ]
+}

@@ -46,6 +46,7 @@ import { useThreadLabels } from '@/hooks/use-labels';
 import { useMutation } from '@tanstack/react-query';
 import { Markdown } from '@react-email/components';
 import { AttachmentName } from './attachment-name';
+import { PracticeChip } from '@/components/getting-started/mailbox-note';
 import { useSummary } from '@/hooks/use-summary';
 import { TextShimmer } from '../ui/text-shimmer';
 import { useThread } from '@/hooks/use-threads';
@@ -346,6 +347,7 @@ const AiSummary = () => {
 
   return (
     <div
+      data-tip="summarize"
       className="mt-2 max-w-3xl rounded-xl border border-[#8B5CF6] bg-white px-4 py-2 dark:bg-[#252525]"
       onClick={(e) => e.stopPropagation()}
     >
@@ -1310,6 +1312,7 @@ const MailDisplay = ({
                       {totalEmails && totalEmails > 1 && `[${totalEmails}]`}
                     </span>
                   </span>
+                  <PracticeChip tags={emailData.tags} />
                 </span>
 
                 <div className="mt-2 flex flex-wrap items-center gap-2">

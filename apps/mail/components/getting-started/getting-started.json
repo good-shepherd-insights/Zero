@@ -1,0 +1,40 @@
+{
+  "items": [
+    { "id": "details", "title": "Your details and signature", "doneWhen": "signedUp" },
+    { "id": "theme", "title": "Theme", "doneWhen": "signedUp" },
+    {
+      "id": "summarize",
+      "title": "Sum up a customer email",
+      "hint": "Open a practice email and press Summary under its subject.",
+      "show": {},
+      "tip": "AI reads the email and puts the gist in a line or two, so you know what the customer wants before you read it all."
+    },
+    {
+      "id": "draft",
+      "title": "Draft a reply in your words",
+      "hint": "Open a practice email, press Reply, type a few words, then press Generate.",
+      "show": {},
+      "tip": "AI writes it from the email and what you told us about your business. You edit it, and nothing sends until you press Send."
+    },
+    {
+      "id": "search",
+      "title": "Find anything with Ctrl K",
+      "hint": "Press Ctrl K and type “quote”.",
+      "show": {},
+      "tip": "Ctrl K (⌘K on a Mac) searches your mail and runs commands from anywhere."
+    },
+    {
+      "id": "accounts",
+      "title": "Bring in Gmail or Outlook",
+      "hint": "Optional. Read and answer your other inbox here too.",
+      "show": { "to": "/settings/connections?add=mailbox" }
+    },
+    {
+      "id": "team",
+      "title": "Give your team their own addresses",
+      "hint": "Invite the people who work with you. Each gets their own address.",
+      "hintPending": "They can sign in once your domain is live.",
+      "show": { "to": "/settings/team" }
+    }
+  ]
+}

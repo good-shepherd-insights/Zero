@@ -52,6 +52,7 @@ import { m } from '@/paraglide/messages';
 import MailDisplay from './mail-display';
 
 import { ensureThreadOpenStarted, markThreadDataReady } from '@/lib/perf';
+import { ThreadShareChip, ThreadShareItem } from '../ai-sharing';
 import { Inbox } from 'lucide-react';
 import { useAnimations } from '@/hooks/use-animations';
 import { AnimatePresence, motion } from 'motion/react';
@@ -914,6 +915,7 @@ export function ThreadDisplay() {
                     setActiveReplyId(emailData?.latest?.id ?? '');
                   }}
                   aria-label={m['common.threadDisplay.replyAll']()}
+                  data-tip="draft"
                   className="bg-muted inline-flex h-7.5 items-center justify-center gap-1 overflow-hidden rounded-lg px-2.5"
                 >
                   <Reply className="fill-muted-foreground dark:fill-[#9B9B9B]" />
@@ -996,6 +998,7 @@ export function ThreadDisplay() {
                         ) : null}
                       </>
                     )}
+                    {id && <ThreadShareItem threadId={id} />}
                     {!isImportant && (
                       <DropdownMenuItem onClick={handleToggleImportant}>
                         <Lightning className="fill-iconLight dark:fill-iconDark mr-2" />
@@ -1020,6 +1023,7 @@ export function ThreadDisplay() {
                   isMobile && 'h-full',
                 )}
               >
+                {id && <ThreadShareChip threadId={id} />}
                 {animationsEnabled ? (
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div

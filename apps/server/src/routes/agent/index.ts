@@ -14,7 +14,6 @@
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
 
-import { scrub } from '../../lib/log-error';
 import {
   parseStoredThreadSummary,
   repairStoredThreadSummary,
@@ -25,82 +24,95 @@ import {
   type ThreadListSummary,
 } from '../../lib/thread-list-summary';
 import {
+  convertToModelMessages,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  generateText,
+  isStepCount,
+  streamText,
+} from 'ai';
+import {
   isDurableLabelMutation,
   normalizeDurableLabelMutation,
   splitLabelMutation,
   isSyntheticLabel,
+  updatesLabelIndex,
 } from '../../lib/mail-label-policy';
-import { OutgoingMessageType, type OutgoingMessage } from './types';
-import {
-  type IOutgoingMessage,
-  type ISnoozeBatch,
-  type ParsedMessage,
-} from '../../types';
 import type {
   IGetThreadResponse,
   IGetThreadsResponse,
   MailManager,
   OutreachMethods,
   OutreachSending,
+  ThreadBrief,
 } from '../../lib/driver/types';
-import {
-  createUIMessageStream,
-  createUIMessageStreamResponse,
-  generateText,
-  type UIMessage,
-} from 'ai';
+import { type IOutgoingMessage, type ISnoozeBatch, type ParsedMessage } from '../../types';
+import { OutgoingMessageType, type OutgoingMessage } from './types';
+import { logError, scrub } from '../../lib/log-error';
+import { ownerAiScope, type AiScope } from '../../lib/ai/scope';
+import { ourAi } from '../../lib/ai/memory-gate';
 
 const storedSummaryJson = (thread: IGetThreadResponse) => {
   const summary = toStoredThreadSummary(thread);
   return summary ? JSON.stringify(summary) : null;
 };
 import {
+  archiveChats,
   deleteAllAttachments,
   deleteAttachments,
   referencedAttachmentIds,
+  resolveFilesForModel,
   sweepOrphanedAttachments,
 } from '../../lib/chat-attachments';
-import {
-  assistantClient,
-  completionText,
-  bindAssistantConversation,
-  ownedMailbox,
-} from '../../lib/assistant';
-import { getZeroSocketAgent } from '../../lib/server-utils';
-import { mailProvider } from '../../lib/mail-providers';
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
-import { AI_DISABLED_MESSAGE, isAiEnabledForConnection } from '../../lib/ai-access';
 import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
+import { searchAssistantSystemPrompt } from '../../lib/prompts';
+import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
 import { gmailDeliveryFailure } from '../../lib/gmail-delivery-failure';
 import { compileLabelMatcher } from '../../lib/mail-search-overlay';
+import { aiErrorReason, startMailboxAi } from '../../lib/ai-access';
 import { scheduleMailContinuation } from '../../lib/mail-schedule';
 import { MailHistoryStore } from '../../lib/mail-history-store';
 import { MailContactStore } from '../../lib/mail-contact-store';
 import { MailCleanupStore } from '../../lib/mail-cleanup-store';
-import { searchAssistantSystemPrompt } from '../../lib/prompts';
 import { unwrapGmailError } from '../../lib/gmail-quota-error';
 import { MailSearchStore } from '../../lib/mail-search-store';
 import { withGmailPriority } from '../../lib/gmail-priority';
 import { connection, connectionImap } from '../../db/schema';
 import { MailDraftStore } from '../../lib/mail-draft-store';
 import { MailCountStore } from '../../lib/mail-count-store';
+import { getZeroSocketAgent, withDb } from '../../lib/server-utils';
+import { assistantSystem } from '../../lib/ai/context/assistant';
+import { drainFacts } from '../../lib/memory/facts';
+import { FactQueue } from '../../lib/memory/fact-queue';
+import { forgetMemory } from '../../lib/memory/forget';
+import { htmlToText, threadToXML } from '../../thread-workflow-utils/workflow-utils';
 import { Migratable, Queryable, Transfer } from 'dormroom';
+import { logAiCall, modelFor } from '../../lib/ai-models';
 import type { CreateDraftData } from '../../lib/schemas';
+import { mailProvider } from '../../lib/mail-providers';
 import { withRetry } from '../../lib/gmail-rate-limit';
+import { ReasonError } from '../../lib/error-reasons';
 import { ConversationStore } from './conversations';
-import { isV4Message } from './v4-messages';
-import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
+import { chatTools } from '../../lib/execute-tool';
 import type { gmail_v1 } from '@googleapis/gmail';
-import { modelFor } from '../../lib/ai-models';
 import { Agent, type Connection } from 'agents';
 import { env, type ZeroEnv } from '../../env';
+import { isV4Message } from './v4-messages';
 import { createDb } from '../../db';
 import { DriverRpcDO } from './rpc';
+import {
+  mailboxRecall,
+  recallConfig,
+  type RecallInput,
+  type Within,
+} from '../../lib/memory/recall';
 import { eq } from 'drizzle-orm';
-import { z } from 'zod';
+import { otherMailboxTools, tools } from './tools';
 import { Effect } from 'effect';
+import { z } from 'zod';
 
 const shouldDropTables = false;
 const maxCount = 20;
@@ -407,6 +419,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   private mailboxSearchStore: MailSearchStore | undefined;
   private mailboxDraftStore: MailDraftStore | undefined;
   private mailboxContactStore: MailContactStore | undefined;
+  private mailboxFactQueue: FactQueue | undefined;
+  private draining = false;
+  private get factQueue() {
+    return (this.mailboxFactQueue ??= new FactQueue({
+      exec: (query, ...args) => this.ctx.storage.sql.exec(query, ...args),
+      transaction: (fn) => this.ctx.storage.transactionSync(fn),
+    }));
+  }
   private get contactStore() {
     if (this.mailboxContactStore) return this.mailboxContactStore;
     const store = new MailContactStore({
@@ -718,10 +738,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     // Progress changes on every tick while importing; recomputing it scans the
     // job queue, so broadcast at most once per interval until the queue drains.
     const now = Date.now();
-    if (
-      now - this.lastSyncProgressAt < SYNC_PROGRESS_INTERVAL_MS &&
-      this.historyStore.hasJobs()
-    )
+    if (now - this.lastSyncProgressAt < SYNC_PROGRESS_INTERVAL_MS && this.historyStore.hasJobs())
       return;
     this.lastSyncProgressAt = now;
     const progress = await this.syncProgress();
@@ -1197,8 +1214,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
       existingLabels = existingLabelsResult;
 
-      const topics = yield* Effect.tryPromise(() =>
-        generateWhatUserCaresAbout(subjects, { existingLabels }),
+      const topics = yield* Effect.tryPromise(async () =>
+        generateWhatUserCaresAbout(subjects, await startMailboxAi(this.name), { existingLabels }),
       ).pipe(
         Effect.tap((topics) =>
           Effect.sync(() => {
@@ -1210,7 +1227,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
           }),
         ),
         Effect.catchAll((error) => {
-          console.error(`[getUserTopics] Failed to generate topics:`, error);
+          logError('generate user topics', error, undefined, { id: this.name });
           return Effect.succeed([]);
         }),
       );
@@ -1500,6 +1517,99 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     return await this.driver.getEmailAliases();
   }
 
+  /** AI recall over this mailbox (see mailboxRecall); threads in use are queued for facts. */
+  async recall(input: RecallInput): Promise<(ThreadBrief & { excerpt?: string })[]> {
+    const { within } = input;
+    const remember = (used: ThreadBrief[]) => {
+      this.factQueue.mark(used);
+      this.ctx.waitUntil(this.drainFacts());
+    };
+    const briefs = mailboxRecall(
+      this.driver,
+      input,
+      remember,
+      within && ((ids) => this.within(ids, within)),
+    );
+    const driver = this.driver;
+    if (!input.excerpts || !driver) return briefs;
+    // A reader in another mailbox can't open these threads by id, so the best come with their text.
+    const { threads, maxChars } = recallConfig.excerpt;
+    const excerpt = async (threadId: string) => {
+      const latest = (await driver.get(threadId)).latest;
+      const text = await htmlToText(latest?.decodedBody ?? '');
+      return text.replace(/\s+/g, ' ').trim().slice(0, maxChars);
+    };
+    return Promise.all(
+      briefs.map(async (brief, rank) =>
+        rank < threads
+          ? { ...brief, excerpt: await excerpt(brief.threadId).catch(() => undefined) }
+          : brief,
+      ),
+    );
+  }
+
+  /** Of these threads, the ones shared: named in `within`, or carrying one of its labels. */
+  private within(threadIds: string[], { threads, labels }: Within) {
+    const rows = this.sql`SELECT thread_id, latest_label_ids FROM threads
+      WHERE thread_id IN (SELECT value FROM json_each(${JSON.stringify(threadIds)}))`;
+    const shared = new Set(
+      rows.flatMap((row) => {
+        const ids = JSON.parse(String(row.latest_label_ids || '[]')) as string[];
+        return threads.includes(String(row.thread_id)) || ids.some((id) => labels.includes(id))
+          ? [String(row.thread_id)]
+          : [];
+      }),
+    );
+    return threadIds.filter((id) => shared.has(id));
+  }
+
+  /**
+   * Drops this mailbox's whole mail store: stored messages, thread snapshots and the DO's own
+   * storage. Only for a pending mailbox (practice mail only); a real one is kept for handover.
+   */
+  async wipeMailStore() {
+    if (!this.name) throw new Error('No mailbox to wipe'); // an empty name would list every mailbox
+    for (const prefix of [`cloudflare-mail/${this.name}/`, `${this.name}/`]) {
+      let cursor: string | undefined;
+      do {
+        const page = await this.env.THREADS_BUCKET.list({ prefix, cursor });
+        if (page.objects.length) await this.env.THREADS_BUCKET.delete(page.objects.map((o) => o.key));
+        cursor = page.truncated ? page.cursor : undefined;
+      } while (cursor);
+    }
+    await this.destroy();
+  }
+
+  /** Forgets what the AI learned from this mailbox; its mail stays. */
+  async forgetMemory() {
+    const scope = ourAi(await withDb((db) => ownerAiScope(db, this.name)));
+    await forgetMemory(scope, this.driver?.messageIds?.() ?? [], this.factQueue);
+  }
+
+  /** Queues a thread for facts at its holder's request, then draws them. */
+  async rememberThread(threadId: string) {
+    this.factQueue.mark(this.driver?.threadBriefs?.([threadId]) ?? []);
+    this.ctx.waitUntil(this.drainFacts());
+  }
+
+  /** One run at a time; drainFacts holds the rules. */
+  private async drainFacts() {
+    const driver = this.driver;
+    if (this.draining || !driver) return;
+    this.draining = true;
+    try {
+      await drainFacts(this.name, this.factQueue, async (threadId) =>
+        threadToXML((await driver.get(threadId)).messages),
+      );
+    } catch (error) {
+      // AI off or over its limit, or a failed call: the thread stays due for the next run.
+      if (!(error instanceof ReasonError))
+        logError('memory facts', error, undefined, { id: this.name });
+    } finally {
+      this.draining = false;
+    }
+  }
+
   async searchContacts(query: string, limit = 10) {
     if (!this.driver) throw new Error('No driver available');
     if (!query.trim() || query.length > 200 || !Number.isInteger(limit) || limit < 1 || limit > 20)
@@ -1592,12 +1702,12 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   // ---- Push-delivered mailboxes ----------------------------------------------------------
 
   /** Inbound delivery from Email Routing: file the message, then import what changed. */
-  async deliverMail(connectionId: string, raw: Uint8Array) {
+  async deliverMail(connectionId: string, raw: Uint8Array, labelIds?: string[]) {
     await this.rememberName(connectionId);
     if (!this.driver) await this.setupAuth();
     const driver = this.driver as MailManager | null;
     if (!driver?.deliver) throw new Error('This mailbox does not accept pushed mail');
-    const result = await driver.deliver(raw);
+    const result = await driver.deliver(raw, labelIds);
     // Import the new mail now; the search-field backfill runs on its own alarm, not here.
     if (await this.importImapWork(driver)) await this.scheduleImapSyncSoon(500);
     await this.publishSyncProgress();
@@ -2079,12 +2189,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   //     });
   //   }
 
+  /** Every label change from the app and the AI tools goes through here. */
   async modifyLabels(threadIds: string[], addLabelIds: string[], removeLabelIds: string[]) {
     const { providerAdd, providerRemove, syntheticAdd, syntheticRemove } = splitLabelMutation(
       addLabelIds,
       removeLabelIds,
     );
-    if (isDurableLabelMutation(providerAdd, providerRemove)) {
+    if (!this.driver) await this.setupAuth();
+    if (updatesLabelIndex(providerAdd, providerRemove, !!this.driver?.applyTagLabels)) {
       return this.setThreadLabels(
         threadIds,
         providerAdd,
@@ -2093,18 +2205,11 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         syntheticRemove,
       );
     }
-    if (!providerAdd.length && !providerRemove.length) {
-      return Promise.all(
-        threadIds.map((id) => this.modifyThreadLabelsInDB(id, syntheticAdd, syntheticRemove)),
-      );
-    }
-    if (!this.driver) {
-      throw new Error('No driver available');
-    }
-    return await this.driver.modifyLabels(threadIds, {
-      addLabels: providerAdd,
-      removeLabels: providerRemove,
-    });
+    // Gmail and Outlook keep other ids (names, ARCHIVE) and synthetic labels in the app only.
+    if (!addLabelIds.length && !removeLabelIds.length) return [];
+    return Promise.all(
+      threadIds.map((id) => this.modifyThreadLabelsInDB(id, addLabelIds, removeLabelIds)),
+    );
   }
 
   async listHistory<T>(historyId: string) {
@@ -3053,56 +3158,52 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     );
   }
 
-  async inboxRag(query: string) {
+  async inboxRag(query: string, scope: AiScope) {
     if (!this.env.AUTORAG_ID) {
       console.warn('[inboxRag] AUTORAG_ID not configured - RAG search disabled');
       return { result: 'Not enabled', data: [] };
     }
 
-    try {
-      console.log(`[inboxRag] Executing AI search with parameters:`, {
-        query,
-        max_num_results: 3,
+    console.log(`[inboxRag] Executing AI search with parameters:`, {
+      query,
+      max_num_results: 3,
+      score_threshold: 0.3,
+      folder_filter: `${this.name}/`,
+    });
+
+    // AI Search runs through its instance's own gateway; this line says whose search it was.
+    logAiCall(scope, 'inboxSearch');
+    const answer = await this.env.AI.autorag(this.env.AUTORAG_ID).aiSearch({
+      query: query,
+      //   rewrite_query: true,
+      max_num_results: 3,
+      ranking_options: {
         score_threshold: 0.3,
-        folder_filter: `${this.name}/`,
-      });
+      },
+      //   stream: true,
+      // Everything under this mailbox's folder, subfolders too, and nothing outside it:
+      // https://developers.cloudflare.com/ai-search/how-to/multitenancy/
+      filters: {
+        type: 'and',
+        filters: [
+          { type: 'gte', key: 'folder', value: `${this.name}/` },
+          { type: 'lt', key: 'folder', value: `${this.name}0` },
+        ],
+      },
+    });
 
-      const answer = await this.env.AI.autorag(this.env.AUTORAG_ID).aiSearch({
-        query: query,
-        //   rewrite_query: true,
-        max_num_results: 3,
-        ranking_options: {
-          score_threshold: 0.3,
-        },
-        //   stream: true,
-        filters: {
-          type: 'eq',
-          key: 'folder',
-          value: `${this.name}/`,
-        },
-      });
-
-      return { result: answer.response, data: answer.data };
-    } catch (error) {
-      console.error(`[inboxRag] Search failed for query: "${query}"`, {
-        error: error instanceof Error ? error.message : 'Unknown error',
-        stack: error instanceof Error ? error.stack : undefined,
-        user: this.name,
-      });
-
-      // Return empty result on error to prevent breaking the flow
-      return { result: 'Search failed', data: [] };
-    }
+    return { result: answer.response, data: answer.data };
   }
 
   async searchThreads(params: {
+    scope: AiScope;
     query: string;
     folder?: string;
     maxResults?: number;
     labelIds?: string[];
     pageToken?: string;
   }) {
-    const { query, folder = 'inbox', maxResults = 50, labelIds = [], pageToken } = params;
+    const { scope, query, folder = 'inbox', maxResults = 50, labelIds = [], pageToken } = params;
 
     if (!this.driver) {
       throw new Error('No driver available');
@@ -3110,19 +3211,35 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
     // Create parallel Effect operations
     const ragEffect = Effect.tryPromise(() =>
-      this.inboxRag(query).then((rag) => {
-        const ids = rag?.data?.map((d) => d.attributes.threadId).filter(Boolean) ?? [];
+      this.inboxRag(query, scope).then((rag) => {
+        const ids = rag.data
+          .map((d) => d.attributes.threadId)
+          .filter((id): id is string => typeof id === 'string' && id !== '');
         return ids.slice(0, maxResults);
       }),
-    ).pipe(Effect.catchAll(() => Effect.succeed([])));
+    ).pipe(
+      // Inbox RAG only adds results; the provider search below still answers.
+      Effect.catchAll((error) => {
+        logError('inbox rag search', error, undefined, { id: this.name, org: scope.orgId });
+        return Effect.succeed([]);
+      }),
+    );
 
     const genQueryEffect = Effect.tryPromise(() =>
       generateText({
-        model: modelFor('searchQuery'),
-        system: searchAssistantSystemPrompt(mailProvider(this.providerId).capabilities.searchSyntax),
+        model: modelFor('searchQuery', scope),
+        system: searchAssistantSystemPrompt(
+          mailProvider(this.providerId).capabilities.searchSyntax,
+        ),
         prompt: params.query,
       }).then((response) => response.text),
-    ).pipe(Effect.catchAll(() => Effect.succeed(query)));
+    ).pipe(
+      // Without a built query, the user's own words still search.
+      Effect.catchAll((error) => {
+        logError('build search query', error, undefined, { id: this.name, org: scope.orgId });
+        return Effect.succeed(query);
+      }),
+    );
 
     const genQueryResult = await Effect.runPromise(genQueryEffect);
 
@@ -3134,10 +3251,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         maxResults,
         pageToken,
       }).then((r) => r.threads.map((t) => t.id)),
-    ).pipe(Effect.catchAll(() => Effect.succeed([])));
+    );
 
-    const effects: Effect.Effect<string[]>[] = [rawEffect];
-    if (this.env.AUTORAG_ID) effects.unshift(ragEffect as Effect.Effect<string[]>);
+    const effects: Effect.Effect<string[], unknown>[] = [rawEffect];
+    if (this.env.AUTORAG_ID) effects.unshift(ragEffect);
 
     // Run both in parallel and wait for results
     const results = await Effect.runPromise(Effect.all(effects, { concurrency: 'unbounded' }));
@@ -3768,6 +3885,13 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     );
   }
 
+  /** The mailbox moves to someone else: `userId`'s chats go to R2 under their id first. */
+  async archiveChatsFor(userId: string, handoverId: string) {
+    await this.leaveConversation();
+    await archiveChats(userId, this.name, handoverId, this.conversations().allMessagesJson());
+    await this.clearChatData();
+  }
+
   /** Called when the mailbox is removed: drops all chat history and attachments. */
   async clearChatData() {
     await deleteAllAttachments(this.name);
@@ -3803,72 +3927,41 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     this.broadcast(JSON.stringify(message), exclude);
   }
 
-  /** Streams the Keiki assistant's reply; this object stays a history and socket adapter. */
+  /** Streams the assistant's reply: the chat model on Cloudflare, with this mailbox's tools. */
   override async onChatMessage(
     _onFinish: Parameters<AIChatAgent<ZeroEnv>['onChatMessage']>[0],
     options?: OnChatMessageOptions,
   ) {
     this.maybeSweepAttachments();
-    const conversationId = this.conversations().currentId();
+    const connectionId = this.name;
     const messages = [...this.messages];
     const context = chatContext.parse(options?.body ?? {});
+    // The chat shows `errors.<reason>` from the client's messages; the cause is logged here.
+    let scope: AiScope | undefined;
+    const onError = (error: unknown) => {
+      if (error instanceof ReasonError) return error.reason;
+      logError('assistant chat', error, undefined, { id: connectionId, org: scope?.orgId });
+      return aiErrorReason(error);
+    };
     const stream = createUIMessageStream({
       execute: async ({ writer }) => {
-        if (!(await isAiEnabledForConnection(this.name))) throw new Error(AI_DISABLED_MESSAGE);
-        const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
-        let userId: string | undefined;
-        try {
-          userId = (
-            await db
-              .select({ userId: connection.userId })
-              .from(connection)
-              .where(eq(connection.id, this.name))
-          )[0]?.userId;
-        } finally {
-          await conn.end().catch(() => {});
-        }
-        if (!userId) throw new Error('Mailbox account not found');
-        await ownedMailbox(userId, this.name);
-        const agent = await bindAssistantConversation(userId, conversationId);
-        if (messages.some((message) => message.parts.some((part) => part.type === 'file'))) {
-          throw new Error(
-            'This conversation contains attachments, which the Keiki web gateway does not yet support. Start a new text-only chat.',
-          );
-        }
-        const transcript = messages.flatMap((message) =>
-          message.role === 'user' || message.role === 'assistant'
-            ? [{ role: message.role, content: textOf(message) }]
-            : [],
-        );
-        const response = await assistantClient().completions({
-          agentId: agent.agentId,
-          conversationId,
-          messages: [
-            {
-              role: 'system',
-              content: JSON.stringify({
-                activeMailbox: this.name,
-                currentThreadId: context.threadId,
-                currentFolder: context.currentFolder,
-                currentFilter: context.currentFilter,
-              }),
-            },
-            ...transcript,
-          ],
-          signal: options?.abortSignal,
+        scope = await startMailboxAi(connectionId);
+        const other = await otherMailboxTools(scope);
+        const result = streamText({
+          model: modelFor('assistant', scope),
+          system: await assistantSystem(scope, messages, context),
+          messages: await convertToModelMessages(
+            await Promise.all(messages.map((m) => resolveFilesForModel(connectionId, m))),
+          ),
+          tools: chatTools({ ...(await tools(scope, { serverRag: true })), ...other.tools }),
+          toolApproval: other.toolApproval,
+          stopWhen: isStepCount(10),
+          abortSignal: options?.abortSignal,
         });
-        const id = crypto.randomUUID();
-        writer.write({ type: 'text-start', id });
-        for await (const delta of completionText(response)) {
-          writer.write({ type: 'text-delta', id, delta });
-        }
-        writer.write({ type: 'text-end', id });
+        writer.merge(result.toUIMessageStream({ onError }));
       },
-      onError: (error) => (error instanceof Error ? scrub(error.message) : 'Assistant request failed'),
+      onError,
     });
     return createUIMessageStreamResponse({ stream });
   }
 }
-
-const textOf = (message: UIMessage) =>
-  message.parts.map((part) => (part.type === 'text' ? part.text : '')).join('');

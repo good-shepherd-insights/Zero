@@ -1,7 +1,7 @@
 /** Postgres access for hosted mailboxes' tenant records, whichever provider carries their mail. */
 import type { HostedMailboxSettings, HostedMailboxHooks } from '../driver/cloudflare';
 import { hostedDeliveryEvent, hostedMailbox, connection } from '../../db/schema';
-import { and, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt, ne, sql, type SQL } from 'drizzle-orm';
 import { HOSTED_TOKEN_MARKER } from '../connection-status';
 import type { MailProviderId } from '../mail-providers/ids';
 import type { ErrorReason } from '../error-reasons';
@@ -20,6 +20,7 @@ export type MailboxStatus = (typeof hostedMailbox.$inferSelect)['status'];
 
 /** Each mailbox status and the statuses it may move to; nothing else is a legal transition. */
 const MAILBOX_TRANSITIONS = {
+  pending: ['active'],
   active: ['suspended'],
   suspended: ['active'],
 } as const satisfies Record<MailboxStatus, readonly MailboxStatus[]>;
@@ -44,6 +45,7 @@ export const createHostedMailbox = async (
     name: string | null;
     /** The hosted provider the mailbox sends and receives through. */
     providerId: MailProviderId;
+    status?: MailboxStatus;
   },
 ) => {
   const { providerId } = input;
@@ -79,6 +81,7 @@ export const createHostedMailbox = async (
       address,
       connectionId: id,
       domain: input.domain,
+      status: input.status,
       createdAt: now,
       updatedAt: now,
     });
@@ -100,7 +103,8 @@ const isUniqueViolation = (error: unknown): boolean =>
 
 /**
  * Hosted mailboxes among `addresses` (lowercase), for delivery that skips the network; only
- * `providerId`'s when given (a provider filing its own inbound mail).
+ * `providerId`'s when given (a provider filing its own inbound mail). A pending mailbox is on a
+ * domain nobody has proven yet, so it never receives.
  */
 export const findMailboxesByAddress = (db: DB, addresses: string[], providerId?: string) =>
   db
@@ -110,6 +114,7 @@ export const findMailboxesByAddress = (db: DB, addresses: string[], providerId?:
     .where(
       and(
         inArray(hostedMailbox.address, addresses),
+        ne(hostedMailbox.status, 'pending'),
         providerId === undefined ? undefined : eq(connection.providerId, providerId),
       ),
     );
@@ -234,3 +239,17 @@ export const sweepDeliveryEvents = (db: Pick<DB, 'delete'>) =>
  */
 export const reactivateMailbox = (db: DB, connectionId: string) =>
   transitionMailbox(db, connectionId, 'suspended', 'active', { set: { deliveryProblems: 0 } });
+
+/** Pending mailboxes on `domain`: `userId`'s own (`mine`), or everyone else's. */
+export const pendingOn = (db: DB, domain: string, userId: string, mine: boolean) =>
+  db
+    .select({ id: connection.id })
+    .from(hostedMailbox)
+    .innerJoin(connection, eq(connection.id, hostedMailbox.connectionId))
+    .where(
+      and(
+        eq(hostedMailbox.domain, domain),
+        eq(hostedMailbox.status, 'pending'),
+        mine ? eq(connection.userId, userId) : ne(connection.userId, userId),
+      ),
+    );

@@ -13,6 +13,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   connectionLimit: m['errors.connectionLimit'],
   aiDisabled: m['errors.aiDisabled'],
   aiFailed: m['errors.aiFailed'],
+  webSearchOff: m['errors.webSearchOff'],
   mailboxNotFound: m['errors.mailboxNotFound'],
   mailboxLimit: m['errors.mailboxLimit'],
   mailboxLacksFeature: m['errors.mailboxLacksFeature'],
@@ -51,9 +52,20 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   inviteGone: m['errors.inviteGone'],
   inviteAddressRegistered: m['errors.inviteAddressRegistered'],
   passwordRejected: m['errors.passwordRejected'],
+  notInBusiness: m['errors.notInBusiness'],
+  memoryFull: m['errors.memoryFull'],
+  memoryFactByUser: m['errors.memoryFactByUser'],
+  websiteUnreadable: m['errors.websiteUnreadable'],
+  memoryAppOnly: m['errors.memoryAppOnly'],
 };
 
 const say = <R extends ErrorReason>(reason: R, params: ParamsOf<R>) => TEXT[reason](params);
+
+/** A reason the AI chat stream sent as its error text; `unexpected` for any other text. */
+export const chatErrorText = (text: string) =>
+  text === 'aiDisabled' || text === 'aiFailed' || text === 'rateLimited'
+    ? say(text, {})
+    : m['errors.unexpected']();
 
 /**
  * A failed call, in the user's language: the server's reason with the values it shows, and another

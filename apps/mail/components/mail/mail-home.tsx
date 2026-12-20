@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useGettingStarted } from '@/components/getting-started/use-getting-started';
+import { Checklist } from '@/components/getting-started/checklist';
 import { UsageMeter } from '@/components/usage/usage-meter';
 import type { UserSettings } from '@zero/server/schemas';
 import { isMac } from '@/lib/hotkeys/use-hotkey-utils';
@@ -22,6 +24,9 @@ export function MailHome() {
   const { mutate: save } = useMutation(trpc.settings.save.mutationOptions());
 
   const quiet = settings?.settings.homeQuiet ?? false;
+  const { state, left } = useGettingStarted();
+  // After sign-up the home screen is the getting-started list, until it is done or hidden.
+  const checklist = !!state?.done && !state.checklistHidden && left > 0;
   const unread = stats?.find((s) => s.label?.toLowerCase() === FOLDERS.INBOX)?.count;
 
   const update = (patch: Partial<UserSettings>) => {
@@ -33,7 +38,7 @@ export function MailHome() {
 
   const facts = [
     unread !== undefined && m['mailHome.unread']({ count: unread }),
-    sending && !sending.active && m['mailHome.sendingPaused'](),
+    sending && !sending.active && !sending.pending && m['mailHome.sendingPaused'](),
   ].filter(Boolean);
   const now = new Date();
   const month = now.toLocaleDateString(undefined, { month: 'long' });
@@ -67,7 +72,12 @@ export function MailHome() {
         {quiet ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
       </button>
 
-      {!quiet && (
+      {checklist && (
+        <div className="mx-auto flex w-full max-w-[600px] flex-col px-6 pt-16">
+          <Checklist />
+        </div>
+      )}
+      {!quiet && !checklist && (
         <>
           <div className="m-auto flex w-[420px] max-w-full flex-col items-center px-4 text-center">
             <p className="text-muted-foreground">

@@ -5,6 +5,7 @@ import { cn, getEmailLogo } from '@/lib/utils';
 import type { ToolCall } from './chat-parts';
 import { Check, Copy } from 'lucide-react';
 import { Tools } from '../../types/tools';
+import { m } from '@/paraglide/messages';
 import { format } from 'date-fns-tz';
 import { useQueryState } from 'nuqs';
 import { useState } from 'react';
@@ -35,9 +36,15 @@ type Label = {
 const isLabel = (value: unknown): value is Label =>
   isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string';
 
-const Card = ({ className, children }: { className?: string; children: React.ReactNode }) => (
+export const Card = ({
+  className,
+  children,
+}: {
+  className?: string;
+  children: React.ReactNode;
+}) => (
   <div className={cn('bg-surface-subtle w-full rounded-xl p-0.5', className)}>
-    <div className="bg-surface flex flex-col rounded-[10px] shadow-xs">{children}</div>
+    <div className="bg-surface shadow-xs flex flex-col rounded-[10px]">{children}</div>
   </div>
 );
 
@@ -136,23 +143,13 @@ function ComposedEmailResult({ call }: { call: ToolCall }) {
 
   return (
     <Card>
-      {(to || subject) && (
-        <div className="border-neutral-subtle text-copy-sm flex flex-col gap-0.5 border-b px-3 py-2">
-          {to && (
-            <div className="flex gap-2">
-              <span className="text-neutral-weak w-12 shrink-0">To</span>
-              <span className="text-neutral truncate">{to}</span>
-            </div>
-          )}
-          {subject && (
-            <div className="flex gap-2">
-              <span className="text-neutral-weak w-12 shrink-0">Subject</span>
-              <span className="text-neutral truncate">{subject}</span>
-            </div>
-          )}
-        </div>
-      )}
-      <p className="text-copy text-neutral px-3 py-2.5 whitespace-pre-wrap">{body.trim()}</p>
+      <Rows
+        rows={[
+          [m['chat.rows.to'](), to],
+          [m['chat.rows.subject'](), subject],
+        ]}
+      />
+      <p className="text-copy text-neutral whitespace-pre-wrap px-3 py-2.5">{body.trim()}</p>
       <div className="flex justify-end px-1.5 pb-1.5">
         <button
           type="button"
@@ -164,5 +161,21 @@ function ComposedEmailResult({ call }: { call: ToolCall }) {
         </button>
       </div>
     </Card>
+  );
+}
+
+/** A card's labelled header rows (To, Subject, ...); rows without a value are left out. */
+export function Rows({ rows }: { rows: [label: string, value: React.ReactNode][] }) {
+  const shown = rows.filter(([, value]) => value);
+  if (!shown.length) return null;
+  return (
+    <div className="border-neutral-subtle text-copy-sm flex flex-col gap-0.5 border-b px-3 py-2">
+      {shown.map(([label, value]) => (
+        <div key={label} className="flex gap-2">
+          <span className="text-neutral-weak w-14 shrink-0">{label}</span>
+          <span className="text-neutral wrap-anywhere min-w-0">{value}</span>
+        </div>
+      ))}
+    </div>
   );
 }

@@ -34,6 +34,7 @@ export const hostedCapabilities = {
   connect: 'hosted',
   reconnect: 'none',
   heldByBusiness: true,
+  recall: true,
 } satisfies ProviderCapabilities;
 
 declare module './types' {
@@ -48,6 +49,8 @@ declare module './types' {
     HOSTED_SEARCH_BACKFILL_INTERVAL_MS?: string;
     /** Passes that retry unreadable messages before skipping them (default 3). */
     HOSTED_SEARCH_BACKFILL_ATTEMPTS?: string;
+    /** Body characters kept in the keyword index; unset leaves the index off. */
+    HOSTED_FULL_TEXT_MAX_CHARS?: string;
   }
 }
 
@@ -94,6 +97,9 @@ export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
     intervalMs: envInt(env.HOSTED_SEARCH_BACKFILL_INTERVAL_MS, 3000),
     attempts: envInt(env.HOSTED_SEARCH_BACKFILL_ATTEMPTS, 3),
   },
+  fullText: env.HOSTED_FULL_TEXT_MAX_CHARS
+    ? { bodyMaxChars: envInt(env.HOSTED_FULL_TEXT_MAX_CHARS, 20000) }
+    : undefined,
   sendPool: postgresSendPool(withDb, conn, {
     onChange: tellPool,
     // In the transaction that counts the send: no send is counted once a suspension commits.

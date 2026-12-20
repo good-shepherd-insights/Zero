@@ -17,6 +17,7 @@ import { addPerson, ZITADEL, ZitadelRejected, zitadelConfig, zitadelOrgOf } from
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
 import { account, connection, handover, invitation, member, organization, user } from '../../db/schema';
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
+import { archiveMailboxChats } from '../../lib/chat-attachments';
 import { findMailProvider } from '../../lib/mail-providers';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { ReasonError } from '../../lib/error-reasons';
@@ -310,6 +311,9 @@ export const teamRouter = router({
           domains,
           findMailProvider,
         );
+        // Their chats stay theirs, out of reach of whoever gets the mailbox next.
+        for (const { id } of theirs)
+          await archiveMailboxChats(id, target.userId, `removal-${target.id}`);
         // Each through the provider that hosts it.
         for (const providerId of new Set(theirs.map((c) => c.providerId)))
           await holdMailboxes(db, findMailProvider(providerId), {
@@ -522,6 +526,12 @@ export const teamRouter = router({
       }
       const claim = row.handover;
       if (claim) {
+        // The admin holding it keeps their chats, out of the new member's reach.
+        const holder = await withDb((db) =>
+          db.query.connection.findFirst({ where: eq(connection.id, claim.connectionId) }),
+        );
+        if (holder && holder.userId !== userId)
+          await archiveMailboxChats(claim.connectionId, holder.userId, `takeover-${invite.id}`);
         const taken = await withDb((db) =>
           takeOverMailbox(db, provider, {
             connectionId: claim.connectionId,

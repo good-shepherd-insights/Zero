@@ -4,8 +4,9 @@
  */
 import { connectOrigin, domainList, domainSetup } from '../../lib/cloudflare-mail/domains';
 import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
-import { openMailbox } from '../../lib/cloudflare-mail/open-mailbox';
+import { openMailbox, openPendingMailbox } from '../../lib/cloudflare-mail/open-mailbox';
 import { domainSchema, localPartSchema } from '../../lib/schemas';
+import { practiceConfig } from '../../lib/practice/practice';
 import { ReasonError } from '../../lib/error-reasons';
 import { MailboxLimitError } from '../../lib/usage';
 import { privateProcedure, router } from '../trpc';
@@ -28,7 +29,25 @@ const visible = (
     state: status.state,
     records: status.records,
     shared: status.shared,
+    since: status.since,
   };
+};
+
+const mailboxInput = z.object({
+  localPart: localPartSchema,
+  domain: domainSchema,
+  name: z.string().trim().max(200).optional(),
+});
+
+/** A mailbox open, with its known refusals as reasons the client shows. */
+const opening = async <T>(open: () => Promise<T>) => {
+  try {
+    return await open();
+  } catch (error) {
+    if (error instanceof MailboxTakenError) throw new ReasonError(error.reason);
+    if (error instanceof MailboxLimitError) throw new ReasonError('mailboxLimit');
+    throw error;
+  }
 };
 
 export const cloudflareMailRouter = router({
@@ -37,6 +56,8 @@ export const cloudflareMailRouter = router({
     sharedDomains: domainList(env.CLOUDFLARE_MAIL_SHARED_DOMAINS),
     // The client checks hosted setup's frame against this; null when hosted setup is off.
     domainSetupOrigin: connectOrigin(env),
+    /** The tag on practice mail in a mailbox opened before its domain was live. */
+    practiceLabel: practiceConfig.label,
   })),
 
   /** Opens hosted domain setup (when the provider has it); the customer names the domain there. */
@@ -68,31 +89,43 @@ export const cloudflareMailRouter = router({
       ),
     ),
 
-  createMailbox: privateProcedure
-    .input(
-      z.object({
-        localPart: localPartSchema,
-        domain: domainSchema,
-        name: z.string().trim().max(200).optional(),
+  createMailbox: privateProcedure.input(mailboxInput).mutation(async ({ input, ctx }) => {
+    const userId = ctx.sessionUser.id;
+    const status = await withDb(async (db) =>
+      visible(await domainSetup(db, env).status(input.domain), userId),
+    );
+    if (status?.state !== 'live') throw new ReasonError('domainNotLive');
+    return opening(() =>
+      openMailbox(withDb, env, {
+        userId,
+        address: `${input.localPart}@${status.domain}`,
+        domain: status.domain,
+        name: input.name,
       }),
-    )
+    );
+  }),
+
+  /**
+   * The mailbox picked at sign-up, opened while its domain still connects: practice mail only,
+   * nothing in or out until the domain goes live. Not on a shared or live domain.
+   */
+  openPending: privateProcedure
+    .input(mailboxInput.extend({ business: z.string().trim().max(200).optional() }))
     .mutation(async ({ input, ctx }) => {
       const userId = ctx.sessionUser.id;
+      // Claims it pending, as startDomain does: a pending claim proves nothing and locks nobody out.
       const status = await withDb(async (db) =>
-        visible(await domainSetup(db, env).status(input.domain), userId),
+        visible(await domainSetup(db, env).start(input.domain, userId), userId),
       );
-      if (status?.state !== 'live') throw new ReasonError('domainNotLive');
-      try {
-        return await openMailbox(withDb, env, {
+      if (!status || status.shared || status.state !== 'pending') throw new ReasonError('domainNotLive');
+      return opening(() =>
+        openPendingMailbox(withDb, env, {
           userId,
           address: `${input.localPart}@${status.domain}`,
           domain: status.domain,
           name: input.name,
-        });
-      } catch (error) {
-        if (error instanceof MailboxTakenError) throw new ReasonError(error.reason);
-        if (error instanceof MailboxLimitError) throw new ReasonError('mailboxLimit');
-        throw error;
-      }
+          business: input.business,
+        }),
+      );
     }),
 });

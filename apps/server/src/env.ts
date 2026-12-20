@@ -7,19 +7,11 @@ import { env as _env } from 'cloudflare:workers';
 import type { QueryableHandler } from 'dormroom';
 import type { ZitadelEnv } from './lib/zitadel';
 import type { BillingEnv } from './lib/billing';
+import type { Reader } from '@zero/reader';
 
 export type ZeroEnv = ProviderEnv &
   ZitadelEnv &
   BillingEnv & {
-    /** Account assistant credentials; Keiki is the sole assistant runtime. */
-    KEIKI_API_KEY?: string;
-    /** One shared Keiki agent; users are isolated by conversation/principal. */
-    KEIKI_AGENT_ID?: string;
-    KEIKI_PLATFORM_URL?: string;
-    /** Public callback origin, e.g. a dev tunnel; defaults to the backend URL. */
-    KEIKI_CALLBACK_URL?: string;
-    KEIKI_WEBHOOK_SECRET?: string;
-    KEIKI_PHOTON_LINE?: string;
     GMAIL_QUOTA: DurableObjectNamespace<GmailQuota>;
     RATE_LIMITER: DurableObjectNamespace<RateLimiter>;
     GMAIL_PROJECT_QUOTA_PER_MINUTE?: string;
@@ -39,6 +31,8 @@ export type ZeroEnv = ProviderEnv &
     gmail_sub_age: KVNamespace;
     subscribe_queue: Queue;
     AI: Ai;
+    /** The website reader worker (apps/reader); unset, sign-up asks about the business instead. */
+    READER?: Service<Reader>;
     prompts_storage: KVNamespace;
     NODE_ENV: 'local' | 'development' | 'production';
     JWT_SECRET: 'secret';
@@ -89,8 +83,10 @@ export type ZeroEnv = ProviderEnv &
     MICROSOFT_CLIENT_SECRET: string;
     VOICE_SECRET?: string;
     ARCADE_API_KEY: string;
-    OPENROUTER_API_KEY: string;
-    CONTEXT_DEV_API_KEY: string;
+    /** This env's AI Gateway: every model call goes through it. */
+    AI_GATEWAY_ID: string;
+    /** "on" where this env's AI Gateway can pay for web searches (credits or a stored key). */
+    AI_WEB_SEARCH?: string;
     GOOGLE_S_ACCOUNT: string;
     GOOGLE_SERVICE_ACCOUNT?: string;
     GMAIL_PUSH_URL?: string;

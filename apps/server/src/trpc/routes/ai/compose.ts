@@ -4,9 +4,13 @@ import {
 } from '../../../services/writing-style-service';
 import { escapeXml } from '../../../thread-workflow-utils/workflow-utils';
 import { modelFor } from '../../../lib/ai-models';
-import { webSearch } from '../../../routes/agent/tools';
+import type { AiScope } from '../../../lib/ai/scope';
+import { webSearchTools } from '../../../routes/agent/tools';
 import { aiConnectionProcedure } from '../../trpc';
 import { getPrompt } from '../../../lib/prompt-store';
+import { withDb } from '../../../lib/server-utils';
+import { contextFor } from '../../../lib/ai/context';
+import { ourAi } from '../../../lib/ai/memory-gate';
 import { stripHtml } from 'string-strip-html';
 import { EPrompts } from '../../../types';
 import { generateText, isStepCount } from 'ai';
@@ -25,7 +29,7 @@ type ComposeEmailInput = {
     body: string;
   }>;
   username: string;
-  connectionId: string;
+  scope: AiScope;
   writingInstructions?: string;
 };
 
@@ -37,15 +41,17 @@ export async function composeEmail(input: ComposeEmailInput) {
     emailSubject,
     to,
     username,
-    connectionId,
+    scope,
     writingInstructions,
   } = input;
+  const { connectionId } = scope;
 
   const writingStyleMatrix = await getWritingStyleMatrixForConnectionId({
     connectionId,
   });
 
   const systemPrompt = await getPrompt(connectionId, EPrompts.Compose);
+  const known = await withDb((db) => contextFor(db, scope, 'compose', { query: prompt }));
   const userPrompt = EmailAssistantPrompt({
     currentSubject: emailSubject,
     recipients: [...(to ?? []), ...(cc ?? [])],
@@ -92,12 +98,9 @@ export async function composeEmail(input: ComposeEmailInput) {
         ];
 
   const { text } = await generateText({
-    model: modelFor('compose'),
+    model: modelFor('compose', scope),
+    instructions: `${systemPrompt}\n\nWrite as the sender identified in the email context, not as the assistant. User-stated writing preferences override the learned style profile; the assistant's chat voice is not the sender's email voice. Use the supplied sender's first name for a sign-off when the user's style calls for one, unless the user specifies a different name or signature. Do not sign as an AI assistant or use a placeholder name. If the sender name is unavailable, omit the named sign-off rather than inventing one. Keep the body faithful to the requested content; do not add unsupported promises, relationships or personal details.${known && `\n\n${known}`}`,
     messages: [
-      {
-        role: 'system',
-        content: `${systemPrompt}\n\nWrite as the sender identified in the email context, not as the assistant. User-stated writing preferences override the learned style profile; the assistant's chat voice is not the sender's email voice. Use the supplied sender's first name for a sign-off when the user's style calls for one, unless the user specifies a different name or signature. Do not sign as an AI assistant or use a placeholder name. If the sender name is unavailable, omit the named sign-off rather than inventing one. Keep the body faithful to the requested content; do not add unsupported promises, relationships or personal details.`,
-      },
       ...messages,
       {
         role: 'user',
@@ -110,9 +113,7 @@ export async function composeEmail(input: ComposeEmailInput) {
     frequencyPenalty: 0.2,
     presencePenalty: 0.1,
     maxRetries: 1,
-    tools: {
-      webSearch: webSearch(),
-    },
+    tools: webSearchTools(scope),
   });
 
   return text;
@@ -140,12 +141,13 @@ export const compose = aiConnectionProcedure
     }),
   )
   .mutation(async ({ ctx, input }) => {
-    const { sessionUser, activeConnection } = ctx;
+    const { sessionUser, aiScope } = ctx;
 
     const newBody = await composeEmail({
       ...input,
       username: sessionUser.name,
-      connectionId: activeConnection.id,
+      // The app's own compose box: our AI, so it may use memory.
+      scope: ourAi(aiScope),
     });
 
     return { newBody };
@@ -158,14 +160,18 @@ export const generateEmailSubject = aiConnectionProcedure
     }),
   )
   .mutation(async ({ ctx, input }) => {
-    const { activeConnection } = ctx;
+    const { aiScope } = ctx;
     const { message } = input;
 
     const writingStyleMatrix = await getWritingStyleMatrixForConnectionId({
-      connectionId: activeConnection.id,
+      connectionId: aiScope.connectionId,
     });
 
-    const subject = await generateSubject(message, writingStyleMatrix?.style as WritingStyleMatrix);
+    const subject = await generateSubject(
+      message,
+      aiScope,
+      writingStyleMatrix?.style as WritingStyleMatrix,
+    );
 
     return {
       subject,
@@ -262,7 +268,11 @@ const EmailAssistantPrompt = ({
   return parts.join('\n\n');
 };
 
-const generateSubject = async (message: string, styleProfile?: WritingStyleMatrix | null) => {
+const generateSubject = async (
+  message: string,
+  scope: AiScope,
+  styleProfile?: WritingStyleMatrix | null,
+) => {
   const parts: string[] = [];
 
   parts.push('# Email Subject Generation Task');
@@ -281,18 +291,10 @@ const generateSubject = async (message: string, styleProfile?: WritingStyleMatri
   );
 
   const { text } = await generateText({
-    model: modelFor('subject'),
-    messages: [
-      {
-        role: 'system',
-        content:
-          'You are an email subject line generator. Generate a concise, clear subject line that summarizes the main point of the email. The subject should be professional and under 100 characters.',
-      },
-      {
-        role: 'user',
-        content: parts.join('\n\n'),
-      },
-    ],
+    model: modelFor('subject', scope),
+    instructions:
+      'You are an email subject line generator. Generate a concise, clear subject line that summarizes the main point of the email. The subject should be professional and under 100 characters.',
+    prompt: parts.join('\n\n'),
     maxOutputTokens: 50,
     temperature: 0.3,
     frequencyPenalty: 0.1,

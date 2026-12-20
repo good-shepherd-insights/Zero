@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Reads a business's website at sign-up; the mail server calls it through a service binding.
+  "name": "zero-reader",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "env": {
+    "dev": {
+      "name": "zero-reader-dev",
+      "browser": { "binding": "BROWSER" },
+    },
+  },
+}

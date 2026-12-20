@@ -27,73 +27,6 @@ export const user = createTable('user', {
   phoneNumberVerified: boolean('phone_number_verified'),
 });
 
-/** Authorization binding only; Keiki owns the transcript and agent runtime. */
-export const assistantConversation = createTable(
-  'assistant_conversation',
-  {
-    id: text('id').primaryKey(),
-    userId: text('user_id')
-      .notNull()
-      .references(() => user.id, { onDelete: 'cascade' }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [index('assistant_conversation_user').on(t.userId)],
-);
-
-export const assistantIdentity = createTable(
-  'assistant_identity',
-  {
-    id: text('id').primaryKey(),
-    channel: text('channel').notNull(),
-    gateway: text('gateway').notNull(),
-    sender: text('sender').notNull(),
-    // Retain a tombstone after deletion: never reuse another person's transcript.
-    userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
-    active: boolean('active').notNull().default(true),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    unique('assistant_identity_sender').on(t.channel, t.gateway, t.sender),
-    index('assistant_identity_user').on(t.userId),
-  ],
-);
-
-export const assistantLink = createTable(
-  'assistant_link',
-  {
-    tokenHash: text('token_hash').primaryKey(),
-    channel: text('channel').notNull(),
-    gateway: text('gateway').notNull(),
-    sender: text('sender').notNull(),
-    userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
-    challenge: text('challenge'),
-    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-    consumedAt: timestamp('consumed_at', { withTimezone: true }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [index('assistant_link_sender').on(t.channel, t.gateway, t.sender)],
-);
-
-export const assistantAction = createTable(
-  'assistant_action',
-  {
-    id: text('id').primaryKey(),
-    userId: text('user_id')
-      .notNull()
-      .references(() => user.id, { onDelete: 'cascade' }),
-    connectionId: text('connection_id')
-      .notNull()
-      .references(() => connection.id, { onDelete: 'cascade' }),
-    tool: text('tool').notNull(),
-    input: jsonb('input').notNull().$type<Record<string, unknown>>(),
-    status: text('status').notNull().default('pending'),
-    result: jsonb('result'),
-    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [index('assistant_action_user').on(t.userId)],
-);
-
 export const session = createTable(
   'session',
   {
@@ -259,7 +192,8 @@ export const hostedMailbox = createTable(
       .unique()
       .references(() => connection.id, { onDelete: 'cascade' }),
     domain: text('domain').notNull(),
-    status: text('status').$type<'active' | 'suspended'>().notNull().default('active'),
+    /** `pending`: opened at sign-up before its domain is live; no mail in or out until then. */
+    status: text('status').$type<'pending' | 'active' | 'suspended'>().notNull().default('active'),
     // shortcut: unused since send limits moved to business pools (lib/usage); kept with defaults
     // so a worker from before that still opens mailboxes mid-deploy. Drop once every
     // environment runs the pooled worker.
@@ -425,7 +359,7 @@ export const sendUsageSender = createTable(
 export const summary = createTable(
   'summary',
   {
-    messageId: text('message_id').primaryKey(),
+    messageId: text('message_id').notNull(),
     content: text('content').notNull(),
     createdAt: timestamp('created_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),
@@ -436,7 +370,9 @@ export const summary = createTable(
     tags: text('tags'),
     suggestedReply: text('suggested_reply'),
   },
+  // Message ids repeat across mailboxes, so a summary is keyed by both.
   (t) => [
+    primaryKey({ columns: [t.connectionId, t.messageId] }),
     index('summary_connection_id_idx').on(t.connectionId),
     index('summary_connection_id_saved_idx').on(t.connectionId, t.saved),
     index('summary_saved_idx').on(t.saved),
@@ -601,5 +537,73 @@ export const emailTemplate = createTable(
   (t) => [
     index('idx_mail0_email_template_user_id').on(t.userId),
     unique('mail0_email_template_user_id_name_unique').on(t.userId, t.name),
+  ],
+);
+
+/** A business's own context for the AI, one row per kind (lib/ai/context/context.json). */
+export const orgContext = createTable(
+  'org_context',
+  {
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    body: text('body').notNull(),
+    updatedBy: text('updated_by').references(() => user.id, { onDelete: 'set null' }),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.kind] })],
+);
+
+/** What the AI knows for one mailbox; it stays with the mailbox when the mailbox changes hands. */
+export const mailboxMemory = createTable(
+  'mailbox_memory',
+  {
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => connection.id, { onDelete: 'cascade' }),
+    /** The writer's own name for the fact: writing the same key again replaces it. */
+    key: text('key').notNull(),
+    fact: text('fact').notNull(),
+    source: text('source').$type<'user' | 'agent'>().notNull(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.connectionId, t.key] })],
+);
+
+/** Another of the holder's mailboxes this one's AI may always read; read only while one user holds both. */
+export const mailboxGrant = createTable(
+  'mailbox_grant',
+  {
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => connection.id, { onDelete: 'cascade' }),
+    readsConnectionId: text('reads_connection_id')
+      .notNull()
+      .references(() => connection.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.connectionId, t.readsConnectionId] })],
+);
+
+/** A fact, thread or label a mailbox shares with its business; read only while the mailbox is in it. */
+export const orgShare = createTable(
+  'org_share',
+  {
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => connection.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    /** The fact's key, the thread id or the label id. */
+    ref: text('ref').notNull(),
+    sharedBy: text('shared_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.connectionId, t.kind, t.ref] }),
+    index('org_share_organization_id_idx').on(t.organizationId),
   ],
 );

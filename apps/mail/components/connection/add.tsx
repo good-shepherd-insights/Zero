@@ -8,10 +8,11 @@ import {
 } from '../ui/dialog';
 import { CloudflareMailboxForm } from './cloudflare-mailbox-form';
 import { IMAP_PRESETS, type ImapPreset } from './imap-presets';
-import { Building2, Mail, Plus, UserPlus } from 'lucide-react';
 import { emailProviders, INBOX_PATH } from '@/lib/constants';
 import { MailTypeStep } from '../mail-type/mail-type-step';
+import { Building2, Mail, UserPlus } from 'lucide-react';
 import { useTRPC } from '@/providers/query-provider';
+import { iconTile, rowList } from '@/lib/row-styles';
 import { useQuery } from '@tanstack/react-query';
 import { useBilling } from '@/hooks/use-billing';
 import { ImapConnectionForm } from './imap-form';
@@ -20,7 +21,6 @@ import { useLocation } from 'react-router';
 import { useMemo, useState } from 'react';
 import { m } from '@/paraglide/messages';
 import { ICloud } from '../icons/icons';
-import { motion } from 'motion/react';
 import { Button } from '../ui/button';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -159,116 +159,70 @@ export const AddConnectionDialog = ({
             onDone={() => handleOpenChange(false)}
           />
         ) : (
-          <motion.div
-            className="mt-4 grid grid-cols-2 gap-4"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.3 }}
-          >
-            {offers('hosted') && (
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3 }}
-                whileHover={{ scale: 1.03 }}
-                whileTap={{ scale: 0.97 }}
-              >
-                <Button
-                  disabled={!canCreateConnection}
-                  variant="outline"
-                  className="h-24 w-full flex-col items-center justify-center gap-2"
-                  onClick={() => setMode('hosted')}
-                >
-                  <Building2 className="size-6!" />
-                  <span className="text-xs">{m['hostedMailbox.option']()}</span>
-                </Button>
-              </motion.div>
-            )}
-            {oauthProviders.map((provider, index) => {
-              const Icon = provider.icon;
-              return (
-                <motion.div
-                  key={provider.name}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.1, duration: 0.3 }}
-                  whileHover={{ scale: 1.03 }}
-                  whileTap={{ scale: 0.97 }}
-                >
+          // One row per way in, each from the server's provider list; nothing shows that isn't offered.
+          <div className={cn('mt-2', rowList)}>
+            {[
+              offers('hosted') && {
+                key: 'hosted',
+                icon: <Building2 />,
+                name: m['hostedMailbox.option'](),
+                hint: m['hostedMailbox.optionHint'](),
+                onClick: () => setMode('hosted'),
+              },
+              ...oauthProviders.map((provider) => ({
+                key: provider.providerId,
+                icon: <provider.icon />,
+                name: provider.name,
+                hint: provider.hint,
+                onClick: () =>
+                  authClient.linkSocial({
+                    provider: provider.providerId,
+                    callbackURL: `${window.location.origin}${pathname}`,
+                  }),
+              })),
+              ...(imapEnabled
+                ? [
+                    ...IMAP_PRESETS.map((item) => {
+                      const Icon = presetIcons[item.id] ?? Mail;
+                      return {
+                        key: item.id,
+                        icon: <Icon />,
+                        name: item.name,
+                        hint: undefined,
+                        onClick: () => openImap(item),
+                      };
+                    }),
+                    {
+                      key: 'imap',
+                      icon: <Mail />,
+                      name: m['pages.settings.connections.otherProvider'](),
+                      hint: undefined,
+                      onClick: () => openImap(),
+                    },
+                  ]
+                : []),
+            ]
+              .filter((row) => !!row)
+              .map((row) => (
+                <div key={row.key} className="flex items-center gap-3 px-4 py-3">
+                  <div className={iconTile}>{row.icon}</div>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <span className="text-sm font-medium leading-snug">{row.name}</span>
+                    {row.hint && (
+                      <p className="text-muted-foreground text-[13px] leading-snug">{row.hint}</p>
+                    )}
+                  </div>
                   <Button
+                    type="button"
+                    className="h-8 rounded-lg px-3 text-[13px]"
                     disabled={!canCreateConnection}
-                    variant="outline"
-                    className="h-24 w-full flex-col items-center justify-center gap-2"
-                    onClick={async () =>
-                      await authClient.linkSocial({
-                        provider: provider.providerId,
-                        callbackURL: `${window.location.origin}${pathname}`,
-                      })
-                    }
+                    onClick={row.onClick}
                   >
-                    <Icon className="size-6!" />
-                    <span className="text-xs">{provider.name}</span>
+                    {m['pages.settings.connections.connect']()}
                   </Button>
-                </motion.div>
-              );
-            })}
-            {imapEnabled &&
-              IMAP_PRESETS.map((item, index) => {
-                const Icon = presetIcons[item.id] ?? Mail;
-                return (
-                  <motion.div
-                    key={item.id}
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: (oauthProviders.length + index) * 0.1, duration: 0.3 }}
-                    whileHover={{ scale: 1.03 }}
-                    whileTap={{ scale: 0.97 }}
-                  >
-                    <Button
-                      disabled={!canCreateConnection}
-                      variant="outline"
-                      className="h-24 w-full flex-col items-center justify-center gap-2"
-                      onClick={() => openImap(item)}
-                    >
-                      <Icon className="size-6!" />
-                      <span className="text-xs">{item.name}</span>
-                    </Button>
-                  </motion.div>
-                );
-              })}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                delay: (oauthProviders.length + (imapEnabled ? IMAP_PRESETS.length : 0)) * 0.1,
-                duration: 0.3,
-              }}
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-            >
-              {imapEnabled ? (
-                <Button
-                  disabled={!canCreateConnection}
-                  variant="outline"
-                  className="h-24 w-full flex-col items-center justify-center gap-2"
-                  onClick={() => openImap()}
-                >
-                  <Mail className="size-6!" />
-                  <span className="text-xs">{m['pages.settings.connections.otherProvider']()}</span>
-                </Button>
-              ) : (
-                <Button
-                  variant="outline"
-                  className="h-24 w-full flex-col items-center justify-center gap-2 border-dashed"
-                >
-                  <Plus className="h-12 w-12" />
-                  <span className="text-xs">
-                    {m['pages.settings.connections.moreComingSoon']()}
-                  </span>
-                </Button>
-              )}
-            </motion.div>
-          </motion.div>
+                </div>
+              ))}
+          </div>
         )}
       </DialogContent>
     </Dialog>

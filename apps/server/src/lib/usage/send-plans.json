@@ -12,6 +12,7 @@
       "daily": 10,
       "monthly": 100,
       "attachmentPages": 0,
+      "aiPerMinute": 20,
       "mailboxes": {
         "google": "unlimited",
         "microsoft": "unlimited",
@@ -30,6 +31,7 @@
       "daily": 100,
       "monthly": 1000,
       "attachmentPages": 10,
+      "aiPerMinute": 60,
       "mailboxes": {
         "google": "unlimited",
         "microsoft": "unlimited",
@@ -48,6 +50,7 @@
       "daily": 1000,
       "monthly": 100000,
       "attachmentPages": 10,
+      "aiPerMinute": 60,
       "mailboxes": {
         "google": "unlimited",
         "microsoft": "unlimited",

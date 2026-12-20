@@ -1,4 +1,21 @@
-import { asSchema, type FlexibleSchema, type ToolExecutionOptions } from 'ai';
+import { asSchema, type FlexibleSchema, type ToolExecutionOptions, type ToolSet } from 'ai';
+import chatConfig from './chat.json';
+import { Tools } from '../types';
+import { z } from 'zod';
+
+/** The tools that run without the user's approval, for callers with no one to ask (voice). */
+export const unattendedTools = <T extends ToolSet>(toolset: T) =>
+  Object.fromEntries(Object.entries(toolset).filter(([, t]) => !t.needsApproval)) as Partial<T>;
+
+const chatToolNames = new Set<string>(
+  z.object({ tools: z.array(z.enum(Tools)) }).parse(chatConfig).tools,
+);
+
+/** The tools the assistant chat offers (lib/chat.json): one that needs approval only once its card exists. */
+export const chatTools = <T extends ToolSet>(toolset: T) =>
+  Object.fromEntries(
+    Object.entries(toolset).filter(([name]) => chatToolNames.has(name)),
+  ) as Partial<T>;
 
 /** Checks untrusted input against a tool's schema; throws the schema's error when it fails. */
 export const validateToolInput = async <INPUT>(

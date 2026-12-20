@@ -2,9 +2,12 @@ import type { IGetThreadResponse } from '../lib/driver/types';
 import { workflowFunctions } from './workflow-functions';
 import { shouldGenerateDraft } from './index';
 import { connection } from '../db/schema';
+import type { AiScope } from '../lib/ai/scope';
 
 export type WorkflowContext = {
   connectionId: string;
+  /** Whose work the run is, resolved once per run: every model call and error log carries it. */
+  scope: AiScope;
   threadId: string;
   thread: IGetThreadResponse;
   foundConnection: typeof connection.$inferSelect;
@@ -21,7 +24,6 @@ export type WorkflowStep = {
   condition?: (context: WorkflowContext) => boolean | Promise<boolean>;
   action: (context: WorkflowContext) => Promise<unknown>;
   errorHandling?: 'continue' | 'fail';
-  maxRetries?: number;
 };
 
 export type WorkflowDefinition = {

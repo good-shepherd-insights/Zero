@@ -84,6 +84,7 @@ const setup = (
     sentThisMonth?: number;
     transport?: MailTransport;
     searchBackfill?: Partial<SearchBackfillLimits>;
+    fullText?: { bodyMaxChars: number };
     storage?: LabelStorage;
     /** false: a provider with no hosted mailboxes of its own. */
     local?: false;
@@ -122,6 +123,7 @@ const setup = (
           },
         }),
         searchBackfill: { batch: 25, intervalMs: 0, attempts: 3, ...options.searchBackfill },
+        fullText: options.fullText,
       },
     },
     {
@@ -213,6 +215,7 @@ describe('CloudflareMailManager', () => {
     await expect(driver.create(outgoing())).rejects.toThrow(/Daily sending limit/);
     await expect(driver.sendingStatus()).resolves.toEqual({
       active: true,
+      pending: false,
       plan: { name: 'Free', price: { amount: 0, currency: 'USD' } },
       sentToday: 1,
       dailyLimit: 1,
@@ -226,6 +229,9 @@ describe('CloudflareMailManager', () => {
     mailbox.status = 'suspended';
     await expect(driver.create(outgoing())).rejects.toThrow(/Sending is suspended/);
     await expect(driver.sendingStatus()).resolves.toMatchObject({ active: false });
+    mailbox.status = 'pending';
+    await expect(driver.create(outgoing())).rejects.toThrow(/sends once its domain is live/);
+    await expect(driver.sendingStatus()).resolves.toMatchObject({ active: false, pending: true });
     mailbox.status = 'active';
     await driver.create(outgoing());
     await expect(driver.sendingStatus()).resolves.toMatchObject({ active: true });
@@ -400,6 +406,16 @@ describe('CloudflareMailManager', () => {
     expect((await driver.getDraft(id!)).content).toContain('v2');
     await driver.sendDraft(id!, outgoing());
     expect((await driver.listDrafts({})).threads).toHaveLength(0);
+  });
+
+  it('files delivered mail with the tag labels it arrives with', async () => {
+    const { driver } = setup();
+    await driver.createLabel({ name: 'Practice' });
+    const label = (await driver.getUserLabels()).find((l) => l.name === 'Practice')!;
+    const { threadId } = await driver.deliver(raw({ From: 'a@else.test', 'Message-ID': '<p@else.test>' }, 'hi'), [label.id]);
+    expect((await driver.get(threadId)).messages[0]!.tags).toContainEqual(
+      expect.objectContaining({ id: label.id, name: 'Practice' }),
+    );
   });
 
   it('never lets mail reusing a stored Message-ID replace that message, nor a draft write over mail', async () => {
@@ -641,6 +657,50 @@ describe('CloudflareMailManager', () => {
     expect((await driver.syncMailbox()).complete).toBe(true);
     expect(reads).toHaveBeenCalledTimes(30);
     warn.mockRestore();
+  });
+
+  it('recalls threads by keyword and by shared sender, in brief, and lists every message', async () => {
+    const { driver } = setup({ fullText: { bodyMaxChars: 100 } });
+    const mail = (id: string, from: string, body: string) =>
+      driver.deliver(
+        raw({ From: from, To: 'me@biz.test', Subject: id, 'Message-ID': `<${id}@x>` }, body),
+      );
+    const a = await mail('a', 'ann@x.test', 'the invoice');
+    const b = await mail('b', 'ann@x.test', 'lunch');
+    await mail('c', 'bo@x.test', 'hello');
+    expect(driver.recallThreads({ words: ['invoice'], threadId: b.threadId, limit: 5 })).toEqual({
+      keyword: [a.threadId],
+      graph: [a.threadId],
+    });
+    expect(driver.threadBriefs([a.threadId, 'gone'])).toMatchObject([
+      { threadId: a.threadId, subject: 'a', sender: 'ann@x.test' },
+    ]);
+    expect(driver.messageIds()).toHaveLength(3);
+  });
+
+  it('matches body words once the keyword index is filled, keeping to: while it fills', async () => {
+    const { driver } = setup({ fullText: { bodyMaxChars: 100 } });
+    const found = async (query: string) =>
+      (await driver.list({ folder: 'inbox', query })).threads.length;
+    await driver.deliver(
+      raw({ To: 'me@biz.test', Subject: 'Hi', 'Message-ID': '<b1@x>' }, 'the café bill'),
+    );
+    expect((await driver.syncMailbox()).complete).toBe(true);
+    expect(await found('cafe')).toBe(1);
+    // As if the index was turned on after this mail arrived.
+    const storage = driver.config.storage!;
+    storage.exec('DELETE FROM mail_fts');
+    storage.exec("UPDATE imap_search_backfill SET cursor = '', complete = 0 WHERE id = 2");
+    expect(await found('cafe')).toBe(0);
+    expect(await found('hi')).toBe(1);
+    expect(await found('to:me@biz.test')).toBe(1);
+    expect((await driver.syncMailbox()).complete).toBe(true);
+    expect(await found('cafe')).toBe(1);
+    // Turned off, the index is marked for a refill when it comes back on.
+    setup({ storage });
+    expect([...storage.exec('SELECT complete FROM imap_search_backfill WHERE id = 2')]).toEqual([
+      { complete: 0 },
+    ]);
   });
 
   it('takes its backfill limits from settings and resumes from the stored cursor', async () => {

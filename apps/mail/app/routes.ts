@@ -19,12 +19,10 @@ export default [
   route('/login', '(auth)/login/page.tsx'),
   route('/login/reconnect', '(auth)/reconnect/page.tsx'),
   route('/invite/:id', '(auth)/invite/page.tsx'),
-  route('/assistant/connect', 'assistant/connect.tsx'),
-  route('/assistant/action/:id', 'assistant/action.tsx'),
-  route('/assistant/draft/:connectionId/:draftId', 'assistant/draft.tsx'),
 
   layout('(routes)/layout.tsx', [
     route('/developer', '(routes)/developer/page.tsx'),
+    route('/onboarding', '(routes)/onboarding/page.tsx'),
     layout(
       '(routes)/mail/layout.tsx',
       prefix('/mail', [
@@ -46,6 +44,7 @@ export default [
         route('/connections', '(routes)/settings/connections/page.tsx'),
         route('/danger-zone', '(routes)/settings/danger-zone/page.tsx'),
         route('/general', '(routes)/settings/general/page.tsx'),
+        route('/getting-started', '(routes)/settings/getting-started/page.tsx'),
         route('/labels', '(routes)/settings/labels/page.tsx'),
         // route('/categories', '(routes)/settings/categories/page.tsx'),
         route('/notifications', '(routes)/settings/notifications/page.tsx'),

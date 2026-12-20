@@ -19,4 +19,5 @@ export enum Tools {
   InboxRag = 'inboxRag',
   BuildGmailSearchQuery = 'buildGmailSearchQuery',
   GetCurrentDate = 'getCurrentDate',
+  SearchOtherMailbox = 'searchOtherMailbox',
 }

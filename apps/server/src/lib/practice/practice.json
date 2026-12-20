@@ -1,0 +1,17 @@
+{
+  "label": "Practice",
+  "messages": [
+    {
+      "id": "visit",
+      "from": "Mike Danvers",
+      "subject": "Can you come out this week?",
+      "body": "Hi,\n\nSomething started acting up at our place last night and it's getting worse. Is that something you can look at this week? Mornings are best for us.\n\nThanks,\nMike"
+    },
+    {
+      "id": "quote",
+      "from": "Priya Natarajan",
+      "subject": "Quote request",
+      "body": "Hello,\n\nA friend recommended {business}. Could you send me a rough quote and how soon you could start? Happy to answer any questions.\n\nBest,\nPriya"
+    }
+  ]
+}

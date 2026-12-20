@@ -2,11 +2,16 @@ import { HotkeyProviderWrapper } from '@/components/providers/hotkey-provider-wr
 import { ComposeDialog } from '@/components/mail/compose-dialog';
 import { OnboardingWrapper } from '@/components/onboarding';
 import { NotificationProvider } from '@/components/party';
+import { useTRPC } from '@/providers/query-provider';
 import { useMailLayout } from '@/lib/mail-layouts';
+import { useQuery } from '@tanstack/react-query';
 import { Outlet } from 'react-router';
 
 export default function MailLayout() {
   const { Sidebar } = useMailLayout();
+  const trpc = useTRPC();
+  // The sign-up flow replaces upstream's welcome tour when it is on.
+  const { data: onboarding } = useQuery(trpc.onboarding.config.queryOptions());
   return (
     <HotkeyProviderWrapper>
       {Sidebar && <Sidebar />}
@@ -14,7 +19,7 @@ export default function MailLayout() {
         <Outlet />
       </div>
       <ComposeDialog />
-      <OnboardingWrapper />
+      {onboarding && !onboarding.enabled && <OnboardingWrapper />}
       <NotificationProvider />
     </HotkeyProviderWrapper>
   );

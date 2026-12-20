@@ -5,6 +5,8 @@ import {
   storeAttachment,
 } from '../lib/chat-attachments';
 import { getZeroDB } from '../lib/server-utils';
+import { ReasonError } from '../lib/error-reasons';
+import { mailboxWork } from '../lib/ai-access';
 import type { HonoContext } from '../ctx';
 import { Hono } from 'hono';
 
@@ -32,8 +34,10 @@ export const chatAttachmentsRouter = new Hono<HonoContext>()
     }
 
     try {
-      return c.json(await storeAttachment(connectionId, file));
+      return c.json(await storeAttachment(await mailboxWork(owned), file));
     } catch (error) {
+      if (error instanceof ReasonError && error.reason === 'rateLimited')
+        return c.json({ error: 'Too many requests. Please try again later.' }, 429);
       console.error('[chat-attachments] upload failed', error);
       return c.json({ error: `Couldn't read "${file.name}".` }, 422);
     }

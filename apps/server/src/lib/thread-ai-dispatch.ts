@@ -1,4 +1,5 @@
 import type { gmail_v1 } from '@googleapis/gmail';
+import { Autumn } from 'autumn-js';
 
 /** Autumn feature that gates the AI thread workflow (Pro: auto labeling, summaries). */
 export const BRAIN_FEATURE_ID = 'brain-activity';
@@ -25,6 +26,17 @@ export type LiveRunResult = {
   draftAttempted: boolean;
   reason?: string;
 };
+
+/**
+ * Whether a finished run is done or retried: any failed step retries it (failAiRun backs off and
+ * caps attempts), as does a summary that was due and is missing. A retry skips finished work:
+ * the stored summary and vectors are found again, and a tried draft is not redone.
+ */
+export const liveRunStatus = (
+  failedSteps: number,
+  summaryDue: boolean,
+  summary: string | null | undefined,
+): 'done' | 'retry' => (failedSteps > 0 || (summaryDue && !summary) ? 'retry' : 'done');
 
 /**
  * Serializes work on one runner instance and coalesces callers that arrive while an
@@ -85,11 +97,20 @@ export interface BrainBilling {
   }): Promise<AutumnResult<unknown>>;
 }
 
-/** Billing for local dev: every user is treated as paid and usage is not recorded. */
-export const localDevBilling: BrainBilling = {
+/** No billing: every user is treated as paid and usage is not recorded. */
+export const noBilling: BrainBilling = {
   check: async () => ({ data: { allowed: true }, error: null }),
   track: async () => ({ data: null, error: null }),
 };
+
+/** Autumn where its key is set; otherwise (local dev, or no billing provider) billing blocks nothing. */
+export const brainBilling = (env: {
+  NODE_ENV?: string;
+  AUTUMN_SECRET_KEY?: string;
+}): BrainBilling =>
+  env.NODE_ENV !== 'local' && env.AUTUMN_SECRET_KEY
+    ? new Autumn({ secretKey: env.AUTUMN_SECRET_KEY })
+    : noBilling;
 
 /** Fails closed: no billing answer means no AI run. */
 export async function hasBrainEntitlement(billing: BrainBilling, userId: string) {

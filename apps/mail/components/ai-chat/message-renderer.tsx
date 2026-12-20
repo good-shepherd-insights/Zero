@@ -6,6 +6,7 @@ import {
   isReasoningPart,
   isTextPart,
   isToolPart,
+  toApproval,
   toToolCall,
   type ChatMessage,
   type ChatPart,
@@ -20,10 +21,11 @@ import {
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import { Message, MessageContent } from './message';
 import { MessageAttachments } from './attachments';
+import { ApprovalCard } from './approval-card';
+import { getToolOrDynamicToolName } from 'ai';
 import { ToolResult } from './tool-results';
 import { MessageSources } from './sources';
 import { Response } from './response';
-import { getToolOrDynamicToolName } from 'ai';
 import { cn } from '@/lib/utils';
 
 const USER_TEXT_MAX_LENGTH = 320;
@@ -95,7 +97,7 @@ const MessagePair = memo(
     return (
       <div
         data-last-user-message-pair={isLast ? '' : undefined}
-        className={cn('flex flex-col', isLast ? 'scroll-mt-2 pt-2 pb-6' : 'py-2')}
+        className={cn('flex flex-col', isLast ? 'scroll-mt-2 pb-6 pt-2' : 'py-2')}
         style={minHeight ? { minHeight } : undefined}
       >
         <ChatMessageView message={pair.user} isLoading={false} />
@@ -255,7 +257,10 @@ function renderParts(parts: ChatPart[], messageId: string, isLoading: boolean) {
     if (isToolPart(part)) {
       const call = toToolCall(part, isLoading);
       const key = `${messageId}-tool-${call.toolCallId}`;
-      if (DISPLAY_TOOL_NAMES.has(call.toolName) && call.status === 'complete') {
+      const approval = toApproval(part);
+      if (approval) {
+        displayItems.push(<ApprovalCard key={key} call={call} approval={approval} />);
+      } else if (DISPLAY_TOOL_NAMES.has(call.toolName) && call.status === 'complete') {
         displayItems.push(<ToolResult key={key} call={call} />);
       } else {
         thinkingItems.push(<ToolStatusLine key={key} call={call} />);

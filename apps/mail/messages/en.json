@@ -492,7 +492,7 @@
         "addEmail": "Add Connection",
         "connectEmail": "Connect Email",
         "connectEmailDescription": "Select an email provider to connect",
-        "moreComingSoon": "More coming soon",
+        "connect": "Connect",
         "reconnect": "Reconnect",
         "disconnected": "Disconnected",
         "otherProvider": "Other (IMAP/SMTP)",
@@ -1048,7 +1048,8 @@
     "connectDomain": "Connect your domain",
     "title": "Create your email address",
     "description": "Pick the address people will send mail to.",
-    "option": "Business email"
+    "option": "Business email",
+    "optionHint": "An address on your own domain, hosted for you"
   },
   "auth": {
     "name": "Your name",
@@ -1091,6 +1092,7 @@
     "connectionLimit": "Connection limit reached",
     "aiDisabled": "AI features are turned off in your settings.",
     "aiFailed": "The AI couldn't finish that. Try again in a moment.",
+    "webSearchOff": "Web search is not turned on for this workspace.",
     "mailboxNotFound": "Mailbox not found",
     "mailboxLimit": "Your plan allows no more mailboxes of this kind",
     "mailboxLacksFeature": "This mailbox does not offer this",
@@ -1128,7 +1130,12 @@
     "inviteFromOwnAddress": "Invites are sent from your own address on {domain}",
     "inviteGone": "This invite has expired or was canceled",
     "inviteAddressRegistered": "Someone else registered this address. Ask whoever invited you to look into it.",
-    "passwordRejected": "Choose a different password"
+    "passwordRejected": "Choose a different password",
+    "notInBusiness": "This mailbox isn't part of a business",
+    "memoryAppOnly": "Outside AI apps can't use mail memory",
+    "memoryFull": "This mailbox can remember at most {max} facts. Forget one first",
+    "memoryFactByUser": "The mailbox's owner wrote this fact, so only they can change it",
+    "websiteUnreadable": "We couldn’t open that website"
   },
   "layout": {
     "resizeHint": "Drag to resize, double-click to reset",
@@ -1138,5 +1145,226 @@
     "copyAddress": "Copy address",
     "copied": "Copied",
     "copyFailed": "Could not copy"
+  },
+  "chat": {
+    "rows": {
+      "to": "To",
+      "cc": "Cc",
+      "bcc": "Bcc",
+      "subject": "Subject",
+      "from": "From",
+      "dates": "Dates",
+      "inbox": "Inbox",
+      "lookingFor": "Looking for"
+    },
+    "approval": {
+      "approve": "Approve",
+      "deny": "Deny",
+      "sendTitle": "Send this email?",
+      "email": "Email",
+      "sending": "Sending...",
+      "sent": "Approved and sent",
+      "sendDenied": "Denied. Nothing was sent.",
+      "sendFailed": "Approved, but it could not be sent.",
+      "archiveTitle": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "Archive {count} email?",
+            "countPlural=other": "Archive {count} emails?"
+          }
+        }
+      ],
+      "emails": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "{count} email",
+            "countPlural=other": "{count} emails"
+          }
+        }
+      ],
+      "archiving": "Archiving...",
+      "archived": "Approved and archived",
+      "archiveDenied": "Denied. Nothing was archived.",
+      "archiveFailed": "Approved, but they could not be archived.",
+      "senders": [
+        {
+          "declarations": ["input count", "input first", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "{first}, {count} other",
+            "countPlural=other": "{first}, {count} others"
+          }
+        }
+      ],
+      "dateRange": "{from} to {to}",
+      "subjects": "{subjects} and {count} more",
+      "notShown": "{count} more not shown",
+      "otherMailboxTitle": "Search another inbox?",
+      "otherMailbox": "Searched another inbox",
+      "allowOnce": "Allow once",
+      "alwaysAllow": "Always allow",
+      "alwaysFailed": "Couldn't save Always. Nothing was searched.",
+      "searching": "Searching...",
+      "allowedOnce": "Allowed once, for this question only",
+      "allowedAlways": "Always allowed: it won't ask for this inbox again",
+      "searchDenied": "Denied. That inbox wasn't searched.",
+      "searchFailed": "Allowed, but the search failed."
+    }
+  },
+  "aiSharing": {
+    "shareWithTeam": "Share with team",
+    "unshareWithTeam": "Stop sharing with team",
+    "sharedWith": "Shared with {business}",
+    "sharedWithTeam": "Shared with team",
+    "unshare": "Unshare",
+    "share": "Share",
+    "shareLabel": "Share label with team",
+    "shareLabelHint": "Every email with this label, now and later. Take the label off an email to stop sharing it.",
+    "otherInboxes": "Your other inboxes",
+    "otherInboxesBody": "Let the assistant in {mailbox} read these without asking. Off means it asks each time you mention one.",
+    "always": "Always: it won't ask",
+    "asks": "Asks each time",
+    "otherInboxesNote": "Only inboxes you hold appear here. If an inbox is handed to someone else, the assistant stops reading it.",
+    "remembers": "What the assistant remembers",
+    "remembersBody": "Share a fact so every assistant at {business} knows it.",
+    "failed": "Couldn't change sharing. Try again."
+  },
+  "signup": {
+    "back": "Back",
+    "saveLater": "Save and finish later",
+    "skip": "Skip",
+    "continue": "Continue",
+    "progress": "Step {current} of {total}",
+    "website": {
+      "title": "What’s your business’s website?",
+      "description": "We’ll read it to fill in your details, your signature and your colors. You check everything before it’s used.",
+      "descriptionNoReader": "We’ll use it to set up your address on your own domain. You check everything before it’s used.",
+      "label": "Website address",
+      "none": "I don’t have a website yet"
+    },
+    "reading": {
+      "title": "Reading your website",
+      "home": "Opened your homepage",
+      "business": "Found your business",
+      "reach": "Found how people reach you",
+      "look": "Picked up your colors and logo",
+      "mail": "Checked your domain for email",
+      "noMail": "No email set up yet, so it’s ready",
+      "hasMail": "Already gets email through {host}",
+      "notFound": "Not found",
+      "failed": "We couldn’t open {website}. Tell us about your business instead.",
+      "tellInstead": "Tell us yourself",
+      "see": "See what we found"
+    },
+    "learned": {
+      "title": "Here’s what we learned",
+      "description": "Nothing is used until you say it’s right. Change anything that’s off.",
+      "line": "What you do, in one line",
+      "lineHint": "Helps the AI write and sort mail the way your business would.",
+      "help": "You help",
+      "topics": "Most mail is about",
+      "quote": "From {page}: “{quote}”",
+      "homepage": "your homepage",
+      "page": "your {name} page",
+      "from": "From {page}",
+      "missing": "Not found on your site. Add it if you like.",
+      "name": "Business name",
+      "phone": "Phone",
+      "address": "Address",
+      "jobTitle": "Your title",
+      "signature": "Your email signature",
+      "signatureHint": "Built from the details on the left. It updates as you type.",
+      "logo": "Add the logo to my signature",
+      "logoAlt": "{name} logo",
+      "confirm": "Looks right"
+    },
+    "tell": {
+      "title": "Tell us about your business",
+      "description": "A few details. They help us set up your mail the way you work.",
+      "name": "Business name",
+      "about": "What you do, in a sentence",
+      "domain": "Your domain",
+      "domainHint": "Your mailbox runs on your own domain. No domain yet? Buy one from any domain seller, then come back."
+    },
+    "address": {
+      "title": "Choose your address",
+      "description": "Customers will write to this address. You can add one for each person on your team later.",
+      "name": "Name people see",
+      "nameHint": "From your account and business details.",
+      "connectNote": "Next you connect {domain}. You’ll type the domain again there: the setup never takes it from us, so nobody can start it for a domain they don’t control.",
+      "connect": "Connect {domain}"
+    },
+    "accounts": {
+      "title": "Bring in your other inboxes",
+      "description": "Optional. Read and answer Gmail or Outlook here too.",
+      "descriptionWith": "Optional. Read and answer Gmail or Outlook here too, next to {address}.",
+      "connect": "Connect",
+      "note": "You sign in with Google or Microsoft on their own page. We never see your password, and you can remove an inbox any time in Settings › Connections."
+    },
+    "ai": {
+      "title": "Use AI in your mail?",
+      "description": "Agents work inside your mail with these tools.",
+      "agents": "Agents",
+      "offNote": "Off means no agent touches your mail. Change it in Settings."
+    },
+    "theme": {
+      "title": "Make it yours",
+      "description": "Pick how your mail looks. Change it any time in Settings › Appearance.",
+      "mode": "Mode"
+    },
+    "ready": {
+      "title": "You’re all set, {name}",
+      "description": "Your new address works now. Here’s what we set up.",
+      "titlePending": "You’re in. Your domain is still connecting",
+      "descriptionPending": "{address} opens as soon as {domain} connects, and we’ll email you then. Until then, look around.",
+      "descriptionPendingNoAddress": "Your mailbox opens as soon as {domain} connects, and we’ll email you then. Until then, look around.",
+      "address": "Your address",
+      "on": "On",
+      "off": "Off",
+      "sending": "{daily} a day and {monthly} a month, free",
+      "waiting": "Waiting for the DNS change",
+      "open": "Open my inbox",
+      "lookAround": "Look around while you wait",
+      "team": "Next, when you like: give your team their own addresses."
+    }
+  },
+  "gettingStarted": {
+    "nav": "Getting started",
+    "settingsDescription": "A few things to try in your first days.",
+    "titlePending": "Get set up while your domain connects",
+    "title": "Finish setting up",
+    "progressPending": "{done} of {total} done. {address} opens once your domain connects. Until then, practice with sample mail only you can see.",
+    "progress": "{done} of {total} done. Your address works now, so the team step is open too.",
+    "done": "{done} of {total} done",
+    "isDone": "done",
+    "showMe": "Show me",
+    "hide": "Hide the checklist. It stays in Settings › Getting started.",
+    "showOnHome": "Show it on the home screen again",
+    "step": "Step {n} of {total}",
+    "skip": "Skip",
+    "gotIt": "Got it",
+    "pendingNote": "Your mailbox opens when {domain} connects.",
+    "pendingNoteMore": "Until then nothing is sent or received. The mail here is practice, only for you.",
+    "seeStatus": "See status",
+    "liveNote": "{address} is live.",
+    "liveNoteMore": "Mail sent to it arrives here now, and you can send from it.",
+    "close": "Close",
+    "practiceChip": "Practice: only you see this",
+    "waitingBadge": "Waiting for domain",
+    "waitChecks": "Waiting for the DNS change. We check every 30 seconds at first, then less often, for up to 7 days.",
+    "waitAdded": "Domain added",
+    "waitDns": "Waiting for the DNS change",
+    "waitDnsHint": "Often done in under an hour. When a web person or agency makes the change it can take a few days, and that’s fine.",
+    "waitLive": "Live",
+    "waitLiveHint": "{address} opens and mail starts arriving",
+    "webPerson": "Help your web person",
+    "webPersonHint": "The setup page has the exact steps for your domain, and a link you can send to whoever manages it.",
+    "openSetup": "Open the setup",
+    "whenLive": "When it’s live",
+    "whenLiveHint": "We’ll email {email} and show it here. If nothing changes for 2 hours after your web person says it’s done, we’ll tell you that too."
   }
 }

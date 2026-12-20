@@ -21,7 +21,6 @@ vi.mock('./server-utils', () => ({
     return { findUserSettings: async () => ({ settings: { customPrompt: state.preferences } }) };
   },
 }));
-vi.mock('./context-dev', () => ({ searchWeb: vi.fn() }));
 vi.mock('./ai-models', () => ({ modelFor: vi.fn() }));
 vi.mock('./thread-short-summary', () => ({
   getShortThreadSummary: vi.fn(),
@@ -49,7 +48,8 @@ async function compose(
   connectionId: string,
   input: Record<string, unknown> = { prompt: 'Say hi' },
 ) {
-  const tool = (await tools(connectionId, true))[Tools.ComposeEmail];
+  const scope = { orgId: null, connectionId, userId: 'unused' };
+  const tool = (await tools(scope, { serverRag: true }))[Tools.ComposeEmail];
   return executeTool(tool, input);
 }
 
@@ -61,7 +61,7 @@ describe('email composition sender identity', () => {
     });
     expect(state.compose).toHaveBeenCalledExactlyOnceWith({
       prompt: 'Say hi',
-      connectionId: 'alice-work',
+      scope: expect.objectContaining({ connectionId: 'alice-work' }),
       username: 'Alice Work',
     });
   });
@@ -88,7 +88,10 @@ describe('email composition sender identity', () => {
       connectionId: 'bob-mail',
     });
     expect(state.compose).toHaveBeenCalledWith(
-      expect.objectContaining({ connectionId: 'alice-personal', username: 'Alice Personal' }),
+      expect.objectContaining({
+        scope: expect.objectContaining({ connectionId: 'alice-personal' }),
+        username: 'Alice Personal',
+      }),
     );
   });
 

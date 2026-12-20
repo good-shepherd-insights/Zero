@@ -21,12 +21,18 @@ vi.mock('./agent/tools', async () => {
   return {
     tools: async () => ({
       getThread: tool({ inputSchema: z.object({ id: z.string() }), execute }),
+      sendEmail: tool({ inputSchema: z.object({}), needsApproval: true, execute }),
     }),
   };
 });
 vi.mock('../lib/ai-access', () => ({
   AI_DISABLED_MESSAGE: 'off',
   isAiEnabledForUser: async () => true,
+  limitAi: async () => {},
+  aiWorkOf: async (_db: unknown, mailbox: { id: string }) => ({
+    scope: { orgId: null, connectionId: mailbox.id, userId: 'u1' },
+    perMinute: 5,
+  }),
 }));
 vi.mock('../lib/ai-models', () => ({ modelFor: () => ({}) }));
 const logError = vi.fn(() => 'req');
@@ -72,6 +78,12 @@ describe('voice routes', () => {
           401,
         );
     expect(findUser).not.toHaveBeenCalled();
+  });
+
+  it("never runs a tool that needs the user's approval", async () => {
+    const res = await post('/do/sendEmail', { 'X-Voice-Secret': 'voice-secret' }, {});
+    expect(res.status).toBe(404);
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it('runs only the tools themselves, not object built-ins', async () => {

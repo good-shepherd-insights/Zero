@@ -63,10 +63,18 @@
       "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "99dd42af0261498f8ac1af2366adcc34" }],
       // The private Zitadel (127.0.0.1:8096 through the 0mail-dev-zitadel tunnel); never public.
       "vpc_services": [
-        { "binding": "ZITADEL_PRIVATE", "service_id": "01a28fdd-0d6b-7e61-bbcb-51ca5f54d7db", "remote": true },
+        {
+          "binding": "ZITADEL_PRIVATE",
+          "service_id": "01a28fdd-0d6b-7e61-bbcb-51ca5f54d7db",
+          "remote": true,
+        },
       ],
-      // billing-management's Api entrypoint: no public route (lib/billing).
-      "services": [{ "binding": "BILLING", "service": "billing-management", "entrypoint": "Api" }],
+      // READER: reads a business's website at sign-up (apps/reader).
+      // BILLING: billing-management's Api entrypoint, no public route (lib/billing).
+      "services": [
+        { "binding": "READER", "service": "zero-reader-dev", "entrypoint": "Reader" },
+        { "binding": "BILLING", "service": "billing-management", "entrypoint": "Api" },
+      ],
       "vars": {
         // Plans and send usage come from billing-management (lib/billing); secret BILLING_API_KEY.
         "BILLING_PROVIDER": "billing-management",
@@ -74,16 +82,19 @@
         "USAGE_SWEEP_CRON": "0 4 * * *",
         "NODE_ENV": "development",
         "COOKIE_DOMAIN": "dev-mail.marylandinsights.com",
+        // Hosted mail bodies are searched by keyword (and AI recall), up to this many characters each.
+        "HOSTED_FULL_TEXT_MAX_CHARS": "20000",
         // Email Sending events, consumed by the Cloudflare mail provider.
         "CLOUDFLARE_SENDING_EVENTS_QUEUE": "zero-mail-sending-events-dev",
         "VITE_PUBLIC_BACKEND_URL": "https://api.dev-mail.marylandinsights.com",
         "VITE_PUBLIC_APP_URL": "https://dev-mail.marylandinsights.com",
+        "AI_GATEWAY_ID": "0mail-dev",
         "CONNECT_URL": "https://connect.marylandinsights.com",
         "DISABLE_CALLS": "true",
         "DROP_AGENT_TABLES": "false",
         "THREAD_SYNC_MAX_COUNT": "10",
         "THREAD_SYNC_LOOP": "false",
-        "DISABLE_WORKFLOWS": "true",
+        "DISABLE_WORKFLOWS": "false",
         "GOOGLE_S_ACCOUNT": "{}",
         // Sign-in (lib/zitadel.ts); ZITADEL_CLIENT_SECRET is a secret.
         "ZITADEL_ISSUER": "https://login.marylandinsights.com",
@@ -218,6 +229,7 @@
         "COOKIE_DOMAIN": "localhost",
         "VITE_PUBLIC_BACKEND_URL": "http://localhost:8787",
         "VITE_PUBLIC_APP_URL": "http://localhost:3000",
+        "AI_GATEWAY_ID": "0mail-local",
         "JWT_SECRET": "secret",
         "ELEVENLABS_API_KEY": "1234567890",
         "DISABLE_CALLS": "true",
@@ -368,6 +380,7 @@
         "COOKIE_DOMAIN": "staging-mail.marylandinsights.com",
         "VITE_PUBLIC_BACKEND_URL": "https://api.staging-mail.marylandinsights.com",
         "VITE_PUBLIC_APP_URL": "https://staging-mail.marylandinsights.com",
+        "AI_GATEWAY_ID": "0mail-staging",
         "DISABLE_CALLS": "",
         "DROP_AGENT_TABLES": "false",
         "THREAD_SYNC_MAX_COUNT": "20",
@@ -508,6 +521,7 @@
         "COOKIE_DOMAIN": "inbox.marylandinsights.com",
         "VITE_PUBLIC_BACKEND_URL": "https://api.inbox.marylandinsights.com",
         "VITE_PUBLIC_APP_URL": "https://inbox.marylandinsights.com",
+        "AI_GATEWAY_ID": "0mail-production",
         "DISABLE_CALLS": "true",
         "DROP_AGENT_TABLES": "false",
         "THREAD_SYNC_MAX_COUNT": "10",

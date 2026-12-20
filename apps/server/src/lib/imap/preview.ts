@@ -25,12 +25,13 @@ const squash = (text: string) =>
  * The mail list preview: what the person wrote, without quoted replies, signature or our
  * footer. A message that is nothing but those keeps its whole text.
  */
+export const toText = (markup: string) =>
+  markup
+    .replace(/<(br|\/p|\/div)\b[^>]*>/gi, '\n')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/^[ \t]+/gm, ''); // tags at a line's start leave spaces that would hide the markers
+
 export const previewText = (text: string | undefined, html: string): string => {
-  const toText = (markup: string) =>
-    markup
-      .replace(/<(br|\/p|\/div)\b[^>]*>/gi, '\n')
-      .replace(/<[^>]*>/g, ' ')
-      .replace(/^[ \t]+/gm, ''); // tags at a line's start leave spaces that would hide the markers
   const body = text ?? toText(html.split(QUOTED_HTML)[0]!);
   const written = body
     .split(TAIL)[0]!

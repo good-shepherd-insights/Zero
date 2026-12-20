@@ -66,6 +66,7 @@ export const imap = {
     connect: 'server-settings',
     reconnect: 'server-settings',
     heldByBusiness: false,
+    recall: false,
   },
   available: (env) => env.IMAP_ENABLED === 'true',
   setup: imapConnectionsRouter,

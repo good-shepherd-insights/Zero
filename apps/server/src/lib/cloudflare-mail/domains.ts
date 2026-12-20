@@ -24,6 +24,8 @@ interface DomainStatus {
   /** Shared domains take addresses from any user; others belong to `ownerId`. */
   shared: boolean;
   ownerId: string | null;
+  /** When the owner last claimed it (pending) or it went live, where the provider knows. */
+  since?: Date;
 }
 
 export interface DomainSetupProvider {
@@ -133,6 +135,12 @@ const MAIL_RECORDS: DnsRecord[] = [
   { type: 'TXT', name: '@', value: 'v=spf1 include:_spf.mx.cloudflare.net ~all' },
 ];
 
+/** The first mail server the domain uses that is not Email Routing, or null: switching takes its mail. */
+export const otherMailHost = (hosts: string[]) =>
+  hosts.find(
+    (host) => !MAIL_RECORDS.some((record) => record.type === 'MX' && record.value === host),
+  ) ?? null;
+
 export const normalizeDomain = (domain: string) => domain.trim().toLowerCase().replace(/\.$/, '');
 
 /** Role addresses (RFC 2142) and other system names: reserved on every shared domain. */
@@ -241,6 +249,7 @@ export class ManualDomainSetup implements DomainSetupProvider {
       records: row.state === 'live' ? [] : this.requiredRecords(domain),
       shared: false,
       ownerId: row.userId,
+      since: row.updatedAt,
     };
   }
 

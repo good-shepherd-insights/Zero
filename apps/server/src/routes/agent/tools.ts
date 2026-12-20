@@ -1,15 +1,19 @@
 import { getShortThreadSummary, shortSummaryDepsFromEnv } from '../../lib/thread-short-summary';
 import { getCurrentDateContext, searchAssistantSystemPrompt } from '../../lib/prompts';
-import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
+import { generateText, tool, type ToolApprovalConfiguration, type ToolSet } from 'ai';
+import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
+import { otherMailboxes } from '../../lib/ai/context/shared';
 import { composeEmail } from '../../trpc/routes/ai/compose';
+import { logAiCall, modelFor } from '../../lib/ai-models';
 import { mailProvider } from '../../lib/mail-providers';
+import { webSearchTool } from 'agents/websearch/ai-sdk';
+import { recallContext } from '../../lib/memory/recall';
 import { userSettingsSchema } from '../../lib/schemas';
 import { logError, scrub } from '../../lib/log-error';
+import { webSearchOn } from '../../lib/ai-settings';
 import { connection, user } from '../../db/schema';
-import { searchWeb } from '../../lib/context-dev';
-import { modelFor } from '../../lib/ai-models';
+import type { AiScope } from '../../lib/ai/scope';
 import { colors } from '../../lib/prompts';
-import { generateText, tool } from 'ai';
 import { Tools } from '../../types';
 import { createDb } from '../../db';
 import { eq } from 'drizzle-orm';
@@ -78,7 +82,7 @@ const getThreadSummary = (connectionId: string) =>
     },
   });
 
-const composeEmailTool = (connectionId: string) =>
+const composeEmailTool = (scope: AiScope) =>
   tool({
     description:
       "Generate email body text in the selected sender's email voice using their stored identity and writing style. Returns unsaved text and sender context only; does not save a mailbox draft or send email.",
@@ -117,7 +121,7 @@ const composeEmailTool = (connectionId: string) =>
           })
           .from(connection)
           .innerJoin(user, eq(connection.userId, user.id))
-          .where(eq(connection.id, connectionId));
+          .where(eq(connection.id, scope.connectionId));
         if (!sender)
           throw new Error('Mailbox unavailable. Refresh list_mailboxes before composing.');
         username = sender.mailboxName?.trim() || sender.ownerName.trim();
@@ -138,7 +142,7 @@ const composeEmailTool = (connectionId: string) =>
       const newBody = await composeEmail({
         ...data,
         username,
-        connectionId,
+        scope,
         ...(writingInstructions ? { writingInstructions } : {}),
       });
       return { newBody, sender: { name: username, email: senderEmail } };
@@ -192,6 +196,7 @@ const markAsUnread = (connectionId: string) =>
 const modifyLabels = (connectionId: string) =>
   tool({
     description: 'Modify labels on emails',
+    needsApproval: true,
     inputSchema: z.object({
       threadIds: z.array(z.string()).describe('The IDs of the threads to modify'),
       options: z.object({
@@ -250,6 +255,7 @@ export const sendEmailInput = z.object({
 const sendEmail = (connectionId: string) =>
   tool({
     description: 'Send a new email',
+    needsApproval: true,
     inputSchema: sendEmailInput,
     execute: async (data) => {
       try {
@@ -308,6 +314,7 @@ const createLabel = (connectionId: string) =>
 const bulkDelete = (connectionId: string) =>
   tool({
     description: 'Move multiple emails to trash by adding the TRASH label',
+    needsApproval: true,
     inputSchema: z.object({
       threadIds: z.array(z.string()).describe('Array of email IDs to move to trash'),
     }),
@@ -321,6 +328,7 @@ const bulkDelete = (connectionId: string) =>
 const bulkArchive = (connectionId: string) =>
   tool({
     description: 'Move multiple emails to the archive by removing the INBOX label',
+    needsApproval: true,
     inputSchema: z.object({
       threadIds: z.array(z.string()).describe('Array of email IDs to move to archive'),
     }),
@@ -334,6 +342,7 @@ const bulkArchive = (connectionId: string) =>
 const deleteLabel = (connectionId: string) =>
   tool({
     description: "Delete a label from the user's account",
+    needsApproval: true,
     inputSchema: z.object({
       id: z.string().describe('The ID of the label to delete'),
     }),
@@ -344,7 +353,7 @@ const deleteLabel = (connectionId: string) =>
     },
   });
 
-const buildGmailSearchQuery = (connectionId: string) =>
+const buildGmailSearchQuery = (scope: AiScope) =>
   tool({
     description: 'Build a search query for the mailbox (Gmail, Outlook or IMAP syntax)',
     inputSchema: z.object({
@@ -353,9 +362,15 @@ const buildGmailSearchQuery = (connectionId: string) =>
     execute: async (params) => {
       console.log('[DEBUG] buildGmailSearchQuery', params);
 
-      const providerId = await connectionProviderId(connectionId).catch(() => 'google');
+      const providerId = await connectionProviderId(scope.connectionId).catch((error: unknown) => {
+        logError('mailbox provider for search syntax, using Gmail syntax', error, undefined, {
+          id: scope.connectionId,
+          org: scope.orgId,
+        });
+        return 'google';
+      });
       const result = await generateText({
-        model: modelFor('searchQuery'),
+        model: modelFor('searchQuery', scope),
         system: searchAssistantSystemPrompt(mailProvider(providerId).capabilities.searchSyntax),
         prompt: params.query,
       });
@@ -388,23 +403,67 @@ const getCurrentDate = () =>
     },
   });
 
-export const webSearch = () =>
-  tool({
-    description:
-      'Search the web for external or current information: companies, people, products, news, prices, documentation, or any fact that is not in the mailbox. Use it whenever the user asks to search or look something up online, and for anything that may have changed recently. Never answer such questions from memory. Returns ranked results with relevant passages; base the answer on them.',
-    inputSchema: z.object({
-      query: z.string().describe('A concise web search query'),
-    }),
-    execute: async ({ query }, { abortSignal }) => ({
-      results: await searchWeb(query, abortSignal),
-    }),
-  });
+/**
+ * The web search tool, where webSearchOn: the one place the chat and compose get it from. The
+ * gateway can't tag a search with its org, so each one logs it (logAiCall).
+ */
+export const webSearchTools = (scope: AiScope): ToolSet => {
+  if (!webSearchOn(env)) return {};
+  const search = webSearchTool({ binding: env.AI, gateway: env.AI_GATEWAY_ID });
+  return {
+    [Tools.WebSearch]: {
+      ...search,
+      execute: (input, options) => (logAiCall(scope, 'webSearch'), search.execute!(input, options)),
+    },
+  };
+};
 
-export const tools = async (connectionId: string, ragEffect: boolean = false) => {
+/**
+ * Search of the holder's other mailboxes, for the chat only: callers with no one to ask (voice)
+ * never get it. Approval is streamText's toolApproval (AI SDK 7, docs/agents/tool-approvals):
+ * the user is asked each time (the card's Allow once) unless this mailbox may always read that
+ * one. Whose mailbox it is is checked again when the search runs.
+ */
+export const otherMailboxTools = async (
+  scope: AiScope,
+): Promise<{ tools: ToolSet; toolApproval: ToolApprovalConfiguration<ToolSet, unknown> }> => {
+  const others = await withDb((db) => otherMailboxes(db, scope));
+  const [first, ...rest] = others.map((m) => m.email);
+  if (!first) return { tools: {}, toolApproval: {} };
+  const always = new Set(others.filter((m) => m.always).map((m) => m.email));
+  const inputSchema = z.object({ mailbox: z.enum([first, ...rest]), query: z.string() });
+  const search = tool({
+    description:
+      "Search another of the user's own mailboxes for mail about a question, when the user refers to it.",
+    inputSchema,
+    execute: async ({ mailbox, query }) => {
+      const target = (await withDb((db) => otherMailboxes(db, scope))).find(
+        (m) => m.email === mailbox,
+      );
+      if (!target) return 'That mailbox is no longer one of yours.';
+      return recallContext(
+        { ...scope, connectionId: target.id },
+        { query },
+        { heading: `Mail in ${mailbox} that may be relevant` },
+      );
+    },
+  });
+  return {
+    tools: { [Tools.SearchOtherMailbox]: search },
+    toolApproval: {
+      [Tools.SearchOtherMailbox]: (input: unknown) =>
+        always.has(inputSchema.parse(input).mailbox) ? 'not-applicable' : 'user-approval',
+    },
+  };
+};
+
+/** `serverRag`: inbox search runs here; without it, the caller runs the search itself. */
+export const tools = async (scope: AiScope, { serverRag = false } = {}) => {
+  const { connectionId } = scope;
   const _tools = {
     [Tools.GetThread]: getEmail(),
     [Tools.GetThreadSummary]: getThreadSummary(connectionId),
-    [Tools.ComposeEmail]: composeEmailTool(connectionId),
+    [Tools.ComposeEmail]: composeEmailTool(scope),
     [Tools.MarkThreadsRead]: markAsRead(connectionId),
     [Tools.MarkThreadsUnread]: markAsUnread(connectionId),
     [Tools.ModifyLabels]: modifyLabels(connectionId),
@@ -414,9 +473,9 @@ export const tools = async (connectionId: string, ragEffect: boolean = false) =>
     [Tools.BulkDelete]: bulkDelete(connectionId),
     [Tools.BulkArchive]: bulkArchive(connectionId),
     [Tools.DeleteLabel]: deleteLabel(connectionId),
-    [Tools.BuildGmailSearchQuery]: buildGmailSearchQuery(connectionId),
+    [Tools.BuildGmailSearchQuery]: buildGmailSearchQuery(scope),
     [Tools.GetCurrentDate]: getCurrentDate(),
-    [Tools.WebSearch]: webSearch(),
+    ...webSearchTools(scope),
     [Tools.InboxRag]: tool({
       description:
         'Search the inbox for emails using natural language. Returns only an array of threadIds.',
@@ -427,12 +486,12 @@ export const tools = async (connectionId: string, ragEffect: boolean = false) =>
       }),
       execute: async ({ query, maxResults, folder }) => {
         const agent = await getZeroAgent(connectionId);
-        const res = await agent.searchThreads({ query, maxResults, folder });
+        const res = await agent.searchThreads({ scope, query, maxResults, folder });
         return res.threadIds;
       },
     }),
   };
-  if (ragEffect) return _tools;
+  if (serverRag) return _tools;
   return {
     ..._tools,
     [Tools.InboxRag]: tool({

@@ -1,3 +1,4 @@
+import type { AiScope } from '../lib/ai/scope';
 import { mapToObj, pipe, entries, sortBy, take, fromEntries } from 'remeda';
 
 import { writingStyleMatrix } from '../db/schema';
@@ -159,10 +160,8 @@ const schema = z.object({
 
 export const getWritingStyleMatrixForConnectionId = async ({
   connectionId,
-  backupContent,
 }: {
   connectionId: string;
-  backupContent?: string;
 }) => {
   const { db, conn } = createDb(env.HYPERDRIVE.connectionString);
 
@@ -172,25 +171,12 @@ export const getWritingStyleMatrixForConnectionId = async ({
 
   await conn.end();
 
-  if (!matrix && backupContent) {
-    if (!backupContent.trim()) {
-      return null;
-    }
-
-    const newMatrix = await extractStyleMatrix(backupContent);
-
-    return {
-      connectionId,
-      numMessages: 1,
-      style: initializeStyleMatrixFromEmail(newMatrix),
-    };
-  }
-
   return matrix;
 };
 
-export const updateWritingStyleMatrix = async (connectionId: string, emailBody: string) => {
-  const emailStyleMatrix = await extractStyleMatrix(emailBody);
+export const updateWritingStyleMatrix = async (scope: AiScope, emailBody: string) => {
+  const { connectionId } = scope;
+  const emailStyleMatrix = await extractStyleMatrix(emailBody, scope);
 
   await pRetry(
     async () => {
@@ -332,13 +318,13 @@ export type WritingStyleMatrix = Record<(typeof MEAN_METRIC_KEYS)[number], Welfo
   Record<(typeof SUM_METRIC_KEYS)[number], number> &
   Record<(typeof TOP_COUNTS_KEYS)[number], Record<string, number>>;
 
-const extractStyleMatrix = async (emailBody: string) => {
+const extractStyleMatrix = async (emailBody: string, scope: AiScope) => {
   if (!emailBody.trim()) {
     throw new Error('Invalid body provided.');
   }
 
   const { object: result } = await generateObject({
-    model: modelFor('writingStyle'),
+    model: modelFor('writingStyle', scope),
     schema,
     temperature: 0,
     maxOutputTokens: 600,

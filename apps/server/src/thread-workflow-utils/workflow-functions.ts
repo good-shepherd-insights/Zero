@@ -3,13 +3,15 @@ import { EPrompts, defaultLabels, type ParsedMessage } from '../types';
 import { analyzeEmailIntent, generateAutomaticDraft } from './index';
 import { buildLabelRequest, pickLabels } from '../lib/clef-labels';
 import { messageToXML, threadToXML } from './workflow-utils';
-import { aiModels, workersAiText } from '../lib/ai-models';
 import type { WorkflowContext } from './workflow-engine';
 import { mailProvider } from '../lib/mail-providers';
+import { aiModels, aiText, countModelCall, gatewayFor } from '../lib/ai-models';
+import type { AiScope } from '../lib/ai/scope';
+import { ownMetadata, vectorId } from '../lib/ai/vectors';
+import { meaningConfig, meaningIndex, type MeaningItem } from '../lib/memory/meaning';
 import { getZeroAgent } from '../lib/server-utils';
 import { getPrompt } from '../lib/prompt-store';
 import { logError } from '../lib/log-error';
-import { Effect } from 'effect';
 import { env } from '../env';
 
 export type WorkflowFunction = (context: WorkflowContext) => Promise<unknown>;
@@ -20,7 +22,7 @@ type WorkflowResults = {
   'analyze-email-intent': ReturnType<typeof analyzeEmailIntent>;
   'generate-draft-content': { draftContent: string };
   'find-messages-to-vectorize': { messagesToVectorize: ParsedMessage[] };
-  'vectorize-messages': { embeddings: VectorizeVector[] };
+  'vectorize-messages': { items: MeaningItem[] };
   'check-existing-summary': { existingSummary: { summary: string; lastMsg: string } | null };
   'generate-thread-summary': { summary: string | null };
   'generate-labels': { labels: string[]; userLabelsUsed?: { name: string; usecase: string }[] };
@@ -83,7 +85,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     );
 
     const draftContent = await generateAutomaticDraft(
-      context.connectionId,
+      context.scope,
       context.thread,
       context.foundConnection,
     );
@@ -147,160 +149,42 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
   },
 
   findMessagesToVectorize: async (context) => {
-    console.log('[WORKFLOW_FUNCTIONS] Finding messages to vectorize');
-    const messageIds = context.thread.messages.map((message) => message.id);
-    console.log('[WORKFLOW_FUNCTIONS] Found message IDs:', messageIds);
-
-    const batchSize = 20;
-    const batches = [];
-    for (let i = 0; i < messageIds.length; i += batchSize) {
-      batches.push(messageIds.slice(i, i + batchSize));
-    }
-
-    const getExistingMessagesBatch = (batch: string[]): Effect.Effect<VectorizeVector[], never> =>
-      Effect.tryPromise(async () => {
-        console.log('[WORKFLOW_FUNCTIONS] Fetching batch of', batch.length, 'message IDs');
-        return await env.VECTORIZE_MESSAGE.getByIds(batch);
-      }).pipe(
-        Effect.catchAll((error) => {
-          console.log('[WORKFLOW_FUNCTIONS] Failed to fetch batch:', error);
-          return Effect.succeed([]);
-        }),
-      );
-
-    const batchEffects = batches.map(getExistingMessagesBatch);
-    const program = Effect.all(batchEffects, { concurrency: 3 }).pipe(
-      Effect.map((results) => {
-        const allExistingMessages = results.flat();
-        console.log('[WORKFLOW_FUNCTIONS] Found existing messages:', allExistingMessages.length);
-        return allExistingMessages;
-      }),
-    );
-
-    const existingMessages = await Effect.runPromise(program);
-
-    const existingMessageIds = new Set(existingMessages.map((message) => message.id));
-    const messagesToVectorize = context.thread.messages.filter(
-      (message) => !existingMessageIds.has(message.id),
-    );
-
-    console.log('[WORKFLOW_FUNCTIONS] Messages to vectorize:', messagesToVectorize.length);
-    return { messagesToVectorize, existingMessages };
+    const { messages } = context.thread;
+    // A failed read fails the step, so the run retries; ids are fixed, so re-writing is harmless.
+    const missing = new Set(await meaningIndex(context.scope).missing(messages.map((m) => m.id)));
+    console.log('[WORKFLOW_FUNCTIONS] Messages to vectorize:', missing.size);
+    return { messagesToVectorize: messages.filter((m) => missing.has(m.id)) };
   },
 
   vectorizeMessages: async (context) => {
-    const vectorizeResult = getWorkflowResult(context, 'find-messages-to-vectorize');
-    if (!vectorizeResult?.messagesToVectorize) {
-      console.log('[WORKFLOW_FUNCTIONS] No messages to vectorize, skipping');
-      return { embeddings: [] };
-    }
-
-    const messagesToVectorize = vectorizeResult.messagesToVectorize;
-    console.log(
-      '[WORKFLOW_FUNCTIONS] Starting message vectorization for',
-      messagesToVectorize.length,
-      'messages',
+    const messages =
+      getWorkflowResult(context, 'find-messages-to-vectorize')?.messagesToVectorize ?? [];
+    const items = await Promise.all(
+      messages.map(async (message) => ({
+        messageId: message.id,
+        threadId: context.threadId,
+        text: (await messageToXML(message))?.slice(0, meaningConfig.maxChars) ?? '',
+      })),
     );
-
-    type VectorizedMessage = {
-      id: string;
-      metadata: {
-        connection: string;
-        thread: string;
-        summary: string;
-      };
-      values: number[];
-    };
-
-    const vectorizeSingleMessage = (
-      message: ParsedMessage,
-    ): Effect.Effect<VectorizedMessage | null, never> =>
-      Effect.tryPromise(async (): Promise<VectorizedMessage | null> => {
-        console.log('[WORKFLOW_FUNCTIONS] Converting message to XML:', message.id);
-        const prompt = await messageToXML(message);
-        if (!prompt) {
-          console.log('[WORKFLOW_FUNCTIONS] Message has no prompt, skipping:', message.id);
-          return null;
-        }
-
-        const SummarizeMessagePrompt = appendSecurePrompt(
-          await getPrompt(context.connectionId, EPrompts.SummarizeMessage),
-        );
-
-        const summary = await workersAiText('messageSummary', [
-          { role: 'system', content: SummarizeMessagePrompt },
-          { role: 'user', content: prompt },
-        ]);
-        if (!summary) {
-          throw new Error(`Invalid summary response for message ${message.id}`);
-        }
-
-        const embeddingVector = await getEmbeddingVector(summary);
-        if (!embeddingVector) {
-          throw new Error(`Message Embedding vector is null ${message.id}`);
-        }
-
-        return {
-          id: message.id,
-          metadata: {
-            connection: context.connectionId,
-            thread: context.threadId,
-            summary,
-          },
-          values: embeddingVector,
-        };
-      }).pipe(
-        Effect.catchAll((error) => {
-          logError('summarize message', error, undefined, { id: message.id });
-          return Effect.succeed(null);
-        }),
-      );
-
-    const vectorizeEffects: Effect.Effect<VectorizedMessage | null, never>[] =
-      messagesToVectorize.map(vectorizeSingleMessage);
-
-    const program = Effect.all(vectorizeEffects, { concurrency: 3 }).pipe(
-      Effect.map((results) => {
-        const validResults = results.filter(
-          (result): result is VectorizedMessage => result !== null,
-        );
-        console.log('[WORKFLOW_FUNCTIONS] Successfully vectorized messages:', validResults.length);
-        return { embeddings: validResults };
-      }),
-    );
-
-    return Effect.runPromise(program);
+    return { items: items.filter((item) => item.text) };
   },
 
   upsertEmbeddings: async (context) => {
-    const vectorizeResult = getWorkflowResult(context, 'vectorize-messages');
-    if (!vectorizeResult?.embeddings || vectorizeResult.embeddings.length === 0) {
-      console.log('[WORKFLOW_FUNCTIONS] No embeddings to upsert');
-      return { upserted: 0 };
-    }
-
-    console.log(
-      '[WORKFLOW_FUNCTIONS] Upserting message vectors:',
-      vectorizeResult.embeddings.length,
-    );
-    await env.VECTORIZE_MESSAGE.upsert(vectorizeResult.embeddings);
-    console.log('[WORKFLOW_FUNCTIONS] Successfully upserted message vectors');
-
-    return { upserted: vectorizeResult.embeddings.length };
+    const items = getWorkflowResult(context, 'vectorize-messages')?.items ?? [];
+    const { failed } = await meaningIndex(context.scope).upsert(items);
+    // Fail after saving the rest, so the run retries only the messages that failed.
+    if (failed) throw new Error(`${failed} message(s) could not be vectorized`);
+    return { upserted: items.length - failed };
   },
 
   checkExistingSummary: async (context) => {
     console.log('[WORKFLOW_FUNCTIONS] Getting existing thread summary for:', context.threadId);
-    const threadSummary = await env.VECTORIZE.getByIds([context.threadId]);
-    if (!threadSummary.length) {
+    const [vector] = await env.VECTORIZE.getByIds([
+      await vectorId(context.connectionId, context.threadId),
+    ]);
+    const metadata = ownMetadata(vector, context.connectionId);
+    if (!metadata) {
       console.log('[WORKFLOW_FUNCTIONS] No existing thread summary found');
-      return { existingSummary: null };
-    }
-    console.log('[WORKFLOW_FUNCTIONS] Found existing thread summary');
-
-    const metadata = threadSummary[0].metadata;
-    if (!metadata || typeof metadata !== 'object') {
-      console.warn('[WORKFLOW_FUNCTIONS] Invalid metadata structure, returning null');
       return { existingSummary: null };
     }
 
@@ -331,18 +215,14 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     if (existingSummary) {
       console.log('[WORKFLOW_FUNCTIONS] Using existing summary as context');
       const summary = await summarizeThread(
-        context.connectionId,
+        context.scope,
         context.thread.messages,
         existingSummary.summary,
       );
       return { summary };
     } else {
       console.log('[WORKFLOW_FUNCTIONS] Generating new summary without context');
-      const summary = await summarizeThread(
-        context.connectionId,
-        context.thread.messages,
-        undefined,
-      );
+      const summary = await summarizeThread(context.scope, context.thread.messages, undefined);
       return { summary };
     }
   },
@@ -354,7 +234,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
       return { upserted: false };
     }
 
-    const embeddingVector = await getEmbeddingVector(summaryResult.summary);
+    const embeddingVector = await getEmbeddingVector(summaryResult.summary, context.scope);
     if (!embeddingVector) {
       console.log('[WORKFLOW_FUNCTIONS] Thread Embedding vector is null, skipping vector upsert');
       return { upserted: false };
@@ -364,7 +244,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     const newestMessage = context.thread.messages[context.thread.messages.length - 1];
     await env.VECTORIZE.upsert([
       {
-        id: context.threadId,
+        id: await vectorId(context.connectionId, context.threadId),
         metadata: {
           connection: context.connectionId,
           thread: context.threadId,
@@ -380,15 +260,8 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
   },
 
   getUserLabels: async (context) => {
-    try {
-      console.log('[WORKFLOW_FUNCTIONS] Getting user labels for connection:', context.results);
-      const agent = await getZeroAgent(context.connectionId);
-      const userAccountLabels = await agent.getUserLabels();
-      return { userAccountLabels };
-    } catch (error) {
-      console.error('[WORKFLOW_FUNCTIONS] Error in getUserLabels:', error);
-      return { userAccountLabels: [] };
-    }
+    const agent = await getZeroAgent(context.connectionId);
+    return { userAccountLabels: await agent.getUserLabels() };
   },
 
   generateLabels: async (context) => {
@@ -420,7 +293,10 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
       return { labels: [], userLabelsUsed: userLabels };
     }
 
-    const labelsResponse = await env.AI.run(aiModels.labels.model, request);
+    await countModelCall(aiModels.labels.model, context.scope);
+    const labelsResponse = await env.AI.run(aiModels.labels.model, request, {
+      gateway: gatewayFor(context.scope, 'labels'),
+    });
 
     const labels = pickLabels(userLabels, labelsResponse);
     console.log('[WORKFLOW_FUNCTIONS] Labels generated:', labels);
@@ -525,17 +401,9 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     const summary = getWorkflowResult(context, 'generate-thread-summary')?.summary;
     if (!summary) return { skipped: 'no_summary' };
     const latest = context.thread.messages[context.thread.messages.length - 1];
+    const about = `From: ${latest?.sender?.name ?? ''} <${latest?.sender?.email ?? ''}>\nSubject: ${latest?.subject ?? ''}\nSummary: ${summary}`;
     const answer = (
-      (await workersAiText('category', [
-        {
-          role: 'system',
-          content: CATEGORY_CLASSIFIER_PROMPT,
-        },
-        {
-          role: 'user',
-          content: `From: ${latest?.sender?.name ?? ''} <${latest?.sender?.email ?? ''}>\nSubject: ${latest?.subject ?? ''}\nSummary: ${summary}`,
-        },
-      ])) ?? ''
+      (await aiText('category', context.scope, CATEGORY_CLASSIFIER_PROMPT, about)) ?? ''
     )
       .trim()
       .toLowerCase();
@@ -567,25 +435,23 @@ const labelCandidates = async (
       return userTopics.map((topic) => ({ name: topic.topic, usecase: topic.usecase }));
     console.log('[WORKFLOW_FUNCTIONS] No user topics found, using defaults');
   } catch (error) {
-    console.log('[WORKFLOW_FUNCTIONS] Failed to get user topics, using defaults:', error);
+    logError('get user topics, using default labels', error, undefined, {
+      id: context.connectionId,
+      org: context.scope.orgId,
+    });
   }
   return defaultLabels;
 };
 
 // Helper function for thread summarization
 const summarizeThread = async (
-  connectionId: string,
+  scope: AiScope,
   messages: ParsedMessage[],
   existingSummary?: string,
 ): Promise<string | null> => {
   try {
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
       console.log('[SUMMARIZE_THREAD] No messages provided for summarization');
-      return null;
-    }
-
-    if (!connectionId || typeof connectionId !== 'string') {
-      console.log('[SUMMARIZE_THREAD] Invalid connection ID provided');
       return null;
     }
 
@@ -597,17 +463,15 @@ const summarizeThread = async (
 
     const system = appendSecurePrompt(
       await getPrompt(
-        connectionId,
+        scope.connectionId,
         existingSummary ? EPrompts.ReSummarizeThread : EPrompts.SummarizeThread,
       ),
     );
-    return await workersAiText('threadSummary', [
-      { role: 'system', content: system },
-      { role: 'user', content: prompt },
-    ]);
+    return await aiText('threadSummary', scope, system, prompt);
   } catch (error) {
     logError(existingSummary ? 're-summarize thread' : 'summarize thread', error, undefined, {
-      id: connectionId,
+      id: scope.connectionId,
+      org: scope.orgId,
     });
     return null;
   }

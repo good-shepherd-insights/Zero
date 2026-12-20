@@ -3,16 +3,23 @@
  * welcome message. Used by the signup forms and by the connect webhook, which opens the mailbox
  * the customer asked for once their domain goes live.
  */
-import { createHostedMailbox, MailboxTakenError } from './mailboxes';
+import {
+  createHostedMailbox,
+  MailboxTakenError,
+  transitionMailbox,
+  type MailboxStatus,
+} from './mailboxes';
+import { practiceConfig, practiceMessages } from '../practice/practice';
 import type { MailProviderId } from '../mail-providers/ids';
 import { domainSetup, isReservedAddress } from './domains';
 import { getZeroAgent, getZeroDB } from '../server-utils';
 import { welcomeConfig, welcomeMessage } from './welcome';
-import { connection } from '../../db/schema';
+import { connection, hostedMailbox, user } from '../../db/schema';
+import { removeMailbox } from '../remove-mailbox';
 import type { ZeroEnv } from '../../env';
 import { logError } from '../log-error';
 import type { DB } from '../../db';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 type OpenInput = {
   userId: string;
@@ -35,9 +42,12 @@ export const openHostedMailbox = async (
     /** Files the configured welcome message; off for mail the business didn't ask to greet. */
     welcome: boolean;
     register?: (db: DB, address: string) => Promise<void>;
+    status?: MailboxStatus;
+    /** Files practice mail; the business name goes into its copy. */
+    practice?: { business?: string };
   },
 ) => {
-  const { welcome, register, later, ...mailbox } = input;
+  const { welcome, register, later, practice, ...mailbox } = input;
   const { id, address } = await withDb(async (db) => {
     const created = await createHostedMailbox(db, { ...mailbox, name: mailbox.name || null });
     try {
@@ -55,7 +65,7 @@ export const openHostedMailbox = async (
   const zdb = await getZeroDB(input.userId);
   const user = await zdb.findUser();
   if (!user?.defaultConnectionId) await zdb.updateUser({ defaultConnectionId: id });
-  const work = welcomeMailbox(env, id, address, input.name, welcome);
+  const work = welcomeMailbox(env, id, address, input.name, welcome, practice);
   if (later) later(work);
   else await work;
   return { id, address };
@@ -77,6 +87,78 @@ export const openMailbox = async (
   });
 };
 
+/**
+ * A mailbox on the owner's own domain while it still connects (sign-up's last step): no route and
+ * no welcome, only practice mail, and it sends nothing (assertSendable). The connect webhook turns
+ * it on with activatePendingMailbox once the domain is live.
+ */
+export const openPendingMailbox = async (
+  withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>,
+  env: ZeroEnv,
+  input: OpenInput & { business?: string },
+) => {
+  if (isReservedAddress(env, input.address)) throw new MailboxTakenError('addressTaken');
+  const { business, ...mailbox } = input;
+  // Others' pending mailboxes on the domain stay: only domain.live proves who owns it.
+  const mine = await withDb(async (db) => {
+    const [row] = await db
+      .select({ id: connection.id, address: hostedMailbox.address })
+      .from(hostedMailbox)
+      .innerJoin(connection, eq(connection.id, hostedMailbox.connectionId))
+      .where(
+        and(
+          eq(hostedMailbox.address, input.address.toLowerCase()),
+          eq(hostedMailbox.status, 'pending'),
+          eq(connection.userId, input.userId),
+        ),
+      );
+    return row;
+  });
+  // Already opened (a retried finish): sign-up carries on with it.
+  if (mine) return mine;
+  return openHostedMailbox(withDb, env, {
+    ...mailbox,
+    providerId: 'cloudflare',
+    welcome: false,
+    status: 'pending',
+    practice: { business },
+  });
+};
+
+/** The domain went live for its owner: their pending mailbox gets its route and welcome. */
+export const activatePendingMailbox = async (
+  withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>,
+  env: ZeroEnv,
+  mailbox: { connectionId: string; address: string; name?: string | null },
+  later?: (work: Promise<unknown>) => void,
+) => {
+  const activated = await withDb(async (db) => {
+    await domainSetup(db, env).registerAddress(mailbox.address);
+    return transitionMailbox(db, mailbox.connectionId, 'pending', 'active');
+  });
+  if (!activated) return;
+  const work = welcomeMailbox(env, mailbox.connectionId, mailbox.address, mailbox.name, true);
+  if (later) later(work);
+  else await work;
+};
+
+/** Removes pending mailboxes (`ids`) and their memory and chat data; a default among them is unset. */
+export const removePendingMailboxes = async (
+  withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>,
+  ids: string[],
+) => {
+  if (!ids.length) return;
+  await withDb((db) =>
+    db.update(user).set({ defaultConnectionId: null }).where(inArray(user.defaultConnectionId, ids)),
+  );
+  // Its mail is practice mail only, so its store goes too (a real mailbox's is kept).
+  for (const id of ids)
+    await removeMailbox(id, async () => {
+      await (await getZeroAgent(id)).wipeMailStore();
+      await withDb((db) => db.delete(connection).where(eq(connection.id, id)));
+    });
+};
+
 /** First sync, so folders exist before mail arrives, then the welcome message. Never throws. */
 const welcomeMailbox = async (
   env: ZeroEnv,
@@ -84,6 +166,7 @@ const welcomeMailbox = async (
   address: string,
   name: string | null | undefined,
   welcomed: boolean,
+  practice?: { business?: string },
 ) => {
   try {
     // Opens the mailbox once so its folders exist before the first message arrives.
@@ -99,6 +182,18 @@ const welcomeMailbox = async (
     } catch (error) {
       // The mailbox works without it; don't fail creation over a greeting.
       logError('hosted-mail welcome message', error, undefined, { level: 'warn' });
+    }
+  }
+  if (practice) {
+    try {
+      const agent = await getZeroAgent(id);
+      await agent.createLabel({ name: practiceConfig.label }, { kind: 'tag' });
+      const label = (await agent.getUserLabels()).find((l) => l.name === practiceConfig.label);
+      const raws = practiceMessages({ connectionId: id, address, business: practice.business });
+      // Tagged on arrival: a later modifyLabels with a keyword label never reaches the DO's index.
+      await Promise.all(raws.map((raw) => agent.deliverMail(raw, label ? [label.id] : [])));
+    } catch (error) {
+      logError('hosted-mail practice mail', error, undefined, { level: 'warn' });
     }
   }
 };
