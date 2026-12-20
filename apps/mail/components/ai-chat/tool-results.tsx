@@ -4,11 +4,11 @@ import { MailLabels } from '../mail/mail-list';
 import { cn, getEmailLogo } from '@/lib/utils';
 import type { ToolCall } from './chat-parts';
 import { Check, Copy } from 'lucide-react';
+import { Fragment, useState } from 'react';
 import { Tools } from '../../types/tools';
 import { m } from '@/paraglide/messages';
 import { format } from 'date-fns-tz';
 import { useQueryState } from 'nuqs';
-import { useState } from 'react';
 
 /** The card shown in place of a status line for tools in DISPLAY_TOOL_NAMES. */
 export function ToolResult({ call }: { call: ToolCall }) {
@@ -149,7 +149,7 @@ function ComposedEmailResult({ call }: { call: ToolCall }) {
           [m['chat.rows.subject'](), subject],
         ]}
       />
-      <p className="text-copy text-neutral whitespace-pre-wrap px-3 py-2.5">{body.trim()}</p>
+      <p className="text-copy text-neutral whitespace-pre-wrap px-3 py-2">{body.trim()}</p>
       <div className="flex justify-end px-1.5 pb-1.5">
         <button
           type="button"
@@ -169,12 +169,13 @@ export function Rows({ rows }: { rows: [label: string, value: React.ReactNode][]
   const shown = rows.filter(([, value]) => value);
   if (!shown.length) return null;
   return (
-    <div className="border-neutral-subtle text-copy-sm flex flex-col gap-0.5 border-b px-3 py-2">
+    // One label column as wide as the widest label, in any language, so no label wraps.
+    <div className="border-neutral-subtle text-copy-sm grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 border-b px-3 py-2">
       {shown.map(([label, value]) => (
-        <div key={label} className="flex gap-2">
-          <span className="text-neutral-weak w-14 shrink-0">{label}</span>
-          <span className="text-neutral wrap-anywhere min-w-0">{value}</span>
-        </div>
+        <Fragment key={label}>
+          <span className="text-neutral-weak whitespace-nowrap">{label}</span>
+          <span className="text-neutral wrap-anywhere">{value}</span>
+        </Fragment>
       ))}
     </div>
   );

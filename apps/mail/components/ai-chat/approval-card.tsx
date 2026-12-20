@@ -77,7 +77,7 @@ function SendApproval({ call, approval }: { call: ToolCall; approval: Approval }
         ]}
       />
       {input.message && (
-        <p className="text-copy text-neutral-subtle mx-3 my-2.5 line-clamp-3 whitespace-pre-wrap">
+        <p className="text-copy text-neutral-subtle mx-3 mt-2 line-clamp-3 whitespace-pre-wrap">
           {input.message.trim()}
         </p>
       )}
@@ -132,7 +132,7 @@ function ArchiveApproval({ call, approval }: { call: ToolCall; approval: Approva
         ]}
       />
       {subjects.length > 0 && (
-        <p className="text-copy text-neutral-subtle mx-3 my-2.5 line-clamp-3">
+        <p className="text-copy text-neutral-subtle mx-3 mt-2 line-clamp-3">
           {subjects.length > SUBJECTS_SHOWN
             ? m['chat.approval.subjects']({
                 subjects: subjects.slice(0, SUBJECTS_SHOWN).join(', '),
@@ -219,7 +219,7 @@ function Outcome({
   const respond = useContext(ToolApproval);
   if (approval.state === 'waiting')
     return (
-      <div className="flex justify-end gap-1.5 px-2 pb-2">
+      <div className="flex justify-end gap-1.5 px-2 py-2">
         <Button
           variant={null}
           size={null}
@@ -255,7 +255,7 @@ function Outcome({
     );
   const Icon = { running: Loader2, done: Check, denied: X, failed: X }[approval.state];
   return (
-    <p className="text-copy-sm text-neutral-subtle flex items-center gap-1.5 px-3 pb-2.5">
+    <p className="text-copy-sm text-neutral-subtle flex items-center gap-1.5 px-3 pb-2.5 pt-2">
       <Icon className={approval.state === 'running' ? 'size-3.5 animate-spin' : 'size-3.5'} />
       {lines[approval.state]}
     </p>
