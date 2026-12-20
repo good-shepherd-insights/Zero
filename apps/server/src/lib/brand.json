@@ -1,5 +1,6 @@
 {
   "name": "Maryland Insights",
+  "product": "Mail",
   "description": "Email from Maryland Insights.",
   "url": "https://marylandinsights.com",
   "mailFrom": "no-reply@marylandinsights.com",

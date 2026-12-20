@@ -1069,6 +1069,14 @@
       "tryAgain": "Try again",
       "someoneElse": "Sign in as someone else"
     },
+    "pitch": {
+      "title": "Email on your own domain, set up for you.",
+      "domain": "Mail at your own business address",
+      "team": "A mailbox for each person on your team",
+      "connect": "Your Gmail or Outlook beside it",
+      "limits": "Sending you can see against your limits",
+      "ai": "AI that drafts and sorts, or none at all"
+    },
     "invite": {
       "expired": "This invite has expired",
       "askInviter": "Ask {inviter} to send you a new one.",

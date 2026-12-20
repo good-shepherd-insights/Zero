@@ -2,10 +2,10 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { recoveryAuthClient, useSession } from '@/lib/auth-client';
 import { Google, Microsoft } from '@/components/icons/icons';
 import { Link, useSearchParams } from 'react-router';
+import { BrandLogo } from '@/components/brand-logo';
 import { getConsentURL } from '@/lib/auth-recovery';
 import { Button } from '@/components/ui/button';
 import { useState } from 'react';
-import { BrandLogo } from '@/components/brand-logo';
 
 export default function ReconnectPage() {
   const [params] = useSearchParams();
@@ -51,26 +51,26 @@ export default function ReconnectPage() {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#0F0F0F] px-4 py-12 text-white">
-      <section className="w-full max-w-[440px] space-y-6 rounded-2xl border border-[#2A2A2A] bg-[#1E1E1E] p-6 sm:p-8">
+    <main className="auth bg-background text-foreground flex min-h-screen items-center justify-center px-4 py-12">
+      <section className="bg-muted w-full max-w-[440px] space-y-6 rounded-2xl border p-6 sm:p-8">
         <BrandLogo size={28} />
         <div className="space-y-3">
           <h1 className="text-2xl font-medium">Reconnect your email account</h1>
-          <p className="text-sm text-[#B7B7B7]">
+          <p className="text-muted-foreground text-sm">
             Your email connection is missing the permission needed to stay connected. Sign in to the
             same account and approve access again so we can securely refresh your connection.
           </p>
-          {email && <p className="text-sm font-medium break-all">{email}</p>}
+          {email && <p className="break-all text-sm font-medium">{email}</p>}
         </div>
         {!validProvider || !loginHint ? (
-          <Alert className="border-orange-500/40 bg-orange-500/10 text-orange-300">
+          <Alert className="border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300">
             <AlertTitle>Connection not specified</AlertTitle>
             <AlertDescription>Open your connection settings and choose Reconnect.</AlertDescription>
           </Alert>
         ) : (
           <>
             {(error || (params.get('error') && params.get('error') !== 'missing_tokens')) && (
-              <Alert className="border-orange-500/40 bg-orange-500/10 text-orange-300">
+              <Alert className="border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300">
                 <AlertTitle>Reconnection failed</AlertTitle>
                 <AlertDescription>
                   {error || 'Please try again and approve access to your email account.'}
@@ -78,7 +78,7 @@ export default function ReconnectPage() {
               </Alert>
             )}
             <Button
-              className="h-12 w-full bg-white text-black hover:bg-white/90"
+              className="h-12 w-full"
               disabled={isPending || isRedirecting}
               onClick={() => void reconnect()}
             >
@@ -89,14 +89,14 @@ export default function ReconnectPage() {
               )}
               {isRedirecting ? 'Redirecting…' : `Reconnect with ${providerName}`}
             </Button>
-            <p className="text-xs text-[#B7B7B7]">
+            <p className="text-muted-foreground text-xs">
               Approve the requested permissions on the next screen to restore access. Your existing
               account and email will not be deleted.
             </p>
           </>
         )}
         <Link
-          className="inline-flex min-h-11 items-center text-sm text-[#B7B7B7] underline underline-offset-4"
+          className="text-muted-foreground inline-flex min-h-11 items-center text-sm underline underline-offset-4"
           to={session ? '/settings/connections' : '/login'}
         >
           {session ? 'Back to connections' : 'Back to login'}
