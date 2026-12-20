@@ -20,6 +20,15 @@ export type BillingEnv = {
 
 const accountSchema = z.object({
   plans: z.array(z.object({ id: z.string(), status: z.string(), priced: z.boolean() })),
+  balances: z.record(
+    z.string(),
+    z.object({
+      granted: z.number(),
+      remaining: z.number(),
+      unlimited: z.boolean(),
+      resetsAt: z.number().nullable(),
+    }),
+  ),
   hasPaymentMethod: z.boolean(),
 });
 const urlSchema = z.object({ url: z.string() });

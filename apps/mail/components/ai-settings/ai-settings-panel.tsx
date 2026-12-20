@@ -41,10 +41,10 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { useEffect, useState } from 'react';
+import { brand } from '@zero/server/brand';
 import { useNavigate } from 'react-router';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { brand } from '@zero/server/brand';
 
 type AiLabel = NonNullable<AiSettings['labels']>[number];
 
@@ -78,7 +78,7 @@ export function AiSettingsPanel({ layout = 'page' }: { layout?: AiSettingsLayout
             'h-auto shrink-0 justify-start gap-1 rounded-none bg-transparent p-0',
             isDialog
               ? cn(
-                  'overflow-x-auto border-b px-3 py-2 md:w-48 md:flex-col md:items-stretch md:border-r md:border-b-0 md:p-3',
+                  'overflow-x-auto border-b px-3 py-2 md:w-48 md:flex-col md:items-stretch md:border-b-0 md:border-r md:p-3',
                   hairline,
                 )
               : cn('w-full border-b pb-2', hairline),
@@ -262,7 +262,7 @@ function PlanStatus() {
     );
   }
 
-  const { usage, total, unlimited, interval } = brainActivity;
+  const { usage, total, unlimited } = brainActivity;
   const percent = total > 0 ? Math.min(100, Math.round((usage / total) * 100)) : 0;
 
   return (
@@ -280,7 +280,6 @@ function PlanStatus() {
           ) : (
             <>
               <span className="text-foreground font-medium">{usage}</span> / {total}
-              {interval ? ` this ${interval}` : ''}
             </>
           )}
         </p>

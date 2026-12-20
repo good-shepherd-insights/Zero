@@ -55,7 +55,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
   const { mutateAsync: setDefaultConnection } = useMutation(
     trpc.connections.setDefault.mutationOptions(),
   );
-  const { openBillingPortal, customer: billingCustomer, isPro } = useBilling();
+  const { openBillingPortal, hasPaymentMethod, isPro } = useBilling();
   const pathname = useLocation().pathname;
   const navigate = useNavigate();
   const isUnifiedActive = pathname === '/mail/unified';
@@ -244,7 +244,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
-                className="ml-3 w-(--radix-dropdown-menu-trigger-width) min-w-56 bg-white font-medium dark:bg-[#131313]"
+                className="w-(--radix-dropdown-menu-trigger-width) ml-3 min-w-56 bg-white font-medium dark:bg-[#131313]"
                 align="end"
                 side={'bottom'}
                 sideOffset={8}
@@ -376,7 +376,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                 </div>
                 <>
                   <DropdownMenuSeparator className="mt-1" />
-                  <div className="text-muted-foreground/60 flex items-center justify-center gap-1 px-2 pt-1 pb-2 text-[10px]">
+                  <div className="text-muted-foreground/60 flex items-center justify-center gap-1 px-2 pb-2 pt-1 text-[10px]">
                     <a href="/privacy" className="hover:underline">
                       Privacy
                     </a>
@@ -416,7 +416,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                           </AvatarFallback>
                         </Avatar>
                         {data.connections.length > 1 && (
-                          <CircleCheck className="fill-mainBlue absolute -right-2 -bottom-2 size-4 rounded-full bg-white dark:bg-[#141414]" />
+                          <CircleCheck className="fill-mainBlue absolute -bottom-2 -right-2 size-4 rounded-full bg-white dark:bg-[#141414]" />
                         )}
                       </div>
                     </div>
@@ -532,7 +532,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                   sideOffset={8}
                 >
                   <div className="space-y-1">
-                    {billingCustomer?.stripe_id ? (
+                    {hasPaymentMethod ? (
                       <DropdownMenuItem onClick={() => openBillingPortal()}>
                         <div className="flex items-center gap-2">
                           <BanknoteIcon size={16} className="opacity-60" />
@@ -574,7 +574,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                   </div>
 
                   <DropdownMenuSeparator className="mt-1" />
-                  <div className="text-muted-foreground/60 flex items-center justify-center gap-1 px-2 pt-1 pb-2 text-[10px]">
+                  <div className="text-muted-foreground/60 flex items-center justify-center gap-1 px-2 pb-2 pt-1 text-[10px]">
                     <a href="/privacy" className="hover:underline">
                       Privacy
                     </a>

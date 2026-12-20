@@ -34,9 +34,10 @@ const inbox = () => `${env.VITE_PUBLIC_APP_URL}/mail/inbox`;
 export const billingRouter = router({
   account: personProcedure.query(({ ctx }) => answer(billing(env).account(ctx.person.orgId))),
   checkout: personProcedure
-    .input(plan)
+    // billing-management refuses a success URL outside this app's origins.
+    .input(plan.extend({ successUrl: z.url().optional() }))
     .mutation(({ ctx, input }) =>
-      answer(billing(env).checkout(ctx.person.idToken, input.plan, inbox())),
+      answer(billing(env).checkout(ctx.person.idToken, input.plan, input.successUrl ?? inbox())),
     ),
   // The id is the browser's, made once per click, so a retry is never charged twice.
   purchase: personProcedure

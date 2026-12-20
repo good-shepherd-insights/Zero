@@ -37,7 +37,7 @@ export const AddConnectionDialog = ({
   /** Opens straight into this step, e.g. right after sign-up. */
   initialMode?: 'mail-type';
 }) => {
-  const { connections, attach } = useBilling();
+  const { connections, upgrade } = useBilling();
 
   const canCreateConnection = useMemo(() => {
     if (!connections?.remaining && !connections?.unlimited) return false;
@@ -74,18 +74,10 @@ export const AddConnectionDialog = ({
   };
 
   const handleUpgrade = async () => {
-    if (attach) {
-      toast.promise(
-        attach({
-          productId: 'pro-example',
-          successUrl: `${window.location.origin}/mail/inbox?success=true`,
-        }),
-        {
-          success: 'Redirecting to payment...',
-          error: 'Failed to process upgrade. Please try again later.',
-        },
-      );
-    }
+    toast.promise(upgrade(`${window.location.origin}/mail/inbox?success=true`), {
+      success: 'Redirecting to payment...',
+      error: 'Failed to process upgrade. Please try again later.',
+    });
   };
 
   return (
