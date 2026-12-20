@@ -22,7 +22,38 @@ export function totp(secret, now = Date.now()) {
   return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0');
 }
 
-const envFile = (path) => parseEnv(readFileSync(path, 'utf8'));
+/** Sends one message in the app's AI chat and reads the streamed reply off its WebSocket. */
+async function chatReply(page, appUrl) {
+  let text = '';
+  let source;
+  const done = new Promise((resolve) =>
+    page.on('websocket', (ws) =>
+      ws.on('framereceived', ({ payload }) => {
+        const frame = JSON.parse(String(payload));
+        if (frame.type !== 'cf_agent_use_chat_response') return;
+        // The app holds two sockets to the same chat, and each gets the reply: read one.
+        source ??= ws;
+        if (ws !== source) return;
+        for (const chunk of String(frame.body ?? '').split('\n').filter(Boolean)) {
+          const part = JSON.parse(chunk.replace(/^data: /, ''));
+          if (part?.type === 'text-delta') text += part.delta;
+          if (part?.type === 'error') text += `[error ${part.errorText}]`;
+        }
+        if (frame.done) resolve();
+      }),
+    ),
+  );
+  await page.goto(`${appUrl}/mail/inbox?aiSidebar=true`);
+  const input = page.locator('[contenteditable=true]').last();
+  await input.click();
+  await input.pressSequentially('Smoke check: reply with the single word OK.');
+  await page.keyboard.press('Enter');
+  const finished = await Promise.race([done.then(() => true), page.waitForTimeout(90000).then(() => false)]);
+  const ok = finished && text.trim() && !text.includes('[error');
+  return [ok ? 200 : 500, JSON.stringify(text.trim().slice(0, 120) || 'no reply')];
+}
+
+const envFile =(path) => parseEnv(readFileSync(path, 'utf8'));
 
 async function main([mode]) {
   if (!mode) throw new Error('usage: node smoke.mjs <env>');
@@ -75,7 +106,8 @@ async function main([mode]) {
     const labels = await trpc('labels.list');
     check('labels', labels.status, `${Array.isArray(labels.data) ? labels.data.length : labels.data} labels`);
     const chat = await get(`${apiUrl}/agents/zero-agent/${mailbox}/conversations`);
-    check('chat', chat.status);
+    check('chat history', chat.status);
+    check('chat reply', ...(await chatReply(page, appUrl)));
     const billing = await trpc('billing.account');
     check('billing', billing.status);
   } finally {
