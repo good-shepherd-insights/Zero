@@ -1,0 +1,100 @@
+/**
+ * Themes the app can wear, from pluggable sources: the business's own website colours, the
+ * neutral default and the presets in themes.json. A new source is one more entry in `sources`.
+ */
+import type { UserSettings } from '@zero/server/schemas';
+import { m } from '@/paraglide/messages';
+import config from './themes.json';
+
+/** Main, accent and paper, as "#rrggbb". */
+export type Theme = NonNullable<UserSettings['theme']>;
+
+/** One row in the picker; `theme` is none for the neutral default. */
+export type ThemeChoice = { id: string; name: string; detail: string; theme?: Theme };
+
+type Source = (from: { colours?: string[]; domain?: string }) => ThemeChoice[];
+
+const HEX = /^#[0-9a-f]{6}$/;
+const asTheme = (id: string, colours: string[] = []): Theme | undefined =>
+  colours.length === 3 && colours.every((c) => HEX.test(c))
+    ? { id, colours: colours as Theme['colours'] }
+    : undefined;
+
+/** A preset's name is the signup.theme.presets.<id> message, so a preset needs one. */
+export const presetName = (id: string) =>
+  (m as unknown as Record<string, (() => string) | undefined>)[`signup.theme.presets.${id}`]?.();
+
+const sources: Source[] = [
+  ({ colours, domain }) => {
+    const theme = asTheme('brand', colours);
+    return theme && domain
+      ? [
+          {
+            id: 'brand',
+            name: m['signup.theme.brand'](),
+            detail: m['signup.theme.fromDomain']({ domain }),
+            theme,
+          },
+        ]
+      : [];
+  },
+  () => [{ id: 'neutral', name: m['signup.theme.neutral'](), detail: m['signup.theme.default']() }],
+  () =>
+    config.presets.flatMap(({ id, colours }) => {
+      const [theme, name] = [asTheme(id, colours), presetName(id)];
+      return theme && name ? [{ id, name, detail: m['signup.theme.preset'](), theme }] : [];
+    }),
+];
+
+/** Every theme on offer for this business, its own first. */
+export const themeChoices = (from: { colours?: string[]; domain?: string }) =>
+  sources.flatMap((source) => source(from));
+
+// WCAG 2 relative luminance, to put black or white text on a colour, whichever reads better.
+const luminance = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+};
+/** Black or white, whichever has more contrast on `hex`. */
+export const textOn = (hex: string) =>
+  (luminance(hex) + 0.05) / 0.05 > 1.05 / (luminance(hex) + 0.05) ? '#000000' : '#ffffff';
+
+/** What a theme paints in each mode: buttons and highlights, and the backgrounds behind them. */
+export const themeColours = ({ colours: [main, accent, paper] }: Theme, dark: boolean) => {
+  // Dark surfaces are the main colour mixed into near-black, so they stay dark whatever it is.
+  const tint = (share: number) => `color-mix(in oklab, ${main} ${share}%, black)`;
+  const button = dark ? accent : main;
+  return {
+    button,
+    buttonText: textOn(button),
+    page: dark ? tint(22) : 'var(--background)',
+    side: dark ? tint(32) : paper,
+  };
+};
+
+/**
+ * The CSS that puts a theme on the app's tokens in both modes. The colours are checked as hex
+ * here too, since this text goes into a style element.
+ */
+export const themeCss = (theme: Theme) => {
+  if (!asTheme(theme.id, theme.colours)) return '';
+  const vars = (dark: boolean) => {
+    const { button, buttonText, page, side } = themeColours(theme, dark);
+    return [
+      ['primary', button],
+      ['primary-foreground', buttonText],
+      ['highlight', button],
+      ['highlight-foreground', buttonText],
+      ['sidebar-primary', button],
+      ['sidebar-primary-foreground', buttonText],
+      ['sidebar-background', side],
+      ...(dark ? [['background', page]] : []),
+    ]
+      .map(([name, value]) => `--${name}:${value};`)
+      .join('');
+  };
+  return `:root{${vars(false)}}.dark{${vars(true)}}`;
+};

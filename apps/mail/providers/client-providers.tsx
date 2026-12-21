@@ -9,12 +9,14 @@ import type { PropsWithChildren } from 'react';
 import Toaster from '@/components/ui/toast';
 import { MotionConfig } from 'motion/react';
 import { ThemeProvider } from 'next-themes';
+import { themeCss } from '@/lib/themes';
 
 export function ClientProviders({ children }: PropsWithChildren) {
   const { data } = useSettings();
   useKeyboardLayout();
 
   const theme = data?.settings.colorTheme || 'system';
+  const colours = data?.settings.theme;
 
   return (
     <NuqsAdapter>
@@ -25,6 +27,8 @@ export function ClientProviders({ children }: PropsWithChildren) {
           disableTransitionOnChange
           defaultTheme={theme}
         >
+          {/* The chosen theme's colours on the app's tokens; validated hex only (themeCss). */}
+          {colours && <style>{themeCss(colours)}</style>}
           <SidebarProvider>
             <PostHogProvider>
               <LoadingProvider>
