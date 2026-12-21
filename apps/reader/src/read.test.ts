@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { robotsRules } from './robots';
 import { palette } from './look';
-import { guardedText, hostChecker, isPublicIp, servePage, urlAllowed } from './guard';
+import { guardedText, hostChecker, isPublicIp, limiter, servePage, urlAllowed } from './guard';
 
 describe('robotsRules', () => {
   it('follows the longest rule for "*", with allow winning a tie', () => {
@@ -135,6 +135,17 @@ describe('servePage', () => {
     expect(budget.bytes).toBe(0);
   });
 
+  it('shares the budget chunk by chunk, so parallel requests never read past it together', async () => {
+    const budget = { bytes: 1500 };
+    const serve = servePage(isMain as never, hostChecker(lookup), budget, site(1000));
+    const requests = [1, 2, 3].map((n) => fakeRequest(`https://site.example/${n}.css`, 'stylesheet'));
+    await Promise.all(requests.map(({ request }) => serve(request)));
+    const served = requests.filter(({ answer }) => answer.how === 'respond');
+    expect(served.reduce((sum, { answer }) => sum + answer.size!, 0)).toBeLessThanOrEqual(1500);
+    expect(served).toHaveLength(1);
+    expect(budget.bytes).toBe(0);
+  });
+
   it('refuses a request whose fetch fails instead of leaving it hanging', async () => {
     const { request, answer } = fakeRequest('https://site.example/');
     await servePage(isMain as never, hostChecker(lookup), { bytes: 5000 }, async () => {
@@ -158,5 +169,25 @@ describe('guardedText', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('limiter', () => {
+  it('runs no more than its slots at once and runs every job', async () => {
+    const run = limiter(2);
+    let now = 0;
+    let most = 0;
+    const done = await Promise.all(
+      [1, 2, 3, 4, 5].map((n) =>
+        run(async () => {
+          most = Math.max(most, ++now);
+          await new Promise((wait) => setTimeout(wait, 5));
+          now--;
+          return n;
+        }),
+      ),
+    );
+    expect(done).toEqual([1, 2, 3, 4, 5]);
+    expect(most).toBe(2);
   });
 });
