@@ -50,10 +50,10 @@ import { serializeFiles } from '@/lib/schemas';
 import { Input } from '@/components/ui/input';
 import { EditorContent } from '@tiptap/react';
 import { useForm } from 'react-hook-form';
+import { m } from '@/paraglide/messages';
 import { Button } from '../ui/button';
 import { useQueryState } from 'nuqs';
 import { Toolbar } from './toolbar';
-import pluralize from 'pluralize';
 import { toast } from 'sonner';
 import { z } from 'zod';
 const shortcodeRegex = /:([a-zA-Z0-9_+-]+):/g;
@@ -301,7 +301,7 @@ export function EmailComposer({
           setValue('attachments', filesToProcess, { shouldDirty: true });
           setHasUnsavedChanges(true);
           if (showToast) {
-            toast.error('Image compression failed, using original files');
+            toast.error(m['common.composer.compressionFailed']());
           }
           return;
         }
@@ -329,7 +329,7 @@ export function EmailComposer({
                 100
               ).toFixed(1);
               if (parseFloat(savings) > 0.1) {
-                toast.success(`Images compressed: ${savings}% smaller`);
+                toast.success(m['common.composer.compressed']({ savings }));
               }
             }
           }
@@ -339,7 +339,7 @@ export function EmailComposer({
         setValue('attachments', filesToProcess, { shouldDirty: true });
         setHasUnsavedChanges(true);
         if (showToast) {
-          toast.error('Image compression failed, using original files');
+          toast.error(m['common.composer.compressionFailed']());
         }
       }
     },
@@ -467,7 +467,9 @@ export function EmailComposer({
     onAttachmentsChange: async (files) => {
       await handleAttachment(files);
     },
-    placeholder: replyContext ? 'Write your reply…' : 'Start your email here',
+    placeholder: replyContext
+      ? m['common.composer.replyPlaceholder']()
+      : m['common.composer.bodyPlaceholder'](),
     autofocus,
   });
 
@@ -541,11 +543,11 @@ export function EmailComposer({
 
       // Validate recipient field
       if (!values.to || values.to.length === 0) {
-        toast.error('Add at least one recipient');
+        toast.error(m['common.composer.noRecipient']());
         return;
       }
       if (!editor.getText().trim() && !(values.attachments?.length ?? 0)) {
-        toast.error('Your message is empty');
+        toast.error(m['common.composer.emptyMessage']());
         return;
       }
 
@@ -587,7 +589,7 @@ export function EmailComposer({
       console.error('Error sending email:', error);
       sweep?.cancel();
       hasUnsavedChangesRef.current = true;
-      toast.error('Failed to send email');
+      toast.error(m['common.composer.sendFailed']());
     } finally {
       setIsLoading(false);
     }
@@ -654,7 +656,7 @@ export function EmailComposer({
       // toast.success('Email generated successfully');
     } catch (error) {
       console.error('Error generating AI email:', error);
-      toast.error('Failed to generate email');
+      toast.error(m['common.composer.generateFailed']());
     } finally {
       setIsLoading(false);
       setAiIsLoading(false);
@@ -717,7 +719,7 @@ export function EmailComposer({
       } catch (error) {
         console.error('Error saving draft:', error);
         if (!saveErrorShownRef.current) {
-          toast.error('Failed to save draft');
+          toast.error(m['common.composer.saveDraftFailed']());
           saveErrorShownRef.current = true;
         }
         // Keep it dirty so the next autosave retries instead of silently dropping changes.
@@ -754,7 +756,7 @@ export function EmailComposer({
       const messageText = editor.getText().trim();
 
       if (!messageText) {
-        toast.error('Please enter some message content first');
+        toast.error(m['common.composer.needContent']());
         return;
       }
 
@@ -763,7 +765,7 @@ export function EmailComposer({
       setHasUnsavedChanges(true);
     } catch (error) {
       console.error('Error generating subject:', error);
-      toast.error('Failed to generate subject');
+      toast.error(m['common.composer.subjectFailed']());
     } finally {
       setIsGeneratingSubject(false);
     }
@@ -779,7 +781,7 @@ export function EmailComposer({
     }
     const id = await flushDraft();
     if (id) {
-      toast('Draft saved');
+      toast(m['common.composer.draftSaved']());
       onClose?.();
     } else {
       setShowLeaveConfirmation(true);
@@ -819,7 +821,7 @@ export function EmailComposer({
       }
     }
     if (mountedRef.current) void setDraftId(null);
-    toast('Draft discarded');
+    toast(m['common.composer.draftDiscarded']());
     onClose?.();
   };
 
@@ -873,7 +875,7 @@ export function EmailComposer({
 
       event.preventDefault();
       void handleAttachment(pastedFiles);
-      toast.success(`${pluralize('file', pastedFiles.length, true)} attached`);
+      toast.success(m['common.composer.filesAttached']({ count: pastedFiles.length }));
     };
 
     document.addEventListener('paste', handlePasteFiles);
@@ -920,10 +922,10 @@ export function EmailComposer({
         : Reply;
   const modeLabel =
     replyContext?.mode === 'forward'
-      ? 'Forward'
+      ? m['common.composer.forward']()
       : replyContext?.mode === 'replyAll'
-        ? 'Reply all'
-        : 'Reply';
+        ? m['common.threadDisplay.replyAll']()
+        : m['common.composer.reply']();
 
   return (
     <div
@@ -979,7 +981,7 @@ export function EmailComposer({
                       tabIndex={-1}
                       className="hover:bg-foreground/5 dark:hover:bg-foreground/10 ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
                       onClick={() => void handleClose()}
-                      aria-label="Close and keep draft"
+                      aria-label={m['common.composer.closeKeepDraft']()}
                     >
                       <X className="fill-muted-foreground h-3.5 w-3.5" />
                     </button>
@@ -1040,7 +1042,7 @@ export function EmailComposer({
                   <input
                     ref={toInputRef}
                     className="text-foreground placeholder:text-muted-foreground h-6 flex-1 bg-transparent text-sm font-normal leading-normal focus:outline-none"
-                    placeholder="Enter email"
+                    placeholder={m['common.composer.enterEmail']()}
                     onPaste={(e) => {
                       e.preventDefault();
                       const pastedText = e.clipboardData.getData('text');
@@ -1067,9 +1069,11 @@ export function EmailComposer({
                         setValue('to', [...toEmails, ...validEmails]);
                         setHasUnsavedChanges(true);
                         if (validEmails.length === 1) {
-                          toast.success('Email address added');
+                          toast.success(m['common.composer.addressAdded']());
                         } else {
-                          toast.success(`${validEmails.length} email addresses added`);
+                          toast.success(
+                            m['common.composer.addressesAdded']({ count: validEmails.length }),
+                          );
                         }
                       }
 
@@ -1084,14 +1088,14 @@ export function EmailComposer({
                         e.preventDefault();
                         if (isValidEmail(e.currentTarget.value.trim())) {
                           if (toEmails.includes(e.currentTarget.value.trim())) {
-                            toast.error('This email is already in the list');
+                            toast.error(m['common.composer.duplicateAddress']());
                           } else {
                             setValue('to', [...toEmails, e.currentTarget.value.trim()]);
                             e.currentTarget.value = '';
                             setHasUnsavedChanges(true);
                           }
                         } else {
-                          toast.error('Please enter a valid email address');
+                          toast.error(m['common.composer.invalidAddress']());
                         }
                       } else if (
                         (e.key === ' ' && e.currentTarget.value.trim()) ||
@@ -1100,14 +1104,14 @@ export function EmailComposer({
                         e.preventDefault();
                         if (isValidEmail(e.currentTarget.value.trim())) {
                           if (toEmails.includes(e.currentTarget.value.trim())) {
-                            toast.error('This email is already in the list');
+                            toast.error(m['common.composer.duplicateAddress']());
                           } else {
                             setValue('to', [...toEmails, e.currentTarget.value.trim()]);
                             e.currentTarget.value = '';
                             setHasUnsavedChanges(true);
                           }
                         } else {
-                          toast.error('Please enter a valid email address');
+                          toast.error(m['common.composer.invalidAddress']());
                         }
                       } else if (
                         e.key === 'Backspace' &&
@@ -1125,14 +1129,14 @@ export function EmailComposer({
                       if (e.currentTarget.value.trim()) {
                         if (isValidEmail(e.currentTarget.value.trim())) {
                           if (toEmails.includes(e.currentTarget.value.trim())) {
-                            toast.error('This email is already in the list');
+                            toast.error(m['common.composer.duplicateAddress']());
                           } else {
                             setValue('to', [...toEmails, e.currentTarget.value.trim()]);
                             e.currentTarget.value = '';
                             setHasUnsavedChanges(true);
                           }
                         } else {
-                          toast.error('Please enter a valid email address');
+                          toast.error(m['common.composer.invalidAddress']());
                         }
                       }
                     }}
@@ -1190,14 +1194,14 @@ export function EmailComposer({
                 className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
                 onClick={() => setShowCc(!showCc)}
               >
-                <span>Cc</span>
+                <span>{m['common.mailDisplay.cc']()}</span>
               </button>
               <button
                 tabIndex={-1}
                 className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
                 onClick={() => setShowBcc(!showBcc)}
               >
-                <span>Bcc</span>
+                <span>{m['common.mailDisplay.bcc']()}</span>
               </button>
               {onClose && !replyContext && (
                 <button
@@ -1259,33 +1263,33 @@ export function EmailComposer({
                     <input
                       ref={ccInputRef}
                       className="text-foreground placeholder:text-muted-foreground h-6 flex-1 bg-transparent text-sm font-normal leading-normal focus:outline-none"
-                      placeholder="Enter email"
+                      placeholder={m['common.composer.enterEmail']()}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && e.currentTarget.value.trim()) {
                           e.preventDefault();
                           if (isValidEmail(e.currentTarget.value.trim())) {
                             if (ccEmails?.includes(e.currentTarget.value.trim())) {
-                              toast.error('This email is already in the list');
+                              toast.error(m['common.composer.duplicateAddress']());
                             } else {
                               setValue('cc', [...(ccEmails || []), e.currentTarget.value.trim()]);
                               e.currentTarget.value = '';
                               setHasUnsavedChanges(true);
                             }
                           } else {
-                            toast.error('Please enter a valid email address');
+                            toast.error(m['common.composer.invalidAddress']());
                           }
                         } else if (e.key === ' ' && e.currentTarget.value.trim()) {
                           e.preventDefault();
                           if (isValidEmail(e.currentTarget.value.trim())) {
                             if (ccEmails?.includes(e.currentTarget.value.trim())) {
-                              toast.error('This email is already in the list');
+                              toast.error(m['common.composer.duplicateAddress']());
                             } else {
                               setValue('cc', [...(ccEmails || []), e.currentTarget.value.trim()]);
                               e.currentTarget.value = '';
                               setHasUnsavedChanges(true);
                             }
                           } else {
-                            toast.error('Please enter a valid email address');
+                            toast.error(m['common.composer.invalidAddress']());
                           }
                         } else if (
                           e.key === 'Backspace' &&
@@ -1303,14 +1307,14 @@ export function EmailComposer({
                         if (e.currentTarget.value.trim()) {
                           if (isValidEmail(e.currentTarget.value.trim())) {
                             if (ccEmails?.includes(e.currentTarget.value.trim())) {
-                              toast.error('This email is already in the list');
+                              toast.error(m['common.composer.duplicateAddress']());
                             } else {
                               setValue('cc', [...(ccEmails || []), e.currentTarget.value.trim()]);
                               e.currentTarget.value = '';
                               setHasUnsavedChanges(true);
                             }
                           } else {
-                            toast.error('Please enter a valid email address');
+                            toast.error(m['common.composer.invalidAddress']());
                           }
                         }
                       }}
@@ -1407,33 +1411,33 @@ export function EmailComposer({
                     <input
                       ref={bccInputRef}
                       className="text-foreground placeholder:text-muted-foreground h-6 flex-1 bg-transparent text-sm font-normal leading-normal focus:outline-none"
-                      placeholder="Enter email"
+                      placeholder={m['common.composer.enterEmail']()}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && e.currentTarget.value.trim()) {
                           e.preventDefault();
                           if (isValidEmail(e.currentTarget.value.trim())) {
                             if (bccEmails?.includes(e.currentTarget.value.trim())) {
-                              toast.error('This email is already in the list');
+                              toast.error(m['common.composer.duplicateAddress']());
                             } else {
                               setValue('bcc', [...(bccEmails || []), e.currentTarget.value.trim()]);
                               e.currentTarget.value = '';
                               setHasUnsavedChanges(true);
                             }
                           } else {
-                            toast.error('Please enter a valid email address');
+                            toast.error(m['common.composer.invalidAddress']());
                           }
                         } else if (e.key === ' ' && e.currentTarget.value.trim()) {
                           e.preventDefault();
                           if (isValidEmail(e.currentTarget.value.trim())) {
                             if (bccEmails?.includes(e.currentTarget.value.trim())) {
-                              toast.error('This email is already in the list');
+                              toast.error(m['common.composer.duplicateAddress']());
                             } else {
                               setValue('bcc', [...(bccEmails || []), e.currentTarget.value.trim()]);
                               e.currentTarget.value = '';
                               setHasUnsavedChanges(true);
                             }
                           } else {
-                            toast.error('Please enter a valid email address');
+                            toast.error(m['common.composer.invalidAddress']());
                           }
                         } else if (
                           e.key === 'Backspace' &&
@@ -1451,14 +1455,14 @@ export function EmailComposer({
                         if (e.currentTarget.value.trim()) {
                           if (isValidEmail(e.currentTarget.value.trim())) {
                             if (bccEmails?.includes(e.currentTarget.value.trim())) {
-                              toast.error('This email is already in the list');
+                              toast.error(m['common.composer.duplicateAddress']());
                             } else {
                               setValue('bcc', [...(bccEmails || []), e.currentTarget.value.trim()]);
                               e.currentTarget.value = '';
                               setHasUnsavedChanges(true);
                             }
                           } else {
-                            toast.error('Please enter a valid email address');
+                            toast.error(m['common.composer.invalidAddress']());
                           }
                         }
                       }}
@@ -1527,7 +1531,7 @@ export function EmailComposer({
             <p className="text-muted-foreground text-sm font-medium">Subject:</p>
             <input
               className="text-foreground placeholder:text-muted-foreground dark:text-foreground/90 h-4 w-full bg-transparent text-sm font-normal leading-normal focus:outline-none"
-              placeholder="Re: Design review feedback"
+              placeholder={m['common.composer.subjectPlaceholder']()}
               value={subjectInput}
               onChange={(e) => {
                 const value = replaceEmojiShortcodes(e.target.value);
@@ -1566,7 +1570,7 @@ export function EmailComposer({
               }}
             >
               <SelectTrigger className="text-foreground placeholder:text-muted-foreground dark:text-foreground/90 h-6 flex-1 border-0 bg-transparent p-0 text-sm font-normal focus:outline-none focus:ring-0">
-                <SelectValue placeholder="Select an email address" />
+                <SelectValue placeholder={m['common.composer.selectFrom']()} />
               </SelectTrigger>
               <SelectContent className="z-99999">
                 {fromOptions.map((alias) => (
@@ -1576,7 +1580,9 @@ export function EmailComposer({
                         {alias.name ? `${alias.name} <${alias.email}>` : alias.email}
                       </span>
                       {alias.primary && (
-                        <span className="text-muted-foreground text-xs">Primary</span>
+                        <span className="text-muted-foreground text-xs">
+                          {m['common.mailCategories.primary']()}
+                        </span>
                       )}
                     </div>
                   </SelectItem>
@@ -1637,7 +1643,7 @@ export function EmailComposer({
             <Button size={'xs'} onClick={handleSend} disabled={isLoading || settingsLoading}>
               <div className="flex items-center justify-center">
                 <div className="text-primary-foreground text-center text-sm leading-none">
-                  <span>Send </span>
+                  <span>{m['common.replyCompose.send']()}</span>
                 </div>
               </div>
               <div className="bg-primary-foreground/10 flex h-5 items-center justify-center gap-1 rounded-sm px-1">
@@ -1654,10 +1660,12 @@ export function EmailComposer({
               variant={'secondary'}
               size={'xs'}
               onClick={() => fileInputRef.current?.click()}
-              aria-label="Attach files"
+              aria-label={m['common.composer.attachFiles']()}
             >
               <Paperclip className="text-muted-foreground h-3.5 w-3.5" />
-              <span className="hidden px-0.5 text-sm md:block">Attach</span>
+              <span className="hidden px-0.5 text-sm md:block">
+                {m['common.composer.attach']()}
+              </span>
             </Button>
             <TemplateButton
               editor={editor}
@@ -1688,7 +1696,7 @@ export function EmailComposer({
                 <PopoverTrigger asChild>
                   <button
                     className="focus-visible:ring-ring border-hairline bg-surface/5 hover:bg-surface/10 flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
-                    aria-label={`View ${attachments.length} attached ${pluralize('file', attachments.length)}`}
+                    aria-label={m['common.composer.viewAttached']({ count: attachments.length })}
                   >
                     <Paperclip className="text-muted-foreground h-3.5 w-3.5" />
                     <span className="font-medium">{attachments.length}</span>
@@ -1702,10 +1710,10 @@ export function EmailComposer({
                   <div className="flex flex-col">
                     <div className="border-hairline border-b p-3">
                       <h4 className="text-foreground dark:text-foreground/90 text-sm font-semibold">
-                        Attachments
+                        {m['common.replyCompose.attachments']()}
                       </h4>
                       <p className="text-muted-foreground text-xs">
-                        {pluralize('file', attachments.length, true)}
+                        {m['common.composer.fileCount']({ count: attachments.length })}
                       </p>
                     </div>
 
@@ -1781,7 +1789,7 @@ export function EmailComposer({
                                   await removeAttachment(index);
                                 } catch (error) {
                                   console.error('Failed to remove attachment:', error);
-                                  toast.error('Failed to remove attachment');
+                                  toast.error(m['common.composer.removeAttachmentFailed']());
                                 }
                               }}
                               className="focus-visible:ring-ring hover:bg-foreground/5 ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-transparent focus-visible:outline-none focus-visible:ring-2"
@@ -1806,14 +1814,14 @@ export function EmailComposer({
                     variant="secondary"
                     size="xs"
                     aria-pressed={toggleToolbar}
-                    aria-label="Formatting options"
+                    aria-label={m['common.composer.formatting']()}
                     onClick={() => setToggleToolbar(!toggleToolbar)}
                     className={cn(toggleToolbar && 'ring-muted-foreground/40 ring-1')}
                   >
                     <Type className="h-4 w-4" />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Formatting options</TooltipContent>
+                <TooltipContent>{m['common.composer.formatting']()}</TooltipContent>
               </Tooltip>
             </TooltipProvider>
           </div>
@@ -1823,7 +1831,11 @@ export function EmailComposer({
             className="text-muted-foreground hidden text-xs tabular-nums sm:inline"
             aria-live="polite"
           >
-            {isSavingDraft ? 'Saving…' : lastSavedAt && !hasUnsavedChanges ? 'Draft saved' : ''}
+            {isSavingDraft
+              ? m['common.composer.saving']()
+              : lastSavedAt && !hasUnsavedChanges
+                ? m['common.composer.draftSaved']()
+                : ''}
           </span>
           {onClose ? (
             <TooltipProvider>
@@ -1836,13 +1848,13 @@ export function EmailComposer({
                     tabIndex={-1}
                     onClick={requestDiscard}
                     disabled={isLoading}
-                    aria-label="Discard draft"
+                    aria-label={m['common.composer.discardDraft']()}
                     className="text-muted-foreground hover:text-destructive"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Discard draft</TooltipContent>
+                <TooltipContent>{m['common.composer.discardDraft']()}</TooltipContent>
               </Tooltip>
             </TooltipProvider>
           ) : null}
@@ -1899,7 +1911,7 @@ export function EmailComposer({
                     )}
                   </div>
                   <div className="text-foreground hidden text-center text-sm leading-none md:block">
-                    Generate
+                    {m['common.composer.generate']()}
                   </div>
                 </div>
               </Button>
@@ -1942,18 +1954,15 @@ export function EmailComposer({
       <Dialog open={showLeaveConfirmation} onOpenChange={setShowLeaveConfirmation}>
         <DialogContent showOverlay className="z-99999 sm:max-w-[425px]">
           <DialogHeader>
-            <DialogTitle>Close without saving?</DialogTitle>
-            <DialogDescription>
-              This message hasn&apos;t been saved as a draft (a draft needs at least one recipient).
-              If you close it now, what you wrote will be lost.
-            </DialogDescription>
+            <DialogTitle>{m['common.composer.leave.title']()}</DialogTitle>
+            <DialogDescription>{m['common.composer.leave.text']()}</DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-2">
             <Button variant="outline" onClick={cancelLeave}>
-              Keep writing
+              {m['common.composer.leave.keep']()}
             </Button>
             <Button variant="destructive" onClick={confirmLeave}>
-              Close and lose it
+              {m['common.composer.leave.confirm']()}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1962,17 +1971,15 @@ export function EmailComposer({
       <Dialog open={showDiscardConfirmation} onOpenChange={setShowDiscardConfirmation}>
         <DialogContent showOverlay className="z-99999 sm:max-w-[425px]">
           <DialogHeader>
-            <DialogTitle>Discard this draft?</DialogTitle>
-            <DialogDescription>
-              The message and its saved draft will be deleted. This can&apos;t be undone.
-            </DialogDescription>
+            <DialogTitle>{m['common.composer.discard.title']()}</DialogTitle>
+            <DialogDescription>{m['common.composer.discard.text']()}</DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-2">
             <Button variant="outline" onClick={() => setShowDiscardConfirmation(false)}>
-              Cancel
+              {m['common.actions.cancel']()}
             </Button>
             <Button variant="destructive" onClick={() => void discardDraft()}>
-              Discard
+              {m['common.composer.discard.confirm']()}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1981,11 +1988,8 @@ export function EmailComposer({
       <Dialog open={showAttachmentWarning} onOpenChange={setShowAttachmentWarning}>
         <DialogContent showOverlay className="z-99999 sm:max-w-[425px]">
           <DialogHeader>
-            <DialogTitle>Attachment Warning</DialogTitle>
-            <DialogDescription>
-              Looks like you mentioned an attachment in your message, but there are no files
-              attached. Are you sure you want to send this email?
-            </DialogDescription>
+            <DialogTitle>{m['common.composer.attachmentWarning.title']()}</DialogTitle>
+            <DialogDescription>{m['common.composer.attachmentWarning.text']()}</DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-2">
             <Button
@@ -1994,7 +1998,7 @@ export function EmailComposer({
                 setShowAttachmentWarning(false);
               }}
             >
-              Recheck
+              {m['common.composer.attachmentWarning.recheck']()}
             </Button>
             <Button
               onClick={() => {
@@ -2002,7 +2006,7 @@ export function EmailComposer({
                 void proceedWithSend();
               }}
             >
-              Send Anyway
+              {m['common.composer.attachmentWarning.send']()}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2099,7 +2103,7 @@ const ContentPreview = ({
         <div className="flex h-5 items-center justify-center gap-1 rounded-sm">
           <XIcon className="h-3.5 w-3.5" />
         </div>
-        <span>Reject</span>
+        <span>{m['common.composer.reject']()}</span>
       </button>
       <button
         className="bg-success hover:bg-success/90 flex h-7 items-center gap-0.5 overflow-hidden rounded-md border px-1.5 text-sm shadow-sm dark:border-none"
@@ -2112,7 +2116,7 @@ const ContentPreview = ({
         <div className="flex h-5 items-center justify-center gap-1 rounded-sm">
           <Check className="h-3.5 w-3.5" />
         </div>
-        <span>Accept</span>
+        <span>{m['common.composer.accept']()}</span>
       </button>
     </div>
   </motion.div>

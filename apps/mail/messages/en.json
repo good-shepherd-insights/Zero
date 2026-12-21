@@ -485,6 +485,87 @@
       "savingLabel": "Saving label...",
       "failedToSavingLabel": "Failed to save label",
       "saveLabelSuccess": "Label saved successfully"
+    },
+    "composer": {
+      "compressionFailed": "Image compression failed, using original files",
+      "compressed": "Images compressed: {savings}% smaller",
+      "replyPlaceholder": "Write your reply…",
+      "bodyPlaceholder": "Start your email here",
+      "noRecipient": "Add at least one recipient",
+      "emptyMessage": "Your message is empty",
+      "sendFailed": "Failed to send email",
+      "generateFailed": "Failed to generate email",
+      "saveDraftFailed": "Failed to save draft",
+      "needContent": "Please enter some message content first",
+      "subjectFailed": "Failed to generate subject",
+      "draftSaved": "Draft saved",
+      "draftDiscarded": "Draft discarded",
+      "filesAttached": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "{count} file attached",
+            "countPlural=other": "{count} files attached"
+          }
+        }
+      ],
+      "forward": "Forward",
+      "reply": "Reply",
+      "closeKeepDraft": "Close and keep draft",
+      "enterEmail": "Enter email",
+      "addressAdded": "Email address added",
+      "addressesAdded": "{count} email addresses added",
+      "duplicateAddress": "This email is already in the list",
+      "invalidAddress": "Please enter a valid email address",
+      "subjectPlaceholder": "Re: Design review feedback",
+      "selectFrom": "Select an email address",
+      "attachFiles": "Attach files",
+      "attach": "Attach",
+      "viewAttached": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "View {count} attached file",
+            "countPlural=other": "View {count} attached files"
+          }
+        }
+      ],
+      "fileCount": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "{count} file",
+            "countPlural=other": "{count} files"
+          }
+        }
+      ],
+      "removeAttachmentFailed": "Failed to remove attachment",
+      "formatting": "Formatting options",
+      "saving": "Saving…",
+      "discardDraft": "Discard draft",
+      "generate": "Generate",
+      "leave": {
+        "title": "Close without saving?",
+        "text": "This message hasn't been saved as a draft (a draft needs at least one recipient). If you close it now, what you wrote will be lost.",
+        "keep": "Keep writing",
+        "confirm": "Close and lose it"
+      },
+      "discard": {
+        "title": "Discard this draft?",
+        "text": "The message and its saved draft will be deleted. This can't be undone.",
+        "confirm": "Discard"
+      },
+      "attachmentWarning": {
+        "title": "Attachment Warning",
+        "text": "Looks like you mentioned an attachment in your message, but there are no files attached. Are you sure you want to send this email?",
+        "recheck": "Recheck",
+        "send": "Send Anyway"
+      },
+      "reject": "Reject",
+      "accept": "Accept"
     }
   },
   "navigation": {
