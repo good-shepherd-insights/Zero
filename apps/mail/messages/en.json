@@ -167,7 +167,7 @@
         "selectBefore": "Select date (before)"
       },
       "searchLabels": "Search labels...",
-      "noLabels": "No labels found. Create labels in Gmail to use them here.",
+      "noLabels": "No labels yet. Create one in Settings → Labels to use it here.",
       "saved": {
         "title": "Saved Searches",
         "namePlaceholder": "Name this search...",
