@@ -18,13 +18,13 @@ import { Badge } from '@/components/ui/badge';
 import { useStats } from '@/hooks/use-stats';
 import SidebarLabels from './sidebar-labels';
 import { useCallback, useRef } from 'react';
+import { brand } from '@zero/server/brand';
 import { BASE_URL } from '@/lib/constants';
 import { useQueryState } from 'nuqs';
 import { Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import * as React from 'react';
-import { brand } from '@zero/server/brand';
 
 interface IconProps extends React.SVGProps<SVGSVGElement> {
   ref?: React.Ref<SVGSVGElement>;
@@ -191,9 +191,9 @@ export function NavMain({ items }: NavMainProps) {
             <SidebarMenuButton
               onClick={() => show()}
               tooltip={state === 'collapsed' ? m['common.commandPalette.groups.help']() : undefined}
-              className="hover:bg-subtleWhite flex cursor-pointer items-center dark:hover:bg-[#202020]"
+              className="hover:bg-subtleWhite dark:hover:bg-raised flex cursor-pointer items-center"
             >
-              <OldPhone className="relative mr-2.5 h-2 w-2 fill-[#8F8F8F]" />
+              <OldPhone className="fill-muted-foreground relative mr-2.5 h-2 w-2" />
               <p className="relative bottom-0.5 mt-0.5 truncate text-[13px]">Live Support</p>
             </SidebarMenuButton>
             {brand.feedbackUrl && (
@@ -218,12 +218,10 @@ export function NavMain({ items }: NavMainProps) {
             <SidebarMenuItem>
               {state !== 'collapsed' ? (
                 section.title ? (
-                  <p className="text-muted-foreground mx-2 mb-2 text-[13px] dark:text-[#898989]">
-                    {section.title}
-                  </p>
+                  <p className="text-muted-foreground mx-2 mb-2 text-[13px]">{section.title}</p>
                 ) : null
               ) : (
-                <div className="bg-muted-foreground/50 mx-2 mt-2 mb-4 h-[0.5px] dark:bg-[#262626]" />
+                <div className="bg-muted-foreground/50 dark:bg-raised mx-2 mb-4 mt-2 h-[0.5px]" />
               )}
               <div className="z-20 space-y-1 pb-2">
                 {section.items.map((item) => (
@@ -244,7 +242,7 @@ export function NavMain({ items }: NavMainProps) {
           <Collapsible defaultOpen={true} className="group/collapsible flex-col">
             <SidebarMenuItem className="mb-4" style={{ height: 'auto' }}>
               <div className="mx-2 mb-4 flex items-center justify-between">
-                <span className="text-muted-foreground text-[13px] dark:text-[#898989]">
+                <span className="text-muted-foreground text-[13px]">
                   {activeAccount?.capabilities?.labels.noun === 'labels' ? 'Labels' : 'Folders'}
                 </span>
                 {activeAccount?.capabilities?.labels.create ? (
@@ -255,7 +253,7 @@ export function NavMain({ items }: NavMainProps) {
                         size="icon"
                         className="mr-1 h-4 w-4 p-0 hover:bg-transparent"
                       >
-                        <Plus className="text-muted-foreground h-3 w-3 dark:text-[#898989]" />
+                        <Plus className="text-muted-foreground h-3 w-3" />
                       </Button>
                     }
                     onSubmit={onSubmit}
@@ -306,8 +304,8 @@ function NavItem(item: NavItemProps & { href: string }) {
           asChild
           tooltip={state === 'collapsed' ? item.title : undefined}
           className={cn(
-            'hover:bg-subtleWhite flex items-center dark:hover:bg-[#202020]',
-            item.isActive && 'bg-subtleWhite text-accent-foreground dark:bg-[#202020]',
+            'hover:bg-subtleWhite dark:hover:bg-raised flex items-center',
+            item.isActive && 'bg-subtleWhite text-accent-foreground dark:bg-raised',
           )}
           onClick={handleClick}
         >

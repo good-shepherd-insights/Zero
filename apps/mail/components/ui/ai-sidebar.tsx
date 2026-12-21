@@ -1,7 +1,7 @@
-import { useChatConversations } from '@/components/ai-chat/use-conversations';
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip';
 import { useState, useEffect, useCallback, lazy, Suspense, type ComponentProps } from 'react';
 import { AiSettingsDialog } from '@/components/ai-settings/ai-settings-dialog';
+import { useChatConversations } from '@/components/ai-chat/use-conversations';
 import type { AIChat as AIChatComponent } from '@/components/create/ai-chat';
 import { ArrowsPointingIn, PanelLeftOpen, Phone } from '../icons/icons';
 import { ChatHistoryButton } from '@/components/ai-chat/chat-history';
@@ -21,11 +21,11 @@ import { X, Expand, Plus } from 'lucide-react';
 import { Gauge } from '@/components/ui/gauge';
 import { useParams } from 'react-router';
 
+import { chatErrorText } from '@/lib/error-text';
 import { useAgent } from 'agents/react';
 import { useQueryState } from 'nuqs';
 import { cn } from '@/lib/utils';
 import posthog from 'posthog-js';
-import { chatErrorText } from '@/lib/error-text';
 import { toast } from 'sonner';
 
 // AIChat embeds the tiptap editor; only load it once the sidebar is opened.
@@ -62,7 +62,7 @@ function ChatHeader({
   const [, setPricingDialog] = useQueryState('pricingDialog');
   const { chatMessages } = useBilling();
   return (
-    <div className="relative flex items-center justify-between px-2.5 pt-[13px] pb-[10px]">
+    <div className="relative flex items-center justify-between px-2.5 pb-[10px] pt-[13px]">
       <TooltipProvider delayDuration={0}>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -485,7 +485,7 @@ function AISidebarPanel({ className }: AISidebarProps) {
                 defaultSize={24}
                 minSize={24}
                 maxSize={24}
-                className="bg-panelLight dark:bg-panelDark mr-1 mb-1 hidden h-[calc(100dvh-8px)] shadow-sm md:block md:rounded-2xl md:shadow-sm"
+                className="bg-panelLight dark:bg-panelDark mb-1 mr-1 hidden h-[calc(100dvh-8px)] shadow-sm md:block md:rounded-2xl md:shadow-sm"
               >
                 <div className={cn('h-[calc(98vh)]', 'flex flex-col', '', className)}>
                   <div className="flex h-full flex-col">
@@ -515,7 +515,7 @@ function AISidebarPanel({ className }: AISidebarProps) {
           <div
             tabIndex={0}
             className={cn(
-              'fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-sm transition-opacity duration-150 sm:inset-auto sm:right-4 sm:bottom-4 sm:flex-col sm:items-end sm:justify-end sm:p-0 lg:opacity-40 lg:hover:opacity-100',
+              'fixed inset-0 z-50 flex items-center justify-center bg-transparent p-4 backdrop-blur-sm transition-opacity duration-150 sm:inset-auto sm:bottom-4 sm:right-4 sm:flex-col sm:items-end sm:justify-end sm:p-0 lg:opacity-40 lg:hover:opacity-100',
               'md:hidden',
               isPopup && !isFullScreen && 'md:flex',
               isFullScreen && 'inset-0! flex! p-0! opacity-100! backdrop-blur-none!',
@@ -524,7 +524,7 @@ function AISidebarPanel({ className }: AISidebarProps) {
           >
             <div
               className={cn(
-                'bg-panelLight dark:bg-panelDark w-full overflow-hidden rounded-2xl border border-[#E7E7E7] shadow-lg dark:border-[#252525]',
+                'bg-panelLight dark:bg-panelDark border-hairline w-full overflow-hidden rounded-2xl border shadow-lg',
                 'md:hidden',
                 isPopup && !isFullScreen && 'w-[600px] max-w-[90vw] sm:w-[400px] md:block',
                 isFullScreen && 'block! max-w-none! rounded-none! border-none!',

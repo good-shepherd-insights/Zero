@@ -20,13 +20,13 @@ import { useAIFullScreen } from './ai-sidebar';
 import { useStats } from '@/hooks/use-stats';
 import { useLocation } from 'react-router';
 
+import { SendingNav, useSendingCapabilities } from '@/components/outreach/sending-nav';
+import { brand } from '@zero/server/brand';
 import { m } from '@/paraglide/messages';
 import { FOLDERS } from '@/lib/utils';
 import { NavUser } from './nav-user';
-import { SendingNav, useSendingCapabilities } from '@/components/outreach/sending-nav';
 import { NavMain } from './nav-main';
 import { useQueryState } from 'nuqs';
-import { brand } from '@zero/server/brand';
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { isPro, isLoading } = useBilling();
@@ -93,7 +93,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <Sidebar
           collapsible="icon"
           {...props}
-          className={`bg-sidebar dark:bg-sidebar flex h-screen flex-col items-center select-none ${state === 'collapsed' ? '' : ''} pb-2`}
+          className={`bg-sidebar flex h-screen select-none flex-col items-center ${state === 'collapsed' ? '' : ''} pb-2`}
         >
           <SidebarRail />
           <SidebarHeader
@@ -117,36 +117,36 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           </SidebarContent>
 
           {!isLoading && !isPro && showUpgrade && state !== 'collapsed' && (
-            <div className="relative top-3 mx-3 mb-4 rounded-lg border bg-white px-4 py-4 backdrop-blur-sm dark:bg-[#1C1C1C]">
+            <div className="bg-surface dark:bg-raised relative top-3 mx-3 mb-4 rounded-lg border px-4 py-4 backdrop-blur-sm">
               <Button
                 variant="ghost"
                 size="icon"
-                className="absolute top-2 right-2 h-6 w-6 rounded-full hover:bg-white/10 [&>svg]:h-2.5 [&>svg]:w-2.5"
+                className="hover:bg-surface/10 absolute right-2 top-2 h-6 w-6 rounded-full [&>svg]:h-2.5 [&>svg]:w-2.5"
                 onClick={() => {
                   setShowUpgrade(false);
                   localStorage.setItem('hideUpgradeCard', 'true');
                 }}
               >
-                <X className="h-2.5 w-2.5 fill-black dark:fill-white/50" />
+                <X className="fill-foreground dark:fill-foreground/50 h-2.5 w-2.5" />
               </Button>
               <div className="flex items-start gap-2">
                 <div className="flex-1 space-y-1">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-semibold text-black dark:text-white/90">
+                    <h3 className="text-foreground dark:text-foreground/90 text-sm font-semibold">
                       Get {brand.name} Pro
                     </h3>
                   </div>
-                  <p className="text-[13px] leading-snug text-black dark:text-white/50">
+                  <p className="text-muted-foreground text-[13px] leading-snug">
                     Get unlimited AI chats, auto-labeling, writing assistant, and more.
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setPricingDialog('true')}
-                className="mt-3 inline-flex h-7 w-full items-center justify-center gap-0.5 overflow-hidden rounded-lg bg-[#8B5CF6] px-2"
+                className="bg-ai mt-3 inline-flex h-7 w-full items-center justify-center gap-0.5 overflow-hidden rounded-lg px-2"
               >
                 <div className="flex items-center justify-center gap-2.5 px-0.5">
-                  <div className="justify-start text-xs leading-none whitespace-nowrap text-white md:text-sm">
+                  <div className="text-ai-foreground justify-start whitespace-nowrap text-xs leading-none md:text-sm">
                     Start 7 day free trial
                   </div>
                 </div>
@@ -189,14 +189,14 @@ function ComposeButton() {
       onClick={() => handleOpenChange(true)}
       onPointerEnter={prefetchComposer}
       onFocus={prefetchComposer}
-      className="relative mb-1.5 inline-flex h-8 w-full items-center justify-center gap-1 self-stretch overflow-hidden rounded-lg border border-gray-200 bg-[#006FFE] text-black dark:border-none dark:text-white"
+      className="border-hairline bg-primary text-primary-foreground relative mb-1.5 inline-flex h-8 w-full items-center justify-center gap-1 self-stretch overflow-hidden rounded-lg border dark:border-none"
     >
       {state === 'collapsed' && !isMobile ? (
-        <PencilCompose className="mt-0.5 fill-white text-black" />
+        <PencilCompose className="fill-primary-foreground text-primary-foreground mt-0.5" />
       ) : (
-        <div className="flex items-center justify-center gap-2.5 pr-1 pl-0.5">
-          <PencilCompose className="fill-white" />
-          <div className="justify-start text-sm leading-none text-white">
+        <div className="flex items-center justify-center gap-2.5 pl-0.5 pr-1">
+          <PencilCompose className="fill-primary-foreground" />
+          <div className="text-primary-foreground justify-start text-sm leading-none">
             {m['common.commandPalette.commands.newEmail']()}
           </div>
         </div>

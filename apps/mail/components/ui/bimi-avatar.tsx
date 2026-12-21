@@ -23,7 +23,7 @@ export const BimiAvatar = memo(function BimiAvatar({
   email,
   name,
   className = 'h-8 w-8 rounded-full border dark:border-none',
-  fallbackClassName = 'rounded-full bg-[#FFFFFF] font-bold text-[#9F9F9F] dark:bg-[#373737]',
+  fallbackClassName = 'rounded-full bg-surface font-bold text-muted-foreground dark:bg-strong',
   onImageError,
 }: BimiAvatarProps) {
   const trpc = useTRPC();
@@ -71,19 +71,19 @@ export const BimiAvatar = memo(function BimiAvatar({
     <Avatar className={className}>
       {sanitizedSvg && !isLoading ? (
         <div
-          className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-white dark:bg-[#373737]"
+          className="bg-surface dark:bg-strong flex h-full w-full items-center justify-center overflow-hidden rounded-full"
           dangerouslySetInnerHTML={{ __html: sanitizedSvg }}
         />
       ) : fallbackImageSrc && !useDefaultFallback ? (
         <AvatarImage
-          className="rounded-full bg-[#FFFFFF] dark:bg-[#373737]"
+          className="bg-surface dark:bg-strong rounded-full"
           src={fallbackImageSrc}
           alt={name || email}
           onError={handleFallbackImageError}
         />
       ) : getEmailLogo(email) ? (
         <AvatarImage
-          className="rounded-full bg-[#FFFFFF] dark:bg-[#373737]"
+          className="bg-surface dark:bg-strong rounded-full"
           src={getEmailLogo(email)}
           alt={name || email}
           onError={handleFallbackImageError}

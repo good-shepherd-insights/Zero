@@ -2,8 +2,8 @@ export const Gauge = ({
   value,
   size = 'small',
   showValue = true,
-  color = 'text-[hsla(131,41%,46%,1)]',
-  bgcolor = 'text-[#d1d1d1] dark:text-[#333]',
+  color = 'text-success',
+  bgcolor = 'text-strong',
   max = 50,
 }: {
   value: number;
@@ -65,7 +65,7 @@ export const Gauge = ({
           strokeDashoffset={initialOffset}
           shapeRendering="geometricPrecision"
           strokeLinecap="round"
-          stroke="#8B5CF6"
+          stroke="var(--ai)"
           fill="transparent"
           r="53"
           cx="60"
@@ -78,7 +78,9 @@ export const Gauge = ({
       </svg>
       {showValue ? (
         <div className="animate-gauge_fadeIn absolute flex opacity-0">
-          <p className={`text-gray-700 dark:text-gray-100 ${sizes[size].textSize}`}>{value}</p>
+          <p className={`text-muted-foreground dark:text-foreground ${sizes[size].textSize}`}>
+            {value}
+          </p>
         </div>
       ) : null}
     </div>

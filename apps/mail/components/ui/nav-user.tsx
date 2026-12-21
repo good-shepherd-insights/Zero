@@ -159,7 +159,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
     <AddConnectionDialog>
       <button
         aria-label={m['pages.settings.connections.addEmail']()}
-        className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[5px] border border-dashed dark:bg-[#262626] dark:text-[#929292]"
+        className="dark:bg-raised dark:text-muted-foreground flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[5px] border border-dashed"
       >
         <Plus className="size-4" />
       </button>
@@ -169,7 +169,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
       type="button"
       aria-label={m['pages.settings.connections.addEmail']()}
       onClick={() => setPricingDialog('true')}
-      className="hover:bg-offsetLight/80 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[5px] border border-dashed bg-transparent text-black dark:bg-[#262626] dark:text-[#929292] dark:hover:bg-[#313131] dark:hover:text-white"
+      className="hover:bg-offsetLight/80 text-foreground dark:bg-raised dark:text-muted-foreground dark:hover:bg-strong dark:hover:text-foreground flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[5px] border border-dashed bg-transparent"
     >
       <Plus className="size-4" />
     </button>
@@ -184,11 +184,8 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
             aria-label={m['navigation.sidebar.unifiedInbox']()}
             aria-current={isUnifiedActive ? 'page' : undefined}
             className={cn(
-              'flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[5px] bg-[#f0f0f0] text-black/70 transition-colors hover:bg-[#e5e5e5] hover:text-black dark:bg-[#262626] dark:text-[#b4b4b4] dark:hover:bg-[#313131] dark:hover:text-white',
-              isUnifiedActive && [
-                'text-black dark:bg-[#313131] dark:text-white',
-                ACTIVE_ACCOUNT_RING,
-              ],
+              'bg-raised text-foreground/70 hover:bg-raised hover:text-foreground dark:text-muted-foreground dark:hover:bg-strong flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[5px] transition-colors',
+              isUnifiedActive && ['text-foreground dark:bg-strong', ACTIVE_ACCOUNT_RING],
             )}
           >
             <Inboxes className="size-4" />
@@ -244,7 +241,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
-                className="w-(--radix-dropdown-menu-trigger-width) ml-3 min-w-56 bg-white font-medium dark:bg-[#131313]"
+                className="w-(--radix-dropdown-menu-trigger-width) bg-surface ml-3 min-w-56 font-medium"
                 align="end"
                 side={'bottom'}
                 sideOffset={8}
@@ -276,10 +273,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                         <div className="flex items-center justify-center gap-0.5 text-sm font-medium">
                           {activeAccount.name || session.user.name || 'User'}
                           {isPro && (
-                            <BadgeCheck
-                              className="h-4 w-4 text-white dark:text-[#141414]"
-                              fill="#1D9BF0"
-                            />
+                            <BadgeCheck className="fill-primary text-primary-foreground h-4 w-4" />
                           )}
                         </div>
                         <div className="text-muted-foreground text-xs">{activeAccount.email}</div>
@@ -416,7 +410,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                           </AvatarFallback>
                         </Avatar>
                         {data.connections.length > 1 && (
-                          <CircleCheck className="fill-mainBlue absolute -bottom-2 -right-2 size-4 rounded-full bg-white dark:bg-[#141414]" />
+                          <CircleCheck className="fill-mainBlue bg-surface absolute -bottom-2 -right-2 size-4 rounded-full" />
                         )}
                       </div>
                     </div>
@@ -468,7 +462,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent
-                    className="ml-3 min-w-56 bg-white font-medium dark:bg-[#131313]"
+                    className="bg-surface ml-3 min-w-56 font-medium"
                     align="end"
                     side={'bottom'}
                     sideOffset={8}
@@ -526,7 +520,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
-                  className="ml-3 min-w-56 bg-white font-medium dark:bg-[#131313]"
+                  className="bg-surface ml-3 min-w-56 font-medium"
                   align="end"
                   side={'bottom'}
                   sideOffset={8}
@@ -644,24 +638,24 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
       {state !== 'collapsed' && (
         <div className="mt-2 flex items-center justify-between gap-2">
           <div className="mt-[2px] flex flex-col items-start gap-1 space-y-1">
-            <div className="flex items-center gap-1 text-[13px] leading-none text-black dark:text-white">
+            <div className="text-foreground flex items-center gap-1 text-[13px] leading-none">
               <p className="line-clamp-2 select-text break-words text-[13px] leading-tight">
                 {activeAccount?.name || session.user.name || 'User'}
               </p>
               {isPro ? (
-                <BadgeCheck className="h-4 w-4 text-white dark:text-[#141414]" fill="#1D9BF0" />
+                <BadgeCheck className="fill-primary text-primary-foreground h-4 w-4" />
               ) : null}
               <button
                 type="button"
                 aria-label={copiedValue ? m['layout.copied']() : m['layout.copyAddress']()}
                 onClick={() => copyToClipboard(address, 'address')}
-                className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[5px] text-[#898989] hover:text-black dark:hover:text-white"
+                className="text-muted-foreground hover:text-foreground flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[5px]"
               >
                 {copiedValue ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
               </button>
             </div>
             {/* The whole address; a long one breaks after the @ so the domain stays whole. */}
-            <div className="select-text break-words text-xs font-normal leading-tight text-[#898989]">
+            <div className="text-muted-foreground select-text break-words text-xs font-normal leading-tight">
               {address.slice(0, afterAt)}
               <wbr />
               {address.slice(afterAt)}
@@ -671,7 +665,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                 onClick={() => setPricingDialog('true')}
                 className="flex h-5 items-center gap-1 rounded-full border px-1 pr-1.5 hover:bg-transparent"
               >
-                <BadgeCheck className="h-4 w-4 text-white dark:text-[#141414]" fill="#1D9BF0" />
+                <BadgeCheck className="fill-primary text-primary-foreground h-4 w-4" />
                 <span className="text-muted-foreground text-[10px] uppercase">Get verified</span>
               </button>
             )}

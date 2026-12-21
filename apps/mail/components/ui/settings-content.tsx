@@ -38,18 +38,18 @@ function useSettingsNav() {
 }
 
 const navItemClass =
-  'text-muted-foreground hover:text-foreground flex h-8 shrink-0 items-center gap-2 rounded-lg px-2.5 text-[13px] whitespace-nowrap transition-colors hover:bg-[#F5F5F5] dark:hover:bg-[#202020]';
-const navItemActiveClass = 'text-foreground bg-[#F0F0F0] dark:bg-[#252525]';
+  'text-muted-foreground hover:text-foreground flex h-8 shrink-0 items-center gap-2 rounded-lg px-2.5 text-[13px] whitespace-nowrap transition-colors hover:bg-raised ';
+const navItemActiveClass = 'text-foreground bg-raised ';
 
 export function SettingsLayoutContent({ children }: { children: React.ReactNode }) {
   const { items, backHref } = useSettingsNav();
 
   return (
-    <div className="bg-sidebar dark:bg-sidebar w-full min-w-0">
+    <div className="bg-sidebar w-full min-w-0">
       <PricingDialog />
       <div className="bg-panelLight dark:bg-panelDark flex h-dvh min-w-0 flex-col md:mr-0.5 md:rounded-2xl">
         {/* Toolbar: mirrors the mail list toolbar */}
-        <div className="sticky top-0 z-15 flex items-center justify-between gap-2 p-2">
+        <div className="z-15 sticky top-0 flex items-center justify-between gap-2 p-2">
           <div className="flex min-w-0 items-center gap-2">
             <Button
               asChild
@@ -103,7 +103,7 @@ export function SettingsLayoutContent({ children }: { children: React.ReactNode 
           </nav>
 
           <ScrollArea className="min-h-0 flex-1">
-            <div className="mx-auto w-full max-w-[700px] px-4 pt-4 pb-16 md:px-6">{children}</div>
+            <div className="mx-auto w-full max-w-[700px] px-4 pb-16 pt-4 md:px-6">{children}</div>
           </ScrollArea>
         </div>
       </div>
