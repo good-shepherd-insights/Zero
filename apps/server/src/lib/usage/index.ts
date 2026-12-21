@@ -3,7 +3,13 @@
  * outside any business is its own pool. A pool's plan sets its limits. Drivers see only the
  * SendPool interface, so a central billing service can own the pool later.
  */
-import { connection, sendUsage, sendUsageSender } from '../../db/schema';
+import {
+  connection,
+  hostedDeliveryEvent,
+  hostedMailbox,
+  sendUsage,
+  sendUsageSender,
+} from '../../db/schema';
 import { allowanceOf, planCatalog, UNLIMITED, type Plan } from './plans';
 import { and, asc, count, eq, exists, gte, lt, sql } from 'drizzle-orm';
 import type { MailProviderId } from '../mail-providers/ids';
@@ -90,8 +96,9 @@ const heldBy = (db: Pick<DB, 'select'>, holder: PlanHolder) => {
   return kind === 'business' ? inBusiness(db, id) : eq(connection.userId, id);
 };
 
-/** The holder of a mailbox's pool's plan: its business, else the mailbox's owner. */
+/** The holder of a mailbox's pool's plan: who pays for it, its business, else its owner. */
 const holderOf = (pool: PoolId, mailbox: PoolMailbox): PlanHolder => {
+  if (mailbox.payerId) return `business:${mailbox.payerId}`;
   const { kind, id } = parseId(pool, ['business', 'mailbox']);
   return kind === 'business' ? `business:${id}` : `user:${mailbox.userId}`;
 };
@@ -148,8 +155,7 @@ export const recordSent = (withDb: WithDb, mailbox: PoolMailbox, recipients: num
   recordUsage(
     withDb,
     async (db) => {
-      const [business] = await memberBusiness(db, mailbox);
-      return business ? `business:${business.id}` : `user:${mailbox.userId}`;
+      return holderOf(await poolOf(db, mailbox), mailbox);
     },
     'sends',
     recipients,
@@ -160,10 +166,19 @@ export const recordSent = (withDb: WithDb, mailbox: PoolMailbox, recipients: num
 export type PoolId = `${'business' | 'mailbox'}:${string}`;
 
 /** A mailbox as the pools see it: whose it is decides whether its domain's business pays. */
-export type PoolMailbox = { id: string; email: string; userId: string };
+export type PoolMailbox = {
+  id: string;
+  email: string;
+  userId: string;
+  /** Its provider, for the provider's own limits (send-plans.json `mailboxLimits`). */
+  providerId?: MailProviderId;
+  /** The business paying for a linked account, which draws from a pool of its own. */
+  payerId?: string | null;
+};
 
 /** The pool a mailbox sends from: its business's if its owner is a member, else its own. */
 const poolOf = async (db: Pick<DB, 'select'>, mailbox: PoolMailbox): Promise<PoolId> => {
+  if (mailbox.payerId) return `mailbox:${mailbox.id}`;
   const [business] = await memberBusiness(db, mailbox);
   return business ? `business:${business.id}` : `mailbox:${mailbox.id}`;
 };
@@ -176,6 +191,14 @@ export const poolMailboxes = async (db: Pick<DB, 'select'>, pool: PoolId) => {
   return rows.map((r) => r.id);
 };
 
+/** How many `providerId` accounts `payerId` pays for. */
+const linkedCount = (db: Pick<DB, 'select'>, payerId: string, providerId: MailProviderId) =>
+  db
+    .select({ count: count() })
+    .from(hostedMailbox)
+    .innerJoin(connection, eq(connection.id, hostedMailbox.connectionId))
+    .where(and(eq(connection.providerId, providerId), eq(hostedMailbox.payerId, payerId)));
+
 export class MailboxLimitError extends Error {
   constructor() {
     super('Your plan allows no more mailboxes of this kind');
@@ -185,29 +208,34 @@ export class MailboxLimitError extends Error {
 /**
  * Refuses another `providerId` mailbox at `email` for `userId` once their plan's allowance is
  * used: counted across the business when they are a member of the domain's business, else across
- * their own mailboxes. Call inside the transaction that inserts the mailbox: the lock it takes is
- * held until that commits, so two creates can't both take the last place. With no billing
- * provider no plan is paid for, so nothing is refused.
+ * their own mailboxes; a linked account counts against the business paying for it. Call inside the
+ * transaction that inserts the mailbox: the lock it takes is held until that commits, so two
+ * creates can't both take the last place. With no billing provider no plan is paid for, so nothing
+ * is refused.
  */
 export const assertMailboxAllowance = async (
   tx: Pick<DB, 'select' | 'execute'>,
-  mailbox: { userId: string; email: string; providerId: MailProviderId },
+  mailbox: { userId: string; email: string; providerId: MailProviderId; payerId?: string },
   plan?: (holder: PlanHolder) => Plan | Promise<Plan>,
 ) => {
   const planFor = plan ?? (billing && ((holder: PlanHolder) => billing.planOf(tx, holder)));
   // Unbilled plans come from the mailboxes held, so limiting mailboxes by them would be circular.
   if (!planFor) return;
-  const [business] = await memberBusiness(tx, mailbox);
+  const [business] = mailbox.payerId
+    ? [{ id: mailbox.payerId }]
+    : await memberBusiness(tx, mailbox);
   const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;
   const allowed = allowanceOf(await planFor(holder), mailbox.providerId);
   if (allowed === UNLIMITED) return;
   await tx.execute(
     sql`select pg_advisory_xact_lock(hashtext(${`mailboxes:${mailbox.providerId}:${holder}`}))`,
   );
-  const [held] = await tx
-    .select({ count: count() })
-    .from(connection)
-    .where(and(eq(connection.providerId, mailbox.providerId), heldBy(tx, holder)));
+  const [held] = mailbox.payerId
+    ? await linkedCount(tx, mailbox.payerId, mailbox.providerId)
+    : await tx
+        .select({ count: count() })
+        .from(connection)
+        .where(and(eq(connection.providerId, mailbox.providerId), heldBy(tx, holder)));
   if ((held?.count ?? 0) >= allowed) throw new MailboxLimitError();
 };
 
@@ -220,6 +248,127 @@ const used = async (db: Pick<DB, 'select'>, pool: string, day: string) => {
     .from(sendUsage)
     .where(and(eq(sendUsage.poolId, pool), gte(sendUsage.day, day.slice(0, 8) + '01')));
   return { today: row?.today ?? 0, month: row?.month ?? 0 };
+};
+
+/** What one mailbox sent from `pool`, for its provider's own limits. */
+const usedBy = async (db: Pick<DB, 'select'>, pool: string, mailboxId: string, day: string) => {
+  const [row] = await db
+    .select({
+      today: sql<number>`coalesce(sum(case when ${sendUsageSender.day} = ${day} then ${sendUsageSender.count} end), 0)::int`,
+      month: sql<number>`coalesce(sum(${sendUsageSender.count}), 0)::int`,
+    })
+    .from(sendUsageSender)
+    .where(
+      and(
+        eq(sendUsageSender.poolId, pool),
+        eq(sendUsageSender.mailboxId, mailboxId),
+        gte(sendUsageSender.day, day.slice(0, 8) + '01'),
+      ),
+    );
+  return { today: row?.today ?? 0, month: row?.month ?? 0 };
+};
+
+/** The period whose limit `recipients` more would pass, or null. */
+const passing = (
+  sent: { today: number; month: number },
+  recipients: number,
+  limits: { daily: number; monthly: number },
+) => {
+  if (sent.today + recipients > limits.daily) return 'day' as const;
+  return sent.month + recipients > limits.monthly ? ('month' as const) : null;
+};
+
+const mailboxLimitsOf = ({ providerId }: Pick<PoolMailbox, 'providerId'>) =>
+  providerId && planCatalog.mailboxLimits(providerId);
+
+/** Whether `plan` covers mailboxes of `providerId`; with no billing provider all are. */
+const covers = (plan: Plan, providerId: MailProviderId) =>
+  !billing || allowanceOf(plan, providerId) !== 0;
+
+/**
+ * The limits of a mailbox's pool: its plan's. A linked account's pool holds it alone, so there
+ * the provider's own limits are the pool's, while the plan still pays for it.
+ */
+const limitsOf = async (
+  db: Pick<DB, 'select' | 'selectDistinct'>,
+  pool: PoolId,
+  mailbox: PoolMailbox,
+  planFor: PlanOf,
+) => {
+  const plan = await planFor(db, holderOf(pool, mailbox));
+  const own = mailboxLimitsOf(mailbox);
+  return mailbox.payerId && mailbox.providerId && own && covers(plan, mailbox.providerId)
+    ? { ...plan, daily: own.daily, monthly: own.monthly }
+    : plan;
+};
+
+/** The pool a linked account's received mail is counted in, beside its sends. */
+const receivedPool = (mailboxId: string) => `received:${mailboxId}`;
+
+/** Emails a linked account received this month. */
+export const receivedThisMonth = async (db: Pick<DB, 'select'>, mailboxId: string) =>
+  (await used(db, receivedPool(mailboxId), today())).month;
+
+/**
+ * Counts one email a linked account received; false once it is past what its plan pays for: over
+ * the provider's `received` limit, with nobody paying, or on a plan that no longer covers it. Receiving can't be
+ * refused, so the caller ends the link.
+ */
+export const countReceived = async (
+  db: DB,
+  {
+    id,
+    payerId,
+    providerId,
+    eventId,
+  }: { id: string; payerId: string | null; providerId: MailProviderId; eventId: string },
+) => {
+  // The event id and the count commit together: a redelivery finds both or neither.
+  await db.transaction(async (tx) => {
+    const [fresh] = await tx
+      .insert(hostedDeliveryEvent)
+      .values({ eventId, createdAt: new Date() })
+      .onConflictDoNothing()
+      .returning({ eventId: hostedDeliveryEvent.eventId });
+    if (!fresh) return;
+    await tx
+      .insert(sendUsage)
+      .values({ poolId: receivedPool(id), day: today(), sent: 1 })
+      .onConflictDoUpdate({
+        target: [sendUsage.poolId, sendUsage.day],
+        set: { sent: sql`${sendUsage.sent} + 1` },
+      });
+  });
+  if (!payerId) return false;
+  const limit = planCatalog.mailboxLimits(providerId)?.received ?? Infinity;
+  if ((await receivedThisMonth(db, id)) > limit) return false;
+  return !billing || covers(await billing.planOf(db, `business:${payerId}`), providerId);
+};
+
+/**
+ * Whether `payerId`'s plan covers linked `providerId` accounts and has room for one more, and the
+ * cheapest plan that covers one.
+ */
+export const linkedCover = async (
+  db: Pick<DB, 'select'>,
+  payerId: string,
+  providerId: MailProviderId,
+) => {
+  const [offer] = Object.entries(planCatalog.plans())
+    .filter(([, plan]) => allowanceOf(plan, providerId) !== 0)
+    .sort(([, a], [, b]) => a.price.amount - b.price.amount);
+  if (!offer) throw new Error(`No plan covers ${providerId} mailboxes`);
+  const [id, { name, price }] = offer;
+  const allowed = billing
+    ? allowanceOf(await billing.planOf(db, `business:${payerId}`), providerId)
+    : UNLIMITED;
+  const [held] = await linkedCount(db, payerId, providerId);
+  return {
+    plan: { id, name, price },
+    billed: !!billing,
+    covered: allowed !== 0,
+    full: allowed !== 0 && allowed !== UNLIMITED && (held?.count ?? 0) >= allowed,
+  };
 };
 
 const dayOf = (at: Date) => at.toISOString().slice(0, 10);
@@ -284,10 +433,13 @@ export const postgresSendPool = (
           const pool = await poolOf(tx, mailbox);
           await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${pool}))`);
           await guard?.(tx);
+          const limits = await limitsOf(tx, pool, mailbox, plan);
+          const own = mailboxLimitsOf(mailbox);
           const sent = await used(tx, pool, day);
-          const limits = await plan(tx, holderOf(pool, mailbox));
-          if (sent.today + recipients > limits.daily) return 'day' as const;
-          if (sent.month + recipients > limits.monthly) return 'month' as const;
+          const refused =
+            passing(sent, recipients, limits) ??
+            (own && passing(await usedBy(tx, pool, mailbox.id, day), recipients, own));
+          if (refused) return refused;
           await tx
             .insert(sendUsage)
             .values({ poolId: pool, day, sent: recipients })
@@ -345,13 +497,18 @@ export const postgresSendPool = (
       withDb(async (db) => {
         const pool = await poolOf(db, mailbox);
         const sent = await used(db, pool, today());
-        const limits = await plan(db, holderOf(pool, mailbox));
+        const limits = await limitsOf(db, pool, mailbox, plan);
+        // Each period shows the limit the mailbox reaches first: its pool's, or its own.
+        const own = mailboxLimitsOf(mailbox);
+        const mine = own && (await usedBy(db, pool, mailbox.id, today()));
+        const ownDay = own && mine && own.daily - mine.today < limits.daily - sent.today;
+        const ownMonth = own && mine && own.monthly - mine.month < limits.monthly - sent.month;
         return {
           plan: { name: limits.name, price: limits.price },
-          sentToday: sent.today,
-          dailyLimit: limits.daily,
-          sentThisMonth: sent.month,
-          monthlyLimit: limits.monthly,
+          sentToday: ownDay ? mine.today : sent.today,
+          dailyLimit: ownDay ? own.daily : limits.daily,
+          sentThisMonth: ownMonth ? mine.month : sent.month,
+          monthlyLimit: ownMonth ? own.monthly : limits.monthly,
         };
       }),
   };

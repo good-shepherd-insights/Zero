@@ -155,7 +155,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
     setTheme(theme === 'dark' ? 'light' : 'dark');
   };
 
-  const addAccountButton = isPro ? (
+  const addAccountButton = (
     <AddConnectionDialog>
       <button
         aria-label={m['pages.settings.connections.addEmail']()}
@@ -164,15 +164,6 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
         <Plus className="size-4" />
       </button>
     </AddConnectionDialog>
-  ) : (
-    <button
-      type="button"
-      aria-label={m['pages.settings.connections.addEmail']()}
-      onClick={() => setPricingDialog('true')}
-      className="hover:bg-offsetLight/80 text-foreground dark:bg-raised dark:text-muted-foreground dark:hover:bg-strong dark:hover:text-foreground flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[5px] border border-dashed bg-transparent"
-    >
-      <Plus className="size-4" />
-    </button>
   );
 
   const unifiedInboxButton =

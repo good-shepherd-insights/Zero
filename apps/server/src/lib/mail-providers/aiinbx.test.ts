@@ -24,6 +24,7 @@ vi.mock('../driver/aiinbx', async (actual) => ({
   aiInbxEmailToRaw: async () => new Uint8Array([1]),
 }));
 
+const ctx = { waitUntil: vi.fn() };
 const { aiinbx } = await import('./aiinbx');
 
 const signed = async (body: string, secret = 'whsec_test') => {
@@ -57,13 +58,13 @@ describe('AI Inbx inbound webhook', () => {
 
   it('answers 400 to a signed body that is not a received event', async () => {
     for (const body of ['not json', JSON.stringify({ type: 'email.received', data: {} })])
-      expect((await aiinbx.inbound!.webhook!(await signed(body))).status).toBe(400);
+      expect((await aiinbx.inbound!.webhook!(await signed(body), ctx)).status).toBe(400);
     expect(deliverMail).not.toHaveBeenCalled();
   });
 
   it('files a received email in every mailbox it was delivered to', async () => {
     findMailboxesByAddress.mockResolvedValue([{ connectionId: 'c1', address: 'me@cold.test' }]);
-    const response = await aiinbx.inbound!.webhook!(await signed(received));
+    const response = await aiinbx.inbound!.webhook!(await signed(received), ctx);
     expect(response.status).toBe(204);
     expect(findMailboxesByAddress).toHaveBeenCalledWith({}, ['me@cold.test'], aiinbx.id);
     expect(fetchAiInbxEmail).toHaveBeenCalledWith('key', 'eml_1');
@@ -71,22 +72,22 @@ describe('AI Inbx inbound webhook', () => {
   });
 
   it('rejects a bad signature and files nothing', async () => {
-    const response = await aiinbx.inbound!.webhook!(await signed(received, 'whsec_wrong'));
+    const response = await aiinbx.inbound!.webhook!(await signed(received, 'whsec_wrong'), ctx);
     expect(response.status).toBe(401);
     expect(deliverMail).not.toHaveBeenCalled();
   });
 
   it('acknowledges other events and mail for addresses that are not ours', async () => {
     findMailboxesByAddress.mockResolvedValue([]);
-    expect((await aiinbx.inbound!.webhook!(await signed(received))).status).toBe(204);
+    expect((await aiinbx.inbound!.webhook!(await signed(received), ctx)).status).toBe(204);
     const sent = JSON.stringify({ id: 'evt_2', type: 'email.sent', data: {} });
-    expect((await aiinbx.inbound!.webhook!(await signed(sent))).status).toBe(204);
+    expect((await aiinbx.inbound!.webhook!(await signed(sent), ctx)).status).toBe(204);
     expect(deliverMail).not.toHaveBeenCalled();
   });
 
   it('answers 503 until its secrets are set', async () => {
     env.AIINBX_WEBHOOK_SECRET = undefined;
-    const response = await aiinbx.inbound!.webhook!(await signed(received));
+    const response = await aiinbx.inbound!.webhook!(await signed(received), ctx);
     expect(response.status).toBe(503);
   });
 });

@@ -2,16 +2,24 @@
  * AI Inbx mailboxes (cold email). A hosted mailbox whose mail goes out and comes in through
  * AI Inbx instead of Cloudflare: its record, limits and local delivery are the hosted ones.
  */
+import {
+  RATE_LIMIT_SCOPES,
+  tokenAuth,
+  type Connection,
+  type MailboxHost,
+  type MailProvider,
+} from './types';
 import { hostedSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/mailboxes';
 import { aiInbxEmailToRaw, AiInbxMailManager, fetchAiInbxEmail } from '../driver/aiinbx';
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted } from './hosted';
-import { RATE_LIMIT_SCOPES, tokenAuth, type MailProvider } from './types';
 import { connectOrigin, domainList } from '../cloudflare-mail/domains';
 import { AIINBX_RESERVED, aiInbxDomainLive } from './aiinbx-domain';
 import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
 import { verifyWebhookSignature } from '../webhook-signature';
 import { hostedRawPrefix } from '../driver/cloudflare';
 import { getZeroAgent, withDb } from '../server-utils';
+import type { MailProviderId } from './ids';
+import { linkEvent } from './aiinbx-links';
 import { parseJson } from '../parse-json';
 import { memberBusiness } from '../teams';
 import { envInt } from '../env-values';
@@ -44,11 +52,14 @@ declare module './types' {
   }
 }
 
-const aiInbxEvent = z.object({ type: z.string(), data: z.unknown() });
+const aiInbxEvent = z.looseObject({ type: z.string(), data: z.unknown() });
 const receivedData = z.object({ email_id: z.string(), delivered_to: z.array(z.string()) });
 
-/** POST /inbound/aiinbx: files each `email.received` in the mailboxes it was delivered to. */
-const webhook = async (request: Request) => {
+/**
+ * POST /inbound/aiinbx: files each `email.received` in the mailboxes it was delivered to, and
+ * hands events about linked accounts to ./aiinbx-links.
+ */
+const webhook = async (request: Request, ctx: { waitUntil(work: Promise<unknown>): void }) => {
   if (!env.AIINBX_WEBHOOK_SECRET || !env.AIINBX_API_KEY)
     return new Response('AI Inbx is not configured', { status: 503 });
   // The signature covers the exact bytes: verify before parsing.
@@ -63,6 +74,8 @@ const webhook = async (request: Request) => {
     return new Response('Unauthorized', { status: 401 });
   const event = parseJson(aiInbxEvent, body);
   if (!event) return new Response('Bad event', { status: 400 });
+  const handled = await linkEvent(env.AIINBX_API_KEY, event, (work) => ctx.waitUntil(work));
+  if (handled) return handled;
   if (event.type !== 'email.received') return new Response(null, { status: 204 });
   const received = receivedData.safeParse(event.data);
   if (!received.success) return new Response('Bad event', { status: 400 });
@@ -87,6 +100,40 @@ const webhook = async (request: Request) => {
   return new Response(null, { status: 204 });
 };
 
+/** Opens an AI Inbx mailbox; a `linked` account's space is that of who pays for it. */
+export const openAiInbx = async (
+  conn: Connection,
+  { db, storage }: MailboxHost,
+  { providerId, linked }: { providerId: MailProviderId; linked?: { payerId: string | null } },
+) => {
+  const apiKey = env.AIINBX_API_KEY;
+  if (!apiKey) throw new Error('AIINBX_API_KEY is not set');
+  const hooks = hostedMailboxHooks({ ...conn, providerId, ...linked });
+  const settings = await hostedSettingsFor(db, conn, hooks);
+  if (!settings) throw new Error('AI Inbx mailbox record is missing');
+  const spaceKey = linked
+    ? linked.payerId
+    : (await memberBusiness(db, { userId: conn.userId, email: conn.email }))[0]?.id;
+  return new AiInbxMailManager({
+    auth: await tokenAuth(conn),
+    // One space per business (memberBusiness: a domain has one business, a member one row).
+    settings: {
+      ...settings,
+      apiKey,
+      spaceKey: spaceKey ?? null,
+      linked: !!linked,
+      ruleLimit: envInt(env.AIINBX_PACING_RULE_LIMIT, 0) || undefined,
+      limits: {
+        queueSample: envInt(env.AIINBX_QUEUE_SAMPLE, 2000, { max: 2000 }),
+        pageSize: envInt(env.AIINBX_PAGE_SIZE, 100, { max: 100 }),
+        maxItems: envInt(env.AIINBX_LIST_MAX, 1000),
+        heldDays: envInt(env.AIINBX_HELD_RETENTION_DAYS, 31),
+      },
+    },
+    storage,
+  });
+};
+
 export const aiinbx = {
   id: 'aiinbx' as const,
   capabilities: {
@@ -103,30 +150,7 @@ export const aiinbx = {
       suppressions: true,
     },
   },
-  async open(conn, { db, storage }) {
-    const apiKey = env.AIINBX_API_KEY;
-    if (!apiKey) throw new Error('AIINBX_API_KEY is not set');
-    const settings = await hostedSettingsFor(db, conn, hostedMailboxHooks(conn));
-    if (!settings) throw new Error('AI Inbx mailbox record is missing');
-    const [business] = await memberBusiness(db, { userId: conn.userId, email: conn.email });
-    return new AiInbxMailManager({
-      auth: await tokenAuth(conn),
-      // One space per business (memberBusiness: a domain has one business, a member one row).
-      settings: {
-        ...settings,
-        apiKey,
-        spaceKey: business?.id ?? null,
-        ruleLimit: envInt(env.AIINBX_PACING_RULE_LIMIT, 0) || undefined,
-        limits: {
-          queueSample: envInt(env.AIINBX_QUEUE_SAMPLE, 2000, { max: 2000 }),
-          pageSize: envInt(env.AIINBX_PAGE_SIZE, 100, { max: 100 }),
-          maxItems: envInt(env.AIINBX_LIST_MAX, 1000),
-          heldDays: envInt(env.AIINBX_HELD_RETENTION_DAYS, 31),
-        },
-      },
-      storage,
-    });
-  },
+  open: (conn, host) => openAiInbx(conn, host, { providerId: 'aiinbx' }),
   // Outreach mailboxes are opened on a domain brought through connect, with AI Inbx's records.
   available: (env) => !!env.AIINBX_API_KEY && !!env.CLOUDFLARE_DNS_TOKEN && !!connectOrigin(env),
   stores: (conn) => [hostedRawPrefix(conn.id)],

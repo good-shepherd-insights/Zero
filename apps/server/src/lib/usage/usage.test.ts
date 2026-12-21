@@ -1,6 +1,8 @@
 import {
   aiWorkflowsOf,
   assertMailboxAllowance,
+  countReceived,
+  linkedCover,
   MailboxLimitError,
   planCatalog,
   poolMailboxes,
@@ -227,6 +229,102 @@ describe('postgresSendPool', () => {
     });
     // Another pool's report sees none of it.
     expect(await poolReport(db, 'business:other', plan)).toMatchObject({ days: [], senders: [] });
+    await pg.close();
+  });
+});
+
+describe("a provider's own limits (send-plans.json mailboxLimits)", () => {
+  const setup = async () => {
+    const pg = new PGlite();
+    await pg.exec(`CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+      CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+      CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, name text, provider_id text NOT NULL);
+      CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL, payer_id text);
+      CREATE TABLE mail0_send_usage (pool_id text NOT NULL, day text NOT NULL, sent integer NOT NULL, PRIMARY KEY (pool_id, day));
+      CREATE TABLE mail0_send_usage_sender (pool_id text NOT NULL, day text NOT NULL, mailbox_id text NOT NULL, count integer NOT NULL, PRIMARY KEY (pool_id, day, mailbox_id));
+      CREATE TABLE mail0_hosted_delivery_event (event_id text PRIMARY KEY, created_at timestamp NOT NULL);
+      INSERT INTO mail0_organization_domain VALUES ('cold.test', 'biz', 'aiinbx');
+      INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'owner');
+      INSERT INTO mail0_connection VALUES ('l1', 'ann', 'ann@gmail.test', 'Ann', 'aiinbxLinked');
+      INSERT INTO mail0_hosted_mailbox VALUES ('ann@gmail.test', 'l1', 'biz');`);
+    const db = drizzle(pg, { schema }) as unknown as DB;
+    return { pg, db, withDb: <T>(run: (db: DB) => Promise<T>) => run(db) };
+  };
+  const pro = { ...free, daily: 1000, monthly: 100_000 };
+
+  it("hold an outreach mailbox below a bigger plan, and leave the business's other mail to the plan", async () => {
+    const { pg, db, withDb } = await setup();
+    const plan = () => pro;
+    const cold = postgresSendPool(
+      withDb,
+      { id: 'o', email: 'go@cold.test', userId: 'ann', providerId: 'aiinbx' },
+      { plan },
+    );
+    const desk = postgresSendPool(
+      withDb,
+      { id: 'd', email: 'desk@cold.test', userId: 'ann', providerId: 'cloudflare' },
+      { plan },
+    );
+    const own = planCatalog.mailboxLimits('aiinbx')!;
+    expect(await desk.reserve(own.daily + 1, new Date())).toBeNull();
+    expect(await cold.reserve(own.daily, new Date())).toBeNull();
+    expect(await cold.reserve(1, new Date())).toBe('day');
+    expect(await desk.reserve(1, new Date())).toBeNull();
+    expect(await cold.usage()).toMatchObject({ sentToday: own.daily, dailyLimit: own.daily });
+    expect(await desk.usage()).toMatchObject({ dailyLimit: 1000 });
+    expect((await poolReport(db, 'business:biz', plan)).senders).toHaveLength(2);
+    await pg.close();
+  });
+
+  it("give a linked account a pool of its own, its payer's plan and a received limit", async () => {
+    const { pg, db, withDb } = await setup();
+    const linked = {
+      id: 'l1',
+      email: 'ann@gmail.test',
+      userId: 'ann',
+      payerId: 'biz',
+      providerId: 'aiinbxLinked' as const,
+    };
+    const own = planCatalog.mailboxLimits('aiinbxLinked')!;
+    const asked: string[] = [];
+    // The free plan's own limits are smaller: a linked account gets the provider's in full.
+    const pool = postgresSendPool(withDb, linked, {
+      plan: (_db, holder) => {
+        asked.push(holder);
+        return free;
+      },
+    });
+    expect(await pool.reserve(own.daily, new Date())).toBeNull();
+    expect(await pool.reserve(1, new Date())).toBe('day');
+    expect(new Set(asked)).toEqual(new Set(['business:biz']));
+
+    const count = (eventId: string, payerId: string | null = 'biz') =>
+      countReceived(db, { ...linked, payerId, eventId });
+    expect(await count('ev1')).toBe(true);
+    await db.execute(
+      sql`UPDATE mail0_send_usage SET sent = ${own.received! - 1} WHERE pool_id = 'received:l1'`,
+    );
+    expect(await count('ev2')).toBe(true);
+    // A repeated webhook counts nothing.
+    expect(await count('ev2')).toBe(true);
+    // Nobody pays once its person left the business.
+    expect(await count('ev2', null)).toBe(false);
+    expect(await count('ev3')).toBe(false);
+    // Receiving never uses up what it may send.
+    expect(await pool.usage()).toMatchObject({ sentThisMonth: own.daily });
+
+    // One place on the payer's plan, taken by the account it already pays for.
+    const one = () => ({ ...free, mailboxes: { aiinbxLinked: 1 } });
+    await expect(
+      assertMailboxAllowance(db, { ...linked, email: 'two@gmail.test' }, one),
+    ).rejects.toBeInstanceOf(MailboxLimitError);
+    // With no billing provider nothing is asked for.
+    expect(await linkedCover(db, 'biz', 'aiinbxLinked')).toMatchObject({
+      billed: false,
+      covered: true,
+      full: false,
+      plan: { id: 'mail-linked-account' },
+    });
     await pg.close();
   });
 });

@@ -201,6 +201,12 @@ export const hostedMailbox = createTable(
     monthlySendLimit: integer('monthly_send_limit').notNull().default(100),
     /** Bounces/complaints/suppressions reported by the sending provider. */
     deliveryProblems: integer('delivery_problems').notNull().default(0),
+    /** For a person's own linked account: the business paying for it; null once they left it. */
+    payerId: text('payer_id').references(() => organization.id, { onDelete: 'set null' }),
+    /** The provider's id for the linked account; null once the link has ended. */
+    linkedId: text('linked_id').unique(),
+    /** Where a linked account signs in; null for every mailbox that isn't one. */
+    linkedAccount: text('linked_account').$type<'google' | 'microsoft'>(),
     createdAt: timestamp('created_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),
   },
@@ -355,8 +361,9 @@ export const sendUsage = createTable(
 );
 
 /**
- * send_usage split by the mailbox (connection id) that sent, for the admin breakdown; never read
- * for limits. No foreign key: a mailbox's sends still count once it is gone.
+ * send_usage split by the mailbox (connection id) that sent, for the admin breakdown and the
+ * per-mailbox limits (send-plans.json `mailboxLimits`). No foreign key: a mailbox's sends still
+ * count once it is gone.
  */
 export const sendUsageSender = createTable(
   'send_usage_sender',

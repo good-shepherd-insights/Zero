@@ -29,14 +29,15 @@ import {
   zitadelOrgOf,
 } from '../../lib/zitadel';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
+import { findMailProvider, mailProviders } from '../../lib/mail-providers';
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
 import { archiveMailboxChats } from '../../lib/chat-attachments';
-import { findMailProvider } from '../../lib/mail-providers';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { handOverMailboxes } from '../../lib/teams/leave';
 import { ReasonError } from '../../lib/error-reasons';
 import { localPartSchema } from '../../lib/schemas';
 import { and, eq, inArray, lt } from 'drizzle-orm';
+import { logError } from '../../lib/log-error';
 import { poolReport } from '../../lib/usage';
 import { APIError } from 'better-auth/api';
 import type { Auth } from '../../lib/auth';
@@ -330,6 +331,14 @@ export const teamRouter = router({
           body: { organizationId: business.id, memberIdOrEmail: target.id },
         })
         .catch(toTrpc(ctx.c.var.auth));
+      // They are out already, so a provider's failure is logged, never shown as a failed removal.
+      const left = { userId: target.userId, organizationId: business.id };
+      for (const provider of mailProviders)
+        await provider
+          .memberLeft?.(left)
+          .catch((error) =>
+            logError('member left', error, undefined, { id: provider.id, level: 'warn' }),
+          );
     }),
 
   /**

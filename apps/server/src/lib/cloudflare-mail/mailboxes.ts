@@ -1,9 +1,9 @@
 /** Postgres access for hosted mailboxes' tenant records, whichever provider carries their mail. */
 import type { HostedMailboxSettings, HostedMailboxHooks } from '../driver/cloudflare';
+import { and, eq, gte, inArray, isNull, lt, ne, sql, type SQL } from 'drizzle-orm';
 import { hostedDeliveryEvent, hostedMailbox, connection } from '../../db/schema';
-import { and, eq, gte, inArray, lt, ne, sql, type SQL } from 'drizzle-orm';
-import { HOSTED_TOKEN_MARKER } from '../connection-status';
 import type { MailProviderId } from '../mail-providers/ids';
+import { HOSTED_TOKEN_MARKER } from '../connection-status';
 import type { ErrorReason } from '../error-reasons';
 import { assertMailboxAllowance } from '../usage';
 import { envInt } from '../env-values';
@@ -36,6 +36,13 @@ export class MailboxTakenError extends Error {
   }
 }
 
+/** A linked account: who pays, the provider's id for it, and where it signs in. */
+export type LinkedAccount = {
+  payerId: string;
+  linkedId: string;
+  linkedAccount: 'google' | 'microsoft';
+};
+
 export const createHostedMailbox = async (
   db: DB,
   input: {
@@ -46,9 +53,11 @@ export const createHostedMailbox = async (
     /** The hosted provider the mailbox sends and receives through. */
     providerId: MailProviderId;
     status?: MailboxStatus;
+    /** For a person's own account linked through the provider. */
+    linked?: LinkedAccount;
   },
 ) => {
-  const { providerId } = input;
+  const { providerId, linked } = input;
   const now = new Date();
   const address = input.address.toLowerCase();
   const created = db.transaction(async (tx) => {
@@ -60,7 +69,12 @@ export const createHostedMailbox = async (
       where: and(eq(connection.userId, input.userId), eq(connection.email, address)),
     });
     if (clash) throw new MailboxTakenError('addressAlreadyYours');
-    await assertMailboxAllowance(tx, { userId: input.userId, email: address, providerId });
+    await assertMailboxAllowance(tx, {
+      userId: input.userId,
+      email: address,
+      providerId,
+      payerId: linked?.payerId,
+    });
     const id = crypto.randomUUID();
     await tx.insert(connection).values({
       id,
@@ -82,6 +96,7 @@ export const createHostedMailbox = async (
       connectionId: id,
       domain: input.domain,
       status: input.status,
+      ...linked,
       createdAt: now,
       updatedAt: now,
     });
@@ -104,7 +119,8 @@ const isUniqueViolation = (error: unknown): boolean =>
 /**
  * Hosted mailboxes among `addresses` (lowercase), for delivery that skips the network; only
  * `providerId`'s when given (a provider filing its own inbound mail). A pending mailbox is on a
- * domain nobody has proven yet, so it never receives.
+ * domain nobody has proven yet, so it never receives; a linked account's mail lives with its own
+ * provider, so mail to it always goes over the network.
  */
 export const findMailboxesByAddress = (db: DB, addresses: string[], providerId?: string) =>
   db
@@ -115,6 +131,7 @@ export const findMailboxesByAddress = (db: DB, addresses: string[], providerId?:
       and(
         inArray(hostedMailbox.address, addresses),
         ne(hostedMailbox.status, 'pending'),
+        isNull(hostedMailbox.linkedAccount),
         providerId === undefined ? undefined : eq(connection.providerId, providerId),
       ),
     );

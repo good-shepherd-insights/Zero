@@ -18,6 +18,7 @@ export const ERROR_REASONS = {
   webSearchOff: 'PRECONDITION_FAILED',
   mailboxNotFound: 'NOT_FOUND',
   mailboxLimit: 'FORBIDDEN',
+  receivedLimit: 'FORBIDDEN',
   mailboxLacksFeature: 'FORBIDDEN',
   ruleUnsupported: 'BAD_REQUEST',
   notThisMailbox: 'NOT_FOUND',

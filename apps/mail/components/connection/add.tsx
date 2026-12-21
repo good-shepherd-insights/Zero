@@ -6,16 +6,18 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../ui/dialog';
+import { Building2, Mail, Megaphone, UserPlus } from 'lucide-react';
 import { CloudflareMailboxForm } from './cloudflare-mailbox-form';
 import { IMAP_PRESETS, type ImapPreset } from './imap-presets';
 import { OutreachMailboxForm } from './outreach-mailbox-form';
 import { emailProviders, INBOX_PATH } from '@/lib/constants';
 import { MailTypeStep } from '../mail-type/mail-type-step';
-import { Building2, Mail, UserPlus } from 'lucide-react';
 import { useTRPC } from '@/providers/query-provider';
 import { iconTile, rowList } from '@/lib/row-styles';
+import { LinkedAccountForm } from './linked-account';
 import { useQuery } from '@tanstack/react-query';
 import { useBilling } from '@/hooks/use-billing';
+import { formatPrice } from '@/lib/format-price';
 import { ImapConnectionForm } from './imap-form';
 import { authClient } from '@/lib/auth-client';
 import { useLocation } from 'react-router';
@@ -36,7 +38,7 @@ export const AddConnectionDialog = ({
   className?: string;
   onOpenChange?: (open: boolean) => void;
   /** Opens straight into this step, e.g. right after sign-up. */
-  initialMode?: 'mail-type';
+  initialMode?: 'mail-type' | 'link';
 }) => {
   const { connections, upgrade } = useBilling();
 
@@ -50,6 +52,9 @@ export const AddConnectionDialog = ({
   type Connect = NonNullable<typeof providers>[number]['connect'];
   const offers = (connect: Connect) => !!providers?.some((offered) => offered.connect === connect);
   const imapEnabled = offers('server-settings');
+  const { data: linkOffer } = useQuery(
+    trpc.connections.aiinbxLinked.offer.queryOptions(undefined, { enabled: offers('link') }),
+  );
   // OAuth mailboxes (Gmail, Outlook) show only when the server offers them.
   const oauthProviders = emailProviders.filter((provider) =>
     providers?.some((offered) => offered.id === provider.providerId && offered.connect === 'oauth'),
@@ -99,9 +104,11 @@ export const AddConnectionDialog = ({
       </DialogTrigger>
       <DialogContent
         showOverlay={true}
-        // The mail-type cards run past a phone's height: scroll inside, so Continue stays reachable.
+        // These steps run past a phone's height: scroll inside, so their button stays reachable.
         className={cn(
-          mode === 'mail-type' && 'max-h-[100dvh] max-w-[720px] overflow-y-auto',
+          'outline-none',
+          (mode === 'mail-type' || mode === 'link') && 'max-h-[100dvh] overflow-y-auto',
+          mode === 'mail-type' && 'max-w-[720px]',
           setupOpen && 'invisible',
         )}
       >
@@ -111,26 +118,30 @@ export const AddConnectionDialog = ({
               ? m['pages.settings.connections.mailType.title']()
               : mode === 'domain-connect'
                 ? m['outreachMailbox.title']()
-                : mode === 'hosted'
-                  ? m['hostedMailbox.title']()
-                  : mode === 'server-settings'
-                    ? preset
-                      ? m['pages.settings.connections.imap.connectProvider']({
-                          provider: preset.name,
-                        })
-                      : m['pages.settings.connections.imap.title']()
-                    : m['pages.settings.connections.connectEmail']()}
+                : mode === 'link'
+                  ? m['linkedAccount.title']()
+                  : mode === 'hosted'
+                    ? m['hostedMailbox.title']()
+                    : mode === 'server-settings'
+                      ? preset
+                        ? m['pages.settings.connections.imap.connectProvider']({
+                            provider: preset.name,
+                          })
+                        : m['pages.settings.connections.imap.title']()
+                      : m['pages.settings.connections.connectEmail']()}
           </DialogTitle>
           <DialogDescription>
             {mode === 'mail-type'
               ? m['pages.settings.connections.mailType.description']()
               : mode === 'domain-connect'
                 ? m['outreachMailbox.description']()
-                : mode === 'hosted'
-                  ? m['hostedMailbox.description']()
-                  : mode === 'server-settings'
-                    ? m['pages.settings.connections.imap.description']()
-                    : m['pages.settings.connections.connectEmailDescription']()}
+                : mode === 'link'
+                  ? m['linkedAccount.description']()
+                  : mode === 'hosted'
+                    ? m['hostedMailbox.description']()
+                    : mode === 'server-settings'
+                      ? m['pages.settings.connections.imap.description']()
+                      : m['pages.settings.connections.connectEmailDescription']()}
           </DialogDescription>
         </DialogHeader>
         {!canCreateConnection && (
@@ -157,6 +168,8 @@ export const AddConnectionDialog = ({
             onSetupOpenChange={setSetupOpen}
             onBack={() => setMode('mail-type')}
           />
+        ) : mode === 'link' ? (
+          <LinkedAccountForm onFree={() => setMode('providers')} />
         ) : mode === 'hosted' ? (
           <CloudflareMailboxForm
             onSetupOpenChange={setSetupOpen}
@@ -176,68 +189,115 @@ export const AddConnectionDialog = ({
           />
         ) : (
           // One row per way in, each from the server's provider list; nothing shows that isn't offered.
-          <div className={cn('mt-2', rowList)}>
-            {[
-              offers('hosted') && {
-                key: 'hosted',
-                icon: <Building2 />,
-                name: m['hostedMailbox.option'](),
-                hint: m['hostedMailbox.optionHint'](),
-                onClick: () => setMode('hosted'),
-              },
-              ...oauthProviders.map((provider) => ({
-                key: provider.providerId,
-                icon: <provider.icon />,
-                name: provider.name,
-                hint: provider.hint,
-                onClick: () =>
-                  authClient.linkSocial({
-                    provider: provider.providerId,
-                    callbackURL: `${window.location.origin}${pathname}`,
-                  }),
-              })),
-              ...(imapEnabled
-                ? [
-                    ...IMAP_PRESETS.map((item) => {
-                      const Icon = presetIcons[item.id] ?? Mail;
-                      return {
-                        key: item.id,
-                        icon: <Icon />,
-                        name: item.name,
-                        hint: undefined,
-                        onClick: () => openImap(item),
-                      };
+          <div className="mt-2 flex flex-col gap-2">
+            {linkOffer && (
+              <div className="flex justify-between text-sm">
+                <h3 className="font-semibold">{m['linkedAccount.readAndReply']()}</h3>
+                <span className="text-muted-foreground text-[13px]">
+                  {m['pages.settings.connections.mailType.free']()}
+                </span>
+              </div>
+            )}
+            <div className={rowList}>
+              {[
+                offers('hosted') && {
+                  key: 'hosted',
+                  icon: <Building2 />,
+                  name: m['hostedMailbox.option'](),
+                  hint: m['hostedMailbox.optionHint'](),
+                  onClick: () => setMode('hosted'),
+                },
+                ...oauthProviders.map((provider) => ({
+                  key: provider.providerId,
+                  icon: <provider.icon />,
+                  name: provider.name,
+                  hint: provider.hint,
+                  onClick: () =>
+                    authClient.linkSocial({
+                      provider: provider.providerId,
+                      callbackURL: `${window.location.origin}${pathname}`,
                     }),
-                    {
-                      key: 'imap',
-                      icon: <Mail />,
-                      name: m['pages.settings.connections.otherProvider'](),
-                      hint: undefined,
-                      onClick: () => openImap(),
-                    },
-                  ]
-                : []),
-            ]
-              .filter((row) => !!row)
-              .map((row) => (
-                <div key={row.key} className="flex items-center gap-3 px-4 py-3">
-                  <div className={iconTile}>{row.icon}</div>
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <span className="text-sm font-medium leading-snug">{row.name}</span>
-                    {row.hint && (
-                      <p className="text-muted-foreground text-[13px] leading-snug">{row.hint}</p>
-                    )}
+                })),
+                ...(imapEnabled
+                  ? [
+                      ...IMAP_PRESETS.map((item) => {
+                        const Icon = presetIcons[item.id] ?? Mail;
+                        return {
+                          key: item.id,
+                          icon: <Icon />,
+                          name: item.name,
+                          hint: undefined,
+                          onClick: () => openImap(item),
+                        };
+                      }),
+                      {
+                        key: 'imap',
+                        icon: <Mail />,
+                        name: m['pages.settings.connections.otherProvider'](),
+                        hint: undefined,
+                        onClick: () => openImap(),
+                      },
+                    ]
+                  : []),
+              ]
+                .filter((row) => !!row)
+                .map((row) => (
+                  <div key={row.key} className="flex items-center gap-3 px-4 py-3">
+                    <div className={iconTile}>{row.icon}</div>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <span className="text-sm font-medium leading-snug">{row.name}</span>
+                      {row.hint && (
+                        <p className="text-muted-foreground text-[13px] leading-snug">{row.hint}</p>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      className="h-8 rounded-lg px-3 text-[13px]"
+                      disabled={!canCreateConnection}
+                      onClick={row.onClick}
+                    >
+                      {m['pages.settings.connections.connect']()}
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    className="h-8 rounded-lg px-3 text-[13px]"
-                    disabled={!canCreateConnection}
-                    onClick={row.onClick}
-                  >
-                    {m['pages.settings.connections.connect']()}
-                  </Button>
+                ))}
+            </div>
+            {linkOffer && (
+              <>
+                <div className="mt-3 flex justify-between text-sm">
+                  <h3 className="font-semibold">{m['linkedAccount.outreach']()}</h3>
+                  {linkOffer.billed && !linkOffer.covered && (
+                    <span className="text-[13px] font-medium">
+                      {m['pages.settings.connections.mailType.perMonth']({
+                        price: formatPrice(linkOffer.plan.price),
+                      })}
+                    </span>
+                  )}
                 </div>
-              ))}
+                <div className={rowList}>
+                  <div className="flex items-center gap-3 px-4 py-3">
+                    <div className={iconTile}>
+                      <Megaphone />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <span className="text-sm font-medium leading-snug">
+                        {m['linkedAccount.option']()}
+                      </span>
+                      <p className="text-muted-foreground text-[13px] leading-snug">
+                        {m['linkedAccount.optionHint']()}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-8 rounded-lg px-3 text-[13px]"
+                      onClick={() => setMode('link')}
+                    >
+                      {m['linkedAccount.details']()}
+                    </Button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
       </DialogContent>

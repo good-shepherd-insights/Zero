@@ -53,6 +53,8 @@ interface AiInbxMailboxSettings extends HostedMailboxSettings {
    * Null for a mailbox of no business: it gets no space and no outreach settings.
    */
   spaceKey: string | null;
+  /** The account was linked into the business's space, so its address is never assigned one. */
+  linked?: boolean;
 }
 
 /** The fields of an AI Inbx email (`GET /emails/{id}`) this driver reads. */
@@ -244,6 +246,60 @@ export const aiInbxTransport = (
   },
 });
 
+/** The page where a person signs in to the Gmail or Outlook account they are linking; one use. */
+export const aiInbxLinkUrl = async (
+  apiKey: string,
+  link: {
+    provider: string;
+    app_id: string;
+    space_id: string;
+    return_to: string;
+    metadata: Record<string, string>;
+    backfill_days: number;
+    /** Set to sign the same account in again. */
+    mailbox_id?: string;
+  },
+) =>
+  (
+    await aiInbxApi<{ url: string }>(
+      apiKey,
+      '/mailboxes/connect',
+      { method: 'POST', body: JSON.stringify(link) },
+      fetch,
+    )
+  ).url;
+
+/** Every Gmail and Outlook account linked in the AI Inbx workspace. */
+export async function* aiInbxMailboxes(apiKey: string) {
+  let cursor: string | null = null;
+  do {
+    const query = new URLSearchParams({ limit: '100', ...(cursor && { cursor }) });
+    const page: Page<{ id: string; address: string; metadata: Record<string, string> }> =
+      await aiInbxApi(apiKey, `/mailboxes?${query}`, {}, fetch);
+    yield* page.data;
+    cursor = page.next_cursor;
+  } while (cursor);
+}
+
+/** The name on a linked account. */
+export const aiInbxAccountName = async (apiKey: string, linkedId: string) =>
+  (
+    await aiInbxApi<{ name: string | null }>(
+      apiKey,
+      `/mailboxes/${encodeURIComponent(linkedId)}`,
+      {},
+      fetch,
+    )
+  ).name;
+
+/** Ends a link: AI Inbx stops reading the account and drops its credentials. Idempotent. */
+export const aiInbxUnlink = (apiKey: string, linkedId: string) =>
+  respond(apiKey, `/mailboxes/${encodeURIComponent(linkedId)}`, { method: 'DELETE' }, fetch).catch(
+    (error: unknown) => {
+      if (!(error instanceof MailSendError && / failed \(404\)/.test(error.message))) throw error;
+    },
+  );
+
 /** Reads one email (`GET /emails/{id}`), e.g. the one an `email.received` event names. */
 export const fetchAiInbxEmail = (apiKey: string, emailId: string, fetcher: Fetch = fetch) =>
   aiInbxApi<AiInbxEmail>(apiKey, `/emails/${encodeURIComponent(emailId)}`, {}, fetcher);
@@ -371,7 +427,10 @@ const addressIn = (value: string) => (value.match(/<([^>]+)>/)?.[1] ?? value).tr
  * Whatever is read or changed is checked to be this mailbox's mail or this space's rule first.
  */
 export const aiInbxSending = (
-  settings: Pick<AiInbxMailboxSettings, 'apiKey' | 'spaceKey' | 'address' | 'ruleLimit' | 'limits'>,
+  settings: Pick<
+    AiInbxMailboxSettings,
+    'apiKey' | 'spaceKey' | 'address' | 'ruleLimit' | 'limits' | 'linked'
+  >,
   storage: LabelStorage,
   host: {
     readRaw: (messageId: string) => Promise<Uint8Array | undefined>;
@@ -433,6 +492,7 @@ export const aiInbxSending = (
     if (!key)
       throw new MailSendError('Not this mailbox: it belongs to no business', 'not_found', 0);
     const id = await aiInbxSpace(settings.apiKey, key, fetcher);
+    if (settings.linked) return id;
     const assigned = await api<Page<{ space_id: string | null }>>(
       `/addresses?address=${encodeURIComponent(address)}`,
     );

@@ -407,6 +407,13 @@
       "when": 1797889194791,
       "tag": "0056_connect_session",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1797892209908,
+      "tag": "0057_linked_mailboxes",
+      "breakpoints": true
     }
   ]
 }

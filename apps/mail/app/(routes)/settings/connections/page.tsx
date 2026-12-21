@@ -23,7 +23,14 @@ import { ImapReconnectDialog } from '@/components/connection/imap-reconnect';
 import { SettingsCard } from '@/components/settings/settings-card';
 import { AddConnectionDialog } from '@/components/connection/add';
 
-import { Trash, Plus, Unplug, Mail, Settings2 } from 'lucide-react';
+import {
+  LinkedAccountLogo,
+  LinkedAccountPlan,
+  LinkedAccountSettings,
+  LinkedAccountStatus,
+} from '@/components/connection/linked-account';
+import { Trash, Plus, Unplug, Mail, Settings2, Loader2 } from 'lucide-react';
+import { parseAsString, useQueryState, useQueryStates } from 'nuqs';
 import { useConnections } from '@/hooks/use-connections';
 import { getReconnectPath } from '@/lib/auth-recovery';
 import { useTRPC } from '@/providers/query-provider';
@@ -38,7 +45,6 @@ import { useEffect, useState } from 'react';
 import { brand } from '@zero/server/brand';
 import { useNavigate } from 'react-router';
 import { m } from '@/paraglide/messages';
-import { useQueryState } from 'nuqs';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -51,11 +57,19 @@ export default function ConnectionsPage() {
   const trpc = useTRPC();
   const { mutateAsync: deleteConnection } = useMutation(trpc.connections.delete.mutationOptions());
   const [{ refetch: refetchThreads }] = useThreads();
-  const { isPro } = useBilling();
-  const [, setPricingDialog] = useQueryState('pricingDialog');
+  const { openBillingPortal } = useBilling();
   const [imapError, setImapError] = useQueryState('imapError');
   const [imapConnected, setImapConnected] = useQueryState('imapConnected');
   const [addParam] = useQueryState('add');
+  // Back from a linked account's sign-in: AI Inbx adds `connected` (its address) or `error`.
+  const [link, setLink] = useQueryStates({
+    linked: parseAsString,
+    connected: parseAsString,
+    mailbox: parseAsString,
+    error: parseAsString,
+  });
+  const linking = link.linked ? link.connected?.toLowerCase() : undefined;
+  const arrived = data?.connections.find((c) => c.email === linking);
 
   // Result of the IMAP OAuth (XOAUTH2) redirect flow.
   useEffect(() => {
@@ -69,6 +83,26 @@ export default function ConnectionsPage() {
       void setImapError(null);
     }
   }, [imapConnected, imapError, setImapConnected, setImapError, refetchConnections]);
+  // Its mailbox opens on the provider's webhook, moments after the browser is back.
+  useEffect(() => {
+    if (!link.linked) return;
+    const done = () => void setLink(null);
+    const fail = (text: string) => {
+      toast.error(text);
+      done();
+    };
+    if (!linking) return fail(m['linkedAccount.notConnected']({ reason: link.error ?? '' }));
+    if (arrived)
+      return arrived.capabilities?.connect === 'link'
+        ? done()
+        : fail(m['errors.addressAlreadyYours']());
+    const poll = setInterval(() => void refetchConnections(), 3000);
+    const giveUp = setTimeout(() => fail(m['linkedAccount.notOpened']({ email: linking })), 60_000);
+    return () => {
+      clearInterval(poll);
+      clearTimeout(giveUp);
+    };
+  }, [link, linking, arrived, setLink, refetchConnections]);
   const disconnectAccount = async (connectionId: string) => {
     await deleteConnection(
       { connectionId },
@@ -85,25 +119,21 @@ export default function ConnectionsPage() {
     void refetchThreads();
   };
 
-  const addEmailButton = (onClick?: () => void) => (
-    <Button variant="ghost" className={cn(subtleButton, 'gap-1.5')} onClick={onClick}>
-      <Plus className="size-3.5" />
-      {m['pages.settings.connections.addEmail']()}
-    </Button>
-  );
-
   return (
     <SettingsCard
       title={m['pages.settings.connections.title']()}
       description={m['pages.settings.connections.description']({ brand: brand.name })}
       action={
-        isPro ? (
-          <AddConnectionDialog initialMode={addParam === 'mailbox' ? 'mail-type' : undefined}>
-            {addEmailButton()}
-          </AddConnectionDialog>
-        ) : (
-          addEmailButton(() => setPricingDialog('true'))
-        )
+        <AddConnectionDialog
+          initialMode={
+            addParam === 'mailbox' ? 'mail-type' : addParam === 'link' ? 'link' : undefined
+          }
+        >
+          <Button variant="ghost" className={cn(subtleButton, 'gap-1.5')}>
+            <Plus className="size-3.5" />
+            {m['pages.settings.connections.addEmail']()}
+          </Button>
+        </AddConnectionDialog>
       }
     >
       {isLoading ? (
@@ -126,131 +156,171 @@ export default function ConnectionsPage() {
             const reconnect = connection.capabilities?.reconnect;
             const isDisconnected = data.disconnectedIds?.includes(connection.id);
             return (
-              <div key={connection.id} className={rowClass}>
-                {connection.picture ? (
-                  <img
-                    src={connection.picture}
-                    alt=""
-                    className="size-8 shrink-0 rounded-lg object-cover"
-                    width={32}
-                    height={32}
-                  />
-                ) : (
-                  <IconTile>{Icon && <Icon />}</IconTile>
-                )}
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className={cn(rowTitle, 'truncate')}>{connection.name}</span>
-                    <WaitingBadge email={connection.email} />
-                    {isDisconnected && (
-                      <span className="bg-raised text-destructive dark:bg-destructive-subtle rounded-md px-1.5 py-0.5 text-[11px] font-medium">
-                        {m['pages.settings.connections.disconnected']()}
-                      </span>
-                    )}
-                  </div>
-                  <Tooltip
-                    delayDuration={0}
-                    open={openTooltip === connection.id}
-                    onOpenChange={(open) => {
-                      if (window.innerWidth <= 768) {
-                        setOpenTooltip(open ? connection.id : null);
-                      }
-                    }}
-                  >
-                    <TooltipTrigger asChild>
-                      <p
-                        className={cn(rowDescription, 'cursor-default truncate')}
-                        onClick={() => {
-                          if (window.innerWidth <= 768) {
-                            setOpenTooltip(openTooltip === connection.id ? null : connection.id);
-                          }
-                        }}
-                      >
-                        {connection.email}
-                      </p>
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom" align="start" className="select-all">
-                      <div className="font-mono">{connection.email}</div>
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  {reconnect === 'server-settings' && (
-                    <ImapReconnectDialog
-                      connectionId={connection.id}
-                      onDone={() => void refetchConnections()}
-                    >
-                      <Button variant="ghost" className={cn(subtleButton, 'gap-1.5')}>
-                        {isDisconnected ? (
-                          <Unplug className="size-3.5" />
-                        ) : (
-                          <Settings2 className="size-3.5" />
-                        )}
-                        {isDisconnected
-                          ? m['pages.settings.connections.reconnect']()
-                          : m['pages.settings.connections.imap.editSettings']()}
-                      </Button>
-                    </ImapReconnectDialog>
+              <div key={connection.id}>
+                <div className={rowClass}>
+                  {connection.picture ? (
+                    <img
+                      src={connection.picture}
+                      alt=""
+                      className="size-8 shrink-0 rounded-lg object-cover"
+                      width={32}
+                      height={32}
+                    />
+                  ) : (
+                    <IconTile>
+                      {reconnect === 'link' ? (
+                        <LinkedAccountLogo connectionId={connection.id} />
+                      ) : (
+                        <Icon />
+                      )}
+                    </IconTile>
                   )}
-                  {isDisconnected && reconnect === 'oauth' && (
-                    <Button
-                      variant="ghost"
-                      className={cn(subtleButton, 'gap-1.5')}
-                      onClick={() =>
-                        navigate(getReconnectPath(connection.providerId, connection.email))
-                      }
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className={cn(rowTitle, 'truncate')}>{connection.name}</span>
+                      <WaitingBadge email={connection.email} />
+                      {isDisconnected && (
+                        <span className="bg-raised text-destructive dark:bg-destructive-subtle rounded-md px-1.5 py-0.5 text-[11px] font-medium">
+                          {m['pages.settings.connections.disconnected']()}
+                        </span>
+                      )}
+                    </div>
+                    <Tooltip
+                      delayDuration={0}
+                      open={openTooltip === connection.id}
+                      onOpenChange={(open) => {
+                        if (window.innerWidth <= 768) {
+                          setOpenTooltip(open ? connection.id : null);
+                        }
+                      }}
                     >
-                      <Unplug className="size-3.5" />
-                      {m['pages.settings.connections.reconnect']()}
-                    </Button>
-                  )}
-                  <Dialog>
-                    <Tooltip>
                       <TooltipTrigger asChild>
-                        <DialogTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            className={destructiveIconButton}
-                            disabled={data.connections.length === 1}
-                            aria-label={m['pages.settings.connections.remove']()}
-                          >
-                            <Trash />
-                          </Button>
-                        </DialogTrigger>
+                        <p
+                          className={cn(rowDescription, 'cursor-default truncate')}
+                          onClick={() => {
+                            if (window.innerWidth <= 768) {
+                              setOpenTooltip(openTooltip === connection.id ? null : connection.id);
+                            }
+                          }}
+                        >
+                          {connection.email}
+                        </p>
                       </TooltipTrigger>
-                      <TooltipContent>{m['pages.settings.connections.remove']()}</TooltipContent>
+                      <TooltipContent side="bottom" align="start" className="select-all">
+                        <div className="font-mono">{connection.email}</div>
+                      </TooltipContent>
                     </Tooltip>
-                    <DialogContent showOverlay className="rounded-2xl">
-                      <DialogHeader>
-                        <DialogTitle className="text-[15px]">
-                          {m['pages.settings.connections.disconnectTitle']()}
-                        </DialogTitle>
-                        <DialogDescription className="text-[13px]">
-                          {m['pages.settings.connections.disconnectDescription']()}
-                        </DialogDescription>
-                      </DialogHeader>
-                      <div className="flex justify-end gap-2">
-                        <DialogClose asChild>
-                          <Button variant="ghost" className={subtleButton}>
-                            {m['pages.settings.connections.cancel']()}
-                          </Button>
-                        </DialogClose>
-                        <DialogClose asChild>
-                          <Button
-                            variant="ghost"
-                            className={destructiveButton}
-                            onClick={() => disconnectAccount(connection.id)}
-                          >
-                            {m['pages.settings.connections.remove']()}
-                          </Button>
-                        </DialogClose>
-                      </div>
-                    </DialogContent>
-                  </Dialog>
+                    {reconnect === 'link' && <LinkedAccountPlan connectionId={connection.id} />}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {reconnect === 'server-settings' && (
+                      <ImapReconnectDialog
+                        connectionId={connection.id}
+                        onDone={() => void refetchConnections()}
+                      >
+                        <Button variant="ghost" className={cn(subtleButton, 'gap-1.5')}>
+                          {isDisconnected ? (
+                            <Unplug className="size-3.5" />
+                          ) : (
+                            <Settings2 className="size-3.5" />
+                          )}
+                          {isDisconnected
+                            ? m['pages.settings.connections.reconnect']()
+                            : m['pages.settings.connections.imap.editSettings']()}
+                        </Button>
+                      </ImapReconnectDialog>
+                    )}
+                    {reconnect === 'link' && <LinkedAccountSettings connectionId={connection.id} />}
+                    {isDisconnected && reconnect === 'oauth' && (
+                      <Button
+                        variant="ghost"
+                        className={cn(subtleButton, 'gap-1.5')}
+                        onClick={() =>
+                          navigate(getReconnectPath(connection.providerId, connection.email))
+                        }
+                      >
+                        <Unplug className="size-3.5" />
+                        {m['pages.settings.connections.reconnect']()}
+                      </Button>
+                    )}
+                    <Dialog>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <DialogTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              className={destructiveIconButton}
+                              disabled={data.connections.length === 1}
+                              aria-label={m['pages.settings.connections.remove']()}
+                            >
+                              <Trash />
+                            </Button>
+                          </DialogTrigger>
+                        </TooltipTrigger>
+                        <TooltipContent>{m['pages.settings.connections.remove']()}</TooltipContent>
+                      </Tooltip>
+                      <DialogContent showOverlay className="rounded-2xl">
+                        <DialogHeader>
+                          <DialogTitle className="text-[15px]">
+                            {m['pages.settings.connections.disconnectTitle']()}
+                          </DialogTitle>
+                          <DialogDescription className="text-[13px]">
+                            {reconnect === 'link'
+                              ? m['linkedAccount.removeHow']()
+                              : m['pages.settings.connections.disconnectDescription']()}
+                          </DialogDescription>
+                        </DialogHeader>
+                        <div className="flex justify-end gap-2">
+                          {reconnect === 'link' && (
+                            <Button
+                              variant="ghost"
+                              className={subtleButton}
+                              onClick={() => void openBillingPortal()}
+                            >
+                              {m['linkedAccount.openBilling']()}
+                            </Button>
+                          )}
+                          <DialogClose asChild>
+                            <Button variant="ghost" className={subtleButton}>
+                              {m['pages.settings.connections.cancel']()}
+                            </Button>
+                          </DialogClose>
+                          <DialogClose asChild>
+                            <Button
+                              variant="ghost"
+                              className={destructiveButton}
+                              onClick={() => disconnectAccount(connection.id)}
+                            >
+                              {m['pages.settings.connections.remove']()}
+                            </Button>
+                          </DialogClose>
+                        </div>
+                      </DialogContent>
+                    </Dialog>
+                  </div>
                 </div>
+                {reconnect === 'link' && (
+                  <div className="px-4 pb-4">
+                    <LinkedAccountStatus
+                      connectionId={connection.id}
+                      disconnected={!!isDisconnected}
+                    />
+                  </div>
+                )}
               </div>
             );
           })}
+          {linking && !arrived && (
+            <div className={rowClass} role="status">
+              <IconTile>
+                <Loader2 className="animate-spin" />
+              </IconTile>
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className={cn(rowTitle, 'truncate')}>{linking}</p>
+                <p className={rowDescription}>{m['linkedAccount.opening']()}</p>
+              </div>
+            </div>
+          )}
         </SettingsGroup>
       ) : null}
       <DomainWait />

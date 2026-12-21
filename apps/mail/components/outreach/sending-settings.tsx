@@ -21,6 +21,7 @@ import { useActiveConnection } from '@/hooks/use-connections';
 import { useTRPC } from '@/providers/query-provider';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { Window } from '@/lib/outreach/hours';
+import { formatPrice } from '@/lib/format-price';
 import { Button } from '@/components/ui/button';
 import { SendingUsage } from './sending-usage';
 import { Input } from '@/components/ui/input';
@@ -90,10 +91,7 @@ export function SendingSettings() {
               {usage.plan.price.amount > 0
                 ? m['sending.planPrice']({
                     name: usage.plan.name,
-                    price: usage.plan.price.amount.toLocaleString(undefined, {
-                      style: 'currency',
-                      currency: usage.plan.price.currency,
-                    }),
+                    price: formatPrice(usage.plan.price),
                   })
                 : m['sending.plan']({ name: usage.plan.name })}
             </p>

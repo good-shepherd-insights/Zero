@@ -32,11 +32,12 @@ export interface ProviderCapabilities {
   labels: { noun: 'labels' | 'folders'; create: boolean; open: 'filter' | 'route' };
   /**
    * How the connect screen adds a mailbox: OAuth sign-in, the IMAP/SMTP server form, a hosted
-   * address, or not there (e.g. made in another step).
+   * address, a sign-in the provider hosts for an account that needs a paid plan, or not there
+   * (e.g. made in another step).
    */
-  connect: 'oauth' | 'server-settings' | 'hosted' | 'none';
-  /** How settings reconnects it: OAuth sign-in, the IMAP/SMTP server form, or not at all. */
-  reconnect: 'oauth' | 'server-settings' | 'none';
+  connect: 'oauth' | 'server-settings' | 'hosted' | 'link' | 'none';
+  /** How settings reconnects it: as it was connected, or not at all. */
+  reconnect: 'oauth' | 'server-settings' | 'link' | 'none';
   /**
    * The business opened the mailbox, so it keeps it when the member leaves (lib/teams). False
    * for the member's own logins, whose tokens or password must never pass to someone else.
@@ -78,7 +79,7 @@ export interface SendingCapabilities {
 }
 
 /** What a mailbox's Durable Object gives a provider when it opens the mailbox. */
-interface MailboxHost {
+export interface MailboxHost {
   db: DB;
   /** The mailbox's own SQLite, for providers that keep a local index. */
   storage: LabelStorage;
@@ -112,8 +113,10 @@ export interface MailProvider {
    * Must be idempotent: a failure rolls the move back and a retry calls it again.
    */
   transferMailbox?(input: { connectionId: string; toUserId: string }): Promise<void>;
-  /** Hosting providers only: stops routing mail to a removed mailbox's address. Idempotent. */
+  /** Stops the provider handling a removed mailbox's address: its route or link. Idempotent. */
   unregisterAddress?(address: string): Promise<void>;
+  /** Ends what a business pays the provider for a person who left it. Idempotent. */
+  memberLeft?(input: { userId: string; organizationId: string }): Promise<void>;
   /** Lets a suspended mailbox send again with a clean problem count; false if it was not suspended. */
   reactivate?(connectionId: string): Promise<boolean>;
   /**

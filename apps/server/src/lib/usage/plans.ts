@@ -36,6 +36,13 @@ const planSchema = z.object({
   mailboxes: z.partialRecord(z.enum(MAIL_PROVIDER_IDS), z.union([count, z.literal(UNLIMITED)])),
 });
 
+const mailboxLimitsSchema = z.object({
+  daily: count,
+  monthly: count,
+  /** Emails a linked account may receive a month before it is disconnected: each one costs us. */
+  received: count.optional(),
+});
+
 const catalogSchema = z
   .object({
     /** The plan every holder is on until a billing provider assigns one. */
@@ -45,23 +52,27 @@ const catalogSchema = z
      * a holder on the highest-ranked plan of the mail types (lib/mail-types) it holds mailboxes of.
      */
     withoutBilling: z.enum(['default', 'mailTypes']),
+    /** What one mailbox of a provider may send, on any plan, within what its plan allows. */
+    mailboxLimits: z.partialRecord(z.enum(MAIL_PROVIDER_IDS), mailboxLimitsSchema),
     plans: z.record(z.string(), planSchema),
   })
-  .transform(({ default: id, withoutBilling, plans }, ctx) => {
+  .transform(({ default: id, withoutBilling, mailboxLimits, plans }, ctx) => {
     const defaultPlan = plans[id];
     if (!defaultPlan) ctx.addIssue({ code: 'custom', message: `default names no plan: ${id}` });
     const ranks = Object.values(plans).map((plan) => plan.rank);
     if (new Set(ranks).size !== ranks.length)
       ctx.addIssue({ code: 'custom', message: 'two plans share a rank' });
-    return defaultPlan ? { plans, defaultPlan, withoutBilling } : z.NEVER;
+    return defaultPlan ? { plans, defaultPlan, withoutBilling, mailboxLimits } : z.NEVER;
   });
 
 export type Plan = z.infer<typeof planSchema>;
+type MailboxLimits = z.infer<typeof mailboxLimitsSchema>;
 
 export interface PlanCatalog {
   plans(): Record<string, Plan>;
   defaultPlan(): Plan;
   withoutBilling(): 'default' | 'mailTypes';
+  mailboxLimits(provider: MailProviderId): MailboxLimits | undefined;
 }
 
 /** How many `provider` mailboxes `plan` allows. */
@@ -69,10 +80,11 @@ export const allowanceOf = (plan: Plan, provider: MailProviderId): Allowance =>
   plan.mailboxes[provider] ?? 0;
 
 // An invalid file fails the Worker's startup, so a bad catalog never deploys.
-const { plans, defaultPlan, withoutBilling } = catalogSchema.parse(sendPlans);
+const { plans, defaultPlan, withoutBilling, mailboxLimits } = catalogSchema.parse(sendPlans);
 
 export const planCatalog: PlanCatalog = {
   plans: () => plans,
   defaultPlan: () => defaultPlan,
   withoutBilling: () => withoutBilling,
+  mailboxLimits: (provider) => mailboxLimits[provider],
 };

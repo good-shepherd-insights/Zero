@@ -6,9 +6,11 @@
 import { RATE_LIMIT_SCOPES, type SendingCapabilities } from '../../lib/mail-providers/types';
 import { getZeroAgent, withDb } from '../../lib/server-utils';
 import { findMailProvider } from '../../lib/mail-providers';
+import { hostedMailbox, member } from '../../db/schema';
 import { activeDriverProcedure, router } from '../trpc';
 import { ReasonError } from '../../lib/error-reasons';
 import { memberBusiness } from '../../lib/teams';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 
 const minute = z.number().int().min(0).max(1440);
@@ -74,18 +76,30 @@ const refusal = (error: unknown): never => {
 const agentOf = (ctx: { activeConnection: { id: string } }) =>
   getZeroAgent(ctx.activeConnection.id);
 
-/** Owners and admins of the business that owns the mailbox's domain change its business-wide rules. */
+/**
+ * Owners and admins of the business change its business-wide rules: the one that owns the
+ * mailbox's domain, or that pays for a linked account.
+ */
 const managesBusiness = (ctx: {
   sessionUser: { id: string };
-  activeConnection: { email: string };
+  activeConnection: { id: string; email: string };
 }) =>
-  withDb((db) =>
-    memberBusiness(db, {
-      userId: ctx.sessionUser.id,
-      email: ctx.activeConnection.email,
-      roles: ['owner', 'admin'],
-    }),
-  ).then((rows) => rows.length > 0);
+  withDb(async (db) => {
+    const roles = ['owner', 'admin'];
+    const userId = ctx.sessionUser.id;
+    const [paying] = await db
+      .select({ role: member.role })
+      .from(hostedMailbox)
+      .innerJoin(
+        member,
+        and(eq(member.organizationId, hostedMailbox.payerId), eq(member.userId, userId)),
+      )
+      .where(eq(hostedMailbox.connectionId, ctx.activeConnection.id));
+    if (paying) return roles.includes(paying.role);
+    return (
+      (await memberBusiness(db, { userId, email: ctx.activeConnection.email, roles })).length > 0
+    );
+  });
 
 export const sendingRouter = router({
   held: capable((s) => s.queue).query(async ({ ctx }) =>

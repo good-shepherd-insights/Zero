@@ -36,8 +36,8 @@ export const useBilling = () => {
   const balance = (id: string) => (on ? (account?.balances[id] ?? NONE) : UNLIMITED);
   return {
     isLoading: on && isLoading,
-    // Billing lists only this product's plans; a free default plan is not Pro.
-    isPro: !on || !!account?.plans.some((p) => p.priced),
+    // Billing lists only this product's plans; the linked-account add-on is not Pro.
+    isPro: !on || !!account?.plans.some((p) => p.id === PRO_PLAN),
     hasPaymentMethod: !!account?.hasPaymentMethod,
     chatMessages: feature(balance('chat-messages')),
     brainActivity: feature(balance('brain-activity')),

@@ -52,7 +52,11 @@ export const cloudflare = {
   id: 'cloudflare' as const,
   capabilities: hostedCapabilities,
   async open(conn, { db, storage }) {
-    const settings = await hostedSettingsFor(db, conn, hostedMailboxHooks(conn));
+    const settings = await hostedSettingsFor(
+      db,
+      conn,
+      hostedMailboxHooks({ ...conn, providerId: cloudflare.id }),
+    );
     if (!settings) throw new Error('Cloudflare mailbox record is missing');
     return new CloudflareMailManager({ auth: await tokenAuth(conn), settings, storage });
   },

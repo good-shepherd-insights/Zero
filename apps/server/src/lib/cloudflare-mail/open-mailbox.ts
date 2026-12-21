@@ -7,6 +7,7 @@ import {
   createHostedMailbox,
   MailboxTakenError,
   transitionMailbox,
+  type LinkedAccount,
   type MailboxStatus,
 } from './mailboxes';
 import { practiceConfig, practiceMessages, type BusinessFacts } from '../practice/practice';
@@ -44,6 +45,7 @@ export const openHostedMailbox = async (
     welcome: boolean;
     register?: (db: DB, address: string) => Promise<void>;
     status?: MailboxStatus;
+    linked?: LinkedAccount;
     /** Files practice mail, written for the business from these facts where AI is on. */
     practice?: BusinessFacts;
   },

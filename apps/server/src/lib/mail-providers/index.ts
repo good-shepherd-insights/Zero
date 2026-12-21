@@ -3,6 +3,7 @@
  * `MailProvider` (./types.ts), its id in ./ids.ts and one entry in `registered`.
  */
 import type { MailProvider, ProviderCapabilities } from './types';
+import { aiinbxLinked } from './aiinbx-linked';
 import type { MailProviderId } from './ids';
 import { cloudflare } from './cloudflare';
 import type { ZeroEnv } from '../../env';
@@ -13,7 +14,7 @@ import { aiinbx } from './aiinbx';
 import { imap } from './imap';
 
 // Keyed by id: a missing, extra or mismatched provider does not compile.
-const byIdTable = { google, microsoft, imap, cloudflare, aiinbx } satisfies {
+const byIdTable = { google, microsoft, imap, cloudflare, aiinbx, aiinbxLinked } satisfies {
   [Id in MailProviderId]: MailProvider & { id: Id };
 };
 const registered = Object.values(byIdTable);

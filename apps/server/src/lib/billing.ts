@@ -101,8 +101,8 @@ export const billing = (env: BillingEnv) => ({
 const FEATURES: Record<Usage, string> = { sends: 'mail-sends', aiRuns: 'brain-activity' };
 
 /**
- * Plans come from billing-management: a business is on the catalog plan whose id matches a plan
- * its company holds (send-plans.json keys = billing plan ids), else the default. Usage of a
+ * Plans come from billing-management: a business is on the highest catalog plan whose id matches
+ * one its company holds (send-plans.json keys = billing plan ids), else the default. Usage of a
  * business on a priced plan is recorded. People outside a business are never billed.
  */
 export const billingManagementProvider = (env: BillingEnv): BillingProvider => {
@@ -121,8 +121,11 @@ export const billingManagementProvider = (env: BillingEnv): BillingProvider => {
       });
     const held = (account?.plans ?? []).filter((p) => p.status === 'active');
     const plans = planCatalog.plans();
-    const id = held.map((p) => p.id).find((id) => Object.hasOwn(plans, id));
-    return (id && plans[id]) || planCatalog.defaultPlan();
+    // An add-on can be held beside a plan: the highest rank wins, as in the catalog.
+    const [best] = held
+      .flatMap(({ id }) => (Object.hasOwn(plans, id) ? [plans[id]!] : []))
+      .sort((a, b) => b.rank - a.rank);
+    return best ?? planCatalog.defaultPlan();
   };
   return {
     planOf,

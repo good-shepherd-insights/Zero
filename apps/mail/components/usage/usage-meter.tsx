@@ -6,11 +6,13 @@ export function UsageMeter({
   aria,
   used,
   limit,
+  note,
 }: {
   label: string;
   aria: string;
   used: number;
   limit: number;
+  note?: string;
 }) {
   const full = used >= limit;
   return (
@@ -34,6 +36,7 @@ export function UsageMeter({
           style={{ width: `${Math.min(100, (used / limit) * 100)}%` }}
         />
       </div>
+      {note && <p className="text-muted-foreground mt-1.5 text-xs">{note}</p>}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { Check, Mail, Megaphone } from 'lucide-react';
 import { useTRPC } from '@/providers/query-provider';
 import type { AppRouter } from '@zero/server/trpc';
 import { useQuery } from '@tanstack/react-query';
+import { formatPrice } from '@/lib/format-price';
 import { primaryButton } from '@/lib/row-styles';
 import { m } from '@/paraglide/messages';
 import { Button } from '../ui/button';
@@ -13,16 +14,10 @@ type Step = NonNullable<inferRouterOutputs<AppRouter>['mailTypes']['list'][numbe
 
 const icons = { mail: Mail, megaphone: Megaphone };
 const number = new Intl.NumberFormat('en-US');
-const priceOf = ({ amount, currency }: { amount: number; currency: string }) =>
-  amount === 0
+const priceOf = (price: { amount: number; currency: string }) =>
+  price.amount === 0
     ? m['pages.settings.connections.mailType.free']()
-    : m['pages.settings.connections.mailType.perMonth']({
-        price: new Intl.NumberFormat('en-US', {
-          style: 'currency',
-          currency,
-          maximumFractionDigits: 0,
-        }).format(amount),
-      });
+    : m['pages.settings.connections.mailType.perMonth']({ price: formatPrice(price) });
 
 /**
  * Signup step "What kind of email will you send?". Cards come from the server's mail type list,

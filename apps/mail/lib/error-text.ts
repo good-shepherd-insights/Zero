@@ -15,6 +15,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   webSearchOff: m['errors.webSearchOff'],
   mailboxNotFound: m['errors.mailboxNotFound'],
   mailboxLimit: m['errors.mailboxLimit'],
+  receivedLimit: m['errors.receivedLimit'],
   mailboxLacksFeature: m['errors.mailboxLacksFeature'],
   ruleUnsupported: m['errors.ruleUnsupported'],
   notThisMailbox: m['errors.notThisMailbox'],
