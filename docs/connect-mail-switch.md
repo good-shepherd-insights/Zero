@@ -39,5 +39,8 @@ mail through Google, Microsoft or any other host can't connect it.
 6. **Undo:** an admin call (`POST /v1/sessions/:id/restore-mail`) that puts the removed records
    back, for a switch the owner regrets.
 
+Connect ties the consent to the domain it has verified, and shows its own confirm screen, before
+the switch flag ever goes true for that domain. 0mail's tick alone never switches anything.
+
 When connect ships 1 to 5, set `ConnectDomainSetup.switchesMail = true`
 (`apps/server/src/lib/cloudflare-mail/domains.ts`). Nothing else in 0mail changes.

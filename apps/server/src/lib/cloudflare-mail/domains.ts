@@ -222,7 +222,12 @@ export const claimPending = (db: Pick<DB, 'insert'>, domain: string, userId: str
  * marks it live after onboarding it to Email Routing and Email Sending.
  */
 export class ManualDomainSetup implements DomainSetupProvider {
-  /** Whether setup may replace mail the domain already gets elsewhere once its owner confirms. */
+  /**
+   * Whether setup may replace mail the domain already gets elsewhere once its owner confirms.
+   * shortcut: off for every provider, as connect refuses a domain whose MX or SPF clash (its
+   * session.ts clashError); override it in ConnectDomainSetup when connect takes a confirmed
+   * switch (docs/connect-mail-switch.md).
+   */
   static readonly switchesMail: boolean = false;
 
   constructor(
@@ -290,10 +295,6 @@ const RESERVED_RECORDS = [
  * which records the domain for its owner, turns on mail and opens their first mailbox.
  */
 export class ConnectDomainSetup extends ManualDomainSetup {
-  // shortcut: connect refuses a domain whose MX or SPF clash (its session.ts clashError); set this
-  // when connect takes a confirmed switch (docs/connect-mail-switch.md).
-  static override readonly switchesMail: boolean = false;
-
   async begin(user: { id: string; email: string; name?: string }, consent?: MailSwitchConsent) {
     const response = await fetch(`${this.env.CONNECT_URL}/v1/sessions`, {
       method: 'POST',
@@ -310,7 +311,7 @@ export class ConnectDomainSetup extends ManualDomainSetup {
         reserved: RESERVED_RECORDS,
         ownerEmail: user.email,
         businessName: user.name || undefined,
-        ...consent,
+        switchMail: consent?.switchMail,
       }),
     });
     if (!response.ok) {
