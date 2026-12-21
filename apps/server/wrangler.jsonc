@@ -80,6 +80,7 @@
         "BILLING_PROVIDER": "billing-management",
         // The cron trigger below that runs the daily send-usage sweep (lib/usage).
         "USAGE_SWEEP_CRON": "0 4 * * *",
+        "DISABLE_CALLS": "true",
         "NODE_ENV": "development",
         "COOKIE_DOMAIN": "dev-mail.marylandinsights.com",
         // Hosted mail bodies are searched by keyword (and AI recall), up to this many characters each.
@@ -223,6 +224,7 @@
       "vars": {
         // The cron trigger below that runs the daily send-usage sweep (lib/usage).
         "USAGE_SWEEP_CRON": "0 4 * * *",
+        "DISABLE_CALLS": "true",
         "NODE_ENV": "local",
         "COOKIE_DOMAIN": "localhost",
         "VITE_PUBLIC_BACKEND_URL": "http://localhost:8787",
@@ -318,6 +320,7 @@
       "vars": {
         "BILLING_PROVIDER": "billing-management",
         "USAGE_SWEEP_CRON": "0 4 * * *",
+        "DISABLE_CALLS": "true",
         "NODE_ENV": "development",
         "COOKIE_DOMAIN": "staging-mail.marylandinsights.com",
         "HOSTED_FULL_TEXT_MAX_CHARS": "20000",
@@ -335,9 +338,9 @@
         "ZITADEL_PROJECT_ID": "CREATE-BEFORE-DEPLOY-zitadel-project",
         "ZITADEL_CLOCK_SKEW_SECONDS": "5",
         "ZITADEL_SESSION_SECONDS": "43200",
-        "CLOUDFLARE_MAIL_SHARED_DOMAINS": "staging-mail.marylandinsights.com",
+        "CLOUDFLARE_MAIL_SHARED_DOMAINS": "CREATE-BEFORE-DEPLOY-shared-mail-domain",
         "CLOUDFLARE_MAIL_WORKER": "zero-server-staging",
-        "CLOUDFLARE_MAIL_WELCOME_FROM": "welcome@staging-mail.marylandinsights.com",
+        "CLOUDFLARE_MAIL_WELCOME_FROM": "CREATE-BEFORE-DEPLOY-welcome-sender",
       },
       "kv_namespaces": [
         { "binding": "prompts_storage", "id": "CREATE-BEFORE-DEPLOY-kv-prompts" },
@@ -410,6 +413,7 @@
       "vars": {
         "BILLING_PROVIDER": "billing-management",
         "USAGE_SWEEP_CRON": "0 4 * * *",
+        "DISABLE_CALLS": "true",
         "NODE_ENV": "production",
         "COOKIE_DOMAIN": "inbox.marylandinsights.com",
         "HOSTED_FULL_TEXT_MAX_CHARS": "20000",
@@ -427,9 +431,9 @@
         "ZITADEL_PROJECT_ID": "CREATE-BEFORE-DEPLOY-zitadel-project",
         "ZITADEL_CLOCK_SKEW_SECONDS": "5",
         "ZITADEL_SESSION_SECONDS": "43200",
-        "CLOUDFLARE_MAIL_SHARED_DOMAINS": "inbox.marylandinsights.com",
+        "CLOUDFLARE_MAIL_SHARED_DOMAINS": "CREATE-BEFORE-DEPLOY-shared-mail-domain",
         "CLOUDFLARE_MAIL_WORKER": "zero-server-production",
-        "CLOUDFLARE_MAIL_WELCOME_FROM": "welcome@inbox.marylandinsights.com",
+        "CLOUDFLARE_MAIL_WELCOME_FROM": "CREATE-BEFORE-DEPLOY-welcome-sender",
       },
       "kv_namespaces": [
         { "binding": "prompts_storage", "id": "CREATE-BEFORE-DEPLOY-kv-prompts" },

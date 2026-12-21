@@ -40,6 +40,11 @@ describe('wrangler.jsonc', () => {
     },
   );
 
+  // Calls (Twilio voice) stay off in every env until the owner turns them on.
+  it.each(['dev', 'local', 'staging', 'production'])('%s keeps calls off', (env) => {
+    expect(read(env).vars.DISABLE_CALLS).toBe('true');
+  });
+
   // Wrangler repeats bindings and vars per env (no shared block), so dev, the env proven live,
   // is the definition and the deployed envs must declare exactly what it declares.
   it.each(['staging', 'production'])('%s declares what dev declares', (env) => {

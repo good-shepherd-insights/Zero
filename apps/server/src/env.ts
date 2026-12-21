@@ -37,7 +37,7 @@ export type ZeroEnv = ProviderEnv &
     NODE_ENV: 'local' | 'development' | 'production';
     JWT_SECRET: 'secret';
     ELEVENLABS_API_KEY: '1234567890';
-    /** 'true' shuts the voice service's calls (routes/ai.ts); unset, they still need VOICE_SECRET. */
+    /** 'true' shuts the voice service's calls (routes/ai.ts); every env sets it: calls stay off. */
     DISABLE_CALLS?: string;
     DROP_AGENT_TABLES: 'false';
     THREAD_SYNC_MAX_COUNT: '5' | '20' | '10';
