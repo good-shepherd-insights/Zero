@@ -19,16 +19,16 @@ describe('themeChoices', () => {
     expect(choices[1]!.theme).toBeUndefined();
   });
 
-  it('takes website colours in any case', () => {
+  it('takes website colours in any case, keeping main and accent and dropping any extra', () => {
     const [brand] = themeChoices({
       colours: ['#13315C', '#E07A1F', '#F6F4EF'],
       domain: 'a.example',
     });
-    expect(brand!.theme!.colours).toEqual(['#13315c', '#e07a1f', '#f6f4ef']);
+    expect(brand!.theme!.colours).toEqual(['#13315c', '#e07a1f']);
   });
 
-  it('leaves the brand out without three website colours', () => {
-    expect(themeChoices({ colours: ['#13315c'], domain: 'a.example' })[0]!.id).toBe('neutral');
+  it('leaves the brand out without a website colour', () => {
+    expect(themeChoices({ colours: [], domain: 'a.example' })[0]!.id).toBe('neutral');
   });
 
   it('has a name message for every preset in themes.json', () => {
@@ -38,7 +38,7 @@ describe('themeChoices', () => {
 
 describe('themeCss', () => {
   it('writes every token for light and dark', () => {
-    const css = themeCss({ id: 'brand', colours: ['#13315c', '#e07a1f', '#f6f4ef'] });
+    const css = themeCss({ id: 'brand', colours: ['#13315c', '#e07a1f'] });
     expect(css).toMatch(/^:root\{--canvas:#[0-9a-f]{6};/);
     expect(css).toContain('.dark{--canvas:');
     for (const token of ['--primary:', '--primary-foreground:', '--selected:', '--ai-subtle:'])
@@ -46,15 +46,11 @@ describe('themeCss', () => {
   });
 
   it('writes Neutral when no theme is saved', () => {
-    expect(themeCss()).toBe(
-      themeCss({ id: 'neutral', colours: [...NEUTRAL, '#000000', '#000000'] as never }),
-    );
+    expect(themeCss()).toBe(themeCss({ id: 'neutral', colours: [NEUTRAL[0]!] }));
   });
 
   it('writes nothing for colours that are not plain hex', () => {
-    expect(
-      themeCss({ id: 'x', colours: ['red}body{display:none', '#000000', '#ffffff'] } as never),
-    ).toBe('');
+    expect(themeCss({ id: 'x', colours: ['red}body{display:none', '#000000'] })).toBe('');
   });
 });
 

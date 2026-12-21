@@ -44,7 +44,7 @@ export function ModeSwitch({ value, onChange }: { value: Mode; onChange: (mode: 
 
 /** The brand colours the theme is made from (main, and accent when it differs), as chips. */
 export function Swatches({ choice, className }: { choice: ThemeChoice; className?: string }) {
-  const brand = [...new Set((choice.theme?.colours ?? NEUTRAL).slice(0, 2))];
+  const brand = [...new Set(choice.theme?.colours ?? NEUTRAL)];
   return (
     <span className="flex gap-1">
       {brand.map((colour) => (

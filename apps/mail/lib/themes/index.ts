@@ -2,12 +2,12 @@
  * Themes the app can wear, from pluggable sources: the business's own website colours, the
  * neutral default and the presets in themes.json. A new source is one more entry in `sources`.
  */
-import { hexColour, type UserSettings } from '@zero/server/schemas';
+import { themeSchema, type UserSettings } from '@zero/server/schemas';
 import Color, { type ColorInstance } from 'color';
 import { m } from '@/paraglide/messages';
 import config from './themes.json';
 
-/** Main, accent and paper, as "#rrggbb". */
+/** Main, and an optional accent, as "#rrggbb". */
 export type Theme = NonNullable<UserSettings['theme']>;
 
 /** One row in the picker; `theme` is none for the neutral default. */
@@ -15,13 +15,9 @@ export type ThemeChoice = { id: string; name: string; detail: string; theme?: Th
 
 type Source = (from: { colours?: string[]; domain?: string }) => ThemeChoice[];
 
-/** Three colours as a theme; any case of hex is taken, anything else is not a theme. */
-const asTheme = (id: string, colours: string[] = []): Theme | undefined => {
-  const lower = colours.map((c) => c.toLowerCase());
-  return lower.length === 3 && lower.every((c) => hexColour.safeParse(c).success)
-    ? { id, colours: lower as Theme['colours'] }
-    : undefined;
-};
+/** Brand colours as a theme; any case of hex is taken, anything else is not a theme. */
+const asTheme = (id: string, colours: string[] = []): Theme | undefined =>
+  themeSchema.safeParse({ id, colours: colours.map((c) => c.toLowerCase()) }).data;
 
 /** A preset's name is the signup.theme.presets.<id> message, so a preset needs one. */
 const message = (key: string) =>

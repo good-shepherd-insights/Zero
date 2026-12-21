@@ -198,6 +198,18 @@ export const defaultAiSettings: AiSettings = {
 /** A colour as "#rrggbb", lowercase. */
 export const hexColour = z.string().regex(/^#[0-9a-f]{6}$/);
 
+/** The brand colours the app is made from: main, and an optional accent. */
+export const themeSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,40}$/),
+  colours: z
+    .array(hexColour)
+    .min(1)
+    // Older rows also saved a paper colour that nothing reads: it is dropped, not refused.
+    .transform(([main, accent]): [string] | [string, string] =>
+      accent ? [main!, accent] : [main!],
+    ),
+});
+
 export const userSettingsSchema = z.object({
   language: z.string(),
   timezone: z.string(),
@@ -207,12 +219,8 @@ export const userSettingsSchema = z.object({
   isOnboarded: z.boolean().optional(),
   trustedSenders: z.string().array().optional(),
   colorTheme: z.enum(['light', 'dark', 'system']).default('system'),
-  /** The colours the app wears: main, accent and paper; none is the neutral default. */
-  theme: z
-    .object({
-      id: z.string().regex(/^[a-z0-9-]{1,40}$/),
-      colours: z.tuple([hexColour, hexColour, hexColour]),
-    })
+  /** The theme the app wears; none is the neutral default. */
+  theme: themeSchema
     // null clears a saved theme back to the neutral default (save merges, so undefined keeps it).
     .nullish(),
   zeroSignature: z.boolean().default(true),
