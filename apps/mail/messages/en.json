@@ -1077,6 +1077,21 @@
       "limits": "Sending you can see against your limits",
       "ai": "AI that drafts and sorts, or none at all"
     },
+    "reconnect": {
+      "title": "Reconnect your email account",
+      "why": "Your email connection is missing the permission needed to stay connected. Sign in to the same account and approve access again so we can securely refresh your connection.",
+      "missingTitle": "Connection not specified",
+      "missingHow": "Open your connection settings and choose Reconnect.",
+      "failedTitle": "Reconnection failed",
+      "failedHow": "Please try again and approve access to your email account.",
+      "startFailed": "Could not start reconnection. Please try again.",
+      "failedRetry": "Could not reconnect. Please try again.",
+      "redirecting": "Redirecting…",
+      "submit": "Reconnect with {provider}",
+      "hint": "Approve the requested permissions on the next screen to restore access. Your existing account and email will not be deleted.",
+      "backToConnections": "Back to connections",
+      "backToLogin": "Back to login"
+    },
     "invite": {
       "expired": "This invite has expired",
       "askInviter": "Ask {inviter} to send you a new one.",

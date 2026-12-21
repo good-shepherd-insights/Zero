@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router';
 import { BrandLogo } from '@/components/brand-logo';
 import { getConsentURL } from '@/lib/auth-recovery';
 import { Button } from '@/components/ui/button';
+import { m } from '@/paraglide/messages';
 import { useState } from 'react';
 
 export default function ReconnectPage() {
@@ -39,13 +40,13 @@ export default function ReconnectPage() {
             disableRedirect: true,
           });
       if (result.error || !result.data || !('url' in result.data) || !result.data.url) {
-        throw new Error(result.error?.message || 'Could not start reconnection. Please try again.');
+        throw new Error(result.error?.message || m['auth.reconnect.startFailed']());
       }
       // This Better Auth version only supports prompt in provider config. Override it for this
       // repair request without forcing every normal login to show consent.
       window.location.assign(getConsentURL(result.data.url, provider, loginHint));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not reconnect. Please try again.');
+      setError(cause instanceof Error ? cause.message : m['auth.reconnect.failedRetry']());
       setIsRedirecting(false);
     }
   };
@@ -55,26 +56,21 @@ export default function ReconnectPage() {
       <section className="bg-muted w-full max-w-[440px] space-y-6 rounded-2xl border p-6 sm:p-8">
         <BrandLogo size={28} />
         <div className="space-y-3">
-          <h1 className="text-2xl font-medium">Reconnect your email account</h1>
-          <p className="text-muted-foreground text-sm">
-            Your email connection is missing the permission needed to stay connected. Sign in to the
-            same account and approve access again so we can securely refresh your connection.
-          </p>
+          <h1 className="text-2xl font-medium">{m['auth.reconnect.title']()}</h1>
+          <p className="text-muted-foreground text-sm">{m['auth.reconnect.why']()}</p>
           {email && <p className="break-all text-sm font-medium">{email}</p>}
         </div>
         {!validProvider || !loginHint ? (
-          <Alert className="border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300">
-            <AlertTitle>Connection not specified</AlertTitle>
-            <AlertDescription>Open your connection settings and choose Reconnect.</AlertDescription>
+          <Alert className="border-warning/40 bg-warning/10 text-warning">
+            <AlertTitle>{m['auth.reconnect.missingTitle']()}</AlertTitle>
+            <AlertDescription>{m['auth.reconnect.missingHow']()}</AlertDescription>
           </Alert>
         ) : (
           <>
             {(error || (params.get('error') && params.get('error') !== 'missing_tokens')) && (
-              <Alert className="border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300">
-                <AlertTitle>Reconnection failed</AlertTitle>
-                <AlertDescription>
-                  {error || 'Please try again and approve access to your email account.'}
-                </AlertDescription>
+              <Alert className="border-warning/40 bg-warning/10 text-warning">
+                <AlertTitle>{m['auth.reconnect.failedTitle']()}</AlertTitle>
+                <AlertDescription>{error || m['auth.reconnect.failedHow']()}</AlertDescription>
               </Alert>
             )}
             <Button
@@ -87,19 +83,18 @@ export default function ReconnectPage() {
               ) : (
                 <Microsoft className="mr-2 size-5" />
               )}
-              {isRedirecting ? 'Redirecting…' : `Reconnect with ${providerName}`}
+              {isRedirecting
+                ? m['auth.reconnect.redirecting']()
+                : m['auth.reconnect.submit']({ provider: providerName })}
             </Button>
-            <p className="text-muted-foreground text-xs">
-              Approve the requested permissions on the next screen to restore access. Your existing
-              account and email will not be deleted.
-            </p>
+            <p className="text-muted-foreground text-xs">{m['auth.reconnect.hint']()}</p>
           </>
         )}
         <Link
           className="text-muted-foreground inline-flex min-h-11 items-center text-sm underline underline-offset-4"
           to={session ? '/settings/connections' : '/login'}
         >
-          {session ? 'Back to connections' : 'Back to login'}
+          {session ? m['auth.reconnect.backToConnections']() : m['auth.reconnect.backToLogin']()}
         </Link>
       </section>
     </main>
