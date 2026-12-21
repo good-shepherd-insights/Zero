@@ -6,6 +6,7 @@ import { hostedSettingsFor } from '../cloudflare-mail/mailboxes';
 import { handleInboundEmail } from '../cloudflare-mail/inbound';
 import { openMailbox } from '../cloudflare-mail/open-mailbox';
 import { CloudflareMailManager } from '../driver/cloudflare';
+import { domainSetup } from '../cloudflare-mail/domains';
 import { tokenAuth, type MailProvider } from './types';
 import { withDb } from '../server-utils';
 import { logError } from '../log-error';
@@ -56,6 +57,7 @@ export const cloudflare = {
     return new CloudflareMailManager({ auth: tokenAuth(conn), settings, storage });
   },
   openMailbox: (input) => openMailbox(withDb, env, input),
+  unregisterAddress: (address) => withDb((db) => domainSetup(db, env).unregisterAddress(address)),
   reactivate: reactivateHosted,
   inbound: {
     email: handleInboundEmail,

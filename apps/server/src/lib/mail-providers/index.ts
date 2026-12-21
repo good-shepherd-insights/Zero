@@ -6,6 +6,7 @@ import type { MailProvider } from './types';
 import type { MailProviderId } from './ids';
 import { cloudflare } from './cloudflare';
 import type { ZeroEnv } from '../../env';
+import { logError } from '../log-error';
 import { microsoft } from './microsoft';
 import { google } from './google';
 import { aiinbx } from './aiinbx';
@@ -42,6 +43,17 @@ export const isOffered = (provider: MailProvider, env: ZeroEnv) =>
 
 /** Undefined for an id no provider registered, e.g. a row left by a removed provider. */
 export const findMailProvider = (id: string) => byId.get(id);
+
+/**
+ * After a mailbox's row is gone, its address stops routing (unregisterAddress). A failure leaves
+ * an unused rule, never a mailbox without its route, so it is only logged.
+ */
+export const unrouteMailbox = (mailbox: { id: string; providerId: string; email: string }) =>
+  findMailProvider(mailbox.providerId)
+    ?.unregisterAddress?.(mailbox.email)
+    .catch((error) =>
+      logError('mailbox route removal', error, undefined, { id: mailbox.id, level: 'warn' }),
+    );
 
 export const mailProvider = (id: string): MailProvider => {
   const provider = byId.get(id);

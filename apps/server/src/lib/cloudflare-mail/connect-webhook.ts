@@ -29,15 +29,23 @@ const connectEvent = z.object({
     domain: z.string(),
     reference: z.string().optional(),
     zone: z.object({ host: z.string(), id: z.string() }).optional(),
+    /** Set when the owner kept the domain's own mail: ours goes on this subdomain (mail.example.com). */
+    mailDomain: z.string().optional(),
   }),
 });
 
 /**
- * Email Routing (catch-all to this worker), Email Sending, and the domain's bounce and complaint
- * events to the sending-events queue (events.ts) for a customer zone. Each step checks first, so
+ * Email Routing (catch-all to this worker; on a `subdomain`, rules per address instead), Email
+ * Sending, and the domain's bounce and complaint events to the sending-events queue (events.ts)
+ * for a customer zone. Each step checks first, so
  * a retry after a partial run finishes the rest.
  */
-export const enableHostedMail = async (env: ZeroEnv, zoneId: string, domain: string) => {
+export const enableHostedMail = async (
+  env: ZeroEnv,
+  zoneId: string,
+  domain: string,
+  subdomain = false,
+) => {
   const token = env.CLOUDFLARE_MAIL_ROUTING_TOKEN;
   const worker = env.CLOUDFLARE_MAIL_WORKER;
   const queueName = env.CLOUDFLARE_SENDING_EVENTS_QUEUE;
@@ -58,29 +66,38 @@ export const enableHostedMail = async (env: ZeroEnv, zoneId: string, domain: str
   const zone = `/zones/${zoneId}/email`;
   const api = <T>(path: string, schema: z.ZodType<T>, init?: RequestInit) =>
     call(`${zone}${path}`, schema, init);
-  const routing = await api('/routing', z.object({ enabled: z.boolean() }));
-  // Adds and locks the MX and SPF records. No `name`: that field is for a subdomain and
-  // Cloudflare refuses the apex with error 2007.
-  if (!routing.enabled) await api('/routing/dns', z.unknown(), { method: 'POST', body: '{}' });
-  const catchAll = await api(
-    '/routing/rules/catch_all',
-    z.object({
-      enabled: z.boolean(),
-      actions: z.array(z.object({ type: z.string(), value: z.array(z.string()).optional() })),
-    }),
-  );
-  const routed =
-    catchAll.enabled &&
-    catchAll.actions.some((a) => a.type === 'worker' && a.value?.includes(worker));
-  if (!routed)
-    await api('/routing/rules/catch_all', z.unknown(), {
-      method: 'PUT',
-      body: JSON.stringify({
-        enabled: true,
-        matchers: [{ type: 'all' }],
-        actions: [{ type: 'worker', value: [worker] }],
-      }),
+  // Adds and locks the MX and SPF records. On a subdomain only its own, with `name`, and the apex's
+  // mail stays as it is; a repeat is accepted (checked on a test zone, 2026-12-21). Catch-all is
+  // apex-only, so a subdomain's addresses each get a rule (ManualDomainSetup.registerAddress).
+  if (subdomain)
+    await api('/routing/dns', z.unknown(), {
+      method: 'POST',
+      body: JSON.stringify({ name: domain }),
     });
+  else {
+    const routing = await api('/routing', z.object({ enabled: z.boolean() }));
+    // No `name` for the apex: Cloudflare refuses it with error 2007.
+    if (!routing.enabled) await api('/routing/dns', z.unknown(), { method: 'POST', body: '{}' });
+    const catchAll = await api(
+      '/routing/rules/catch_all',
+      z.object({
+        enabled: z.boolean(),
+        actions: z.array(z.object({ type: z.string(), value: z.array(z.string()).optional() })),
+      }),
+    );
+    const routed =
+      catchAll.enabled &&
+      catchAll.actions.some((a) => a.type === 'worker' && a.value?.includes(worker));
+    if (!routed)
+      await api('/routing/rules/catch_all', z.unknown(), {
+        method: 'PUT',
+        body: JSON.stringify({
+          enabled: true,
+          matchers: [{ type: 'all' }],
+          actions: [{ type: 'worker', value: [worker] }],
+        }),
+      });
+  }
   const sending = await api('/sending/subdomains', z.array(z.object({ name: z.string() })));
   if (!sending.some((s) => s.name === domain))
     await api('/sending/subdomains', z.unknown(), {
@@ -160,11 +177,16 @@ export const connectWebhook = async (
   const event = parseJson(connectEvent, body);
   if (!event) return new Response('Bad event', { status: 400 });
   if (event.type !== 'domain.live') return new Response(null, { status: 204 });
-  const domain = normalizeDomain(event.session.domain);
+  const connected = normalizeDomain(event.session.domain);
+  // Mail goes where connect placed our records: a subdomain of the connected domain, or the domain.
+  const domain = normalizeDomain(event.session.mailDomain ?? connected);
+  const subdomain = domain !== connected;
+  if (subdomain && !domain.endsWith(`.${connected}`))
+    return new Response('Bad event', { status: 400 });
   // The session's reference is the user who started it. Sessions from before that used the
   // domain itself, which proves no owner, so they are ignored.
   const owner = event.session.reference;
-  if (!owner || owner === domain) return new Response(null, { status: 204 });
+  if (!owner || owner === connected) return new Response(null, { status: 204 });
   // connect hands over a domain only once its zone is in our account: that is the proof, so a
   // pending claim someone else started here goes to connect's owner. A live one stays put.
   const row = await withDb(async (db) => {
@@ -174,16 +196,16 @@ export const connectWebhook = async (
     });
   });
   if (!row || row.userId !== owner) {
-    console.warn('[cloudflare-mail] domain belongs to another account', { domain });
+    console.warn('[cloudflare-mail] domain belongs to another account');
     return new Response(null, { status: 204 });
   }
   const zone = event.session.zone;
   if (zone?.host !== 'cloudflare') return new Response('Unsupported DNS host', { status: 422 });
   // Also for a live domain: a repeat delivery finishes any step added since it went live.
   try {
-    await enableHostedMail(env, zone.id, domain);
+    await enableHostedMail(env, zone.id, domain, subdomain);
   } catch (error) {
-    logError(`cloudflare-mail enabling hosted mail for ${domain}`, error);
+    logError('cloudflare-mail enabling hosted mail', error, undefined, { id: zone.id });
     return new Response('Setup failed', { status: 502 });
   }
   if (row.state !== 'live') {
@@ -195,22 +217,38 @@ export const connectWebhook = async (
         .set({
           userId: owner,
           state: 'live',
-          details: { zoneId: zone.id },
+          details: { zoneId: zone.id, ...(subdomain && { subdomain: true }) },
           updatedAt: new Date(),
         })
         .where(and(eq(cloudflareMailDomain.domain, domain), ne(cloudflareMailDomain.state, 'live')))
         .returning({ updated: cloudflareMailDomain.domain }),
     );
     if (!wentLive) {
-      console.warn('[cloudflare-mail] domain went live for another account', { domain });
+      console.warn('[cloudflare-mail] domain went live for another account');
       return new Response(null, { status: 204 });
     }
   }
+  // Mail is on the subdomain, so the owner's claim on the domain itself is done; left pending, it
+  // keeps "Waiting for domain" up (getting-started/domain-wait.tsx). Only a pending claim of theirs.
+  if (subdomain)
+    await withDb((db) =>
+      db
+        .delete(cloudflareMailDomain)
+        .where(
+          and(
+            eq(cloudflareMailDomain.domain, connected),
+            eq(cloudflareMailDomain.userId, owner),
+            eq(cloudflareMailDomain.state, 'pending'),
+          ),
+        ),
+    );
   // The domain joins the business its owner runs (lib/teams).
   try {
     await withDb((db) => attachDomain(db, { domain, userId: owner, mailProvider: 'cloudflare' }));
   } catch (error) {
-    logError(`cloudflare-mail attaching ${domain} to a business`, error);
+    logError('cloudflare-mail attaching the domain to a business', error, undefined, {
+      id: zone.id,
+    });
     return new Response('Business failed', { status: 502 });
   }
   // The owner lands in the inbox, so the first mailbox on the domain is opened here.
@@ -229,7 +267,8 @@ export const connectWebhook = async (
     const picked = userSettingsSchema.shape.onboarding.safeParse(
       (account.settings?.settings as { onboarding?: unknown } | undefined)?.onboarding,
     ).data;
-    const chosen = picked?.domain === domain ? picked : undefined;
+    // Picked for the domain they connected; on a mail subdomain the address keeps its name.
+    const chosen = picked?.domain === connected ? picked : undefined;
     // Sign-up opened it before the domain was live: it gets its route and welcome now.
     if (account.has?.status === 'pending')
       await activatePendingMailbox(
@@ -254,7 +293,8 @@ export const connectWebhook = async (
       // Not the domain entered at sign-up: that one's pending mailbox is stale, and this one,
       // which works, becomes the default.
       const signUp = picked?.domain;
-      const stale = signUp && !chosen ? await withDb((db) => pendingOn(db, signUp, owner, true)) : [];
+      const stale =
+        signUp && signUp !== domain ? await withDb((db) => pendingOn(db, signUp, owner, true)) : [];
       if (stale.length) {
         await removePendingMailboxes(withDb, stale.map(({ id }) => id));
         await withDb((db) =>
@@ -264,7 +304,7 @@ export const connectWebhook = async (
     }
   } catch (error) {
     if (!(error instanceof MailboxTakenError)) {
-      logError(`cloudflare-mail opening the mailbox on ${domain}`, error);
+      logError('cloudflare-mail opening the first mailbox', error, undefined, { id: zone.id });
       return new Response('Mailbox failed', { status: 502 });
     }
   }

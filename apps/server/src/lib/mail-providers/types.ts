@@ -107,6 +107,8 @@ export interface MailProvider {
    * Must be idempotent: a failure rolls the move back and a retry calls it again.
    */
   transferMailbox?(input: { connectionId: string; toUserId: string }): Promise<void>;
+  /** Hosting providers only: stops routing mail to a removed mailbox's address. Idempotent. */
+  unregisterAddress?(address: string): Promise<void>;
   /** Lets a suspended mailbox send again with a clean problem count; false if it was not suspended. */
   reactivate?(connectionId: string): Promise<boolean>;
   /**

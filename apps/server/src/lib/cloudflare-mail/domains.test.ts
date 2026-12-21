@@ -1,13 +1,14 @@
 import {
+  cloudflareApi,
   ConnectDomainSetup,
   ManualDomainSetup,
   domainSetup,
   errorCodesOf,
   isReservedAddress,
   otherMailHost,
-  switchesMail,
 } from './domains';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 const env = {
   CONNECT_URL: 'https://connect.test',
@@ -15,13 +16,19 @@ const env = {
   VITE_PUBLIC_APP_URL: 'https://app.test',
 };
 
+/** Whether a mailbox holds the address unregisterAddress frees. */
+let taken = false;
+
 /** One-table fake of the queries the domain setup providers make. */
 const fakeDb = () => {
   let row: { domain: string; userId: string; state: string; details: unknown } | undefined;
   return {
     row: () => row,
     db: {
-      query: { cloudflareMailDomain: { findFirst: async () => row } },
+      query: {
+        cloudflareMailDomain: { findFirst: async () => row },
+        hostedMailbox: { findFirst: async () => (taken ? {} : undefined) },
+      },
       insert: () => ({
         values: (v: { domain: string; userId: string; state: string }) => ({
           onConflictDoUpdate: async ({ set }: { set: object }) =>
@@ -37,7 +44,10 @@ const fakeDb = () => {
   };
 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  taken = false;
+});
 
 describe('domainSetup', () => {
   it('uses connect only when it is configured', () => {
@@ -70,23 +80,6 @@ describe('ConnectDomainSetup', () => {
     });
   });
 
-  it("passes the owner's consent to switch mail on to connect", async () => {
-    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
-      Response.json({ id: 's1', url: 'https://connect.test/s/s1' }, { status: 201 }),
-    );
-    vi.stubGlobal('fetch', fetch);
-    await new ConnectDomainSetup(fakeDb().db, env, []).begin(
-      { id: 'u1', email: 'ann@example.com' },
-      { switchMail: true },
-    );
-    expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toMatchObject({ switchMail: true });
-  });
-
-  it('cannot switch mail until connect takes a confirmed switch', () => {
-    expect(switchesMail(env)).toBe(false);
-    expect(switchesMail({})).toBe(false);
-  });
-
   it('fails with the status and error codes, never the response text', async () => {
     const body = { errors: [{ code: 1001, message: 'ann@example.com is taken' }, { code: '7' }] };
     vi.stubGlobal('fetch', async () => Response.json(body, { status: 409 }));
@@ -113,6 +106,88 @@ describe('ManualDomainSetup.start', () => {
     expect((await setup.start('acme.test', 'owner')).ownerId).toBe('owner');
     row()!.state = 'live';
     expect((await setup.start('acme.test', 'squatter')).ownerId).toBe('owner');
+  });
+});
+
+describe('ManualDomainSetup.registerAddress', () => {
+  it("adds a routing rule on a customer's mail subdomain, which has no catch-all", async () => {
+    const fetch = vi.fn(async (url: string, _init?: RequestInit) =>
+      Response.json({
+        success: true,
+        result: url.includes('/zones?name=acme.test') ? [{ id: 'z1' }] : [],
+      }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const { db, row } = fakeDb();
+    const setup = new ManualDomainSetup(
+      db,
+      { CLOUDFLARE_MAIL_ROUTING_TOKEN: 't', CLOUDFLARE_MAIL_WORKER: 'w' },
+      [],
+    );
+    await setup.start('mail.acme.test', 'u1');
+    await setup.registerAddress('ann@mail.acme.test');
+    expect(fetch).not.toHaveBeenCalled(); // no subdomain flag: the apex catch-all covers it
+    row()!.details = { zoneId: 'z1', subdomain: true };
+    await setup.registerAddress('ann@mail.acme.test');
+    const rule = fetch.mock.calls.find(([url]) => url.endsWith('/zones/z1/email/routing/rules'));
+    expect(JSON.parse(String(rule?.[1]?.body)).matchers).toEqual([
+      { type: 'literal', field: 'to', value: 'ann@mail.acme.test' },
+    ]);
+  });
+});
+
+describe('ManualDomainSetup.unregisterAddress', () => {
+  it('deletes every rule for the address on a subdomain, across pages, and nothing else', async () => {
+    const rule = (id: string, value: string) => ({
+      id,
+      matchers: [{ type: 'literal', field: 'to', value }],
+    });
+    // Page 1 is full, so page 2 is read; r1 is a repeat a timed-out add left.
+    const page1 = [
+      rule('r1', 'ann@mail.acme.test'),
+      ...Array.from({ length: 49 }, (_, i) => rule(`o${i}`, `x${i}@mail.acme.test`)),
+    ];
+    const page2 = [rule('r2', 'ann@mail.acme.test'), { id: 'all', matchers: [{ type: 'all' }] }];
+    const fetch = vi.fn(async (url: string, _init?: RequestInit) => {
+      const result = url.includes('/zones?name=acme.test')
+        ? [{ id: 'z1' }]
+        : url.includes('page=1')
+          ? page1
+          : url.includes('page=2')
+            ? page2
+            : [];
+      return Response.json({ success: true, result });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const { db, row } = fakeDb();
+    const setup = new ManualDomainSetup(
+      db,
+      { CLOUDFLARE_MAIL_ROUTING_TOKEN: 't', CLOUDFLARE_MAIL_WORKER: 'w' },
+      [],
+    );
+    await setup.start('mail.acme.test', 'u1');
+    await setup.unregisterAddress('Ann@mail.acme.test');
+    expect(fetch).not.toHaveBeenCalled(); // no subdomain flag: the apex catch-all, no rule
+    row()!.details = { zoneId: 'z1', subdomain: true };
+    await setup.unregisterAddress('Ann@mail.acme.test');
+    const deleted = fetch.mock.calls
+      .filter(([, init]) => init?.method === 'DELETE')
+      .map(([url]) => url.split('/').pop());
+    expect(deleted).toEqual(['r1', 'r2']);
+    // Taken again before the deletes: the new mailbox keeps its rule.
+    fetch.mockClear();
+    taken = true;
+    await setup.unregisterAddress('Ann@mail.acme.test');
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+  });
+});
+
+describe('cloudflareApi', () => {
+  it('fails without the query, which names the domain', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ success: false, errors: [{ code: 7003 }] }));
+    await expect(cloudflareApi('t', '/zones?name=acme.test', z.unknown())).rejects.toThrow(
+      /^Cloudflare API \/zones failed: codes 7003$/,
+    );
   });
 });
 

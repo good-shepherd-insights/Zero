@@ -3,7 +3,7 @@
  * the built-in one without touching mail code. Signup only ever calls `start` and `status`;
  * a provider reports "domain is live" by returning `state: 'live'` (and persisting it).
  */
-import { cloudflareMailDomain } from '../../db/schema';
+import { cloudflareMailDomain, hostedMailbox } from '../../db/schema';
 import type { ZeroEnv } from '../../env';
 import { eq, ne } from 'drizzle-orm';
 import type { DB } from '../../db';
@@ -28,22 +28,18 @@ interface DomainStatus {
   since?: Date;
 }
 
-/** The owner confirmed taking a domain's mail from the server it uses now (switchesMail). */
-export type MailSwitchConsent = { switchMail: true };
-
 export interface DomainSetupProvider {
   start(domain: string, userId: string): Promise<DomainStatus>;
   status(domain: string): Promise<DomainStatus | null>;
   /** Makes inbound mail for a new address on a live domain reach the mail worker. */
   registerAddress(address: string): Promise<void>;
+  /** Undoes registerAddress once the address's mailbox is gone; idempotent. */
+  unregisterAddress(address: string): Promise<void>;
   /**
    * Hosted setup that starts before the customer names a domain: the page it returns asks for
    * it, and the provider reports the domain (owned by `userId`) once it is live.
    */
-  begin?(
-    user: { id: string; email: string; name?: string },
-    consent?: MailSwitchConsent,
-  ): Promise<{ setupUrl: string }>;
+  begin?(user: { id: string; email: string; name?: string }): Promise<{ setupUrl: string }>;
 }
 
 /** The settings domain setup reads, each optional; documented on ZeroEnv. */
@@ -92,10 +88,12 @@ export const cloudflareApi = async <T>(
   });
   const body: unknown = await response.json().catch(() => null);
   const ok = apiBody.safeParse(body);
+  // The path without its query: a lookup's query names the customer's domain, and this is logged.
+  const route = path.split('?')[0];
   if (!response.ok || !ok.success)
-    throw new Error(`Cloudflare API ${path} failed: codes ${codesText(body)}`);
+    throw new Error(`Cloudflare API ${route} failed: codes ${codesText(body)}`);
   const result = schema.safeParse(ok.data.result);
-  if (!result.success) throw new Error(`Cloudflare API ${path}: unexpected result`);
+  if (!result.success) throw new Error(`Cloudflare API ${route}: unexpected result`);
   return result.data;
 };
 
@@ -104,9 +102,10 @@ export const cloudflareApi = async <T>(
  * literal rule to the mail worker. Customer domains are whole zones and use a catch-all,
  * set by whichever provider onboards them.
  */
-const addRoutingRule = async (env: DomainSetupEnv, domain: string, address: string) => {
+const zoneRules = async (env: DomainSetupEnv, domain: string) => {
   const token = env.CLOUDFLARE_MAIL_ROUTING_TOKEN;
-  if (!token || !env.CLOUDFLARE_MAIL_WORKER)
+  const worker = env.CLOUDFLARE_MAIL_WORKER;
+  if (!token || !worker)
     throw new Error('Mail routing is not configured (CLOUDFLARE_MAIL_ROUTING_TOKEN / _WORKER)');
   const labels = domain.split('.');
   let zoneId: string | undefined;
@@ -118,16 +117,62 @@ const addRoutingRule = async (env: DomainSetupEnv, domain: string, address: stri
     );
     zoneId = zones[0]?.id;
   }
-  if (!zoneId) throw new Error(`No Cloudflare zone found for ${domain}`);
-  await cloudflareApi(token, `/zones/${zoneId}/email/routing/rules`, z.unknown(), {
+  if (!zoneId) throw new Error('No Cloudflare zone found for the mail domain');
+  return { token, worker, rules: `/zones/${zoneId}/email/routing/rules` };
+};
+
+const addRoutingRule = async (env: DomainSetupEnv, domain: string, address: string) => {
+  const { token, worker, rules } = await zoneRules(env, domain);
+  await cloudflareApi(token, rules, z.unknown(), {
     method: 'POST',
     body: JSON.stringify({
       name: `mailbox ${address}`,
       enabled: true,
       matchers: [{ type: 'literal', field: 'to', value: address }],
-      actions: [{ type: 'worker', value: [env.CLOUDFLARE_MAIL_WORKER] }],
+      actions: [{ type: 'worker', value: [worker] }],
     }),
   });
+};
+
+/** Cloudflare's largest rules page. */
+const RULES_PAGE = 50;
+
+/**
+ * Deletes every rule for `address`, repeats a timed-out add left included: rules count toward
+ * Cloudflare's 200 per domain. None left counts as done. Nothing is deleted once `taken` says a
+ * new mailbox holds the address: its rule looks the same.
+ */
+const removeRoutingRules = async (
+  env: DomainSetupEnv,
+  domain: string,
+  address: string,
+  taken: () => Promise<boolean>,
+) => {
+  const { token, rules } = await zoneRules(env, domain);
+  const rule = z.object({
+    id: z.string(),
+    matchers: z.array(
+      z.object({ type: z.string(), field: z.string().optional(), value: z.string().optional() }),
+    ),
+  });
+  // All pages first: deleting while paging would shift later rules past the next page.
+  const ids: string[] = [];
+  for (let page = 1; ; page++) {
+    const listed = await cloudflareApi(
+      token,
+      `${rules}?per_page=${RULES_PAGE}&page=${page}`,
+      z.array(rule),
+    );
+    for (const { id, matchers } of listed)
+      if (matchers.some((m) => m.type === 'literal' && m.field === 'to' && m.value === address))
+        ids.push(id);
+    if (listed.length < RULES_PAGE) break;
+  }
+  // shortcut: a mailbox opened between this check and the deletes loses its rule; a lock per
+  // address would close it, if addresses on shared domains turn over that fast.
+  if (await taken()) return;
+  for (const id of ids)
+    await cloudflareApi(token, `${rules}/${id}`, z.unknown(), { method: 'DELETE' });
 };
 
 /** Cloudflare Email Routing's MX and SPF, relative to the domain ("@"): the one copy. */
@@ -141,7 +186,7 @@ const MAIL_RECORDS: DnsRecord[] = [
   { type: 'TXT', name: '@', value: 'v=spf1 include:_spf.mx.cloudflare.net ~all' },
 ];
 
-/** The first mail server the domain uses that is not Email Routing, or null: switching takes its mail. */
+/** The first mail server the domain uses that is not Email Routing, or null. */
 export const otherMailHost = (hosts: string[]) =>
   hosts.find(
     (host) => !MAIL_RECORDS.some((record) => record.type === 'MX' && record.value === host),
@@ -222,14 +267,6 @@ export const claimPending = (db: Pick<DB, 'insert'>, domain: string, userId: str
  * marks it live after onboarding it to Email Routing and Email Sending.
  */
 export class ManualDomainSetup implements DomainSetupProvider {
-  /**
-   * Whether setup may replace mail the domain already gets elsewhere once its owner confirms.
-   * shortcut: off for every provider, as connect refuses a domain whose MX or SPF clash (its
-   * session.ts clashError); override it in ConnectDomainSetup when connect takes a confirmed
-   * switch (docs/connect-mail-switch.md).
-   */
-  static readonly switchesMail: boolean = false;
-
   constructor(
     protected db: DB,
     protected env: DomainSetupEnv,
@@ -238,8 +275,34 @@ export class ManualDomainSetup implements DomainSetupProvider {
 
   async registerAddress(address: string) {
     const domain = normalizeDomain(address.split('@')[1] ?? '');
-    // Customer zones route everything with a catch-all; only shared domains need a rule.
-    if (this.sharedDomains.includes(domain)) await addRoutingRule(this.env, domain, address);
+    if (await this.needsRule(domain)) await addRoutingRule(this.env, domain, address);
+  }
+
+  async unregisterAddress(address: string) {
+    const domain = normalizeDomain(address.split('@')[1] ?? '');
+    if (await this.needsRule(domain))
+      await removeRoutingRules(this.env, domain, address.toLowerCase(), async () =>
+        Boolean(
+          await this.db.query.hostedMailbox.findFirst({
+            where: eq(hostedMailbox.address, address.toLowerCase()),
+          }),
+        ),
+      );
+  }
+
+  /**
+   * Customer zones route everything with a catch-all, which exists only at a zone's apex: shared
+   * domains and a customer's mail subdomain (connect-webhook.ts) need a rule per address.
+   */
+  private async needsRule(domain: string) {
+    return this.sharedDomains.includes(domain) || (await this.onSubdomain(domain));
+  }
+
+  private async onSubdomain(domain: string) {
+    const row = await this.db.query.cloudflareMailDomain.findFirst({
+      where: eq(cloudflareMailDomain.domain, domain),
+    });
+    return z.object({ subdomain: z.literal(true) }).safeParse(row?.details).success;
   }
 
   private requiredRecords(domain: string): DnsRecord[] {
@@ -295,7 +358,7 @@ const RESERVED_RECORDS = [
  * which records the domain for its owner, turns on mail and opens their first mailbox.
  */
 export class ConnectDomainSetup extends ManualDomainSetup {
-  async begin(user: { id: string; email: string; name?: string }, consent?: MailSwitchConsent) {
+  async begin(user: { id: string; email: string; name?: string }) {
     const response = await fetch(`${this.env.CONNECT_URL}/v1/sessions`, {
       method: 'POST',
       headers: {
@@ -311,7 +374,6 @@ export class ConnectDomainSetup extends ManualDomainSetup {
         reserved: RESERVED_RECORDS,
         ownerEmail: user.email,
         businessName: user.name || undefined,
-        switchMail: consent?.switchMail,
       }),
     });
     if (!response.ok) {
@@ -338,6 +400,3 @@ const setupClass = (env: DomainSetupEnv) =>
 
 export const domainSetup = (db: DB, env: DomainSetupEnv): DomainSetupProvider =>
   new (setupClass(env))(db, env, domainList(env.CLOUDFLARE_MAIL_SHARED_DOMAINS));
-
-/** Whether this deployment's setup can take a domain's mail from another server, once confirmed. */
-export const switchesMail = (env: DomainSetupEnv) => setupClass(env).switchesMail;

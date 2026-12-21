@@ -1,8 +1,14 @@
-import { findMailProvider, isOffered, mailProviders, setupRouters } from '../../lib/mail-providers';
+import {
+  findMailProvider,
+  isOffered,
+  mailProviders,
+  setupRouters,
+  unrouteMailbox,
+} from '../../lib/mail-providers';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
 import { getActiveConnection, getZeroDB } from '../../lib/server-utils';
-import { removeMailbox } from '../../lib/remove-mailbox';
 import { isConnectionActive } from '../../lib/connection-status';
+import { removeMailbox } from '../../lib/remove-mailbox';
 import { ReasonError } from '../../lib/error-reasons';
 
 import { TRPCError } from '@trpc/server';
@@ -58,8 +64,10 @@ export const connectionsRouter = router({
       const user = ctx.sessionUser;
       const db = await getZeroDB(user.id);
       // Only the owner's own mailbox: the chat cleanup below is not scoped to the user.
-      if (!(await db.findUserConnection(connectionId))) throw new ReasonError('mailboxNotFound');
+      const mailbox = await db.findUserConnection(connectionId);
+      if (!mailbox) throw new ReasonError('mailboxNotFound');
       await removeMailbox(connectionId, () => db.deleteConnection(connectionId));
+      await unrouteMailbox(mailbox);
 
       const activeConnection = await getActiveConnection();
       if (connectionId === activeConnection.id) await db.updateUser({ defaultConnectionId: null });

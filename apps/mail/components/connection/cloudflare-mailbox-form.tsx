@@ -157,10 +157,9 @@ export function useDomainSetup() {
   const [url, setUrl] = useState<string | null>(null);
   // Stable, so the overlay's message listener is bound once per URL.
   const close = useCallback(() => setUrl(null), []);
-  /** `consent` passes on the owner's yes to taking the domain's mail from its server now. */
-  const open = async (consent?: { switchMail: true }) => {
+  const open = async () => {
     try {
-      const next = new URL((await connect.mutateAsync(consent)).setupUrl);
+      const next = new URL((await connect.mutateAsync()).setupUrl);
       // Only the configured setup site may be framed.
       if (next.protocol === 'https:' && next.origin === options?.domainSetupOrigin)
         setUrl(next.href);
@@ -169,7 +168,8 @@ export function useDomainSetup() {
       toast.error(errorText(error, m['hostedMailbox.setupFailed']()));
     }
   };
-  return { url, open, close, opening: connect.isPending };
+  // Not before options load: `open` checks the setup page's origin against them.
+  return { url, open, close, opening: connect.isPending || !options };
 }
 
 /**

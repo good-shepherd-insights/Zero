@@ -3,10 +3,7 @@ import {
   useDomainSetup,
 } from '@/components/connection/cloudflare-mailbox-form';
 import { signupButton, segmentGroup, segmentItem } from '@/lib/row-styles';
-import { useTRPC } from '@/providers/query-provider';
-import { Checkbox } from '@/components/ui/checkbox';
 import { localPartOf } from '@zero/server/schemas';
-import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useCallback, useState } from 'react';
@@ -19,8 +16,6 @@ import { Shell } from './shell';
 /**
  * Picks the address on the business's own domain, then opens the domain setup as it is. The
  * setup never takes the domain from us, so nobody can start it for a domain they don't control.
- * A domain that gets its mail elsewhere is switched only after the owner confirms, and only where
- * the setup provider can switch it (options.switchesMail); otherwise Connect stays off.
  */
 export function AddressStep({ state, config, user, nav, next, save }: StepProps) {
   const domain = state.domain!;
@@ -32,13 +27,6 @@ export function AddressStep({ state, config, user, nav, next, save }: StepProps)
     state.displayName ?? [user.name, state.business?.name].filter(Boolean).join(', '),
   );
   // Connect closing or finishing both move on: the mailbox opens when the domain goes live.
-  const trpc = useTRPC();
-  const { data: mail } = useQuery(trpc.onboarding.mailCheck.queryOptions({ domain }));
-  const { data: options } = useQuery(trpc.connections.cloudflare.options.queryOptions());
-  const [switchMail, setSwitchMail] = useState(false);
-  const elsewhere = mail?.provider;
-  const canSwitch = !!elsewhere && !!options?.switchesMail;
-  const blocked = !mail || !options || (!!elsewhere && !(canSwitch && switchMail));
   const { close } = setup;
   const done = useCallback(() => {
     close();
@@ -56,7 +44,6 @@ export function AddressStep({ state, config, user, nav, next, save }: StepProps)
         className="flex flex-col gap-3"
         onSubmit={async (event) => {
           event.preventDefault();
-          if (blocked) return;
           try {
             await save({
               localPart: localPart.trim().toLowerCase(),
@@ -65,7 +52,7 @@ export function AddressStep({ state, config, user, nav, next, save }: StepProps)
           } catch {
             return; // save already said why
           }
-          await setup.open(canSwitch && switchMail ? { switchMail: true } : undefined);
+          await setup.open();
         }}
       >
         <div className="flex items-center gap-2">
@@ -97,36 +84,13 @@ export function AddressStep({ state, config, user, nav, next, save }: StepProps)
         <p className="text-muted-foreground bg-muted/40 m-0 rounded-lg px-3.5 py-3 text-[13px] leading-[19px]">
           {m['signup.address.connectNote']({ domain })}
         </p>
-        {elsewhere && (
-          <div
-            role="alert"
-            className="border-warning/40 m-0 flex flex-col gap-3 rounded-lg border px-3.5 py-3 text-[13px] leading-[19px]"
-          >
-            <p className="m-0">
-              {canSwitch
-                ? m['signup.address.switchWarning']({ domain, provider: elsewhere })
-                : m['signup.address.mailElsewhere']({ domain, provider: elsewhere })}
-            </p>
-            {canSwitch && (
-              <label className="flex items-center gap-2 font-medium">
-                <Checkbox
-                  checked={switchMail}
-                  onCheckedChange={(checked) => setSwitchMail(checked === true)}
-                />
-                {m['signup.address.switchConfirm']()}
-              </label>
-            )}
-          </div>
-        )}
-        {(!elsewhere || canSwitch) && (
-          <Button
-            type="submit"
-            className={signupButton}
-            disabled={setup.opening || !localPart.trim() || blocked}
-          >
-            {m['signup.address.connect']({ domain })}
-          </Button>
-        )}
+        <Button
+          type="submit"
+          className={signupButton}
+          disabled={setup.opening || !localPart.trim()}
+        >
+          {m['signup.address.connect']({ domain })}
+        </Button>
       </form>
       {setup.url && <DomainSetupOverlay url={setup.url} onClose={done} onDone={done} />}
     </Shell>

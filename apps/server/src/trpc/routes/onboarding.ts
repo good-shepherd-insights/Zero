@@ -48,7 +48,7 @@ export const onboardingRouter = router({
     return { facts: proven(pages, answer), described: described(pages, answer) };
   }),
 
-  /** Another provider's mail server the domain uses now, or null: switching takes its mail. */
+  /** Another provider's mail server the domain uses now, or null. */
   mailCheck: privateProcedure
     .use(createRateLimiterMiddleware('mail-check'))
     .input(z.object({ domain: domainSchema }))

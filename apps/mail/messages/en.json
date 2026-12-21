@@ -1318,10 +1318,7 @@
       "name": "Name people see",
       "nameHint": "From your account and business details.",
       "connectNote": "Next you connect {domain}. You’ll type the domain again there: the setup never takes it from us, so nobody can start it for a domain they don’t control.",
-      "connect": "Connect {domain}",
-      "mailElsewhere": "{domain} already gets its email through {provider}. Connecting a domain that already has email isn't possible yet, so nothing has been changed and your mail there keeps working.",
-      "switchWarning": "{domain} gets its email through {provider} now. Once you switch, new mail to {domain} stops arriving there and comes here instead.",
-      "switchConfirm": "I understand, switch my mail"
+      "connect": "Connect {domain}"
     },
     "accounts": {
       "title": "Bring in your other inboxes",

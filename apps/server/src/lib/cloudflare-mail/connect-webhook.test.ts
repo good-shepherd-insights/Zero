@@ -1,9 +1,11 @@
 import { activatePendingMailbox, openMailbox, removePendingMailboxes } from './open-mailbox';
 import { connectWebhook, enableHostedMail, localPartOf } from './connect-webhook';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import type { ZeroEnv } from '../../env';
 import { pendingOn } from './mailboxes';
 import { attachDomain } from '../teams';
+import type { SQL } from 'drizzle-orm';
 
 vi.mock('./open-mailbox', () => ({
   openMailbox: vi.fn(async () => ({ id: 'c1', address: '' })),
@@ -231,7 +233,9 @@ describe('connectWebhook', () => {
   ) => {
     let row = start;
     const updates: unknown[] = [];
+    const deletes: SQL[] = [];
     const db = {
+      delete: () => ({ where: async (where: SQL) => void deletes.push(where) }),
       query: {
         cloudflareMailDomain: { findFirst: async () => row },
         user: {
@@ -267,6 +271,7 @@ describe('connectWebhook', () => {
     return {
       withDb: (<T>(run: (d: never) => Promise<T>) => run(db as never)) as never,
       updates,
+      deletes,
       row: () => row,
       setRow: (next: Row) => void (row = next),
     };
@@ -301,6 +306,51 @@ describe('connectWebhook', () => {
     expect(updates).toEqual([
       expect.objectContaining({ state: 'live', details: { zoneId: 'z1' } }),
     ]);
+  });
+
+  it("puts mail on the subdomain connect placed it on, leaving the domain's own mail alone", async () => {
+    vi.mocked(openMailbox).mockClear();
+    vi.mocked(pendingOn)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 'stale' }]);
+    const picked = { onboarding: { step: 'ready', domain: 'acme.test', localPart: 'hello' } };
+    const db = fakeDb(undefined, false, picked);
+    const sub = { ...event, session: { ...event.session, mailDomain: 'Mail.Acme.test' } };
+    expect((await connectWebhook(await post(sub), env, db.withDb)).status).toBe(204);
+    // Routing only for the subdomain: no apex routing, no catch-all (apex-only at Cloudflare).
+    expect(calls.filter((c) => c.includes('/email/routing'))).toEqual([
+      'POST /zones/z1/email/routing/dns',
+    ]);
+    const enable = vi
+      .mocked(fetch)
+      .mock.calls.find(([url]) => String(url).endsWith('/email/routing/dns'));
+    expect(JSON.parse(String(enable?.[1]?.body))).toEqual({ name: 'mail.acme.test' });
+    expect(db.row()).toMatchObject({
+      domain: 'mail.acme.test',
+      state: 'live',
+      details: { zoneId: 'z1', subdomain: true },
+    });
+    // The address picked at sign-up keeps its name, on the subdomain.
+    expect(vi.mocked(openMailbox).mock.calls[0]?.[2]).toMatchObject({
+      address: 'hello@mail.acme.test',
+      domain: 'mail.acme.test',
+    });
+    // Sign-up's pending mailbox on the domain itself is stale: the subdomain one becomes the default.
+    expect(pendingOn).toHaveBeenLastCalledWith(expect.anything(), 'acme.test', 'u1', true);
+    expect(removePendingMailboxes).toHaveBeenLastCalledWith(expect.anything(), ['stale']);
+    expect(db.updates).toContainEqual({ defaultConnectionId: 'c1' });
+    // Their pending claim on the domain itself is done; only that row goes.
+    expect(db.deletes.map((w) => new PgDialect().sqlToQuery(w))).toMatchObject([
+      {
+        sql: expect.stringMatching(/"domain" = \$1 and .*"user_id" = \$2 and .*"state" = \$3/),
+        params: ['acme.test', 'u1', 'pending'],
+      },
+    ]);
+    // A mail domain outside the connected domain is refused.
+    const elsewhere = { ...event, session: { ...event.session, mailDomain: 'mail.other.test' } };
+    expect(
+      (await connectWebhook(await post(elsewhere), env, fakeDb(undefined).withDb)).status,
+    ).toBe(400);
   });
 
   it('asks connect to retry when Cloudflare fails, without marking it live', async () => {
@@ -369,6 +419,8 @@ describe('connectWebhook', () => {
     const db = fakeDb(undefined, false, signUp);
     expect((await connectWebhook(await post(live), env, db.withDb)).status).toBe(204);
     expect(pendingOn).toHaveBeenLastCalledWith(expect.anything(), 'other.test', 'u1', true);
+    // Mail at the domain itself: no claim is dropped.
+    expect(db.deletes).toEqual([]);
     expect(removePendingMailboxes).toHaveBeenLastCalledWith(expect.anything(), ['stale']);
     expect(db.updates).toContainEqual({ defaultConnectionId: 'c1' });
   });

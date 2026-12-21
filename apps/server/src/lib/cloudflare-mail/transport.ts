@@ -23,8 +23,8 @@ export const cloudflareEmailTransport = (env: { SEND_EMAIL?: SendEmail }): MailT
             ? error.code
             : 'E_DELIVERY_FAILED';
         throw new MailSendError(
-          // The domain only: this message is logged.
-          `Sending to an address at ${recipient.split('@').pop()} failed: ${scrub(error instanceof Error ? error.message : String(error))}`,
+          // No recipient, not even its domain: this message is logged.
+          `Sending failed: ${scrub(error instanceof Error ? error.message : String(error))}`,
           code,
           sent,
           messageIds,
