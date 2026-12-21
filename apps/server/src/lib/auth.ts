@@ -17,7 +17,6 @@ import {
 import { type Account, betterAuth, type BetterAuthOptions } from 'better-auth';
 import { getBrowserTimezone, isValidTimezone } from './timezones';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
-import { mailProvider, unrouteMailbox } from './mail-providers';
 import { phoneNumber, jwt, bearer } from 'better-auth/plugins';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { clearMailboxChatData } from './chat-attachments';
@@ -28,6 +27,7 @@ import { redis, resend, twilio } from './services';
 import { getContext } from 'hono/context-storage';
 import { teamsGuard, teamsPlugin } from './teams';
 import type { CreateEmailOptions } from 'resend';
+import { mailProvider } from './mail-providers';
 import { defaultUserSettings } from './schemas';
 import type { HonoContext } from '../ctx';
 import { billing } from './billing';
@@ -266,7 +266,6 @@ export const createAuth = () => {
 
           await db.deleteUser();
           await Promise.all(connections.map((connection) => clearMailboxChatData(connection.id)));
-          await Promise.all(connections.map(unrouteMailbox));
         },
       },
     },
