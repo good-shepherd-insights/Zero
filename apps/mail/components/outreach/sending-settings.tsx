@@ -222,7 +222,7 @@ function SendingHours({
                   onClick={() => setDays(on ? days.filter((d) => d !== index) : [...days, index])}
                   className={cn(
                     'h-8 min-w-9 rounded-lg px-2 text-xs',
-                    on ? 'bg-[#006FFE]/15 text-[#006FFE]' : 'bg-muted text-muted-foreground',
+                    on ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground',
                   )}
                 >
                   {day}

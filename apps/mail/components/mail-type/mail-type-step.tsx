@@ -86,7 +86,7 @@ export function MailTypeStep({
               onClick={() => toggle(type.id)}
               className={cn(
                 'flex flex-col gap-3.5 rounded-xl border p-4 text-left',
-                on ? 'border-[#006FFE] bg-[#006FFE]/[0.06]' : 'bg-muted/40',
+                on ? 'border-primary bg-primary/[0.06]' : 'bg-muted/40',
               )}
             >
               <span className="flex w-full items-center justify-between">
@@ -106,7 +106,9 @@ export function MailTypeStep({
                   aria-hidden
                   className={cn(
                     'flex size-[18px] items-center justify-center rounded-full',
-                    on ? 'bg-[#006FFE] text-white' : 'border-muted-foreground/60 border-[1.5px]',
+                    on
+                      ? 'bg-primary text-primary-foreground'
+                      : 'border-muted-foreground/60 border-[1.5px]',
                   )}
                 >
                   {on && <Check className="size-2.5" strokeWidth={3.5} />}
@@ -134,7 +136,7 @@ export function MailTypeStep({
                           key={i}
                           className={cn(
                             'h-1.5 w-3 rounded-sm',
-                            i <= type.delivery.tier ? 'bg-[#006FFE]' : 'bg-muted-foreground/30',
+                            i <= type.delivery.tier ? 'bg-primary' : 'bg-muted-foreground/30',
                           )}
                         />
                       ))}

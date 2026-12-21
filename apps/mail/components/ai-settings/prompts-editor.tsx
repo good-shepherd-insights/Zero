@@ -1,5 +1,5 @@
-import { BookDashedIcon, RefreshCcwDotIcon, RotateCcwIcon, SendIcon } from 'lucide-react';
 import { PaneFooter, SectionHeader, hairline, primaryButton, subtleButton, surface } from './ui';
+import { BookDashedIcon, RefreshCcwDotIcon, RotateCcwIcon, SendIcon } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
 import { EPrompts } from '../../../server/src/types';
@@ -109,11 +109,11 @@ export function PromptsEditor() {
               onClick={() => setActive(key)}
               className={cn(
                 'inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] transition-colors',
-                'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#006FFE]/60',
+                'focus-visible:ring-primary/60 focus-visible:outline-none focus-visible:ring-1',
                 selected
-                  ? 'text-foreground border-[#D4D4D4] bg-white dark:border-[#3A3A3A] dark:bg-[#313131]'
+                  ? 'text-foreground border-hairline bg-surface dark:bg-strong'
                   : cn(
-                      'text-muted-foreground hover:text-foreground bg-transparent hover:bg-[#F5F5F5] dark:hover:bg-[#202020]',
+                      'text-muted-foreground hover:text-foreground hover:bg-raised bg-transparent',
                       hairline,
                     ),
               )}
@@ -125,7 +125,7 @@ export function PromptsEditor() {
                   aria-label={formState.dirtyFields[key] ? 'Unsaved' : 'Customized'}
                   className={cn(
                     'size-1.5 rounded-full',
-                    formState.dirtyFields[key] ? 'bg-[#F59E0D]' : 'bg-[#006FFE]',
+                    formState.dirtyFields[key] ? 'bg-warning' : 'bg-primary',
                   )}
                 />
               )}
@@ -148,11 +148,11 @@ export function PromptsEditor() {
             key={active}
             aria-label={`${current.label} prompt`}
             spellCheck={false}
-            className="text-foreground block min-h-[300px] w-full resize-y bg-white px-3.5 py-3 font-mono text-[12.5px] leading-relaxed focus:outline-none dark:bg-[#1A1A1A]"
+            className="text-foreground bg-surface block min-h-[300px] w-full resize-y px-3.5 py-3 font-mono text-[12.5px] leading-relaxed focus:outline-none"
             {...register(active)}
           />
         ) : (
-          <div className="space-y-2 bg-white p-3.5 dark:bg-[#1A1A1A]">
+          <div className="bg-surface space-y-2 p-3.5">
             {[92, 80, 86, 64, 74, 40].map((width) => (
               <Skeleton key={width} className="h-3" style={{ width: `${width}%` }} />
             ))}

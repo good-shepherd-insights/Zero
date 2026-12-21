@@ -174,7 +174,7 @@ const TreeIndicator = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivEle
         dir={direction}
         ref={ref}
         className={cn(
-          'bg-muted absolute left-[15px] h-full w-px rounded-md py-3 duration-300 ease-in-out hover:bg-slate-300 rtl:right-1.5',
+          'bg-muted hover:bg-strong absolute left-[15px] h-full w-px rounded-md py-3 duration-300 ease-in-out rtl:right-1.5',
           className,
         )}
         {...props}
@@ -228,7 +228,7 @@ const Folder = ({
     <Accordion.Item {...props} value={value} className="relative h-full overflow-hidden">
       <div
         className={cn(
-          `flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm hover:bg-black/10 dark:hover:bg-[#202020]`,
+          `hover:bg-foreground/10 dark:hover:bg-raised flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm`,
           className,
           {
             'bg-sidebar-accent rounded-md': isSelect && isSelectable,
@@ -336,7 +336,7 @@ const File = forwardRef<
       type="button"
       disabled={!isSelectable}
       className={cn(
-        'flex w-fit items-center gap-1 rounded-md pr-1 text-sm duration-200 ease-in-out rtl:pr-0 rtl:pl-1',
+        'flex w-fit items-center gap-1 rounded-md pr-1 text-sm duration-200 ease-in-out rtl:pl-1 rtl:pr-0',
         {
           'bg-muted': isSelected && isSelectable,
         },
@@ -390,7 +390,7 @@ const CollapseButton = forwardRef<
   return (
     <Button
       variant={'ghost'}
-      className="absolute right-2 bottom-1 h-8 w-fit p-1"
+      className="absolute bottom-1 right-2 h-8 w-fit p-1"
       onClick={expandedItems && expandedItems.length > 0 ? closeAll : () => expendAllTree(elements)}
       ref={ref}
       {...props}

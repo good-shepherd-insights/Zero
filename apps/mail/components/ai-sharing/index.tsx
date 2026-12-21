@@ -17,7 +17,7 @@ import { Label } from '../ui/label';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
-const rows = 'divide-y divide-[#E7E7E7] dark:divide-[#252525]';
+const rows = 'divide-y divide-hairline ';
 
 /**
  * The active mailbox's business and what it shares there. Nothing to share without a business,

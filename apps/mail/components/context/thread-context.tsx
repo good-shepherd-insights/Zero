@@ -183,7 +183,7 @@ export function ThreadListContextMenu({
           {children}
         </ContextMenuTrigger>
         <ContextMenuContent
-          className="dark:bg-panelDark w-56 overflow-y-auto bg-white"
+          className="dark:bg-panelDark bg-surface w-56 overflow-y-auto"
           onContextMenu={(e) => e.preventDefault()}
         >
           {targetThreadId ? (
@@ -557,7 +557,7 @@ function ThreadContextMenuItems({
       id: 'toggle-read',
       label: isUnread ? m['common.mail.markAsRead']() : m['common.mail.markAsUnread'](),
       icon: !isUnread ? (
-        <Mail className="mr-2.5 h-4 w-4 fill-[#9D9D9D] dark:fill-[#9D9D9D]" />
+        <Mail className="fill-muted-foreground mr-2.5 h-4 w-4" />
       ) : (
         <MailOpen className="mr-2.5 h-4 w-4 opacity-60" />
       ),
@@ -569,7 +569,7 @@ function ThreadContextMenuItems({
       label: isImportant
         ? m['common.mail.removeFromImportant']()
         : m['common.mail.markAsImportant'](),
-      icon: <ExclamationCircle className="mr-2.5 h-4 w-4 fill-[#9D9D9D] dark:fill-[#9D9D9D]" />,
+      icon: <ExclamationCircle className="fill-muted-foreground mr-2.5 h-4 w-4" />,
       action: handleToggleImportant,
     },
     {
@@ -610,23 +610,23 @@ function ThreadContextMenuItems({
     <>
       {primaryActions.map(renderAction)}
 
-      <ContextMenuSeparator className="bg-[#E7E7E7] dark:bg-[#252525]" />
+      <ContextMenuSeparator className="bg-raised" />
 
       <ContextMenuSub>
         <ContextMenuSubTrigger className="font-normal">
           <Tag className="mr-2.5 h-4 w-4 opacity-60" />
           {m['common.mail.labels']()}
         </ContextMenuSubTrigger>
-        <ContextMenuSubContent className="dark:bg-panelDark max-h-[520px] w-48 overflow-y-auto bg-white">
+        <ContextMenuSubContent className="dark:bg-panelDark bg-surface max-h-[520px] w-48 overflow-y-auto">
           <LabelsList threadId={threadId} bulkSelected={mail.bulkSelected} />
         </ContextMenuSubContent>
       </ContextMenuSub>
 
-      <ContextMenuSeparator className="bg-[#E7E7E7] dark:bg-[#252525]" />
+      <ContextMenuSeparator className="bg-raised" />
 
       {getActions.map(renderAction)}
 
-      <ContextMenuSeparator className="bg-[#E7E7E7] dark:bg-[#252525]" />
+      <ContextMenuSeparator className="bg-raised" />
 
       {otherActions.map(renderAction)}
     </>

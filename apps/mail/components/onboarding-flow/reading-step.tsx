@@ -97,7 +97,7 @@ export function ReadingStep({ state, nav, next }: StepProps) {
         </div>
       </div>
       {failed ? (
-        <p role="alert" className="text-sm text-amber-500">
+        <p role="alert" className="text-warning text-sm">
           {m['signup.reading.failed']({ website })}
         </p>
       ) : (
@@ -114,7 +114,7 @@ export function ReadingStep({ state, nav, next }: StepProps) {
               ) : (
                 <span
                   aria-hidden="true"
-                  className="size-[18px] animate-spin rounded-full border-[1.5px] border-white/20 border-t-white"
+                  className="border-hairline/20 border-t-hairline size-[18px] animate-spin rounded-full border-[1.5px]"
                 />
               )}
               <span className="flex-1 whitespace-nowrap text-sm font-medium leading-snug">

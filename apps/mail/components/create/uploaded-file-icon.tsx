@@ -39,10 +39,10 @@ export const UploadedFileIcon = ({ removeAttachment, index, file }: Props) => {
           <Button
             variant="ghost"
             size="icon"
-            className="absolute top-1 right-1 h-6 w-6 bg-black/20 opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 hover:bg-black/30"
+            className="bg-scrim/20 hover:bg-scrim/30 absolute right-1 top-1 h-6 w-6 opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100"
             onClick={() => removeAttachment(index)}
           >
-            <X className="h-3 w-3 text-white" />
+            <X className="text-scrim-foreground h-3 w-3" />
           </Button>
         </>
       ) : (
@@ -53,7 +53,7 @@ export const UploadedFileIcon = ({ removeAttachment, index, file }: Props) => {
           <Button
             variant="ghost"
             size="icon"
-            className="absolute top-1 right-1 h-6 w-6 opacity-0 transition-opacity group-hover:opacity-100"
+            className="absolute right-1 top-1 h-6 w-6 opacity-0 transition-opacity group-hover:opacity-100"
             onClick={() => removeAttachment(index)}
           >
             <X className="h-3 w-3" />

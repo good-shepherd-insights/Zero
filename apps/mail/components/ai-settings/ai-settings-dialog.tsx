@@ -37,7 +37,7 @@ export function AiSettingsDialog() {
           )}
         >
           <div className={cn('flex shrink-0 items-start gap-3 border-b px-5 py-4', hairline)}>
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#8B5CF6]/10 text-[#8B5CF6]">
+            <div className="bg-ai/10 text-ai flex size-8 shrink-0 items-center justify-center rounded-lg">
               <Sparkles className="size-4" />
             </div>
             <div className="min-w-0 flex-1 space-y-0.5">

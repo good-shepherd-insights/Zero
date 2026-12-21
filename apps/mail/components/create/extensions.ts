@@ -65,7 +65,7 @@ const tiptapImage = TiptapImage.extend({
   addProseMirrorPlugins() {
     return [
       UploadImagesPlugin({
-        imageClass: cx('opacity-40 rounded-lg border border-stone-200'),
+        imageClass: cx('opacity-40 rounded-lg border border-hairline'),
       }),
     ];
   },
@@ -141,7 +141,7 @@ const starterKit = StarterKit.configure({
   },
   horizontalRule: false,
   dropcursor: {
-    color: '#DBEAFE',
+    color: 'var(--selected)',
     width: 4,
   },
   gapcursor: false,

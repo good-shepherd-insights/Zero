@@ -17,7 +17,7 @@ export function UsageMeter({
     <div>
       <div className="flex justify-between gap-2">
         <span className="text-muted-foreground">{label}</span>
-        <span className={cn(full && 'text-[#B7791F] dark:text-[#D9A441]')}>
+        <span className={cn(full && 'text-warning')}>
           {used} <span className="text-muted-foreground">/ {limit}</span>
         </span>
       </div>
@@ -30,7 +30,7 @@ export function UsageMeter({
         className="bg-muted mt-2 h-1 rounded-sm"
       >
         <div
-          className={cn('h-1 rounded-sm', full ? 'bg-[#D9A441]' : 'bg-skyBlue')}
+          className={cn('h-1 rounded-sm', full ? 'bg-warning' : 'bg-skyBlue')}
           style={{ width: `${Math.min(100, (used / limit) * 100)}%` }}
         />
       </div>

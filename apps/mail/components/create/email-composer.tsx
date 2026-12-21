@@ -1,4 +1,3 @@
-import { SendingNote } from '@/components/outreach/sending-note';
 import {
   Dialog,
   DialogContent,
@@ -14,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { SendingNote } from '@/components/outreach/sending-note';
 
 import {
   DropdownMenu,
@@ -26,11 +26,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
 import { Check, Command, Loader, Paperclip, Type, X as XIcon } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useActiveConnection, useConnections } from '@/hooks/use-connections';
 import { TextEffect } from '@/components/motion-primitives/text-effect';
 import { ImageCompressionSettings } from './image-compression-settings';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isLikelyNoReply, type ReplyMode } from '@/lib/reply';
-import { useActiveConnection, useConnections } from '@/hooks/use-connections';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import type { ImageQuality } from '@/lib/image-compression';
 import useComposeEditor from '@/hooks/use-compose-editor';
@@ -560,10 +560,11 @@ export function EmailComposer({
       // The box sweeps down toward the toast (bottom centre) before it closes.
       sweep = window.matchMedia('(prefers-reduced-motion: reduce)').matches
         ? undefined
-        : rootRef.current?.animate(
-            [{}, { transform: 'translateY(45%) scale(0.4)', opacity: 0 }],
-            { duration: 220, easing: 'ease-in', fill: 'forwards' },
-          );
+        : rootRef.current?.animate([{}, { transform: 'translateY(45%) scale(0.4)', opacity: 0 }], {
+            duration: 220,
+            easing: 'ease-in',
+            fill: 'forwards',
+          });
       await sweep?.finished;
 
       await onSendEmail({
@@ -928,18 +929,18 @@ export function EmailComposer({
     <div
       ref={rootRef}
       className={cn(
-        'flex max-h-[500px] w-full max-w-[750px] flex-col overflow-hidden rounded-2xl bg-[#FAFAFA] shadow-sm dark:bg-[#202020]',
+        'bg-canvas dark:bg-raised flex max-h-[500px] w-full max-w-[750px] flex-col overflow-hidden rounded-2xl shadow-sm',
         className,
       )}
     >
       <div className="no-scrollbar dark:bg-panelDark flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl">
         {replyContext ? (
-          <div className="flex shrink-0 items-center gap-2 px-3 pt-2.5 text-sm text-[#8C8C8C]">
+          <div className="text-muted-foreground flex shrink-0 items-center gap-2 px-3 pt-2.5 text-sm">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="flex items-center gap-1 rounded-md px-1 py-0.5 font-medium text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/10"
+                  className="text-foreground hover:bg-foreground/5 dark:hover:bg-foreground/10 flex items-center gap-1 rounded-md px-1 py-0.5 font-medium"
                   aria-label={`${modeLabel}. Change reply type`}
                 >
                   <ModeIcon className="h-3.5 w-3.5" />
@@ -964,7 +965,7 @@ export function EmailComposer({
             {replyContext.senderName || replyContext.senderEmail ? (
               <span className="min-w-0 truncate" title={replyContext.senderEmail}>
                 {replyContext.mode === 'forward' ? 'message from ' : 'to '}
-                <span className="text-black dark:text-white/90">
+                <span className="text-foreground dark:text-foreground/90">
                   {replyContext.senderName || replyContext.senderEmail}
                 </span>
               </span>
@@ -976,11 +977,11 @@ export function EmailComposer({
                     <button
                       type="button"
                       tabIndex={-1}
-                      className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10"
+                      className="hover:bg-foreground/5 dark:hover:bg-foreground/10 ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
                       onClick={() => void handleClose()}
                       aria-label="Close and keep draft"
                     >
-                      <X className="h-3.5 w-3.5 fill-[#9A9A9A]" />
+                      <X className="fill-muted-foreground h-3.5 w-3.5" />
                     </button>
                   </TooltipTrigger>
                   <TooltipContent>Close · draft is kept (Esc)</TooltipContent>
@@ -990,7 +991,7 @@ export function EmailComposer({
           </div>
         ) : null}
         {/* To, Cc, Bcc */}
-        <div className="shrink-0 overflow-y-auto border-b border-[#E7E7E7] pb-2 dark:border-[#252525]">
+        <div className="border-hairline shrink-0 overflow-y-auto border-b pb-2">
           <div className="flex justify-between px-3 pt-3">
             <div
               onClick={() => {
@@ -1003,7 +1004,7 @@ export function EmailComposer({
               }}
               className="flex w-full items-center gap-2"
             >
-              <p className="text-sm font-medium text-[#8C8C8C]">To:</p>
+              <p className="text-muted-foreground text-sm font-medium">To:</p>
               {isAddingRecipients || toEmails.length === 0 ? (
                 <div ref={toWrapperRef} className="flex flex-wrap items-center gap-2">
                   {toEmails.map((email, index) => (
@@ -1012,9 +1013,9 @@ export function EmailComposer({
                       title={email}
                       className="flex items-center gap-1 rounded-full border px-1 py-0.5 pr-2"
                     >
-                      <span className="flex gap-1 py-0.5 text-sm text-black dark:text-white">
+                      <span className="text-foreground flex gap-1 py-0.5 text-sm">
                         <Avatar className="h-5 w-5">
-                          <AvatarFallback className="bg-offsetLight text-muted-foreground dark:bg-muted rounded-full text-xs font-bold dark:text-[#9B9B9B]">
+                          <AvatarFallback className="bg-offsetLight text-muted-foreground dark:bg-muted rounded-full text-xs font-bold">
                             {labelFor(email).charAt(0).toUpperCase()}
                           </AvatarFallback>
                         </Avatar>
@@ -1030,15 +1031,15 @@ export function EmailComposer({
                           );
                           setHasUnsavedChanges(true);
                         }}
-                        className="text-white/50 hover:text-white/90"
+                        className="text-muted-foreground hover:text-foreground"
                       >
-                        <X className="mt-0.5 h-3.5 w-3.5 fill-black dark:fill-[#9A9A9A]" />
+                        <X className="fill-foreground dark:fill-muted-foreground mt-0.5 h-3.5 w-3.5" />
                       </button>
                     </div>
                   ))}
                   <input
                     ref={toInputRef}
-                    className="h-6 flex-1 bg-transparent text-sm leading-normal font-normal text-black placeholder:text-[#797979] focus:outline-none dark:text-white"
+                    className="text-foreground placeholder:text-muted-foreground h-6 flex-1 bg-transparent text-sm font-normal leading-normal focus:outline-none"
                     placeholder="Enter email"
                     onPaste={(e) => {
                       e.preventDefault();
@@ -1138,7 +1139,7 @@ export function EmailComposer({
                   />
                 </div>
               ) : (
-                <div className="flex min-h-6 flex-1 cursor-pointer items-center text-sm text-black dark:text-white">
+                <div className="text-foreground flex min-h-6 flex-1 cursor-pointer items-center text-sm">
                   {toEmails.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1">
                       {toEmails.slice(0, 3).map((email, index) => (
@@ -1147,9 +1148,9 @@ export function EmailComposer({
                           title={email}
                           className="flex items-center gap-1 rounded-full border px-1 py-0.5 pr-2"
                         >
-                          <span className="flex gap-1 py-0.5 text-sm text-black dark:text-white">
+                          <span className="text-foreground flex gap-1 py-0.5 text-sm">
                             <Avatar className="h-5 w-5">
-                              <AvatarFallback className="bg-offsetLight text-muted-foreground rounded-full text-xs font-bold dark:bg-[#373737] dark:text-[#9B9B9B]">
+                              <AvatarFallback className="bg-offsetLight text-muted-foreground dark:bg-strong rounded-full text-xs font-bold">
                                 {labelFor(email).charAt(0).toUpperCase()}
                               </AvatarFallback>
                             </Avatar>
@@ -1166,14 +1167,14 @@ export function EmailComposer({
                               );
                               setHasUnsavedChanges(true);
                             }}
-                            className="text-white/50 hover:text-white/90"
+                            className="text-muted-foreground hover:text-foreground"
                           >
-                            <X className="mt-0.5 h-3.5 w-3.5 fill-black dark:fill-[#9A9A9A]" />
+                            <X className="fill-foreground dark:fill-muted-foreground mt-0.5 h-3.5 w-3.5" />
                           </button>
                         </div>
                       ))}
                       {toEmails.length > 3 && (
-                        <span className="ml-1 text-center text-[#8C8C8C]">
+                        <span className="text-muted-foreground ml-1 text-center">
                           +{toEmails.length - 3} more
                         </span>
                       )}
@@ -1186,14 +1187,14 @@ export function EmailComposer({
             <div className="flex gap-2">
               <button
                 tabIndex={-1}
-                className="flex h-full items-center gap-2 text-sm font-medium text-[#8C8C8C] hover:text-[#A8A8A8]"
+                className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
                 onClick={() => setShowCc(!showCc)}
               >
                 <span>Cc</span>
               </button>
               <button
                 tabIndex={-1}
-                className="flex h-full items-center gap-2 text-sm font-medium text-[#8C8C8C] hover:text-[#A8A8A8]"
+                className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
                 onClick={() => setShowBcc(!showBcc)}
               >
                 <span>Bcc</span>
@@ -1201,10 +1202,10 @@ export function EmailComposer({
               {onClose && !replyContext && (
                 <button
                   tabIndex={-1}
-                  className="flex h-full items-center gap-2 text-sm font-medium text-[#8C8C8C] hover:text-[#A8A8A8]"
+                  className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
                   onClick={handleClose}
                 >
-                  <X className="h-3.5 w-3.5 fill-[#9A9A9A]" />
+                  <X className="fill-muted-foreground h-3.5 w-3.5" />
                 </button>
               )}
             </div>
@@ -1224,7 +1225,7 @@ export function EmailComposer({
                 }}
                 className="flex items-center gap-2 px-3"
               >
-                <p className="text-sm font-medium text-[#8C8C8C]">Cc:</p>
+                <p className="text-muted-foreground text-sm font-medium">Cc:</p>
                 {isAddingCcRecipients || (ccEmails && ccEmails.length === 0) ? (
                   <div ref={ccWrapperRef} className="flex flex-1 flex-wrap items-center gap-2">
                     {ccEmails?.map((email, index) => (
@@ -1233,9 +1234,9 @@ export function EmailComposer({
                         title={email}
                         className="flex items-center gap-1 rounded-full border px-2 py-0.5"
                       >
-                        <span className="flex gap-1 py-0.5 text-sm text-black dark:text-white">
+                        <span className="text-foreground flex gap-1 py-0.5 text-sm">
                           <Avatar className="h-5 w-5">
-                            <AvatarFallback className="bg-offsetLight text-muted-foreground rounded-full text-xs font-bold dark:bg-[#373737] dark:text-[#9B9B9B]">
+                            <AvatarFallback className="bg-offsetLight text-muted-foreground dark:bg-strong rounded-full text-xs font-bold">
                               {labelFor(email).charAt(0).toUpperCase()}
                             </AvatarFallback>
                           </Avatar>
@@ -1249,15 +1250,15 @@ export function EmailComposer({
                             );
                             setHasUnsavedChanges(true);
                           }}
-                          className="text-white/50 hover:text-white/90"
+                          className="text-muted-foreground hover:text-foreground"
                         >
-                          <X className="mt-0.5 h-3.5 w-3.5 fill-black dark:fill-[#9A9A9A]" />
+                          <X className="fill-foreground dark:fill-muted-foreground mt-0.5 h-3.5 w-3.5" />
                         </button>
                       </div>
                     ))}
                     <input
                       ref={ccInputRef}
-                      className="h-6 flex-1 bg-transparent text-sm leading-normal font-normal text-black placeholder:text-[#797979] focus:outline-none dark:text-white"
+                      className="text-foreground placeholder:text-muted-foreground h-6 flex-1 bg-transparent text-sm font-normal leading-normal focus:outline-none"
                       placeholder="Enter email"
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && e.currentTarget.value.trim()) {
@@ -1316,7 +1317,7 @@ export function EmailComposer({
                     />
                   </div>
                 ) : (
-                  <div className="flex min-h-6 flex-1 cursor-pointer items-center text-sm text-black dark:text-white">
+                  <div className="text-foreground flex min-h-6 flex-1 cursor-pointer items-center text-sm">
                     {ccEmails && ccEmails.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1">
                         {ccEmails.slice(0, 3).map((email, index) => (
@@ -1325,9 +1326,9 @@ export function EmailComposer({
                             title={email}
                             className="flex items-center gap-1 rounded-full border px-1 py-0.5 pr-2"
                           >
-                            <span className="flex gap-1 py-0.5 text-sm text-black dark:text-white">
+                            <span className="text-foreground flex gap-1 py-0.5 text-sm">
                               <Avatar className="h-5 w-5">
-                                <AvatarFallback className="bg-offsetLight text-muted-foreground rounded-full text-xs font-bold dark:bg-[#373737] dark:text-[#9B9B9B]">
+                                <AvatarFallback className="bg-offsetLight text-muted-foreground dark:bg-strong rounded-full text-xs font-bold">
                                   {labelFor(email).charAt(0).toUpperCase()}
                                 </AvatarFallback>
                               </Avatar>
@@ -1341,14 +1342,14 @@ export function EmailComposer({
                                 );
                                 setHasUnsavedChanges(true);
                               }}
-                              className="text-white/50 hover:text-white/90"
+                              className="text-muted-foreground hover:text-foreground"
                             >
-                              <X className="mt-0.5 h-3.5 w-3.5 fill-black dark:fill-[#9A9A9A]" />
+                              <X className="fill-foreground dark:fill-muted-foreground mt-0.5 h-3.5 w-3.5" />
                             </button>
                           </div>
                         ))}
                         {ccEmails.length > 3 && (
-                          <span className="ml-1 text-center text-[#8C8C8C]">
+                          <span className="text-muted-foreground ml-1 text-center">
                             +{ccEmails.length - 3} more
                           </span>
                         )}
@@ -1372,7 +1373,7 @@ export function EmailComposer({
                 }}
                 className="flex items-center gap-2 px-3"
               >
-                <p className="text-sm font-medium text-[#8C8C8C]">Bcc:</p>
+                <p className="text-muted-foreground text-sm font-medium">Bcc:</p>
                 {isAddingBccRecipients || (bccEmails && bccEmails.length === 0) ? (
                   <div ref={bccWrapperRef} className="flex flex-1 flex-wrap items-center gap-2">
                     {bccEmails?.map((email, index) => (
@@ -1381,9 +1382,9 @@ export function EmailComposer({
                         title={email}
                         className="flex items-center gap-1 rounded-full border px-2 py-0.5"
                       >
-                        <span className="flex gap-1 py-0.5 text-sm text-black dark:text-white">
+                        <span className="text-foreground flex gap-1 py-0.5 text-sm">
                           <Avatar className="h-5 w-5">
-                            <AvatarFallback className="bg-offsetLight text-muted-foreground rounded-full text-xs font-bold dark:bg-[#373737] dark:text-[#9B9B9B]">
+                            <AvatarFallback className="bg-offsetLight text-muted-foreground dark:bg-strong rounded-full text-xs font-bold">
                               {labelFor(email).charAt(0).toUpperCase()}
                             </AvatarFallback>
                           </Avatar>
@@ -1397,15 +1398,15 @@ export function EmailComposer({
                             );
                             setHasUnsavedChanges(true);
                           }}
-                          className="text-white/50 hover:text-white/90"
+                          className="text-muted-foreground hover:text-foreground"
                         >
-                          <X className="mt-0.5 h-3.5 w-3.5 fill-black dark:fill-[#9A9A9A]" />
+                          <X className="fill-foreground dark:fill-muted-foreground mt-0.5 h-3.5 w-3.5" />
                         </button>
                       </div>
                     ))}
                     <input
                       ref={bccInputRef}
-                      className="h-6 flex-1 bg-transparent text-sm leading-normal font-normal text-black placeholder:text-[#797979] focus:outline-none dark:text-white"
+                      className="text-foreground placeholder:text-muted-foreground h-6 flex-1 bg-transparent text-sm font-normal leading-normal focus:outline-none"
                       placeholder="Enter email"
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && e.currentTarget.value.trim()) {
@@ -1464,7 +1465,7 @@ export function EmailComposer({
                     />
                   </div>
                 ) : (
-                  <div className="flex min-h-6 flex-1 cursor-pointer items-center text-sm text-black dark:text-white">
+                  <div className="text-foreground flex min-h-6 flex-1 cursor-pointer items-center text-sm">
                     {bccEmails && bccEmails.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1">
                         {bccEmails.slice(0, 3).map((email, index) => (
@@ -1473,9 +1474,9 @@ export function EmailComposer({
                             title={email}
                             className="flex items-center gap-1 rounded-full border px-1 py-0.5 pr-2"
                           >
-                            <span className="flex gap-1 py-0.5 text-sm text-black dark:text-white">
+                            <span className="text-foreground flex gap-1 py-0.5 text-sm">
                               <Avatar className="h-5 w-5">
-                                <AvatarFallback className="bg-offsetLight text-muted-foreground rounded-full text-xs font-bold dark:bg-[#373737] dark:text-[#9B9B9B]">
+                                <AvatarFallback className="bg-offsetLight text-muted-foreground dark:bg-strong rounded-full text-xs font-bold">
                                   {labelFor(email).charAt(0).toUpperCase()}
                                 </AvatarFallback>
                               </Avatar>
@@ -1489,14 +1490,14 @@ export function EmailComposer({
                                 );
                                 setHasUnsavedChanges(true);
                               }}
-                              className="text-white/50 hover:text-white/90"
+                              className="text-muted-foreground hover:text-foreground"
                             >
-                              <X className="mt-0.5 h-3.5 w-3.5 fill-black dark:fill-[#9A9A9A]" />
+                              <X className="fill-foreground dark:fill-muted-foreground mt-0.5 h-3.5 w-3.5" />
                             </button>
                           </div>
                         ))}
                         {bccEmails.length > 3 && (
-                          <span className="ml-1 text-center text-[#8C8C8C]">
+                          <span className="text-muted-foreground ml-1 text-center">
                             +{bccEmails.length - 3} more
                           </span>
                         )}
@@ -1510,7 +1511,7 @@ export function EmailComposer({
         </div>
 
         {noReplyRecipients.length > 0 ? (
-          <div className="flex shrink-0 items-center gap-2 border-b border-[#E7E7E7] bg-amber-500/10 px-3 py-1.5 text-xs text-amber-700 dark:border-[#252525] dark:text-amber-300">
+          <div className="border-hairline bg-warning/10 text-warning flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs">
             <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
             <span className="min-w-0 truncate">
               {noReplyRecipients.length === 1
@@ -1523,9 +1524,9 @@ export function EmailComposer({
         {/* Subject */}
         {!activeReplyId || replyContext?.mode === 'forward' ? (
           <div className="flex items-center gap-2 border-b p-3">
-            <p className="text-sm font-medium text-[#8C8C8C]">Subject:</p>
+            <p className="text-muted-foreground text-sm font-medium">Subject:</p>
             <input
-              className="h-4 w-full bg-transparent text-sm leading-normal font-normal text-black placeholder:text-[#797979] focus:outline-none dark:text-white/90"
+              className="text-foreground placeholder:text-muted-foreground dark:text-foreground/90 h-4 w-full bg-transparent text-sm font-normal leading-normal focus:outline-none"
               placeholder="Re: Design review feedback"
               value={subjectInput}
               onChange={(e) => {
@@ -1542,9 +1543,9 @@ export function EmailComposer({
                 <div className="flex items-center justify-center gap-2.5 pl-0.5">
                   <div className="flex h-5 items-center justify-center gap-1 rounded-sm">
                     {isGeneratingSubject ? (
-                      <Loader className="h-3.5 w-3.5 animate-spin fill-black dark:fill-white" />
+                      <Loader className="fill-foreground h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <Sparkles className="h-3.5 w-3.5 fill-black dark:fill-white" />
+                      <Sparkles className="fill-foreground h-3.5 w-3.5" />
                     )}
                   </div>
                 </div>
@@ -1556,7 +1557,7 @@ export function EmailComposer({
         {/* From */}
         {fromOptions.length > 0 ? (
           <div className="flex items-center gap-2 border-b p-3">
-            <p className="text-sm font-medium text-[#8C8C8C]">From:</p>
+            <p className="text-muted-foreground text-sm font-medium">From:</p>
             <Select
               value={fromEmail || ''}
               onValueChange={(value) => {
@@ -1564,7 +1565,7 @@ export function EmailComposer({
                 setHasUnsavedChanges(true);
               }}
             >
-              <SelectTrigger className="h-6 flex-1 border-0 bg-transparent p-0 text-sm font-normal text-black placeholder:text-[#797979] focus:ring-0 focus:outline-none dark:text-white/90">
+              <SelectTrigger className="text-foreground placeholder:text-muted-foreground dark:text-foreground/90 h-6 flex-1 border-0 bg-transparent p-0 text-sm font-normal focus:outline-none focus:ring-0">
                 <SelectValue placeholder="Select an email address" />
               </SelectTrigger>
               <SelectContent className="z-99999">
@@ -1574,7 +1575,9 @@ export function EmailComposer({
                       <span className="text-sm">
                         {alias.name ? `${alias.name} <${alias.email}>` : alias.email}
                       </span>
-                      {alias.primary && <span className="text-xs text-[#8C8C8C]">Primary</span>}
+                      {alias.primary && (
+                        <span className="text-muted-foreground text-xs">Primary</span>
+                      )}
                     </div>
                   </SelectItem>
                 ))}
@@ -1584,7 +1587,7 @@ export function EmailComposer({
         ) : null}
 
         {/* Message Content */}
-        <div className="flex-1 overflow-y-auto border-t bg-[#FFFFFF] px-3 py-3 outline-white/5 dark:bg-[#202020]">
+        <div className="bg-surface outline-hairline/5 dark:bg-raised flex-1 overflow-y-auto border-t px-3 py-3">
           <div
             onClick={() => {
               editor.commands.focus();
@@ -1600,21 +1603,21 @@ export function EmailComposer({
         </div>
 
         {forwardedAttachments?.length ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5 bg-[#FFFFFF] px-3 pb-2 dark:bg-[#202020]">
-            <span className="text-xs text-[#8C8C8C]">Forwarding:</span>
+          <div className="bg-surface dark:bg-raised flex shrink-0 flex-wrap items-center gap-1.5 px-3 pb-2">
+            <span className="text-muted-foreground text-xs">Forwarding:</span>
             {forwardedAttachments.map((file) => (
               <span
                 key={file.key}
                 title={`${file.filename} · ${formatFileSize(file.size)}`}
-                className="flex max-w-[220px] items-center gap-1 rounded-md border border-[#E7E7E7] px-1.5 py-0.5 text-xs dark:border-[#2B2B2B]"
+                className="border-hairline flex max-w-[220px] items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs"
               >
-                <Paperclip className="h-3 w-3 shrink-0 text-[#9A9A9A]" />
+                <Paperclip className="text-muted-foreground h-3 w-3 shrink-0" />
                 <span className="truncate">{file.filename}</span>
                 {onRemoveForwardedAttachment ? (
                   <button
                     type="button"
                     onClick={() => onRemoveForwardedAttachment(file.key)}
-                    className="ml-0.5 shrink-0 rounded-sm text-[#9A9A9A] hover:text-black dark:hover:text-white"
+                    className="text-muted-foreground hover:text-foreground ml-0.5 shrink-0 rounded-sm"
                     aria-label={`Don't forward ${file.filename}`}
                   >
                     <XIcon className="h-3 w-3" />
@@ -1627,19 +1630,19 @@ export function EmailComposer({
       </div>
 
       {/* Bottom Actions */}
-      <div className="inline-flex w-full shrink-0 items-end justify-between self-stretch rounded-b-2xl bg-[#FFFFFF] px-3 py-3 outline-white/5 dark:bg-[#202020]">
+      <div className="bg-surface outline-hairline/5 dark:bg-raised inline-flex w-full shrink-0 items-end justify-between self-stretch rounded-b-2xl px-3 py-3">
         <div className="flex flex-col items-start justify-start gap-2">
           {toggleToolbar && <Toolbar editor={editor} />}
           <div className="flex items-center justify-start gap-2">
             <Button size={'xs'} onClick={handleSend} disabled={isLoading || settingsLoading}>
               <div className="flex items-center justify-center">
-                <div className="text-center text-sm leading-none text-white dark:text-black">
+                <div className="text-primary-foreground text-center text-sm leading-none">
                   <span>Send </span>
                 </div>
               </div>
-              <div className="flex h-5 items-center justify-center gap-1 rounded-sm bg-white/10 px-1 dark:bg-black/10">
-                <Command className="h-3.5 w-3.5 text-white dark:text-black" />
-                <CurvedArrow className="mt-1.5 h-4 w-4 fill-white dark:fill-black" />
+              <div className="bg-primary-foreground/10 flex h-5 items-center justify-center gap-1 rounded-sm px-1">
+                <Command className="text-primary-foreground h-3.5 w-3.5" />
+                <CurvedArrow className="fill-primary-foreground mt-1.5 h-4 w-4" />
               </div>
             </Button>
             <SendingNote
@@ -1653,7 +1656,7 @@ export function EmailComposer({
               onClick={() => fileInputRef.current?.click()}
               aria-label="Attach files"
             >
-              <Paperclip className="h-3.5 w-3.5 text-[#9A9A9A]" />
+              <Paperclip className="text-muted-foreground h-3.5 w-3.5" />
               <span className="hidden px-0.5 text-sm md:block">Attach</span>
             </Button>
             <TemplateButton
@@ -1684,29 +1687,29 @@ export function EmailComposer({
               <Popover modal={true}>
                 <PopoverTrigger asChild>
                   <button
-                    className="focus-visible:ring-ring flex items-center gap-1.5 rounded-md border border-[#E7E7E7] bg-white/5 px-2 py-1 text-sm hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none dark:border-[#2B2B2B]"
+                    className="focus-visible:ring-ring border-hairline bg-surface/5 hover:bg-surface/10 flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
                     aria-label={`View ${attachments.length} attached ${pluralize('file', attachments.length)}`}
                   >
-                    <Paperclip className="h-3.5 w-3.5 text-[#9A9A9A]" />
+                    <Paperclip className="text-muted-foreground h-3.5 w-3.5" />
                     <span className="font-medium">{attachments.length}</span>
                   </button>
                 </PopoverTrigger>
                 <PopoverContent
-                  className="z-100 w-[340px] rounded-lg p-0 shadow-lg dark:bg-[#202020]"
+                  className="z-100 dark:bg-raised w-[340px] rounded-lg p-0 shadow-lg"
                   align="start"
                   sideOffset={6}
                 >
                   <div className="flex flex-col">
-                    <div className="border-b border-[#E7E7E7] p-3 dark:border-[#2B2B2B]">
-                      <h4 className="text-sm font-semibold text-black dark:text-white/90">
+                    <div className="border-hairline border-b p-3">
+                      <h4 className="text-foreground dark:text-foreground/90 text-sm font-semibold">
                         Attachments
                       </h4>
-                      <p className="text-muted-foreground text-xs dark:text-[#9B9B9B]">
+                      <p className="text-muted-foreground text-xs">
                         {pluralize('file', attachments.length, true)}
                       </p>
                     </div>
 
-                    <div className="border-b border-[#E7E7E7] p-3 dark:border-[#2B2B2B]">
+                    <div className="border-hairline border-b p-3">
                       <ImageCompressionSettings
                         quality={imageQuality}
                         onQualityChange={handleQualityChange}
@@ -1727,10 +1730,10 @@ export function EmailComposer({
                         return (
                           <div
                             key={getAttachmentKey(file)}
-                            className="group flex items-center justify-between gap-3 rounded-md px-1.5 py-1.5 hover:bg-black/5 dark:hover:bg-white/10"
+                            className="hover:bg-foreground/5 dark:hover:bg-foreground/10 group flex items-center justify-between gap-3 rounded-md px-1.5 py-1.5"
                           >
                             <div className="flex min-w-0 flex-1 items-center gap-3">
-                              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-[#F0F0F0] dark:bg-[#2C2C2C]">
+                              <div className="bg-raised dark:bg-strong flex h-7 w-7 shrink-0 items-center justify-center rounded">
                                 {file.type.startsWith('image/') ? (
                                   <img
                                     src={URL.createObjectURL(file)}
@@ -1754,17 +1757,17 @@ export function EmailComposer({
                               </div>
                               <div className="flex min-w-0 flex-1 flex-col">
                                 <p
-                                  className="flex items-baseline text-sm text-black dark:text-white/90"
+                                  className="text-foreground dark:text-foreground/90 flex items-baseline text-sm"
                                   title={file.name}
                                 >
                                   <span className="truncate">{truncatedName}</span>
                                   {extension && (
-                                    <span className="ml-0.5 shrink-0 text-[10px] text-[#8C8C8C] dark:text-[#9A9A9A]">
+                                    <span className="text-muted-foreground ml-0.5 shrink-0 text-[10px]">
                                       .{extension}
                                     </span>
                                   )}
                                 </p>
-                                <p className="text-muted-foreground text-xs dark:text-[#9B9B9B]">
+                                <p className="text-muted-foreground text-xs">
                                   {formatFileSize(file.size)}
                                 </p>
                               </div>
@@ -1781,10 +1784,10 @@ export function EmailComposer({
                                   toast.error('Failed to remove attachment');
                                 }
                               }}
-                              className="focus-visible:ring-ring ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-transparent hover:bg-black/5 focus-visible:ring-2 focus-visible:outline-none"
+                              className="focus-visible:ring-ring hover:bg-foreground/5 ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-transparent focus-visible:outline-none focus-visible:ring-2"
                               aria-label={`Remove ${file.name}`}
                             >
-                              <XIcon className="text-muted-foreground h-3.5 w-3.5 hover:text-black dark:text-[#9B9B9B] dark:hover:text-white" />
+                              <XIcon className="text-muted-foreground hover:text-foreground h-3.5 w-3.5" />
                             </button>
                           </div>
                         );
@@ -1805,7 +1808,7 @@ export function EmailComposer({
                     aria-pressed={toggleToolbar}
                     aria-label="Formatting options"
                     onClick={() => setToggleToolbar(!toggleToolbar)}
-                    className={cn(toggleToolbar && 'ring-1 ring-[#8C8C8C]/40')}
+                    className={cn(toggleToolbar && 'ring-muted-foreground/40 ring-1')}
                   >
                     <Type className="h-4 w-4" />
                   </Button>
@@ -1816,7 +1819,10 @@ export function EmailComposer({
           </div>
         </div>
         <div className="flex items-center justify-start gap-2">
-          <span className="hidden text-xs text-[#8C8C8C] tabular-nums sm:inline" aria-live="polite">
+          <span
+            className="text-muted-foreground hidden text-xs tabular-nums sm:inline"
+            aria-live="polite"
+          >
             {isSavingDraft ? 'Saving…' : lastSavedAt && !hasUnsavedChanges ? 'Draft saved' : ''}
           </span>
           {onClose ? (
@@ -1831,7 +1837,7 @@ export function EmailComposer({
                     onClick={requestDiscard}
                     disabled={isLoading}
                     aria-label="Discard draft"
-                    className="text-[#8C8C8C] hover:text-red-500"
+                    className="text-muted-foreground hover:text-destructive"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
@@ -1871,8 +1877,8 @@ export function EmailComposer({
                   'border',
                   // Loud only while it's most useful: on a short draft. Once you're writing, step back.
                   messageLength > 0 && messageLength < 60
-                    ? 'border-[#8B5CF6]/70'
-                    : 'border-transparent text-[#8C8C8C]',
+                    ? 'border-ai/70'
+                    : 'text-muted-foreground border-transparent',
                 )}
                 data-tip="draft"
                 onClick={async () => {
@@ -1887,12 +1893,12 @@ export function EmailComposer({
                 <div className="flex items-center justify-center gap-2.5 pl-0.5">
                   <div className="flex h-5 items-center justify-center gap-1 rounded-sm">
                     {aiIsLoading ? (
-                      <Loader className="h-3.5 w-3.5 animate-spin fill-black dark:fill-white" />
+                      <Loader className="fill-foreground h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <Sparkles className="h-3.5 w-3.5 fill-black dark:fill-white" />
+                      <Sparkles className="fill-foreground h-3.5 w-3.5" />
                     )}
                   </div>
-                  <div className="hidden text-center text-sm leading-none text-black md:block dark:text-white">
+                  <div className="text-foreground hidden text-center text-sm leading-none md:block">
                     Generate
                   </div>
                 </div>
@@ -1903,9 +1909,9 @@ export function EmailComposer({
               <TooltipTrigger asChild>
                 <button
                   disabled
-                  className="hidden h-7 items-center gap-0.5 overflow-hidden rounded-md bg-white/5 px-1.5 shadow-sm hover:bg-white/10 disabled:opacity-50 md:flex"
+                  className="hidden h-7 items-center gap-0.5 overflow-hidden rounded-md bg-surface/5 px-1.5 shadow-sm hover:bg-surface/10 disabled:opacity-50 md:flex"
                 >
-                  <Smile className="h-3 w-3 fill-[#9A9A9A]" />
+                  <Smile className="h-3 w-3 fill-muted-foreground" />
                   <span className="px-0.5 text-sm">Casual</span>
                 </button>
               </TooltipTrigger>
@@ -1917,13 +1923,13 @@ export function EmailComposer({
               <TooltipTrigger asChild>
                 <button
                   disabled
-                  className="flex h-7 items-center gap-0.5 overflow-hidden rounded-md bg-white/5 px-1.5 shadow-sm hover:bg-white/10 disabled:opacity-50 md:flex"
+                  className="flex h-7 items-center gap-0.5 overflow-hidden rounded-md bg-surface/5 px-1.5 shadow-sm hover:bg-surface/10 disabled:opacity-50 md:flex"
                 >
-                  {messageLength < 50 && <ShortStack className="h-3 w-3 fill-[#9A9A9A]" />}
+                  {messageLength < 50 && <ShortStack className="h-3 w-3 fill-muted-foreground" />}
                   {messageLength >= 50 && messageLength < 200 && (
-                    <MediumStack className="h-3 w-3 fill-[#9A9A9A]" />
+                    <MediumStack className="h-3 w-3 fill-muted-foreground" />
                   )}
-                  {messageLength >= 200 && <LongStack className="h-3 w-3 fill-[#9A9A9A]" />}
+                  {messageLength >= 200 && <LongStack className="h-3 w-3 fill-muted-foreground" />}
                 </button>
               </TooltipTrigger>
               <TooltipContent>
@@ -2061,7 +2067,7 @@ const ContentPreview = ({
     initial="initial"
     animate="animate"
     exit="exit"
-    className="dark:bg-subtleBlack absolute right-0 bottom-full z-30 z-50 w-[400px] overflow-hidden rounded-xl border bg-white p-1 shadow-md"
+    className="dark:bg-subtleBlack bg-surface absolute bottom-full right-0 z-30 z-50 w-[400px] overflow-hidden rounded-xl border p-1 shadow-md"
   >
     <div
       className="max-h-60 min-h-[150px] overflow-auto rounded-md p-1 text-sm"
@@ -2083,7 +2089,7 @@ const ContentPreview = ({
     </div>
     <div className="flex justify-end gap-2 p-2">
       <button
-        className="flex h-7 items-center gap-0.5 overflow-hidden rounded-md border bg-red-700 px-1.5 text-sm shadow-sm hover:bg-red-800 dark:border-none"
+        className="bg-destructive hover:bg-destructive flex h-7 items-center gap-0.5 overflow-hidden rounded-md border px-1.5 text-sm shadow-sm dark:border-none"
         onClick={async () => {
           if (onReject) {
             await onReject();
@@ -2096,7 +2102,7 @@ const ContentPreview = ({
         <span>Reject</span>
       </button>
       <button
-        className="flex h-7 items-center gap-0.5 overflow-hidden rounded-md border bg-green-700 px-1.5 text-sm shadow-sm hover:bg-green-800 dark:border-none"
+        className="bg-success hover:bg-success flex h-7 items-center gap-0.5 overflow-hidden rounded-md border px-1.5 text-sm shadow-sm dark:border-none"
         onClick={async () => {
           if (onAccept) {
             await onAccept(content);

@@ -18,9 +18,9 @@ export function MailboxNote() {
       {pending && (
         <div
           role="status"
-          className="mx-2 mb-2 flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-[13px] dark:border-[#3f2d0a] dark:bg-[#1f1705]"
+          className="border-warning-border bg-warning-subtle mx-2 mb-2 flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-[13px]"
         >
-          <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-amber-500" />
+          <span aria-hidden="true" className="bg-warning mt-1.5 size-2 shrink-0 rounded-full" />
           <span className="flex-1 leading-[19px]">
             <span className="font-medium">{m['gettingStarted.pendingNote']({ domain })}</span>{' '}
             <span className="text-muted-foreground">{m['gettingStarted.pendingNoteMore']()}</span>{' '}
@@ -33,9 +33,9 @@ export function MailboxNote() {
       {live && !state?.liveSeen && (
         <div
           role="status"
-          className="mx-2 mb-2 flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-[13px] dark:border-[#0f3a24] dark:bg-[#0a2117]"
+          className="border-success-border bg-success-subtle mx-2 mb-2 flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-[13px]"
         >
-          <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-emerald-500" />
+          <span aria-hidden="true" className="bg-success mt-1.5 size-2 shrink-0 rounded-full" />
           <span className="flex-1 leading-[19px]">
             <span className="font-medium">{m['gettingStarted.liveNote']({ address })}</span>{' '}
             <span className="text-muted-foreground">{m['gettingStarted.liveNoteMore']()}</span>

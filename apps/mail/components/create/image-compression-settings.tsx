@@ -16,17 +16,17 @@ const qualityOptions = [
   {
     value: 'low' as const,
     icon: Zap,
-    color: 'text-green-600',
+    color: 'text-success',
   },
   {
     value: 'medium' as const,
     icon: Image,
-    color: 'text-blue-600',
+    color: 'text-primary',
   },
   {
     value: 'original' as const,
     icon: FileImage,
-    color: 'text-purple-600',
+    color: 'text-ai',
   },
 ];
 

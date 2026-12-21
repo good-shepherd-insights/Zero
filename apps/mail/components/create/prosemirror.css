@@ -3,16 +3,6 @@
   font-weight: 400;
 }
 
-/* Add placeholder styles */
-/* .ProseMirror p.is-editor-empty:first-child::before {
-  color: #616161;
-  opacity: 0.5;
-  content: 'Start your asd here';
-  float: left;
-  height: 0;
-  pointer-events: none;
-} */
-
 /* Custom image styles */
 
 .ProseMirror img {
@@ -24,7 +14,7 @@
   }
 
   &.ProseMirror-selectednode {
-    outline: 3px solid #5abbf7;
+    outline: 3px solid var(--primary);
     filter: brightness(90%);
   }
 }
@@ -140,7 +130,7 @@ div[data-youtube-video] > iframe {
 
 .ProseMirror-selectednode iframe {
   transition: outline 0.15s;
-  outline: 6px solid #fbbf24;
+  outline: 6px solid var(--primary);
 }
 
 @media only screen and (max-width: 480px) {

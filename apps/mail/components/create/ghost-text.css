@@ -1,15 +1,14 @@
 .ghost-text-suggestion {
-  color: #666;
-  opacity: 0.7;
+  color: var(--muted-foreground);
   pointer-events: none;
 }
 
 .suggestion-panel {
   position: absolute;
-  background: white;
-  border: 1px solid #e0e0e0;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
   border-radius: 8px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--scrim) 10%, transparent);
   max-height: 200px;
   overflow-y: auto;
   z-index: 1000;
@@ -22,8 +21,8 @@
   cursor: pointer;
   transition: background-color 0.2s;
   font-size: 14px;
-  color: #333;
-  border-bottom: 1px solid #f0f0f0;
+  color: var(--foreground);
+  border-bottom: 1px solid var(--hairline);
 }
 
 .suggestion-item:last-child {
@@ -31,12 +30,12 @@
 }
 
 .suggestion-item:hover {
-  background-color: #f5f5f5;
+  background-color: var(--raised);
 }
 
 .suggestion-item.selected {
-  background-color: #e8f0fe;
-  color: #1a73e8;
+  background-color: var(--selected);
+  color: var(--foreground);
 }
 
 /* Add smooth transitions */
@@ -61,31 +60,15 @@
 }
 
 .suggestion-panel::-webkit-scrollbar-track {
-  background: #f1f1f1;
+  background: var(--raised);
   border-radius: 4px;
 }
 
 .suggestion-panel::-webkit-scrollbar-thumb {
-  background: #888;
+  background: var(--muted-foreground);
   border-radius: 4px;
 }
 
 .suggestion-panel::-webkit-scrollbar-thumb:hover {
-  background: #555;
-}
-
-/* Dark mode support */
-@media (prefers-color-scheme: dark) {
-  .ghost-text-suggestion {
-    color: rgba(255, 255, 255, 0.4);
-    background: linear-gradient(
-      90deg,
-      rgba(255, 255, 255, 0.2) 0%,
-      rgba(255, 255, 255, 0.4) 50%,
-      rgba(255, 255, 255, 0.2) 100%
-    );
-    background-size: 200% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-  }
+  background: var(--foreground);
 }

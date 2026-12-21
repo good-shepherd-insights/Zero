@@ -55,9 +55,7 @@ export function SendingNav() {
     <SidebarMenu className="mt-2">
       <SidebarMenuItem>
         {state !== 'collapsed' && (
-          <p className="text-muted-foreground mx-2 mb-2 text-[13px] dark:text-[#898989]">
-            {m['sending.title']()}
-          </p>
+          <p className="text-muted-foreground mx-2 mb-2 text-[13px]">{m['sending.title']()}</p>
         )}
         <div className="space-y-1 pb-2">
           {folders.map((folder) => {
@@ -68,12 +66,12 @@ export function SendingNav() {
                 asChild
                 tooltip={state === 'collapsed' ? folder.title : undefined}
                 className={cn(
-                  'hover:bg-subtleWhite flex items-center dark:hover:bg-[#202020]',
-                  pathname === url && 'bg-subtleWhite text-accent-foreground dark:bg-[#202020]',
+                  'hover:bg-subtleWhite dark:hover:bg-raised flex items-center',
+                  pathname === url && 'bg-subtleWhite text-accent-foreground dark:bg-raised',
                 )}
               >
                 <Link to={url}>
-                  <folder.icon className="mr-2 h-4 w-4 shrink-0 text-[#8F8F8F]" />
+                  <folder.icon className="text-muted-foreground mr-2 h-4 w-4 shrink-0" />
                   <p className="relative bottom-px mt-0.5 min-w-0 flex-1 truncate text-[13px]">
                     {folder.title}
                   </p>

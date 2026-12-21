@@ -72,7 +72,7 @@ export function ReadyStep({ state, settings, user, nav: { current, total }, fini
               // Not done yet: an amber ring, as in the approved frame.
               <span
                 aria-hidden="true"
-                className="flex size-[18px] rounded-full border-[1.5px] border-amber-500"
+                className="border-warning flex size-[18px] rounded-full border-[1.5px]"
               />
             ) : (
               <span

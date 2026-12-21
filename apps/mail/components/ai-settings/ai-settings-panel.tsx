@@ -98,8 +98,8 @@ export function AiSettingsPanel({ layout = 'page' }: { layout?: AiSettingsLayout
               disabled={settings.disabled && value !== 'features'}
               className={cn(
                 'text-muted-foreground hover:text-foreground h-8 justify-start gap-2 rounded-lg px-2.5 text-[13px] font-normal',
-                'data-[state=active]:text-foreground data-[state=active]:bg-[#F0F0F0] data-[state=active]:shadow-none dark:data-[state=active]:bg-[#252525]',
-                'hover:bg-[#F5F5F5] dark:hover:bg-[#202020]',
+                'data-[state=active]:text-foreground data-[state=active]:bg-raised dark:data-[state=active]:bg-raised data-[state=active]:shadow-none',
+                'hover:bg-raised',
               )}
             >
               <Icon className="size-4" />
@@ -199,7 +199,7 @@ function DisableAiCheckbox() {
       className={cn(
         surface,
         'p-4 transition-colors',
-        disabled && 'border-[#F43F5E]/30 bg-[#F43F5E]/[0.04] dark:border-[#F43F5E]/30',
+        disabled && 'border-destructive/30 bg-destructive/[0.04]',
       )}
     >
       <div className="flex items-start gap-3">
@@ -209,8 +209,8 @@ function DisableAiCheckbox() {
           disabled={isLoading}
           onCheckedChange={(checked) => onChange(checked === true)}
           className={cn(
-            'mt-0.5 rounded-[4px] border-[#D4D4D4] dark:border-[#3A3A3A]',
-            'data-[state=checked]:border-[#F43F5E] data-[state=checked]:bg-[#F43F5E] data-[state=checked]:text-white',
+            'border-hairline mt-0.5 rounded-[4px]',
+            'data-[state=checked]:border-destructive data-[state=checked]:bg-destructive data-[state=checked]:text-destructive-foreground',
             '[&_svg]:size-3',
           )}
         />
@@ -229,7 +229,7 @@ function DisableAiCheckbox() {
         <ul className="text-muted-foreground mt-3 grid gap-1.5 pl-7 text-[13px] sm:grid-cols-2">
           {DISABLED_FEATURES.map((feature) => (
             <li key={feature} className="flex items-center gap-1.5">
-              <Ban className="size-3 shrink-0 text-[#F43F5E]/70" />
+              <Ban className="text-destructive/70 size-3 shrink-0" />
               {feature}
             </li>
           ))}
@@ -248,8 +248,8 @@ function PlanStatus() {
   if (!brainActivity.enabled) {
     const exhausted = brainActivity.total > 0 && brainActivity.remaining <= 0;
     return (
-      <div className="flex items-center gap-3 rounded-xl border border-[#8B5CF6]/25 bg-[#8B5CF6]/[0.06] p-4">
-        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#8B5CF6] text-white">
+      <div className="border-ai/25 bg-ai/[0.06] flex items-center gap-3 rounded-xl border p-4">
+        <div className="bg-ai text-ai-foreground flex size-8 shrink-0 items-center justify-center rounded-lg">
           <Sparkles className="size-4" />
         </div>
         <div className="min-w-0 flex-1 space-y-0.5">
@@ -264,7 +264,7 @@ function PlanStatus() {
         </div>
         <Button
           size="xs"
-          className="h-8 shrink-0 rounded-lg bg-[#8B5CF6] px-3 text-[13px] text-white hover:bg-[#8B5CF6]/90"
+          className="bg-ai text-ai-foreground hover:bg-ai/90 h-8 shrink-0 rounded-lg px-3 text-[13px]"
           onClick={() => navigate('/pricing')}
         >
           Upgrade
@@ -285,7 +285,7 @@ function PlanStatus() {
         </div>
         <p className="text-muted-foreground text-[13px] tabular-nums">
           {unlimited ? (
-            <span className="rounded-md bg-[#8B5CF6]/10 px-1.5 py-0.5 text-xs font-medium text-[#8B5CF6]">
+            <span className="bg-ai/10 text-ai rounded-md px-1.5 py-0.5 text-xs font-medium">
               Unlimited
             </span>
           ) : (
@@ -296,11 +296,11 @@ function PlanStatus() {
         </p>
       </div>
       {!unlimited && (
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E7E7E7] dark:bg-[#252525]">
+        <div className="bg-raised h-1.5 w-full overflow-hidden rounded-full">
           <div
             className={cn(
               'h-full rounded-full transition-[width]',
-              percent >= 90 ? 'bg-[#F59E0D]' : 'bg-[#006FFE]',
+              percent >= 90 ? 'bg-warning' : 'bg-primary',
             )}
             style={{ width: `${percent}%` }}
           />
@@ -339,7 +339,7 @@ const FEATURES: {
 function FeatureToggles() {
   const { settings, save, isLoading } = useAiSettings();
   return (
-    <div className={cn(surface, 'divide-y divide-[#E7E7E7] dark:divide-[#252525]')}>
+    <div className={cn(surface, 'divide-hairline divide-y')}>
       {FEATURES.map(({ key, title, body, icon: Icon }) => (
         <div key={key} className="flex items-center gap-3 px-4 py-3">
           <IconTile>
@@ -472,14 +472,14 @@ function LabelListEditor() {
               className={cn(
                 surface,
                 'flex cursor-pointer items-start gap-3 p-3.5 transition-colors',
-                'hover:border-[#D4D4D4] dark:hover:border-[#333333]',
-                'has-[[data-state=checked]]:border-[#006FFE] has-[[data-state=checked]]:bg-[#006FFE]/[0.04] dark:has-[[data-state=checked]]:border-[#006FFE]',
+                'hover:border-hairline',
+                'has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/[0.04]',
               )}
             >
               <RadioGroupItem
                 value={option.value}
                 id={`ai-labels-${option.value}`}
-                className="mt-0.5 border-[#D4D4D4] text-[#006FFE] data-[state=checked]:border-[#006FFE] dark:border-[#3A3A3A]"
+                className="border-hairline text-primary data-[state=checked]:border-primary mt-0.5"
               />
               <span className="space-y-0.5">
                 <span className="block text-sm font-medium">{option.title}</span>
@@ -519,7 +519,7 @@ function LabelListEditor() {
                 No labels yet. Add one to get started.
               </p>
             ) : (
-              <div className="divide-y divide-[#E7E7E7] dark:divide-[#252525]">
+              <div className="divide-hairline divide-y">
                 {labels.map((label) => (
                   <div
                     key={label.rowId}
@@ -549,7 +549,7 @@ function LabelListEditor() {
                       variant="ghost"
                       size="icon"
                       aria-label={`Remove ${label.name || 'label'}`}
-                      className="text-iconLight dark:text-iconDark size-8 rounded-lg hover:text-[#F43F5E] sm:opacity-60 sm:group-hover:opacity-100"
+                      className="text-iconLight dark:text-iconDark hover:text-destructive size-8 rounded-lg sm:opacity-60 sm:group-hover:opacity-100"
                       onClick={() =>
                         setLabels((current) => current.filter((row) => row.rowId !== label.rowId))
                       }

@@ -197,9 +197,9 @@ export function CreateEmail({
         <div className="flex min-h-screen flex-col items-center justify-center gap-1">
           <div className="flex w-[750px] justify-start">
             <DialogClose asChild className="flex">
-              <button className="dark:bg-panelDark flex items-center gap-1 rounded-lg bg-[#F0F0F0] px-2 py-1.5">
-                <X className="fill-muted-foreground mt-0.5 h-3.5 w-3.5 dark:fill-[#929292]" />
-                <span className="text-muted-foreground text-sm font-medium dark:text-white">
+              <button className="dark:bg-panelDark bg-raised flex items-center gap-1 rounded-lg px-2 py-1.5">
+                <X className="fill-muted-foreground mt-0.5 h-3.5 w-3.5" />
+                <span className="text-muted-foreground dark:text-foreground text-sm font-medium">
                   esc
                 </span>
               </button>
@@ -208,7 +208,7 @@ export function CreateEmail({
           {isDraftLoading ? (
             <div className="flex h-[600px] w-[750px] items-center justify-center rounded-2xl border">
               <div className="text-center">
-                <div className="mx-auto mb-4 h-6 w-6 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600"></div>
+                <div className="border-hairline border-t-primary mx-auto mb-4 h-6 w-6 animate-spin rounded-full border-2"></div>
                 <p>Loading draft...</p>
               </div>
             </div>

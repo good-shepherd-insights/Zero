@@ -18,8 +18,8 @@ export function CookieTrigger({
   const variants = {
     link: 'text-primary underline-offset-4 hover:underline p-0 h-auto',
     button: 'bg-primary text-primary-foreground hover:bg-primary/90',
-    prominent: 'b text-white  font-medium px-6',
-    icon: 'h-9 w-9 rounded-full border-zinc-800 dark:text-black text-white shadow-lg bg-black dark:bg-white relative top-2 left-2',
+    prominent: 'text-primary-foreground font-medium px-6',
+    icon: 'h-9 w-9 rounded-full border-foreground text-background shadow-lg bg-scrim dark:bg-foreground relative top-2 left-2',
   };
 
   return (

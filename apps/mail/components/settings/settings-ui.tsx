@@ -18,7 +18,7 @@ export {
 } from '@/components/ai-settings/ui';
 
 /** Divider colour for rows stacked inside a group. */
-export const rowDivider = 'divide-y divide-[#E7E7E7] dark:divide-[#252525]';
+export const rowDivider = 'divide-y divide-hairline ';
 
 /** Layout for a single setting row. Also usable on a <FormItem>. */
 export const rowClass = 'flex items-center gap-3 space-y-0 px-4 py-3';
@@ -29,26 +29,26 @@ export const rowDescription = 'text-muted-foreground text-[13px] leading-snug';
 
 /** Compact select / combobox trigger matching the mail search field. */
 export const selectTrigger =
-  'h-8 w-full rounded-lg border-[#E7E7E7] bg-white text-[13px] shadow-none hover:bg-[#F5F5F5] focus:ring-1 focus:ring-[#006FFE]/60 focus:ring-offset-0 md:w-[220px] dark:border-[#2A2A2A] dark:bg-[#1A1A1A] dark:hover:bg-[#202020] [&_svg]:size-3.5';
+  'h-8 w-full rounded-lg border-hairline bg-surface text-[13px] shadow-none hover:bg-raised focus:ring-1 focus:ring-primary/60 focus:ring-offset-0 md:w-[220px] [&_svg]:size-3.5';
 
 /** Square ghost icon button used for row actions (edit, delete…). */
 export const iconButton =
-  'text-iconLight dark:text-iconDark h-7 w-7 rounded-lg px-0 hover:bg-[#F0F0F0] dark:hover:bg-[#252525] [&_svg]:size-3.5';
+  'text-iconLight dark:text-iconDark h-7 w-7 rounded-lg px-0 hover:bg-raised [&_svg]:size-3.5';
 
 /** Destructive variant of `iconButton`, mirrors the mail list's delete action. */
 export const destructiveIconButton =
-  'h-7 w-7 rounded-lg px-0 text-[#F43F5E] hover:bg-[#FDE4E9] hover:text-[#F43F5E] dark:hover:bg-[#411D23] [&_svg]:size-3.5';
+  'h-7 w-7 rounded-lg px-0 text-destructive hover:bg-raised hover:text-destructive dark:hover:bg-destructive-subtle [&_svg]:size-3.5';
 
 /** Text-only row action (Remove, Cancel…); use with `variant="ghost"`. */
 export const ghostButton = 'text-muted-foreground h-8 rounded-lg px-2.5 text-[13px] font-normal';
 
 /** Destructive button styled like the thread toolbar's delete button. */
 export const destructiveButton =
-  'h-8 rounded-lg border border-[#FCCDD5] bg-[#FDE4E9] px-3 text-[13px] font-medium text-[#F43F5E] shadow-none hover:bg-[#FBD5DC] dark:border-[#6E2532] dark:bg-[#411D23] dark:hover:bg-[#4E222A]';
+  'h-8 rounded-lg border border-destructive-border bg-raised px-3 text-[13px] font-medium text-destructive shadow-none hover:bg-destructive-subtle dark:bg-destructive-subtle ';
 
 /** Keyboard key chip, same as the ⌘K hint in the mail toolbar. */
 export const kbd =
-  'bg-muted text-muted-foreground inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 font-mono text-xs select-none dark:bg-[#262626] dark:text-[#929292]';
+  'bg-muted text-muted-foreground inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 font-mono text-xs select-none dark:bg-raised ';
 
 /** A recessed surface holding rows separated by hairlines. */
 export function SettingsGroup({

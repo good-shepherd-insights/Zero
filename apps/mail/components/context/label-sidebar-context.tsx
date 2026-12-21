@@ -54,7 +54,7 @@ export function LabelSidebarContextMenu({ children, labelId, hide }: LabelSideba
     <>
       <ContextMenu modal={false}>
         <ContextMenuTrigger>{children}</ContextMenuTrigger>
-        <ContextMenuContent className="bg-white dark:bg-[#313131]">
+        <ContextMenuContent className="bg-surface dark:bg-strong">
           <LabelShareItem labelId={labelId} />
           {!hide && (
             <ContextMenuItem
@@ -66,9 +66,9 @@ export function LabelSidebarContextMenu({ children, labelId, hide }: LabelSideba
               <Button
                 size={'sm'}
                 variant="ghost"
-                className="hover:bg-[#FDE4E9] dark:hover:bg-[#411D23] [&_svg]:size-3.5"
+                className="hover:bg-raised dark:hover:bg-destructive-subtle [&_svg]:size-3.5"
               >
-                <Trash className="fill-[#F43F5E]" />
+                <Trash className="fill-destructive" />
                 <span>{m['common.labels.deleteLabel']()}</span>
               </Button>
             </ContextMenuItem>

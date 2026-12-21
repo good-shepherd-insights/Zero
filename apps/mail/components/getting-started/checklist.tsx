@@ -52,7 +52,9 @@ export function Checklist({ inSettings = false }: { inSettings?: boolean }) {
               aria-hidden="true"
               className={cn(
                 'flex size-[18px] shrink-0 items-center justify-center rounded-full',
-                item.done ? 'bg-[#006FFE] text-white' : 'border-muted-foreground/60 border-[1.5px]',
+                item.done
+                  ? 'bg-primary text-primary-foreground'
+                  : 'border-muted-foreground/60 border-[1.5px]',
               )}
             >
               {item.done && <Check className="size-3" />}

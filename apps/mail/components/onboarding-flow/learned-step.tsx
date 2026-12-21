@@ -1,7 +1,7 @@
-import { signupButton } from '@/lib/row-styles';
 import { signatureLines } from '@/lib/signature';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
+import { signupButton } from '@/lib/row-styles';
 import { Input } from '@/components/ui/input';
 import { m } from '@/paraglide/messages';
 import { Field } from './business-steps';
@@ -141,7 +141,7 @@ export function LearnedStep({ state, user, nav, next }: StepProps) {
                   >
                     <Input value={values[key]} onChange={set(key)} />
                     {!from && !values[key] && (
-                      <span className="text-[13px] leading-snug text-amber-500">
+                      <span className="text-warning text-[13px] leading-snug">
                         {m['signup.learned.missing']()}
                       </span>
                     )}
