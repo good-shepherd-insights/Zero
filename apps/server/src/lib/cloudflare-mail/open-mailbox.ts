@@ -9,17 +9,18 @@ import {
   transitionMailbox,
   type MailboxStatus,
 } from './mailboxes';
-import { practiceConfig, practiceMessages } from '../practice/practice';
+import { practiceConfig, practiceMessages, type BusinessFacts } from '../practice/practice';
+import { connection, hostedMailbox, user } from '../../db/schema';
 import type { MailProviderId } from '../mail-providers/ids';
 import { domainSetup, isReservedAddress } from './domains';
 import { getZeroAgent, getZeroDB } from '../server-utils';
 import { welcomeConfig, welcomeMessage } from './welcome';
-import { connection, hostedMailbox, user } from '../../db/schema';
 import { removeMailbox } from '../remove-mailbox';
+import { writeLetters } from '../practice/write';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { ZeroEnv } from '../../env';
 import { logError } from '../log-error';
 import type { DB } from '../../db';
-import { and, eq, inArray } from 'drizzle-orm';
 
 type OpenInput = {
   userId: string;
@@ -43,8 +44,8 @@ export const openHostedMailbox = async (
     welcome: boolean;
     register?: (db: DB, address: string) => Promise<void>;
     status?: MailboxStatus;
-    /** Files practice mail; the business name goes into its copy. */
-    practice?: { business?: string };
+    /** Files practice mail, written for the business from these facts where AI is on. */
+    practice?: BusinessFacts;
   },
 ) => {
   const { welcome, register, later, practice, ...mailbox } = input;
@@ -65,7 +66,14 @@ export const openHostedMailbox = async (
   const zdb = await getZeroDB(input.userId);
   const user = await zdb.findUser();
   if (!user?.defaultConnectionId) await zdb.updateUser({ defaultConnectionId: id });
-  const work = welcomeMailbox(env, id, address, input.name, welcome, practice);
+  const work = welcomeMailbox(
+    env,
+    id,
+    address,
+    input.name,
+    welcome,
+    practice && { userId: input.userId, facts: practice },
+  );
   if (later) later(work);
   else await work;
   return { id, address };
@@ -95,7 +103,7 @@ export const openMailbox = async (
 export const openPendingMailbox = async (
   withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>,
   env: ZeroEnv,
-  input: OpenInput & { business?: string },
+  input: OpenInput & { business?: BusinessFacts },
 ) => {
   if (isReservedAddress(env, input.address)) throw new MailboxTakenError('addressTaken');
   const { business, ...mailbox } = input;
@@ -121,7 +129,7 @@ export const openPendingMailbox = async (
     providerId: 'cloudflare',
     welcome: false,
     status: 'pending',
-    practice: { business },
+    practice: business ?? {},
   });
 };
 
@@ -149,7 +157,10 @@ export const removePendingMailboxes = async (
 ) => {
   if (!ids.length) return;
   await withDb((db) =>
-    db.update(user).set({ defaultConnectionId: null }).where(inArray(user.defaultConnectionId, ids)),
+    db
+      .update(user)
+      .set({ defaultConnectionId: null })
+      .where(inArray(user.defaultConnectionId, ids)),
   );
   // Its mail is practice mail only, so its store goes too (a real mailbox's is kept).
   for (const id of ids)
@@ -166,7 +177,7 @@ const welcomeMailbox = async (
   address: string,
   name: string | null | undefined,
   welcomed: boolean,
-  practice?: { business?: string },
+  practice?: { userId: string; facts: BusinessFacts },
 ) => {
   try {
     // Opens the mailbox once so its folders exist before the first message arrives.
@@ -189,7 +200,11 @@ const welcomeMailbox = async (
       const agent = await getZeroAgent(id);
       await agent.createLabel({ name: practiceConfig.label }, { kind: 'tag' });
       const label = (await agent.getUserLabels()).find((l) => l.name === practiceConfig.label);
-      const raws = practiceMessages({ connectionId: id, address, business: practice.business });
+      // Its mailbox is on no business yet (the domain still connects): the scope has no org.
+      const scope = { orgId: null, connectionId: id, userId: practice.userId };
+      const letters = await writeLetters(scope, practice.facts);
+      const business = practice.facts.name;
+      const raws = practiceMessages({ connectionId: id, address, business }, letters);
       // Tagged on arrival: a later modifyLabels with a keyword label never reaches the DO's index.
       await Promise.all(raws.map((raw) => agent.deliverMail(raw, label ? [label.id] : [])));
     } catch (error) {

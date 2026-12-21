@@ -1,5 +1,6 @@
 {
   "label": "Practice",
+  "letter": { "fromChars": 60, "subjectChars": 120, "bodyChars": 1200 },
   "messages": [
     {
       "id": "visit",

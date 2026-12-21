@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
-import { signupButton } from '@/lib/row-styles';
 import { Button } from '@/components/ui/button';
+import { signupButton } from '@/lib/row-styles';
 import { errorText } from '@/lib/error-text';
 import { rowList } from '@/lib/row-styles';
 import { m } from '@/paraglide/messages';
@@ -99,7 +99,11 @@ export function ReadyStep({ state, settings, user, nav: { current, total }, fini
                 localPart: state.localPart,
                 domain,
                 name: state.displayName || undefined,
-                business: state.business?.name,
+                business: {
+                  name: state.business?.name,
+                  about: state.business?.about,
+                  address: state.business?.address,
+                },
               });
               await finish({ pending: true });
             } else await finish();

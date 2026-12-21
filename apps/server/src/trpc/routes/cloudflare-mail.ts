@@ -122,7 +122,19 @@ export const cloudflareMailRouter = router({
    * nothing in or out until the domain goes live. Not on a shared or live domain.
    */
   openPending: privateProcedure
-    .input(mailboxInput.extend({ business: z.string().trim().max(200).optional() }))
+    .input(
+      mailboxInput.extend({
+        /** What the owner confirmed about the business, for the practice mail. */
+        business: z
+          .object({
+            name: z.string().trim().max(200),
+            about: z.string().trim().max(500),
+            address: z.string().trim().max(200),
+          })
+          .partial()
+          .optional(),
+      }),
+    )
     .mutation(async ({ input, ctx }) => {
       const userId = ctx.sessionUser.id;
       // Claims it pending, as startDomain does: a pending claim proves nothing and locks nobody out.
