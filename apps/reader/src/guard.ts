@@ -2,10 +2,11 @@ import type { HTTPRequest } from '@cloudflare/puppeteer';
 import config from './reader.json';
 
 /**
- * Keeps the reader on the public internet: a host is reached only when every address it resolves
- * to is public, checked for the first request, each redirect and each sub-request.
- * shortcut: the browser does its own DNS after our check, so a host that rebinds between the two
- * can still slip through; Browser Rendering runs outside our network, which bounds that.
+ * Keeps the reader on the public internet. The browser opens no connection of its own: every web
+ * request it makes is fetched here by the worker and handed back (servePage). That pins egress to
+ * Workers fetch, which refuses private targets itself (an IP literal gets 1003, a host resolving to
+ * loopback 1016, tested 2026-12-21), so a host that rebinds after our DNS check gains nothing. Our
+ * own check (hostChecker) refuses private hosts before any fetch, on every redirect hop.
  */
 
 const v4 = (ip: string) => {
@@ -34,11 +35,14 @@ const v6 = (ip: string) => {
   const text = four
     ? ip.replace(tail!, `${((four[0]! << 8) | four[1]!).toString(16)}:${((four[2]! << 8) | four[3]!).toString(16)}`)
     : ip;
-  const [head = '', rest] = text.split('::');
+  const halves = text.split('::');
+  if (halves.length > 2) return undefined;
+  const [head = '', rest] = halves;
   const left = head ? head.split(':') : [];
   const right = rest ? rest.split(':') : [];
-  const groups =
-    rest === undefined ? left : [...left, ...Array(8 - left.length - right.length).fill('0'), ...right];
+  const missing = 8 - left.length - right.length;
+  if (rest !== undefined && missing < 1) return undefined;
+  const groups = rest === undefined ? left : [...left, ...Array(missing).fill('0'), ...right];
   const parsed = groups.map((g) => (/^[0-9a-f]{1,4}$/i.test(g) ? parseInt(g, 16) : NaN));
   return parsed.length === 8 && parsed.every(Number.isFinite) ? parsed : undefined;
 };
@@ -102,17 +106,97 @@ export const urlAllowed = async (url: string, publicHost: (host: string) => Prom
   return publicHost(hostname);
 };
 
-/**
- * Answers each of a tab's requests (interception must be on): private hosts and media are refused.
- * A redirect is a new request (pptr.dev HTTPRequest), so each hop is checked too.
- */
-export const guardRequest = (publicHost: (host: string) => Promise<boolean>) => async (request: HTTPRequest) => {
-  const allowed =
-    request.resourceType() !== 'media' && (await urlAllowed(request.url(), publicHost));
-  await (allowed ? request.continue() : request.abort('blockedbyclient')).catch(() => {});
+/** What a page may load; everything else (iframes, media, sockets, manifests) is refused. */
+const LOADS = new Set(['document', 'stylesheet', 'script', 'image', 'font', 'xhr', 'fetch']);
+/** Request headers worth passing on; the rest describe the browser, not the request. */
+const PASSED = ['accept', 'accept-language', 'content-type', 'referer', 'user-agent'];
+/** Response headers that no longer hold once the worker has read and decoded the body. */
+const DROPPED = ['content-encoding', 'content-length', 'transfer-encoding'];
+
+/** Reads at most `max` bytes of a body: when it holds more, undefined, or with `cut` its first `max` bytes. */
+const bodyUpTo = async (body: ReadableStream<Uint8Array> | null, max: number, cut = false) => {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  if (body) {
+    const reader = body.getReader();
+    for (let read = await reader.read(); !read.done; read = await reader.read()) {
+      if (size + read.value.byteLength > max) {
+        await reader.cancel().catch(() => {});
+        if (!cut) return undefined;
+        chunks.push(read.value.subarray(0, max - size));
+        size = max;
+        break;
+      }
+      size += read.value.byteLength;
+      chunks.push(read.value);
+    }
+  }
+  const out = new Uint8Array(size);
+  chunks.reduce((at, chunk) => (out.set(chunk, at), at + chunk.byteLength), 0);
+  return out;
 };
 
-/** `fetch` that checks the host of the URL and of each redirect, up to 5, and reads at most `maxBytes`. */
+/**
+ * Answers each request of a tab (interception on) from the worker: a refused one is aborted, the
+ * rest are fetched here without following redirects (the browser asks again for each hop, and that
+ * is checked too) and count against `budget.bytes` for the whole read.
+ */
+export const servePage = (
+  isMainFrame: (request: HTTPRequest) => boolean,
+  publicHost: (host: string) => Promise<boolean>,
+  budget: { bytes: number },
+  get: typeof fetch = fetch,
+) => async (request: HTTPRequest) => {
+  try {
+    const url = request.url();
+    if (url.startsWith('data:') || url.startsWith('blob:')) return await request.continue();
+    const allowed =
+      LOADS.has(request.resourceType()) &&
+      !(request.resourceType() === 'document' && !isMainFrame(request)) &&
+      (await urlAllowed(url, publicHost));
+    if (!allowed) return await request.abort('blockedbyclient');
+    const headers = Object.fromEntries(
+      Object.entries(request.headers()).filter(([name]) => PASSED.includes(name.toLowerCase())),
+    );
+    const response = await get(url, {
+      method: request.method(),
+      headers,
+      body: request.postData(),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(config.pageTimeoutMs),
+    });
+    const body = await bodyUpTo(response.body, budget.bytes);
+    if (!body) {
+      budget.bytes = 0;
+      return await request.abort('blockedbyclient');
+    }
+    budget.bytes -= body.byteLength;
+    await request.respond({
+      status: response.status,
+      headers: Object.fromEntries(
+        [...response.headers].filter(([name]) => !DROPPED.includes(name.toLowerCase())),
+      ),
+      body,
+    });
+  } catch {
+    // A request left unanswered stalls the page; one that fails is refused.
+    await request.abort('blockedbyclient').catch(() => {});
+  }
+};
+
+/** Run in every frame before its own scripts (CDP Page.addScriptToEvaluateOnNewDocument): the ways out that interception can't see. */
+export const closeSideDoors = () => {
+  for (const name of ['WebSocket', 'WebTransport', 'RTCPeerConnection', 'Worker', 'SharedWorker'])
+    Object.defineProperty(globalThis, name, { value: undefined, configurable: false });
+  // Runs in the page, so its Navigator has serviceWorker; the worker's own types don't.
+  const workers = (navigator as unknown as { serviceWorker?: object }).serviceWorker;
+  if (workers)
+    Object.defineProperty(workers, 'register', {
+      value: () => Promise.reject(new Error('Not allowed')),
+    });
+};
+
+/** `fetch` that checks the host of the URL and of each redirect, up to 5, and reads its first `maxBytes`. */
 export const guardedText = async (
   url: string,
   publicHost: (host: string) => Promise<boolean>,
@@ -128,18 +212,9 @@ export const guardedText = async (
       at = new URL(location, at).href;
       continue;
     }
-    if (!response.ok || !response.body) return '';
-    const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    while (size < maxBytes) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      size += value.byteLength;
-    }
-    await reader.cancel().catch(() => {});
-    return new TextDecoder().decode(Buffer.concat(chunks).subarray(0, maxBytes));
+    if (!response.ok) return '';
+    // RFC 9309 lets a crawler read only the start of a long robots.txt.
+    return new TextDecoder().decode(await bodyUpTo(response.body, maxBytes, true));
   }
   throw new Error('Not readable');
 };
