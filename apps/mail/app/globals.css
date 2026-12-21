@@ -92,21 +92,16 @@
   --skyBlue: #0066ff;
   --shinyGray: #a1a1a1;
 
-  /* Pickers and highlights shared across flows */
+  /* Pickers, rows and highlights shared across flows */
   --segment: var(--muted);
-  --segment-selected: #ffffff;
-  --highlight: #006ffe;
-  --highlight-text: #0050c8;
-  --panel-row: #fafafa;
-  --panel-row-border: #e7e7e7;
+  --segment-selected: hsl(0 0% 100%);
+  --highlight: var(--skyBlue);
+  --highlight-text: hsl(216 100% 39.2%);
+  --panel-row: hsl(0 0% 98%);
+  --panel-row-border: hsl(0 0% 90.6%);
 }
 
 .dark {
-  --segment: #202020;
-  --segment-selected: #313131;
-  --highlight-text: #8bb8ff;
-  --panel-row: #141414;
-  --panel-row-border: #252525;
   /* Theme colors (dark mode) */
   --background: hsl(240 3.9% 7%);
   --foreground: hsl(0 0% 98%);
@@ -142,6 +137,11 @@
   --sidebar-ring: hsl(217.2 91.2% 59.8%);
   --panel: hsl(240 3.7% 10.2%);
   --warning: hsl(30.7 97.2% 72.4%);
+  --segment: hsl(0 0% 12.5%);
+  --segment-selected: hsl(0 0% 19.2%);
+  --highlight-text: hsl(217 100% 77.3%);
+  --panel-row: hsl(0 0% 7.8%);
+  --panel-row-border: hsl(0 0% 14.5%);
   /* The sign-in board's dark palette (approved 2026-12-20). */
   --auth-background: #0f0f0f;
   --auth-foreground: #ffffff;
@@ -390,7 +390,7 @@
   }
 
   *[class^='text-'] {
-    @apply bg-foreground/20 animate-pulse select-none rounded-md text-transparent;
+    @apply bg-foreground/20 animate-pulse rounded-md text-transparent select-none;
   }
 
   .skeleton-bg {
