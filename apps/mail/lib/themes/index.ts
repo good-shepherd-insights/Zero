@@ -5,6 +5,7 @@
 import { hexColour, type UserSettings } from '@zero/server/schemas';
 import { m } from '@/paraglide/messages';
 import config from './themes.json';
+import { z } from 'zod';
 
 /** Main, accent and paper, as "#rrggbb". */
 export type Theme = NonNullable<UserSettings['theme']>;
@@ -64,16 +65,21 @@ const luminance = (hex: string) => {
 export const textOn = (hex: string) =>
   (luminance(hex) + 0.05) / 0.05 > 1.05 / (luminance(hex) + 0.05) ? '#000000' : '#ffffff';
 
+/** Base and main-colour shares (%) of the dark surfaces; checked, since they go into a style element. */
+const darkSurface = z
+  .object({ base: hexColour, page: z.number().min(0).max(100), side: z.number().min(0).max(100) })
+  .parse(config.dark);
+
 /** What a theme paints in each mode: buttons and highlights, and the backgrounds behind them. */
 export const themeColours = ({ colours: [main, accent, paper] }: Theme, dark: boolean) => {
-  // Dark surfaces are the main colour mixed into near-black, so they stay dark whatever it is.
-  const tint = (share: number) => `color-mix(in oklab, ${main} ${share}%, black)`;
+  // Dark surfaces are the main colour mixed into a near-black base, so they stay dark whatever it is.
+  const tint = (share: number) => `color-mix(in srgb, ${main} ${share}%, ${darkSurface.base})`;
   const button = dark ? accent : main;
   return {
     button,
     buttonText: textOn(button),
-    page: dark ? tint(22) : 'var(--background)',
-    side: dark ? tint(32) : paper,
+    page: dark ? tint(darkSurface.page) : 'var(--background)',
+    side: dark ? tint(darkSurface.side) : paper,
   };
 };
 

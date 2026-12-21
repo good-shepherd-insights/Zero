@@ -41,6 +41,13 @@ describe('themeCss', () => {
     expect(css).toContain('.dark{--primary:#e07a1f;--primary-foreground:#000000;');
   });
 
+  it('tints the dark surfaces from the main colour and the config base', () => {
+    const css = themeCss({ id: 'brand', colours: ['#13315c', '#e07a1f', '#f6f4ef'] });
+    const { base, page, side } = config.dark;
+    expect(css).toContain(`--sidebar-background:color-mix(in srgb, #13315c ${side}%, ${base});`);
+    expect(css).toContain(`--background:color-mix(in srgb, #13315c ${page}%, ${base});`);
+  });
+
   it('writes nothing for colours that are not plain hex', () => {
     expect(
       themeCss({ id: 'x', colours: ['red}body{display:none', '#000000', '#ffffff'] } as never),

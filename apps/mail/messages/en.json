@@ -1369,8 +1369,8 @@
     },
     "theme": {
       "title": "Make it yours",
-      "description": "Pick how your mail looks. Change it any time in Settings › Appearance.",
-      "brandDescription": "We made a theme from your website’s colors. Pick it, or one of ours. Change it any time in Settings › Appearance.",
+      "description": "Pick how your mail looks.",
+      "brandDescription": "We made a theme from your website’s colors. Pick it, or one of ours.",
       "mode": "Mode",
       "brand": "Your brand",
       "fromDomain": "From {domain}",

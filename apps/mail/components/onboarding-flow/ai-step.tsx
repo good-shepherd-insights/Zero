@@ -39,7 +39,14 @@ export function AiStep({ config, settings, state, nav, next }: StepProps) {
       <div className="grid grid-cols-4 py-2">
         {apps.map((app) => (
           <div key={app.id} className="flex flex-col items-center gap-2">
-            <img alt="" width={28} height={28} src={app.logo} />
+            {app.mono ? (
+              <span
+                className="bg-foreground size-7"
+                style={{ mask: `url(${app.logo}) center / contain no-repeat` }}
+              />
+            ) : (
+              <img alt="" width={28} height={28} src={app.logo} />
+            )}
             <span className="text-muted-foreground text-center text-xs">{app.name}</span>
           </div>
         ))}
