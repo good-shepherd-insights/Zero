@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+// miniflare is pinned to the alpha wrangler 4.149 itself pins, so tests run the workerd that deploys.
 import { Miniflare } from 'miniflare';
 import ts from 'typescript';
 
 /**
  * hints.ts runs in workerd (Miniflare), the runtime it ships to, so HTMLRewriter is the real one.
- * The worker answers POST with the body and content type it was sent, passed through withoutHints.
+ * The worker answers POST with the body and content type it was sent, passed through withoutHints;
+ * a refused page (undefined, or a body that errors) answers 422.
  */
 let worker: Miniflare;
 beforeAll(() => {
@@ -19,7 +21,8 @@ beforeAll(() => {
 export default {
   async fetch(request) {
     const page = withoutHints(new Response(request.body, { headers: { 'content-type': request.headers.get('x-type') } }));
-    return page ? new Response(await page.arrayBuffer()) : new Response('refused', { status: 422 });
+    const body = await page?.arrayBuffer().catch(() => undefined);
+    return body ? new Response(body) : new Response('refused', { status: 422 });
   },
 };`;
   worker = new Miniflare({
@@ -100,5 +103,14 @@ describe('withoutHints', () => {
 
   it('refuses a UTF-16 page it cannot parse', async () => {
     expect(await strip('<p>x</p>', 'text/html; charset=UTF-16LE')).toBeUndefined();
+  });
+
+  it('refuses a page that starts with a UTF-16 byte order mark, whatever its content type says', async () => {
+    const utf16 = (bom: number[]) => Uint8Array.from([...bom, 0x3c, 0, 0x70, 0, 0x3e, 0]);
+    expect(await strip(utf16([0xff, 0xfe]))).toBeUndefined();
+    expect(await strip(utf16([0xfe, 0xff]))).toBeUndefined();
+    // A UTF-8 byte order mark is fine (compared as bytes: TextDecoder drops a BOM).
+    const utf8 = new TextEncoder().encode('\ufeff<p>x</p>');
+    expect(await strip(utf8)).toEqual(utf8);
   });
 });

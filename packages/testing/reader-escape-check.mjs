@@ -52,8 +52,9 @@ let tail;
 let deployed = false;
 let log = '';
 try {
-  const out = wrangler('deploy', '--var', `PROBE_KEY:${key}`);
+  // Set first: a deploy that fails late may still have uploaded the probe.
   deployed = true;
+  const out = wrangler('deploy', '--var', `PROBE_KEY:${key}`);
   const origin = out.match(/https:\/\/zero-reader-probe-dev\.[\w.-]+\.workers\.dev/)?.[0];
   if (!origin) throw new Error(`probe address not found in:\n${out}`);
 
@@ -104,8 +105,16 @@ try {
       wrangler('delete', '--force');
       console.log('probe deleted');
     } catch (error) {
-      console.log(`FAIL probe not deleted, delete zero-reader-probe-dev by hand: ${error.message}`);
-      failures.push('probe deleted');
+      const said = `${error.message}\n${error.stdout ?? ''}${error.stderr ?? ''}`;
+      // Nothing to delete: the deploy never uploaded it.
+      if (/not found|does not exist|\[code: 100(07|90)\]/i.test(said))
+        console.log('probe was never deployed');
+      else {
+        console.log(
+          `FAIL probe not deleted, delete zero-reader-probe-dev by hand: ${error.message}`,
+        );
+        failures.push('probe deleted');
+      }
     }
 }
 
