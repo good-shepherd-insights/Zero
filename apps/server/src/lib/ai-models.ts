@@ -74,12 +74,16 @@ export type TextTask = Exclude<keyof typeof aiModels, 'labels' | 'embeddings'>;
 export type AiTask = keyof typeof aiModels | 'inboxSearch' | 'readFile';
 
 /**
- * The AI Gateway options for one call: tagged with whose work it is, for the gateway's logs, and
- * never cached, since every prompt holds one mailbox's mail.
+ * The AI Gateway options for one call. Every prompt holds one mailbox's mail, so the gateway never
+ * caches it and keeps no log of it: its logs hold the prompt and reply, have no time limit, and
+ * the binding can only turn them off whole
+ * (https://developers.cloudflare.com/ai-gateway/observability/logging/). countModelCall logs
+ * whose call it was instead.
  */
 export const gatewayFor = (scope: AiScope, task: AiTask) => ({
   id: env.AI_GATEWAY_ID,
   skipCache: true,
+  collectLog: false,
   // The gateway drops all of a call's metadata when any value is null (a mailbox off a business).
   metadata: Object.fromEntries(Object.entries(aiTags(scope, task)).filter(([, v]) => v !== null)),
 });
@@ -92,18 +96,17 @@ const aiTags = (scope: AiScope, task: AiTask) => ({
   task,
 });
 
-/**
- * One log line for an AI call the gateway can't tag from here (web search, AI Search), so every
- * AI call is attributable to its org and mailbox.
- */
+/** One log line for each AI call, never its text, so every one is attributable to its org and mailbox. */
 export const logAiCall = (scope: AiScope, task: AiTask) =>
   console.info('[ai] call', aiTags(scope, task));
 
 /**
- * Counts one call of `model` against its account ceiling (ai-limits.json), across every org and
+ * Logs one call for `task` and counts it against its model's account ceiling (ai-limits.json), across every org and
  * isolate; `rateLimited` past it. A ceiling that can't be checked lets the call through, logged.
  */
-export const countModelCall = async (model: string, scope: AiScope) => {
+export const countModelCall = async (task: keyof typeof aiModels, scope: AiScope) => {
+  logAiCall(scope, task);
+  const { model } = aiModels[task];
   const ceiling = { tokens: accountPerMinute[model]!, window: '1m' } as const;
   const key = `ratelimit:ai-account:${model}`;
   const result = await limitWithin(durableObjectStore, key, ceiling, RATE_LIMIT_TIMEOUT_MS).catch(
@@ -124,7 +127,7 @@ export const countModelCall = async (model: string, scope: AiScope) => {
  */
 export const modelFor = (task: TextTask, scope: AiScope): LanguageModel => {
   const { model: id, reasoningEffort } = aiModels[task];
-  const counted = () => countModelCall(id, scope);
+  const counted = () => countModelCall(task, scope);
   return wrapLanguageModel({
     model: createAI({ binding: env.AI, gateway: gatewayFor(scope, task) })(id, {
       ...(reasoningEffort !== undefined && { reasoningEffort }),

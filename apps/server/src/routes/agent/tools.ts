@@ -406,6 +406,8 @@ const getCurrentDate = () =>
 /**
  * The web search tool, where webSearchOn: the one place the chat and compose get it from. The
  * gateway can't tag a search with its org, so each one logs it (logAiCall).
+ * shortcut: the search helper takes only a gateway id, so the gateway keeps each query in its logs;
+ * turn its logs off before setting AI_WEB_SEARCH=on.
  */
 export const webSearchTools = (scope: AiScope): ToolSet => {
   if (!webSearchOn(env)) return {};

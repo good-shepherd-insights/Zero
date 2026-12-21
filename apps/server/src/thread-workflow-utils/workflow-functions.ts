@@ -1,16 +1,16 @@
+import { meaningConfig, meaningIndex, type MeaningItem } from '../lib/memory/meaning';
+import { aiModels, aiText, countModelCall, gatewayFor } from '../lib/ai-models';
 import { appendSecurePrompt, getEmbeddingVector } from '../pipelines.effect';
 import { EPrompts, defaultLabels, type ParsedMessage } from '../types';
 import { analyzeEmailIntent, generateAutomaticDraft } from './index';
 import { buildLabelRequest, pickLabels } from '../lib/clef-labels';
 import { messageToXML, threadToXML } from './workflow-utils';
+import { ownMetadata, vectorId } from '../lib/ai/vectors';
 import type { WorkflowContext } from './workflow-engine';
 import { mailProvider } from '../lib/mail-providers';
-import { aiModels, aiText, countModelCall, gatewayFor } from '../lib/ai-models';
-import type { AiScope } from '../lib/ai/scope';
-import { ownMetadata, vectorId } from '../lib/ai/vectors';
-import { meaningConfig, meaningIndex, type MeaningItem } from '../lib/memory/meaning';
 import { getZeroAgent } from '../lib/server-utils';
 import { getPrompt } from '../lib/prompt-store';
+import type { AiScope } from '../lib/ai/scope';
 import { logError } from '../lib/log-error';
 import { env } from '../env';
 
@@ -266,7 +266,6 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
 
   generateLabels: async (context) => {
     const summaryResult = getWorkflowResult(context, 'generate-thread-summary');
-    console.log(summaryResult, context.results);
     if (!summaryResult?.summary) {
       console.log('[WORKFLOW_FUNCTIONS] No summary available for label generation');
       return { labels: [] };
@@ -293,7 +292,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
       return { labels: [], userLabelsUsed: userLabels };
     }
 
-    await countModelCall(aiModels.labels.model, context.scope);
+    await countModelCall('labels', context.scope);
     const labelsResponse = await env.AI.run(aiModels.labels.model, request, {
       gateway: gatewayFor(context.scope, 'labels'),
     });

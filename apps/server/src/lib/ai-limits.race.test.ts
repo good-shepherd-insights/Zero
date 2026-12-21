@@ -56,7 +56,7 @@ describe('AI limits under parallel load', () => {
     const model = aiModels.assistant.model;
     const ceiling = (limits.accountPerMinute as Record<string, number>)[model]!;
     const calls = Array.from({ length: 50 }, (_, i) =>
-      countModelCall(model, { orgId: `org-${i % 5}`, connectionId: `box-${i}`, userId: 'u' }),
+      countModelCall('assistant', { orgId: `org-${i % 5}`, connectionId: `box-${i}`, userId: 'u' }),
     );
     expect(ceiling).toBeLessThan(50);
     expect(await passed(calls)).toBe(ceiling);

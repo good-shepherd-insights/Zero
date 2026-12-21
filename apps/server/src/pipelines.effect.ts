@@ -46,7 +46,7 @@ ${prompt}
 /** The text's embedding, or null for empty text; a failed or malformed model call throws. */
 export const getEmbeddingVector = async (text: string, scope: AiScope) => {
   if (!text.trim()) return null;
-  await countModelCall(aiModels.embeddings.model, scope);
+  await countModelCall('embeddings', scope);
   const embedding = await env.AI.run(
     aiModels.embeddings.model,
     { text: text.trim() },

@@ -57,13 +57,14 @@ const withCeilings = (extra: { accountPerMinute: Record<string, number> }) => ({
 });
 
 describe('model calls', () => {
-  it("send every call through the env's gateway, tagged with its scope and task, never cached", async () => {
+  it("send every call through the env's gateway, tagged with its scope and task, never cached or logged", async () => {
     // The fake binding's reply isn't a model's; only what was sent is checked.
     await aiText('category', scope, 'i', 'x').catch(() => {});
     expect(run.mock.calls[0]?.[2]).toMatchObject({
       gateway: {
         id: 'gw',
         skipCache: true,
+        collectLog: false,
         metadata: { org: 'org-a', connection: 'mailbox-a', user: 'user-a', task: 'category' },
       },
     });

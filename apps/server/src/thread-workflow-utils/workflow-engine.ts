@@ -1,8 +1,8 @@
 import type { IGetThreadResponse } from '../lib/driver/types';
 import { workflowFunctions } from './workflow-functions';
+import type { AiScope } from '../lib/ai/scope';
 import { shouldGenerateDraft } from './index';
 import { connection } from '../db/schema';
-import type { AiScope } from '../lib/ai/scope';
 
 export type WorkflowContext = {
   connectionId: string;
@@ -72,7 +72,8 @@ export class WorkflowEngine {
         console.log(`[WORKFLOW_ENGINE] Executing step: ${step.name}`);
         const result = await step.action({ ...context, results });
         results.set(step.id, result);
-        console.log(`[WORKFLOW_ENGINE] Completed step: ${step.name}`, result);
+        // Never its result: that holds the mail's text.
+        console.log(`[WORKFLOW_ENGINE] Completed step: ${step.name}`);
       } catch (error) {
         const errorObj = error instanceof Error ? error : new Error(String(error));
         console.error(`[WORKFLOW_ENGINE] Error in step ${step.name}:`, errorObj);
