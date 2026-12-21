@@ -1,2 +1,4 @@
 # Any type error blocks the push. The default heap runs out on mail; TYPECHECK_HEAP_MB overrides it.
 NODE_OPTIONS=--max-old-space-size=${TYPECHECK_HEAP_MB:-12288} pnpm typecheck
+# Any oxlint error in the mail app blocks the push (the Vite plugin only prints them).
+pnpm --filter @zero/mail exec oxlint
