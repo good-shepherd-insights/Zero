@@ -46,6 +46,7 @@ export { GmailQuota } from './routes/gmail-quota';
 import { findMailProvider, mailProviders } from './lib/mail-providers';
 export { RateLimiter } from './routes/rate-limiter';
 import { chatAttachmentsRouter } from './routes/chat-attachments';
+import { connectionPages } from './lib/connection-pages';
 import { clientErrorsOf } from './lib/client-error';
 import { imapOAuthApi } from './routes/imap-oauth';
 import { logError } from './lib/log-error';
@@ -847,6 +848,89 @@ const app = new Hono<HonoContext>()
       return c.json({ message: 'OK' }, { status: 200 });
     }
   });
+/** The ids of the providers whose capability `need` is on; hosted mail declares neither. */
+const providersWith = (need: 'scheduledRecovery' | 'pushSubscription') =>
+  mailProviders.filter((provider) => provider.capabilities[need]).map((provider) => provider.id);
+
+/** Each minute: wakes the mailboxes whose provider repairs its sync on a schedule, a page at a time. */
+const recoverMailboxSyncs = async (db: DB) => {
+  // Bound fan-out. Each mailbox keeps its own polling/backoff deadlines; this is a wakeup, not a poll.
+  for await (const page of connectionPages(db, providersWith('scheduledRecovery')))
+    for (let index = 0; index < page.length; index += 4)
+      await Promise.all(
+        page.slice(index, index + 4).map(async ({ id }) => {
+          try {
+            await (await getZeroAgent(id)).recoverMailboxSync();
+          } catch (error) {
+            console.error('[SCHEDULED] Mailbox recovery wakeup failed', {
+              connectionId: id,
+              error,
+            });
+          }
+        }),
+      );
+};
+
+/** Daily: queues renewal for push subscriptions older than 5 days (or never made); they last 7. */
+const renewPushSubscriptions = async (db: DB) => {
+  const fiveDaysAgo = Date.now() - 5 * 24 * 60 * 60 * 1000;
+  for await (const page of connectionPages(db, providersWith('pushSubscription')))
+    await Promise.all(
+      page.map(async ({ id, providerId }) => {
+        const lastSubscribed = await env.gmail_sub_age.get(`${id}__${providerId}`);
+        if (lastSubscribed && new Date(lastSubscribed).getTime() >= fiveDaysAgo) return;
+        await env.subscribe_queue.send({ connectionId: id, providerId: providerId as EProviders });
+      }),
+    );
+};
+
+/** Each minute: hands snoozed threads whose wake time has passed back to their mailbox. */
+const unsnoozeDue = async (ctx: ExecutionContext) => {
+  const nowTs = Date.now();
+
+  const unsnoozeMap: Record<string, { threadIds: string[]; keyNames: string[] }> = {};
+
+  let cursor: string | undefined = undefined;
+  do {
+    const listResp: {
+      keys: { name: string; metadata?: { wakeAt?: string } }[];
+      cursor?: string;
+    } = await env.snoozed_emails.list({ cursor, limit: 1000 });
+    cursor = listResp.cursor;
+
+    for (const key of listResp.keys) {
+      try {
+        const wakeAtIso = key.metadata?.wakeAt;
+        if (!wakeAtIso) continue;
+        const wakeAt = new Date(wakeAtIso).getTime();
+        if (wakeAt > nowTs) continue;
+
+        const [threadId, connectionId] = key.name.split('__');
+        if (!threadId || !connectionId) continue;
+
+        if (!unsnoozeMap[connectionId]) {
+          unsnoozeMap[connectionId] = { threadIds: [], keyNames: [] };
+        }
+        unsnoozeMap[connectionId].threadIds.push(threadId);
+        unsnoozeMap[connectionId].keyNames.push(key.name);
+      } catch (error) {
+        console.error('Failed to prepare unsnooze for key', key.name, error);
+      }
+    }
+  } while (cursor);
+
+  await Promise.all(
+    Object.entries(unsnoozeMap).map(async ([connectionId, { threadIds, keyNames }]) => {
+      try {
+        const agent = await getZeroClient(connectionId, ctx);
+        await agent.queue('unsnoozeThreadsHandler', { connectionId, threadIds, keyNames });
+      } catch (error) {
+        console.error('Failed to enqueue unsnooze tasks', { connectionId, threadIds, error });
+      }
+    }),
+  );
+};
+
 export default class Entry extends WorkerEntrypoint<ZeroEnv> {
   async fetch(request: Request): Promise<Response> {
     return app.fetch(request, this.env, this.ctx);
@@ -908,123 +992,22 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
     }
   }
   async scheduled(controller: ScheduledController) {
-    if (controller.cron === this.env.USAGE_SWEEP_CRON) {
-      const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
-      // Idempotent: a missed day is caught up by the next run.
-      await Promise.all([
-        sweepSendUsage(db).catch((error) => logError('usage sweep', error)),
-        sweepDeliveryEvents(db).catch((error) => logError('delivery event sweep', error)),
-      ]).finally(() => conn.end());
-      return;
-    }
-    console.log('[SCHEDULED] Checking for expired subscriptions...');
     const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
-    const allAccounts = await db.query.connection.findMany({
-      where: (fields, { isNotNull, and }) =>
-        and(isNotNull(fields.accessToken), isNotNull(fields.refreshToken)),
-    });
-    await conn.end();
-    console.log('[SCHEDULED] allAccounts', allAccounts.length);
-    // Bound startup fan-out. Each mailbox preserves its own polling/backoff
-    // deadlines; this is a recovery wakeup rather than a Gmail inbox poll.
-    for (let index = 0; index < allAccounts.length; index += 4) {
-      await Promise.all(
-        allAccounts.slice(index, index + 4).map(async ({ id, providerId }) => {
-          if (!findMailProvider(providerId)?.capabilities.scheduledRecovery) return;
-          try {
-            const agent = await getZeroAgent(id);
-            await agent.recoverMailboxSync();
-          } catch (error) {
-            console.error('[SCHEDULED] Mailbox recovery wakeup failed', {
-              connectionId: id,
-              error,
-            });
-          }
-        }),
-      );
-    }
-    const now = new Date();
-    const fiveDaysAgo = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000);
-
-    const expiredSubscriptions: Array<{ connectionId: string; providerId: EProviders }> = [];
-
-    const nowTs = Date.now();
-
-    const unsnoozeMap: Record<string, { threadIds: string[]; keyNames: string[] }> = {};
-
-    let cursor: string | undefined = undefined;
-    do {
-      const listResp: {
-        keys: { name: string; metadata?: { wakeAt?: string } }[];
-        cursor?: string;
-      } = await this.env.snoozed_emails.list({ cursor, limit: 1000 });
-      cursor = listResp.cursor;
-
-      for (const key of listResp.keys) {
-        try {
-          const wakeAtIso = key.metadata?.wakeAt;
-          if (!wakeAtIso) continue;
-          const wakeAt = new Date(wakeAtIso).getTime();
-          if (wakeAt > nowTs) continue;
-
-          const [threadId, connectionId] = key.name.split('__');
-          if (!threadId || !connectionId) continue;
-
-          if (!unsnoozeMap[connectionId]) {
-            unsnoozeMap[connectionId] = { threadIds: [], keyNames: [] };
-          }
-          unsnoozeMap[connectionId].threadIds.push(threadId);
-          unsnoozeMap[connectionId].keyNames.push(key.name);
-        } catch (error) {
-          console.error('Failed to prepare unsnooze for key', key.name, error);
-        }
+    try {
+      if (controller.cron === this.env.USAGE_SWEEP_CRON) {
+        // Idempotent: a missed day is caught up by the next run.
+        await Promise.all([
+          sweepSendUsage(db).catch((error) => logError('usage sweep', error)),
+          sweepDeliveryEvents(db).catch((error) => logError('delivery event sweep', error)),
+          renewPushSubscriptions(db).catch((error) => logError('push renewal', error)),
+        ]);
+        return;
       }
-    } while (cursor);
-
-    await Promise.all(
-      Object.entries(unsnoozeMap).map(async ([connectionId, { threadIds, keyNames }]) => {
-        try {
-          const agent = await getZeroClient(connectionId, this.ctx);
-          await agent.queue('unsnoozeThreadsHandler', { connectionId, threadIds, keyNames });
-        } catch (error) {
-          console.error('Failed to enqueue unsnooze tasks', { connectionId, threadIds, error });
-        }
-      }),
-    );
-
-    await Promise.all(
-      allAccounts
-        .filter(({ providerId }) => findMailProvider(providerId)?.capabilities.pushSubscription)
-        .map(async ({ id, providerId }) => {
-          const lastSubscribed = await this.env.gmail_sub_age.get(`${id}__${providerId}`);
-
-          if (lastSubscribed) {
-            const subscriptionDate = new Date(lastSubscribed);
-            if (subscriptionDate < fiveDaysAgo) {
-              console.log(`[SCHEDULED] Found expired Google subscription for connection: ${id}`);
-              expiredSubscriptions.push({ connectionId: id, providerId: providerId as EProviders });
-            }
-          } else {
-            expiredSubscriptions.push({ connectionId: id, providerId: providerId as EProviders });
-          }
-        }),
-    );
-
-    // Send expired subscriptions to queue for renewal
-    if (expiredSubscriptions.length > 0) {
-      console.log(
-        `[SCHEDULED] Sending ${expiredSubscriptions.length} expired subscriptions to renewal queue`,
-      );
-      await Promise.all(
-        expiredSubscriptions.map(async ({ connectionId, providerId }) => {
-          await this.env.subscribe_queue.send({ connectionId, providerId });
-        }),
-      );
+      await recoverMailboxSyncs(db);
+    } finally {
+      await conn.end();
     }
-
-    console.log(
-      `[SCHEDULED] Processed ${allAccounts.length} accounts, found ${expiredSubscriptions.length} expired subscriptions`,
-    );
+    await unsnoozeDue(this.ctx);
   }
 }
 
