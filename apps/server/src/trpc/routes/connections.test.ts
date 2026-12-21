@@ -3,11 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 const deleteConnection = vi.fn();
 const clearMailboxChatData = vi.fn();
 const scheduleWipe = vi.fn();
+const mailboxesKeptByBusiness = vi.fn(async () => [] as string[]);
 
 vi.mock('../../env', () => ({ env: { prompts_storage: { delete: vi.fn() } } }));
 vi.mock('../../lib/services', () => ({ redis: () => ({}) }));
 vi.mock('../../lib/chat-attachments', () => ({ clearMailboxChatData }));
+vi.mock('../../lib/teams/leave', () => ({ mailboxesKeptByBusiness }));
 vi.mock('../../lib/server-utils', () => ({
+  withDb: (run: (db: unknown) => unknown) => run({}),
   getActiveConnection: async () => ({ id: 'mine' }),
   getZeroAgent: async () => ({ scheduleWipe }),
   getZeroDB: async () => ({
@@ -29,6 +32,16 @@ describe('connections.delete', () => {
     expect(deleteConnection).not.toHaveBeenCalled();
     expect(clearMailboxChatData).not.toHaveBeenCalled();
     expect(scheduleWipe).not.toHaveBeenCalled();
+  });
+
+  it("refuses a member their business's mailbox, before anything is queued", async () => {
+    mailboxesKeptByBusiness.mockResolvedValueOnce(['mine']);
+    await expect(caller.delete({ connectionId: 'mine' })).rejects.toHaveProperty(
+      'reason',
+      'businessKeepsMailbox',
+    );
+    expect(scheduleWipe).not.toHaveBeenCalled();
+    expect(deleteConnection).not.toHaveBeenCalled();
   });
 
   it('deletes the caller’s own mailbox', async () => {

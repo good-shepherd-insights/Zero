@@ -41,6 +41,7 @@ import { useBilling } from '@/hooks/use-billing';
 import { emailProviders } from '@/lib/constants';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
+import { errorText } from '@/lib/error-text';
 import { useEffect, useState } from 'react';
 import { brand } from '@zero/server/brand';
 import { useNavigate } from 'react-router';
@@ -109,7 +110,7 @@ export default function ConnectionsPage() {
       {
         onError: (error) => {
           console.error('Error disconnecting account:', error);
-          toast.error(m['pages.settings.connections.disconnectError']());
+          toast.error(errorText(error, m['pages.settings.connections.disconnectError']()));
         },
       },
     );
@@ -250,7 +251,7 @@ export default function ConnectionsPage() {
                             <Button
                               variant="ghost"
                               className={destructiveIconButton}
-                              disabled={data.connections.length === 1}
+                              disabled={data.connections.length === 1 || !connection.deletable}
                               aria-label={m['pages.settings.connections.remove']()}
                             >
                               <Trash />

@@ -6,8 +6,9 @@ import {
   unrouteMailbox,
 } from '../../lib/mail-providers';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
-import { getActiveConnection, getZeroDB } from '../../lib/server-utils';
+import { getActiveConnection, getZeroDB, withDb } from '../../lib/server-utils';
 import { isConnectionActive } from '../../lib/connection-status';
+import { mailboxesKeptByBusiness } from '../../lib/teams/leave';
 import { removeMailboxes } from '../../lib/remove-mailbox';
 import { ReasonError } from '../../lib/error-reasons';
 
@@ -28,7 +29,10 @@ export const connectionsRouter = router({
     .query(async ({ ctx }) => {
       const { sessionUser } = ctx;
       const db = await getZeroDB(sessionUser.id);
-      const connections = await db.findManyConnections();
+      const [connections, kept] = await Promise.all([
+        db.findManyConnections(),
+        withDb((db) => mailboxesKeptByBusiness(db, sessionUser.id)),
+      ]);
 
       const disconnectedIds = connections.filter((c) => !isConnectionActive(c)).map((c) => c.id);
 
@@ -42,6 +46,7 @@ export const connectionsRouter = router({
             createdAt: connection.createdAt,
             providerId: connection.providerId,
             capabilities: findMailProvider(connection.providerId)?.capabilities ?? null,
+            deletable: !kept.includes(connection.id),
           };
         }),
         disconnectedIds,
@@ -66,6 +71,8 @@ export const connectionsRouter = router({
       // Only the owner's own mailbox: the chat cleanup below is not scoped to the user.
       const mailbox = await db.findUserConnection(connectionId);
       if (!mailbox) throw new ReasonError('mailboxNotFound');
+      if ((await withDb((db) => mailboxesKeptByBusiness(db, user.id))).includes(connectionId))
+        throw new ReasonError('businessKeepsMailbox');
       await removeMailboxes([connectionId], () => db.deleteConnection(connectionId));
       await unrouteMailbox(mailbox);
 

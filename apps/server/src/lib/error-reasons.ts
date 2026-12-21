@@ -50,6 +50,7 @@ export const ERROR_REASONS = {
   ownerOnlyChangesAdmin: 'FORBIDDEN',
   cannotRemoveSelf: 'BAD_REQUEST',
   businessNeedsAdmin: 'CONFLICT',
+  businessKeepsMailbox: 'FORBIDDEN',
   accountKept: 'CONFLICT',
   inviteNeedsCurrentAddress: 'BAD_REQUEST',
   inviteFromOwnAddress: 'PRECONDITION_FAILED',

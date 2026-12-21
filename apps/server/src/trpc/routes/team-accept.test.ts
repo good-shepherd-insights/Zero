@@ -214,7 +214,9 @@ describe('team.remove', () => {
 });
 
 describe('deleting an account in a business', async () => {
-  const { handOverMailboxes, mailboxHeirs } = await import('../../lib/teams/leave');
+  const { handOverMailboxes, mailboxHeirs, mailboxesKeptByBusiness } = await import(
+    '../../lib/teams/leave'
+  );
   const role = (id: string, to: string) =>
     pg.exec(`UPDATE mail0_member SET role = '${to}' WHERE user_id = '${id}'`);
 
@@ -227,6 +229,13 @@ describe('deleting an account in a business', async () => {
         VALUES ('cy-box', 'cy', 'cy@acme.test', 'cloudflare', '', now(), now(), now()),
           ('cy-own', 'cy', 'cy@gmail.test', 'google', '', now(), now(), now());`),
   );
+
+  it('lets a member delete only their own mailbox, and an admin the business one too', async () => {
+    expect(await mailboxesKeptByBusiness(db, 'cy')).toEqual(['cy-box']);
+    await role('cy', 'admin');
+    expect(await mailboxesKeptByBusiness(db, 'cy')).toEqual([]);
+    await role('cy', 'member');
+  });
 
   it('gives the business mailbox to an admin and leaves only their own to delete', async () => {
     const heirs = await mailboxHeirs(db, 'cy');

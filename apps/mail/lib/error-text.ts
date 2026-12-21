@@ -47,6 +47,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   ownerOnlyChangesAdmin: m['errors.ownerOnlyChangesAdmin'],
   cannotRemoveSelf: m['errors.cannotRemoveSelf'],
   businessNeedsAdmin: m['errors.businessNeedsAdmin'],
+  businessKeepsMailbox: m['errors.businessKeepsMailbox'],
   accountKept: m['errors.accountKept'],
   inviteNeedsCurrentAddress: m['errors.inviteNeedsCurrentAddress'],
   inviteFromOwnAddress: m['errors.inviteFromOwnAddress'],

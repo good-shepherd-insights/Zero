@@ -1,9 +1,9 @@
 /** What happens to a leaver's business mailboxes: the business keeps them, mail and all. */
+import { businessDomains, businessMailboxes, holdMailboxes, memberBusiness } from '.';
 import { connection, invitation, member, user } from '../../db/schema';
-import { businessDomains, businessMailboxes, holdMailboxes } from '.';
+import { and, eq, exists, inArray, sql } from 'drizzle-orm';
 import { archiveMailboxChats } from '../chat-attachments';
 import { findMailProvider } from '../mail-providers';
-import { and, eq, inArray, sql } from 'drizzle-orm';
 import { ReasonError } from '../error-reasons';
 import type { DB } from '../../db';
 
@@ -13,6 +13,25 @@ const mailboxesOf = async (db: DB, organizationId: string, userId: string) =>
     await businessDomains(db, organizationId),
     findMailProvider,
   );
+
+/**
+ * The mailboxes `userId` uses but may not delete, as ids: their business holds them, and only its
+ * owner and admins delete those.
+ */
+export const mailboxesKeptByBusiness = async (db: DB, userId: string) =>
+  (
+    await db
+      .select({ id: connection.id, providerId: connection.providerId })
+      .from(connection)
+      .where(
+        and(
+          eq(connection.userId, userId),
+          exists(memberBusiness(db, { userId, email: connection.email, roles: ['member'] })),
+        ),
+      )
+  )
+    .filter((c) => findMailProvider(c.providerId)?.capabilities.heldByBusiness)
+    .map((c) => c.id);
 
 /**
  * Moves every mailbox `userId` holds on the business's domains to `adminId`, held there for the
