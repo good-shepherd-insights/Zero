@@ -110,7 +110,7 @@ export const aiinbx = {
     if (!settings) throw new Error('AI Inbx mailbox record is missing');
     const [business] = await memberBusiness(db, { userId: conn.userId, email: conn.email });
     return new AiInbxMailManager({
-      auth: tokenAuth(conn),
+      auth: await tokenAuth(conn),
       // One space per business (memberBusiness: a domain has one business, a member one row).
       settings: {
         ...settings,

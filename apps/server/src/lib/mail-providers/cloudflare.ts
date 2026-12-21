@@ -54,7 +54,7 @@ export const cloudflare = {
   async open(conn, { db, storage }) {
     const settings = await hostedSettingsFor(db, conn, hostedMailboxHooks(conn));
     if (!settings) throw new Error('Cloudflare mailbox record is missing');
-    return new CloudflareMailManager({ auth: tokenAuth(conn), settings, storage });
+    return new CloudflareMailManager({ auth: await tokenAuth(conn), settings, storage });
   },
   openMailbox: (input) => openMailbox(withDb, env, input),
   unregisterAddress: (address) => withDb((db) => domainSetup(db, env).unregisterAddress(address)),

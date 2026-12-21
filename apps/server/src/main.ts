@@ -36,6 +36,7 @@ import { WorkflowRunner } from './pipelines';
 export { GmailQuota } from './routes/gmail-quota';
 import { findMailProvider, mailProviders } from './lib/mail-providers';
 export { RateLimiter } from './routes/rate-limiter';
+import { sealStoredTokens, sealToken } from './lib/crypto/stored-tokens';
 import { chatAttachmentsRouter } from './routes/chat-attachments';
 import { connectionPages } from './lib/connection-pages';
 import { clientErrorsOf } from './lib/client-error';
@@ -166,6 +167,8 @@ export class DbRpcDO extends RpcTarget {
     providerId: string,
     email: string,
     updatingInfo: {
+      accessToken: string;
+      refreshToken: string;
       expiresAt: Date;
       scope: string;
     },
@@ -455,14 +458,22 @@ class ZeroDB extends DurableObject<ZeroEnv> {
     email: string,
     userId: string,
     updatingInfo: {
+      accessToken: string;
+      refreshToken: string;
       expiresAt: Date;
       scope: string;
     },
   ): Promise<{ id: string }[]> {
+    const owner = { userId, email };
+    const tokens = {
+      ...updatingInfo,
+      accessToken: await sealToken(updatingInfo.accessToken, owner),
+      refreshToken: await sealToken(updatingInfo.refreshToken, owner),
+    };
     return await this.db
       .insert(connection)
       .values({
-        ...updatingInfo,
+        ...tokens,
         providerId,
         id: crypto.randomUUID(),
         email,
@@ -473,7 +484,7 @@ class ZeroDB extends DurableObject<ZeroEnv> {
       .onConflictDoUpdate({
         target: [connection.email, connection.userId],
         set: {
-          ...updatingInfo,
+          ...tokens,
           updatedAt: new Date(),
         },
       })
@@ -510,7 +521,10 @@ class ZeroDB extends DurableObject<ZeroEnv> {
         throw new Error('This address is already connected with another provider');
       const id = existing?.id ?? input.id;
       const tokens = {
-        accessToken: input.accessToken,
+        accessToken:
+          input.accessToken === IMAP_TOKEN_MARKER
+            ? input.accessToken
+            : await sealToken(input.accessToken, { userId, email: input.email }),
         refreshToken: IMAP_TOKEN_MARKER,
         scope: input.settings.authMethod === 'xoauth2' ? 'imap:xoauth2' : 'imap:password',
         expiresAt: input.accessTokenExpiresAt ?? new Date(now.getTime() + 3600_000),
@@ -918,6 +932,9 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
         await Promise.all([
           sweepSendUsage(db).catch((error) => logError('usage sweep', error)),
           sweepDeliveryEvents(db).catch((error) => logError('delivery event sweep', error)),
+          sealStoredTokens(db)
+            .then((found) => found && console.info('[tokens] encrypted', { found }))
+            .catch((error) => logError('token encryption', error)),
           renewPushSubscriptions(db).catch((error) => logError('push renewal', error)),
         ]);
         return;

@@ -2,6 +2,7 @@ import { BaseSubscriptionFactory, type SubscriptionData } from './base-subscript
 import { budgetGmailRequest } from '../gmail-quota-client';
 import { c, getNotificationsUrl } from '../../lib/utils';
 import { withGmailPriority } from '../gmail-priority';
+import { tokenAuth } from '../mail-providers/types';
 import jwt from '@tsndr/cloudflare-worker-jwt';
 import { connection } from '../../db/schema';
 import { EProviders } from '../../types';
@@ -210,7 +211,7 @@ class GoogleSubscriptionFactory extends BaseSubscriptionFactory {
     });
 
     auth.setCredentials({
-      refresh_token: connectionData.refreshToken,
+      refresh_token: (await tokenAuth(connectionData)).refreshToken,
       scope: 'https://www.googleapis.com/auth/gmail.readonly',
     });
 

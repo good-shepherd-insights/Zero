@@ -8,21 +8,28 @@ import {
   WelcomeEmail,
 } from './react-emails/email-sequences';
 import {
+  type Account,
+  betterAuth,
+  type BetterAuthOptions,
+  type GenericEndpointContext,
+} from 'better-auth';
+import {
   isZitadelCallback,
   signInBusiness,
   ZITADEL,
   zitadelConfig,
   zitadelSignIn,
 } from './zitadel';
-import { type Account, betterAuth, type BetterAuthOptions } from 'better-auth';
 import { getBrowserTimezone, isValidTimezone } from './timezones';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { mailProvider, unrouteMailbox } from './mail-providers';
 import { phoneNumber, jwt, bearer } from 'better-auth/plugins';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { decryptOAuthToken } from 'better-auth/oauth2';
 import { clearChatArchive } from './chat-attachments';
 import { getSocialProviders } from './auth-providers';
 import { getAuthRecoveryURL } from './auth-recovery';
+import { tokenAuth } from './mail-providers/types';
 import { removeMailboxes } from './remove-mailbox';
 import { getZeroDB, withDb } from './server-utils';
 import { redis, resend, twilio } from './services';
@@ -105,9 +112,17 @@ const scheduleCampaign = (userInfo: { address: string; name: string }) =>
     );
   });
 
-const connectionHandlerHook = async (account: Account) => {
+const connectionHandlerHook = async (stored: Account, ctx: GenericEndpointContext | null) => {
   // The Zitadel sign-in is not a mail connection; mailboxes are added after sign-in.
-  if (account.providerId === ZITADEL) return;
+  if (stored.providerId === ZITADEL) return;
+  if (!ctx) throw new Error('A mailbox is linked only by a request');
+  // Better Auth hands over the row as saved, its tokens encrypted (encryptOAuthTokens).
+  const open = (token?: string | null) => token && decryptOAuthToken(token, ctx.context);
+  const account = {
+    ...stored,
+    accessToken: await open(stored.accessToken),
+    refreshToken: await open(stored.refreshToken),
+  };
   if (!account.accessToken || !account.refreshToken) {
     console.error('Missing Access/Refresh Tokens', {
       accountId: account.id,
@@ -244,14 +259,8 @@ export const createAuth = () => {
                 // Non-OAuth credentials are deleted with the connection row; nothing to revoke.
                 const oauthDriver = mailProvider(connection.providerId).oauthDriver;
                 if (!oauthDriver) return true;
-                const driver = oauthDriver({
-                  accessToken: connection.accessToken,
-                  refreshToken: connection.refreshToken,
-                  userId: user.id,
-                  email: connection.email,
-                });
-                const token = connection.refreshToken;
-                return await driver.revokeToken(token || '');
+                const auth = await tokenAuth(connection);
+                return await oauthDriver(auth).revokeToken(auth.refreshToken);
               }),
             )
           ).map((result) => {
@@ -382,6 +391,7 @@ const createAuthConfig = () => {
     }))(zitadelConfig(env)),
     socialProviders: getSocialProviders(env as unknown as Record<string, string>),
     account: {
+      encryptOAuthTokens: true,
       accountLinking: {
         enabled: true,
         allowDifferentEmails: true,

@@ -76,9 +76,10 @@ export const imap = {
       where: eq(connectionImap.connectionId, conn.id),
     });
     if (!row) throw new Error('IMAP connection settings are missing');
+    const auth = await tokenAuth(conn);
     return new ImapMailManager({
-      auth: tokenAuth(conn),
-      settings: settingsFromRow(conn, row),
+      auth,
+      settings: settingsFromRow({ ...conn, accessToken: auth.accessToken }, row),
       storage,
     });
   },

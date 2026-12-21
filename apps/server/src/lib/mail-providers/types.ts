@@ -7,6 +7,7 @@ import { authProviders, isProviderEnabled } from '../auth-providers';
 import type { MailManager, ManagerConfig } from '../driver/types';
 import type { ConnectRecord } from '../cloudflare-mail/domains';
 import type { LabelStorage } from '../mail-label-store';
+import { openToken } from '../crypto/stored-tokens';
 import type { connection } from '../../db/schema';
 import type { AnyTRPCRouter } from '@trpc/server';
 import type { MailProviderId } from './ids';
@@ -161,11 +162,11 @@ export interface MailProvider {
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface ProviderEnv {}
 
-/** The driver config of a connection's OAuth tokens. */
-export const tokenAuth = (conn: Connection): ManagerConfig['auth'] => ({
+/** The driver config of a connection's OAuth tokens, decrypted. */
+export const tokenAuth = async (conn: Connection): Promise<ManagerConfig['auth']> => ({
   userId: conn.userId,
-  accessToken: conn.accessToken!,
-  refreshToken: conn.refreshToken!,
+  accessToken: await openToken(conn.accessToken!, conn),
+  refreshToken: await openToken(conn.refreshToken!, conn),
   email: conn.email,
 });
 
