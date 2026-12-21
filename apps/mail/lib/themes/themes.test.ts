@@ -1,5 +1,6 @@
 import { contrast, NEUTRAL, palette, presetName, textOn, themeChoices, themeCss } from '.';
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import config from './themes.json';
 
 describe('themeChoices', () => {
@@ -102,5 +103,16 @@ describe.each(
       pass(name, `${name}-subtle`, text);
       pass(`${name}-foreground`, name, text);
     }
+  });
+});
+
+describe('globals.css', () => {
+  const css = readFileSync(new URL('../../app/globals.css', import.meta.url), 'utf8');
+  it.each(['light', 'dark'] as const)("first-paint %s tokens are Neutral's palette", (mode) => {
+    const block = css.split(`/* tokens:${mode} */`)[1]!.split(`/* /tokens:${mode} */`)[0]!;
+    const written = Object.fromEntries(
+      [...block.matchAll(/--([\w-]+): (#\w+);/g)].map((m) => [m[1], m[2]]),
+    );
+    expect(written).toEqual(palette(NEUTRAL, mode));
   });
 });
