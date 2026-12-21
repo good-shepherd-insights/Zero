@@ -24,8 +24,9 @@ const asTheme = (id: string, colours: string[] = []): Theme | undefined => {
 };
 
 /** A preset's name is the signup.theme.presets.<id> message, so a preset needs one. */
-export const presetName = (id: string) =>
-  (m as unknown as Record<string, (() => string) | undefined>)[`signup.theme.presets.${id}`]?.();
+const message = (key: string) =>
+  (m as unknown as Record<string, (() => string) | undefined>)[key]?.();
+export const presetName = (id: string) => message(`signup.theme.presets.${id}`);
 
 const sources: Source[] = [
   ({ colours, domain }) => {
@@ -45,7 +46,8 @@ const sources: Source[] = [
   () =>
     config.presets.flatMap(({ id, colours }) => {
       const [theme, name] = [asTheme(id, colours), presetName(id)];
-      return theme && name ? [{ id, name, detail: m['signup.theme.preset'](), theme }] : [];
+      const detail = message(`signup.theme.tones.${id}`) ?? m['signup.theme.preset']();
+      return theme && name ? [{ id, name, detail, theme }] : [];
     }),
 ];
 

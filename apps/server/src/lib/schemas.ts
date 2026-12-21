@@ -213,7 +213,8 @@ export const userSettingsSchema = z.object({
       id: z.string().regex(/^[a-z0-9-]{1,40}$/),
       colours: z.tuple([hexColour, hexColour, hexColour]),
     })
-    .optional(),
+    // null clears a saved theme back to the neutral default (save merges, so undefined keeps it).
+    .nullish(),
   zeroSignature: z.boolean().default(true),
   categories: categoriesSchema.optional(),
   defaultEmailAlias: z.string().optional(),

@@ -562,8 +562,17 @@
       },
       "appearance": {
         "title": "Appearance",
-        "description": "Customize colors, fonts and view options.",
-        "theme": "Theme",
+        "description": "How your mail looks. Only you see your choice.",
+        "theme": "Mode",
+        "business": "Your business",
+        "brandTag": "Brand",
+        "brandDetail": "Made from {domain}'s website colors. Light and dark versions are both included.",
+        "useWebsite": "Use my website's colors",
+        "useWebsiteDetail": "We read {domain} and make a theme from its colors.",
+        "reading": "Reading your website...",
+        "readFailed": "We couldn't read colors from {domain}.",
+        "presets": "Presets",
+        "note": "Every theme has a light and a dark version, so Mode still decides which you see. Themes change the app around your mail, never the emails themselves.",
         "inboxType": "Inbox Type"
       },
       "signatures": {
@@ -1377,6 +1386,11 @@
         "harbor": "Harbor",
         "sage": "Sage",
         "rosewood": "Rosewood"
+      },
+      "tones": {
+        "harbor": "Blue",
+        "sage": "Green",
+        "rosewood": "Rose"
       },
       "caption": "Your inbox in the {name} theme. Light and dark are both made for you, with readable contrast.",
       "use": "Use this theme",

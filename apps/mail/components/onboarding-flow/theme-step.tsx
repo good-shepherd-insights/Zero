@@ -1,28 +1,14 @@
-import { themeChoices, themeColours, type ThemeChoice } from '@/lib/themes';
-import { signupButton, segmentGroup, segmentItem } from '@/lib/row-styles';
-import { Check, Laptop, Moon, Sun } from 'lucide-react';
+import { lookOf, ModeSwitch, Swatches } from '@/components/theme/theme-parts';
+import { themeChoices, type ThemeChoice } from '@/lib/themes';
 import { Button } from '@/components/ui/button';
+import { signupButton } from '@/lib/row-styles';
 import { m } from '@/paraglide/messages';
 import type { StepProps } from './flow';
 import { useTheme } from 'next-themes';
+import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
 import { Shell } from './shell';
-
-const modes = [
-  { value: 'light', label: () => m['common.themes.light'](), icon: Sun },
-  { value: 'dark', label: () => m['common.themes.dark'](), icon: Moon },
-  { value: 'system', label: () => m['common.themes.system'](), icon: Laptop },
-] as const;
-
-/** The neutral default's look, from the app's own tokens. */
-const NEUTRAL = {
-  button: 'var(--primary)',
-  buttonText: 'var(--primary-foreground)',
-  page: 'var(--background)',
-  side: 'var(--muted)',
-};
-const NEUTRAL_SWATCHES = ['var(--background)', 'var(--muted)', 'var(--skyBlue)'];
 
 /** The inbox as `choice` paints it, so the owner sees it before picking. */
 function Preview({
@@ -34,7 +20,7 @@ function Preview({
   dark: boolean;
   business: string;
 }) {
-  const look = choice.theme ? themeColours(choice.theme, dark) : NEUTRAL;
+  const look = lookOf(choice, dark);
   const initials = (business.match(/\p{L}+/gu) ?? [])
     .map((word) => word[0])
     .join('')
@@ -48,7 +34,7 @@ function Preview({
   return (
     <div
       aria-hidden="true"
-      className="border-border grid min-h-[300px] grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[minmax(120px,200px)_minmax(0,1fr)] overflow-hidden rounded-xl border text-[13px]"
+      className="border-border grid min-h-[300px] grid-cols-[120px_minmax(0,1fr)] overflow-hidden rounded-xl border text-[13px] sm:grid-cols-[minmax(120px,200px)_minmax(0,1fr)]"
       style={{ background: look.page }}
     >
       <div className="flex flex-col gap-2 p-3" style={{ background: look.side }}>
@@ -131,23 +117,13 @@ export function ThemeStep({ state, settings, nav, next }: StepProps) {
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-4">
             <span className="text-sm font-medium">{m['signup.theme.mode']()}</span>
-            <div className={segmentGroup}>
-              {modes.map(({ value, label, icon: Icon }) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={mode === value}
-                  onClick={() => {
-                    setMode(value);
-                    setTheme(value);
-                  }}
-                  className={segmentItem(mode === value)}
-                >
-                  <Icon className="size-3.5" />
-                  {label()}
-                </button>
-              ))}
-            </div>
+            <ModeSwitch
+              value={mode}
+              onChange={(value) => {
+                setMode(value);
+                setTheme(value);
+              }}
+            />
           </div>
           <div
             role="radiogroup"
@@ -167,15 +143,7 @@ export function ThemeStep({ state, settings, nav, next }: StepProps) {
                     selected && 'bg-foreground/5',
                   )}
                 >
-                  <span className="flex gap-1">
-                    {(choice.theme?.colours ?? NEUTRAL_SWATCHES).map((colour, i) => (
-                      <span
-                        key={i}
-                        className="border-border h-5 w-3 rounded-sm border"
-                        style={{ background: colour }}
-                      />
-                    ))}
-                  </span>
+                  <Swatches choice={choice} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium">{choice.name}</span>
                     <span className="text-muted-foreground block truncate text-[13px]">
@@ -201,7 +169,7 @@ export function ThemeStep({ state, settings, nav, next }: StepProps) {
       <Button
         type="button"
         className={signupButton}
-        onClick={() => void next({}, { colorTheme: mode, theme: picked.theme })}
+        onClick={() => void next({}, { colorTheme: mode, theme: picked.theme ?? null })}
       >
         {m['signup.theme.use']()}
       </Button>
