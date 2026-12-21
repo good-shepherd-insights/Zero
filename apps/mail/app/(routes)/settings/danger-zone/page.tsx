@@ -21,6 +21,7 @@ import { useTRPC } from '@/providers/query-provider';
 import { useMutation } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { errorText } from '@/lib/error-text';
 import { AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -73,7 +74,7 @@ function DeleteAccountDialog() {
       },
       onError: (error) => {
         console.error('Failed to delete account:', error);
-        toast.error(m['pages.settings.dangerZone.error']());
+        toast.error(errorText(error, m['pages.settings.dangerZone.error']()));
       },
       onSettled: () => form.reset(),
     });

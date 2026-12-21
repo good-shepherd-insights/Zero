@@ -213,6 +213,43 @@ describe('team.remove', () => {
   });
 });
 
+describe('deleting an account in a business', async () => {
+  const { handOverMailboxes, mailboxHeirs } = await import('../../lib/teams/leave');
+  const role = (id: string, to: string) =>
+    pg.exec(`UPDATE mail0_member SET role = '${to}' WHERE user_id = '${id}'`);
+
+  beforeAll(() =>
+    pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
+        VALUES ('cy', 'Cy', 'cy@acme.test', true, now(), now());
+      INSERT INTO mail0_member (id, organization_id, user_id, role, created_at)
+        VALUES ('m-cy', 'biz', 'cy', 'member', now());
+      INSERT INTO mail0_connection (id, user_id, email, provider_id, scope, expires_at, created_at, updated_at)
+        VALUES ('cy-box', 'cy', 'cy@acme.test', 'cloudflare', '', now(), now(), now()),
+          ('cy-own', 'cy', 'cy@gmail.test', 'google', '', now(), now(), now());`),
+  );
+
+  it('gives the business mailbox to an admin and leaves only their own to delete', async () => {
+    const heirs = await mailboxHeirs(db, 'cy');
+    expect(heirs).toMatchObject([{ organizationId: 'biz', adminId: 'ann' }]);
+    await handOverMailboxes(db, heirs[0]!);
+    const { rows } = await pg.query(
+      "SELECT id, user_id FROM mail0_connection WHERE id LIKE 'cy-%' ORDER BY id",
+    );
+    expect(rows).toEqual([
+      { id: 'cy-box', user_id: 'ann' },
+      { id: 'cy-own', user_id: 'cy' },
+    ]);
+    expect(await mailboxHeirs(db, 'cy')).toEqual([]);
+  });
+
+  it('refuses while no one else could run the business', async () => {
+    await pg.exec("UPDATE mail0_connection SET user_id = 'cy' WHERE id = 'cy-box'");
+    await role('ann', 'member');
+    await expect(mailboxHeirs(db, 'cy')).rejects.toMatchObject({ reason: 'businessNeedsAdmin' });
+    await role('ann', 'admin');
+  });
+});
+
 describe('team.accept of a held mailbox', () => {
   const holder = async () =>
     (

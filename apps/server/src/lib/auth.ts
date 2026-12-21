@@ -23,6 +23,7 @@ import {
 import { getBrowserTimezone, isValidTimezone } from './timezones';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { mailProvider, unrouteMailbox } from './mail-providers';
+import { handOverMailboxes, mailboxHeirs } from './teams/leave';
 import { phoneNumber, jwt, bearer } from 'better-auth/plugins';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { decryptOAuthToken } from 'better-auth/oauth2';
@@ -233,6 +234,10 @@ export const createAuth = () => {
         beforeDelete: async (user, request) => {
           if (!request) throw new APIError('BAD_REQUEST', { message: 'Request object is missing' });
           const db = await getZeroDB(user.id);
+          // The business keeps its mailboxes; only what is left is deleted.
+          await withDb(async (pg) => {
+            for (const heir of await mailboxHeirs(pg, user.id)) await handOverMailboxes(pg, heir);
+          });
           const connections = await db.findManyConnections();
           const context = getContext<HonoContext>();
           const autumn = context.var.autumn;

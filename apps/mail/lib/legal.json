@@ -62,7 +62,7 @@
         {
           "title": "Who receives it",
           "paragraphs": [
-            "Your business: its admins can see its members, mailboxes and usage. When an admin removes a member, the member's business mailboxes and the mail in them pass to that admin, who can give them to someone else.",
+            "Your business: its admins can see its members, mailboxes and usage. When a member is removed or deletes their account, their business mailboxes and the mail in them pass to an owner or admin, who can give them to someone else.",
             "People you write to, and the mail services that deliver your messages.",
             "Cloudflare: hosting, mail delivery, mail and file storage, search, AI and logs. It handles account details, mail and technical information.",
             "Neon: our database. It handles account details, settings, connection details, AI summaries and memory facts.",
@@ -78,9 +78,9 @@
           "title": "Keeping and deleting",
           "paragraphs": [
             "We keep your account and mail while your account is open. A message you delete from the bin of a mailbox we host is removed from our mail storage. Search and AI entries made from it can remain until the mailbox is deleted. Mail in a connected account also follows that provider's own rules.",
-            "Deleting a mailbox in Settings also deletes the mail we store for it, its attachments, search index, AI memory and AI chats. Deleting your account does the same for every mailbox you hold, including one on a business's domain, and removes your profile, settings and connections. This usually finishes within minutes and always within {deletionTime}. Backup copies expire within a further {backupTime}. Mail in a connected Gmail, Outlook or other account stays with that provider.",
+            "Deleting a mailbox in Settings also deletes the mail we store for it, its attachments, search index, AI memory and AI chats. Deleting your account does the same for the mailboxes and accounts that are yours, and removes your profile, settings and connections. This usually finishes within minutes and always within {deletionTime}. Backup copies expire within a further {backupTime}. Mail in a connected Gmail, Outlook or other account stays with that provider.",
             "Some things need a request to {email}: your sign-in, which our other products share, and copies of outreach mail held by AI Inbx. We act on a deletion request within {deletionTime}.",
-            "Mailboxes held by a business stay with it when an admin removes a member. The member's AI chats on that mailbox are moved to an archive the next holder cannot open. We keep it until the former member deletes their account or asks us to delete it.",
+            "Mailboxes on a business's domain belong to the business. When a member is removed or deletes their account, those mailboxes and the mail in them pass to an owner or admin. They are deleted with your account only if you are the last person in the business. A removed member's AI chats on that mailbox are moved to an archive the next holder cannot open. We keep it until the former member deletes their account or asks us to delete it.",
             "We keep daily send counts for about 62 days, records used to count bounces and complaints for about 14 days, and technical logs for up to {logTime}. Opt-outs from outreach mail are kept so they stay honored. We keep billing records for as long as tax and accounting law requires."
           ]
         },
@@ -151,7 +151,7 @@
           "paragraphs": [
             "Keep your sign-in secure and your details accurate, and tell us quickly if you think someone else has used your account. You are responsible for activity in your account and for the members you invite.",
             "You must have the right to use any domain or mailbox you connect, and you let us make the domain and mail settings needed to run it.",
-            "A mailbox on a business's domain is controlled by that business. Its admins can remove a member and take over the mailbox and the mail in it. The business is responsible for telling its members this and for having the right to do it. Do not use a business mailbox for mail you want to keep private from the business."
+            "A mailbox on a business's domain is controlled by that business. Its admins can remove a member and take over the mailbox and the mail in it, and the business also keeps both if the member deletes their account. The business is responsible for telling its members this and for having the right to do it. Do not use a business mailbox for mail you want to keep private from the business."
           ]
         },
         {

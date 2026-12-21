@@ -8,18 +8,32 @@ import {
   businessMailboxes,
   findBusiness,
   deleteAccountWithoutMail,
-  holdMailboxes,
   inviteOpen,
   memberBusiness,
   takeOverMailbox,
 } from '../../lib/teams';
-import { addPerson, ZITADEL, ZitadelRejected, zitadelConfig, zitadelOrgOf } from '../../lib/zitadel';
+import {
+  account,
+  connection,
+  handover,
+  invitation,
+  member,
+  organization,
+  user,
+} from '../../db/schema';
+import {
+  addPerson,
+  ZITADEL,
+  ZitadelRejected,
+  zitadelConfig,
+  zitadelOrgOf,
+} from '../../lib/zitadel';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
-import { account, connection, handover, invitation, member, organization, user } from '../../db/schema';
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
 import { archiveMailboxChats } from '../../lib/chat-attachments';
 import { findMailProvider } from '../../lib/mail-providers';
 import { inviteEmail } from '../../lib/teams/invite-email';
+import { handOverMailboxes } from '../../lib/teams/leave';
 import { ReasonError } from '../../lib/error-reasons';
 import { localPartSchema } from '../../lib/schemas';
 import { and, eq, inArray, lt } from 'drizzle-orm';
@@ -301,48 +315,14 @@ export const teamRouter = router({
       );
       // Admins remove members; only the owner removes an admin and takes their mailboxes.
       if (target.role !== 'member') ownerOnly(business);
-      const address = await withDb(
-        async (db) => (await db.query.user.findFirst({ where: eq(user.id, target.userId) }))?.email,
+      await withDb((db) =>
+        handOverMailboxes(db, {
+          organizationId: business.id,
+          userId: target.userId,
+          adminId: ctx.sessionUser.id,
+          handoverId: `removal-${target.id}`,
+        }),
       );
-      await withDb(async (db) => {
-        const domains = await businessDomains(db, business.id);
-        const theirs = businessMailboxes(
-          await db.query.connection.findMany({ where: eq(connection.userId, target.userId) }),
-          domains,
-          findMailProvider,
-        );
-        // Their chats stay theirs, out of reach of whoever gets the mailbox next.
-        for (const { id } of theirs)
-          await archiveMailboxChats(id, target.userId, `removal-${target.id}`);
-        // Each through the provider that hosts it.
-        for (const providerId of new Set(theirs.map((c) => c.providerId)))
-          await holdMailboxes(db, findMailProvider(providerId), {
-            ids: theirs.filter((c) => c.providerId === providerId).map((c) => c.id),
-            organizationId: business.id,
-            removedUserId: target.userId,
-            adminId: ctx.sessionUser.id,
-          });
-        // Their default mailbox, if it moved; some routes look mail up by it.
-        if (theirs.length)
-          await db
-            .update(user)
-            .set({ defaultConnectionId: null })
-            .where(
-              and(
-                eq(user.id, target.userId),
-                inArray(
-                  user.defaultConnectionId,
-                  theirs.map((c) => c.id),
-                ),
-              ),
-            );
-        // Their invite can't reopen once the mailbox is gone.
-        if (address)
-          await db
-            .update(invitation)
-            .set({ status: 'canceled' })
-            .where(and(eq(invitation.organizationId, business.id), eq(invitation.email, address)));
-      });
       await (await ctx.c.var.auth.$context).internalAdapter.deleteUserSessions(target.userId);
       await ctx.c.var.auth.api
         .removeMember({
@@ -521,7 +501,11 @@ export const teamRouter = router({
           .catch(() => {
             throw new ReasonError('inviteAddressRegistered');
           });
-        await auth.internalAdapter.linkAccount({ userId: made.id, providerId: ZITADEL, accountId: invite.id });
+        await auth.internalAdapter.linkAccount({
+          userId: made.id,
+          providerId: ZITADEL,
+          accountId: invite.id,
+        });
         userId = made.id;
       }
       const claim = row.handover;

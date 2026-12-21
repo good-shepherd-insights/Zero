@@ -1,8 +1,12 @@
+import { mailboxHeirs } from '../../lib/teams/leave';
 import { privateProcedure, router } from '../trpc';
+import { withDb } from '../../lib/server-utils';
 import jwt from '@tsndr/cloudflare-worker-jwt';
 
 export const userRouter = router({
   delete: privateProcedure.mutation(async ({ ctx }) => {
+    // Refused here too, before the confirmation email, when the business has no one to take over.
+    await withDb((db) => mailboxHeirs(db, ctx.sessionUser.id));
     const { success, message } = await ctx.c.var.auth.api.deleteUser({
       body: {
         callbackURL: '/',

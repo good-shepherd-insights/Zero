@@ -1512,6 +1512,7 @@
     "accountRefused": "That did not work",
     "ownerOnlyChangesAdmin": "Only the owner can change an admin",
     "cannotRemoveSelf": "You can't remove yourself",
+    "businessNeedsAdmin": "Make someone else an admin first, so your business keeps its mailboxes",
     "accountKept": "Their account still has another mailbox or team, so it was kept",
     "inviteNeedsCurrentAddress": "Send the invite to an address they use today",
     "inviteFromOwnAddress": "Invites are sent from your own address on {domain}",

@@ -48,6 +48,7 @@ export const ERROR_REASONS = {
   accountRefused: 'BAD_REQUEST',
   ownerOnlyChangesAdmin: 'FORBIDDEN',
   cannotRemoveSelf: 'BAD_REQUEST',
+  businessNeedsAdmin: 'CONFLICT',
   accountKept: 'CONFLICT',
   inviteNeedsCurrentAddress: 'BAD_REQUEST',
   inviteFromOwnAddress: 'PRECONDITION_FAILED',
