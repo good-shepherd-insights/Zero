@@ -849,12 +849,6 @@ const app = new Hono<HonoContext>()
   });
 export default class Entry extends WorkerEntrypoint<ZeroEnv> {
   async fetch(request: Request): Promise<Response> {
-    // const url = new URL(request.url);
-    // if (url.pathname === '/__studio') {
-    //   return await studio(request, env.ZERO_DRIVER, {
-    //     basicAuth: { username: 'admin', password: 'password' },
-    //   });
-    // }
     return app.fetch(request, this.env, this.ctx);
   }
   async email(message: ForwardableEmailMessage) {

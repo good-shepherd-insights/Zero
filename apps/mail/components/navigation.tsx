@@ -11,6 +11,7 @@ import { GitHub, Twitter, Discord, LinkedIn, Star } from './icons/icons';
 import { AnimatedNumber } from '@/components/ui/animated-number';
 import { signIn, useSession } from '@/lib/auth-client';
 import { Separator } from '@/components/ui/separator';
+import { BrandLogo } from '@/components/brand-logo';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/button';
@@ -18,7 +19,6 @@ import { useState, useEffect } from 'react';
 import { Menu } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { BrandLogo } from '@/components/brand-logo';
 
 const resources = [
   {
@@ -49,11 +49,6 @@ const resources = [
 
 const aboutLinks = [
   {
-    title: 'About',
-    href: '/about',
-    description: 'Learn more about Zero and our mission.',
-  },
-  {
     title: 'Privacy',
     href: '/privacy',
     description: 'Read our privacy policy and data handling practices.',
@@ -62,11 +57,6 @@ const aboutLinks = [
     title: 'Terms of Service',
     href: '/terms',
     description: 'Review our terms of service and usage guidelines.',
-  },
-  {
-    title: 'Contributors',
-    href: '/contributors',
-    description: 'See the contributors to Zero.',
   },
 ];
 
@@ -219,7 +209,7 @@ export function Navigation() {
       <div className="lg:hidden">
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetTrigger asChild>
-            <Button variant="ghost" size="icon" className="fixed top-6 left-4 z-50">
+            <Button variant="ghost" size="icon" className="fixed left-4 top-6 z-50">
               <Menu className="h-6 w-6" />
             </Button>
           </SheetTrigger>
