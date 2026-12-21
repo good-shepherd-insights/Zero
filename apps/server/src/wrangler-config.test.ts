@@ -40,6 +40,18 @@ describe('wrangler.jsonc', () => {
     },
   );
 
+  // The worker fails a batch no mail provider claims; providers claim queues by these *_QUEUE vars.
+  it.each(['dev', 'local', 'staging', 'production'])(
+    '%s names a consumer for every queue',
+    (env) => {
+      const config = read(env);
+      const claimed = Object.entries(config.vars).flatMap(([key, value]) =>
+        key.endsWith('_QUEUE') && typeof value === 'string' ? [value] : [],
+      );
+      for (const { queue } of config.queues.consumers ?? []) expect(claimed).toContain(queue);
+    },
+  );
+
   // Calls (Twilio voice) stay off in every env until the owner turns them on.
   it.each(['dev', 'local', 'staging', 'production'])('%s keeps calls off', (env) => {
     expect(read(env).vars.DISABLE_CALLS).toBe('true');

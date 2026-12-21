@@ -80,6 +80,9 @@
         "BILLING_PROVIDER": "billing-management",
         // The cron trigger below that runs the daily send-usage sweep (lib/usage).
         "USAGE_SWEEP_CRON": "0 4 * * *",
+        // Gmail push queues, consumed by the google provider (lib/mail-providers/google-push).
+        "GMAIL_HISTORY_QUEUE": "zero-mail-thread-queue-dev",
+        "GMAIL_SUBSCRIBE_QUEUE": "zero-mail-subscribe-queue-dev",
         "DISABLE_CALLS": "true",
         "NODE_ENV": "development",
         "COOKIE_DOMAIN": "dev-mail.marylandinsights.com",
@@ -224,6 +227,9 @@
       "vars": {
         // The cron trigger below that runs the daily send-usage sweep (lib/usage).
         "USAGE_SWEEP_CRON": "0 4 * * *",
+        // Gmail push queues, consumed by the google provider (lib/mail-providers/google-push).
+        "GMAIL_HISTORY_QUEUE": "thread-queue",
+        "GMAIL_SUBSCRIBE_QUEUE": "subscribe-queue",
         "DISABLE_CALLS": "true",
         "NODE_ENV": "local",
         "COOKIE_DOMAIN": "localhost",
@@ -320,6 +326,9 @@
       "vars": {
         "BILLING_PROVIDER": "billing-management",
         "USAGE_SWEEP_CRON": "0 4 * * *",
+        // Gmail push queues, consumed by the google provider (lib/mail-providers/google-push).
+        "GMAIL_HISTORY_QUEUE": "zero-mail-thread-queue-staging",
+        "GMAIL_SUBSCRIBE_QUEUE": "zero-mail-subscribe-queue-staging",
         "DISABLE_CALLS": "true",
         "NODE_ENV": "development",
         "COOKIE_DOMAIN": "staging-mail.marylandinsights.com",
@@ -413,6 +422,9 @@
       "vars": {
         "BILLING_PROVIDER": "billing-management",
         "USAGE_SWEEP_CRON": "0 4 * * *",
+        // Gmail push queues, consumed by the google provider (lib/mail-providers/google-push).
+        "GMAIL_HISTORY_QUEUE": "zero-mail-thread-queue-production",
+        "GMAIL_SUBSCRIBE_QUEUE": "zero-mail-subscribe-queue-production",
         "DISABLE_CALLS": "true",
         "NODE_ENV": "production",
         "COOKIE_DOMAIN": "inbox.marylandinsights.com",

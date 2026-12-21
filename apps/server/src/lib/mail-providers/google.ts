@@ -1,4 +1,5 @@
 import { oauthConfigured, tokenAuth, type MailProvider } from './types';
+import { gmailPushQueues, gmailPushWebhook } from './google-push';
 import { getGmailQuotaGovernor } from '../gmail-quota-client';
 import { GoogleMailManager } from '../driver/google';
 
@@ -20,4 +21,5 @@ export const google = {
   open: async (conn) => new GoogleMailManager({ auth: tokenAuth(conn) }),
   oauthDriver: (auth) => new GoogleMailManager({ auth }),
   quota: (conn) => getGmailQuotaGovernor().status(conn.email.trim().toLowerCase()),
+  inbound: { webhook: gmailPushWebhook, queue: gmailPushQueues },
 } satisfies MailProvider;

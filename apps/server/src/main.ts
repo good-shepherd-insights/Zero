@@ -16,15 +16,8 @@ import {
   type EmailMatrix,
   type WritingStyleMatrix,
 } from './services/writing-style-service';
-import {
-  gmailNotification,
-  gmailSubscriptionConnection,
-  verifyGmailPushToken,
-} from './lib/gmail-push';
 import { assertMailboxAllowance, MailboxLimitError, sweepSendUsage } from './lib/usage';
-import { getServiceAccount } from './lib/factories/google-subscription.factory';
 import { WorkerEntrypoint, DurableObject, RpcTarget } from 'cloudflare:workers';
-import { EProviders, type ISubscribeBatch, type IThreadBatch } from './types';
 import { getZeroClient, getZeroDB, getZeroAgent } from './lib/server-utils';
 import { sweepDeliveryEvents } from './lib/cloudflare-mail/mailboxes';
 import { authorizeAgentRequest } from './lib/agent-socket-auth';
@@ -35,8 +28,6 @@ import { withServerTiming } from './lib/server-timing';
 import { ZeroAgent, ZeroDriver } from './routes/agent';
 import { contextStorage } from 'hono/context-storage';
 import { defaultUserSettings } from './lib/schemas';
-import { provisionMailboxPush } from './lib/brain';
-import { getNotificationsUrl } from './lib/utils';
 import { bearerUserId } from './lib/bearer-user';
 import { trpcServer } from '@hono/trpc-server';
 import { agentsMiddleware } from 'hono-agents';
@@ -51,7 +42,6 @@ import { clientErrorsOf } from './lib/client-error';
 import { imapOAuthApi } from './routes/imap-oauth';
 import { logError } from './lib/log-error';
 import { env, type ZeroEnv } from './env';
-import { Hono, type Context } from 'hono';
 import type { HonoContext } from './ctx';
 import { createDb, type DB } from './db';
 import { createAuth } from './lib/auth';
@@ -60,6 +50,7 @@ import { brand } from './lib/brand';
 import { Autumn } from 'autumn-js';
 import { appRouter } from './trpc';
 import { cors } from 'hono/cors';
+import { Hono } from 'hono';
 
 export interface ImapConnectionInput {
   /** Used when the address is not connected yet. */
@@ -809,44 +800,14 @@ const app = new Hono<HonoContext>()
       return c.json({ error: 'error tunneling to sentry' }, { status: 500 });
     }
   })
-  // Mail providers' inbound webhooks; each verifies its own signature.
-  .post('/inbound/:providerId', async (c) => {
+  // Mail providers' inbound webhooks; each verifies its own signature. Gmail's Pub/Sub
+  // subscriptions still post to the older /a8n/notify path (lib/utils getNotificationsUrl).
+  .on('POST', ['/inbound/:providerId', '/a8n/notify/:providerId'], async (c) => {
     const webhook = findMailProvider(c.req.param('providerId'))?.inbound?.webhook;
     if (!webhook) return c.json({ error: 'Not found' }, { status: 404 });
     return webhook(c.req.raw, {
       waitUntil: (work) => c.executionCtx.waitUntil(work),
     });
-  })
-  .post('/a8n/notify/:providerId', async (c) => {
-    if (!c.req.header('Authorization')) return c.json({ error: 'Unauthorized' }, { status: 401 });
-    const providerId = c.req.param('providerId');
-    if (providerId === EProviders.google) {
-      try {
-        const serviceAccount = getServiceAccount();
-        const audience = getNotificationsUrl(EProviders.google);
-        const isValid = await verifyGmailPushToken(
-          c.req.header('Authorization')!.split(' ')[1],
-          audience,
-          serviceAccount.client_email,
-        ).catch(() => false);
-        if (!isValid) return c.json({ error: 'Unauthorized' }, { status: 401 });
-        const notification = gmailNotification(
-          await c.req.json(),
-          c.req.header('x-goog-pubsub-subscription-name'),
-        );
-        gmailSubscriptionConnection(notification.subscriptionName, serviceAccount.project_id);
-        await env.thread_queue.send({
-          providerId,
-          ...notification,
-        });
-      } catch (error) {
-        console.error('[GOOGLE] push admission failed', {
-          reason: error instanceof Error ? error.message : 'Unknown error',
-        });
-        return c.json({ error: 'Push admission failed' }, { status: 503 });
-      }
-      return c.json({ message: 'OK' }, { status: 200 });
-    }
   });
 /** The ids of the providers whose capability `need` is on; hosted mail declares neither. */
 const providersWith = (need: 'scheduledRecovery' | 'pushSubscription') =>
@@ -879,7 +840,7 @@ const renewPushSubscriptions = async (db: DB) => {
       page.map(async ({ id, providerId }) => {
         const lastSubscribed = await env.gmail_sub_age.get(`${id}__${providerId}`);
         if (lastSubscribed && new Date(lastSubscribed).getTime() >= fiveDaysAgo) return;
-        await env.subscribe_queue.send({ connectionId: id, providerId: providerId as EProviders });
+        await env.subscribe_queue.send({ connectionId: id, providerId });
       }),
     );
 };
@@ -940,56 +901,13 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
       if (await provider.inbound?.email?.(message, this.env)) return;
     message.setReject('No such mailbox');
   }
-  async queue(batch: MessageBatch<ISubscribeBatch | IThreadBatch>) {
+  async queue(batch: MessageBatch<unknown>) {
     const consumer = mailProviders
       .map((provider) => provider.inbound?.queue)
       .find((queue) => queue?.names.includes(batch.queue));
-    if (consumer) return consumer.consume(batch);
-    switch (true) {
-      case batch.queue.includes('subscribe-queue'): {
-        console.log('batch', batch);
-        await Promise.all(
-          (batch.messages as Message<ISubscribeBatch>[]).map(async (msg) => {
-            const connectionId = msg.body.connectionId;
-            const providerId = msg.body.providerId;
-            try {
-              await provisionMailboxPush({ id: connectionId, providerId });
-            } catch (error) {
-              console.error(
-                `Failed to provision mailbox push for connection ${connectionId}:`,
-                error,
-              );
-              msg.retry();
-            }
-          }),
-        );
-        console.log('[SUBSCRIBE_QUEUE] batch done');
-        return;
-      }
-      case batch.queue.includes('thread-queue'): {
-        await Promise.all(
-          (batch.messages as Message<IThreadBatch>[]).map(async (msg) => {
-            const providerId = msg.body.providerId;
-            const subscriptionName = msg.body.subscriptionName;
-
-            try {
-              if (providerId !== EProviders.google) throw new Error('Unsupported history provider');
-              const connectionId = gmailSubscriptionConnection(
-                subscriptionName,
-                getServiceAccount().project_id,
-              );
-              const agent = await getZeroAgent(connectionId);
-              await agent.signalMailboxHistory();
-              msg.ack();
-            } catch (error) {
-              console.error('Error running workflow', error);
-              msg.retry();
-            }
-          }),
-        );
-        break;
-      }
-    }
+    // Unclaimed, the batch fails and is retried: a queue no provider names is a config error.
+    if (!consumer) throw new Error(`No mail provider consumes queue ${batch.queue}`);
+    return consumer.consume(batch);
   }
   async scheduled(controller: ScheduledController) {
     const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
