@@ -99,7 +99,11 @@ export const AddConnectionDialog = ({
       </DialogTrigger>
       <DialogContent
         showOverlay={true}
-        className={cn(mode === 'mail-type' && 'max-w-[720px]', setupOpen && 'invisible')}
+        // The mail-type cards run past a phone's height: scroll inside, so Continue stays reachable.
+        className={cn(
+          mode === 'mail-type' && 'max-h-[100dvh] max-w-[720px] overflow-y-auto',
+          setupOpen && 'invisible',
+        )}
       >
         <DialogHeader>
           <DialogTitle>

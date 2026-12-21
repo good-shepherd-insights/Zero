@@ -28,7 +28,7 @@ export function OutreachMailboxForm({
   useEffect(() => onSetupOpenChange?.(!!setup.url), [setup.url, onSetupOpenChange]);
 
   return (
-    <div className="flex flex-col gap-3 text-[13px]">
+    <div className="mt-4 flex flex-col gap-3 text-[13px]">
       {type && (
         <div className="flex flex-col gap-2">
           <span className="flex justify-between gap-3">
