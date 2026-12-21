@@ -42,12 +42,12 @@ import { useSettings } from '@/hooks/use-settings';
 import { locales as localesData } from '@/locales';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
+import { brand } from '@zero/server/brand';
 // import { useRevalidator } from 'react-router';
 import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import * as z from 'zod';
-import { brand } from '@zero/server/brand';
 
 const TimezoneSelect = memo(
   ({ field }: { field: ControllerRenderProps<z.input<typeof userSettingsSchema>, 'timezone'> }) => {
@@ -101,10 +101,8 @@ const TimezoneSelect = memo(
                 <div
                   key={timezone}
                   className={cn(
-                    'relative flex h-8 cursor-pointer items-center rounded-lg px-2 text-[13px] outline-none select-none',
-                    field.value === timezone
-                      ? 'bg-[#F0F0F0] dark:bg-[#252525]'
-                      : 'hover:bg-[#F5F5F5] dark:hover:bg-[#202020]',
+                    'relative flex h-8 cursor-pointer select-none items-center rounded-lg px-2 text-[13px] outline-none',
+                    field.value === timezone ? 'bg-raised' : 'hover:bg-raised',
                   )}
                   onClick={() => {
                     field.onChange(timezone);
@@ -162,7 +160,11 @@ export default function GeneralPage() {
   //   );
   //   const { revalidate } = useRevalidator();
 
-  const form = useForm<z.input<typeof userSettingsSchema>, unknown, z.output<typeof userSettingsSchema>>({
+  const form = useForm<
+    z.input<typeof userSettingsSchema>,
+    unknown,
+    z.output<typeof userSettingsSchema>
+  >({
     resolver: zodResolver(userSettingsSchema),
     defaultValues: {
       language: locale,
@@ -325,7 +327,9 @@ export default function GeneralPage() {
               render={({ field }) => (
                 <SwitchRow
                   title={m['pages.settings.general.zeroSignature']({ brand: brand.name })}
-                  description={m['pages.settings.general.zeroSignatureDescription']({ brand: brand.name })}
+                  description={m['pages.settings.general.zeroSignatureDescription']({
+                    brand: brand.name,
+                  })}
                   checked={field.value}
                   onCheckedChange={field.onChange}
                 />

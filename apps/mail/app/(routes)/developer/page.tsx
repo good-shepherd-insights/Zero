@@ -12,8 +12,8 @@ const developerResources = [
     icon: Book,
     href: '/docs',
     linkText: 'View Documentation',
-    color: 'text-blue-500',
-    bgColor: 'bg-blue-500/10',
+    color: 'text-primary',
+    bgColor: 'bg-primary/10',
   },
   {
     title: 'GitHub',
@@ -22,8 +22,8 @@ const developerResources = [
     icon: Github,
     href: 'https://github.com',
     linkText: 'View Repository',
-    color: 'text-purple-500',
-    bgColor: 'bg-purple-500/10',
+    color: 'text-ai',
+    bgColor: 'bg-ai/10',
   },
   {
     title: 'Contributing',
@@ -32,8 +32,8 @@ const developerResources = [
     icon: Users,
     href: '/contributing',
     linkText: 'Contribute',
-    color: 'text-green-500',
-    bgColor: 'bg-green-500/10',
+    color: 'text-success',
+    bgColor: 'bg-success/10',
   },
   {
     title: 'CLI Tools',
@@ -42,8 +42,8 @@ const developerResources = [
     icon: Terminal,
     href: '/cli',
     linkText: 'View CLI Docs',
-    color: 'text-yellow-500',
-    bgColor: 'bg-yellow-500/10',
+    color: 'text-warning',
+    bgColor: 'bg-warning/10',
   },
   {
     title: 'SDKs',
@@ -52,8 +52,8 @@ const developerResources = [
     icon: Code2,
     href: '/sdks',
     linkText: 'View SDKs',
-    color: 'text-red-500',
-    bgColor: 'bg-red-500/10',
+    color: 'text-destructive',
+    bgColor: 'bg-destructive/10',
   },
   {
     title: 'Webhooks',
@@ -62,8 +62,8 @@ const developerResources = [
     icon: Webhook,
     href: '/webhooks',
     linkText: 'Configure',
-    color: 'text-orange-500',
-    bgColor: 'bg-orange-500/10',
+    color: 'text-attention',
+    bgColor: 'bg-attention/10',
   },
 ] as const;
 

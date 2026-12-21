@@ -15,7 +15,7 @@ export default function MailLayout() {
   return (
     <HotkeyProviderWrapper>
       {Sidebar && <Sidebar />}
-      <div className="bg-sidebar dark:bg-sidebar w-full min-w-0">
+      <div className="bg-sidebar w-full min-w-0">
         <Outlet />
       </div>
       <ComposeDialog />

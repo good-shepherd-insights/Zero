@@ -143,7 +143,7 @@ export default function ConnectionsPage() {
                     <span className={cn(rowTitle, 'truncate')}>{connection.name}</span>
                     <WaitingBadge email={connection.email} />
                     {isDisconnected && (
-                      <span className="rounded-md bg-[#FDE4E9] px-1.5 py-0.5 text-[11px] font-medium text-[#F43F5E] dark:bg-[#411D23]">
+                      <span className="bg-raised text-destructive dark:bg-destructive-subtle rounded-md px-1.5 py-0.5 text-[11px] font-medium">
                         {m['pages.settings.connections.disconnected']()}
                       </span>
                     )}

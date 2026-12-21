@@ -48,7 +48,7 @@ export default function LoginPage() {
           <section className="flex w-full flex-col px-6 pb-8 pt-5 lg:w-[600px] lg:flex-none lg:px-20 lg:py-9">
             <header className="pb-10 lg:pb-0">
               <span className="inline-flex items-center gap-2.5">
-                <span className="ring-border flex size-8 items-center justify-center rounded-[7px] bg-white ring-1 lg:size-9 lg:rounded-lg">
+                <span className="ring-border bg-surface flex size-8 items-center justify-center rounded-[7px] ring-1 lg:size-9 lg:rounded-lg">
                   <BrandLogo alt="" className="size-[23px] lg:size-[26px]" />
                 </span>
                 <span className="text-[19px] font-semibold leading-none tracking-[-0.015em] lg:text-[21px]">

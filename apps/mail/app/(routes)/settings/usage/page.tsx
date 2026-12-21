@@ -143,16 +143,16 @@ export default function UsagePage() {
       {reached && (
         <div
           role="status"
-          className="flex items-center gap-3 rounded-xl border border-[#F3DFB5] bg-[#FDF6E7] px-4 py-3 text-[13px] dark:border-[#3A2F17] dark:bg-[#221C10]"
+          className="border-warning-border bg-raised flex items-center gap-3 rounded-xl border px-4 py-3 text-[13px]"
         >
-          <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-[#D9A441]" />
+          <span aria-hidden="true" className="bg-warning size-2 shrink-0 rounded-full" />
           <div>
             <p className="font-medium">
               {reached === 'day'
                 ? m['pages.settings.usage.reachedDay']({ business: team.name, limit: daily })
                 : m['pages.settings.usage.reachedMonth']({ business: team.name, limit: monthly })}
             </p>
-            <p className="mt-0.5 text-[#8A6A2B] dark:text-[#A8956B]">
+            <p className="text-warning mt-0.5">
               {reached === 'day'
                 ? m['pages.settings.usage.blockedDay']({
                     time: cal.dayResets.toLocaleTimeString(undefined, {
@@ -206,13 +206,13 @@ export default function UsagePage() {
           </span>
           <TabsList
             aria-label={m['pages.settings.usage.breakDownBy']()}
-            className="h-8 rounded-lg border bg-transparent p-0.5 dark:border-[#252525]"
+            className="dark:border-hairline h-8 rounded-lg border bg-transparent p-0.5"
           >
             {(['mailbox', 'domain'] as const).map((value) => (
               <TabsTrigger
                 key={value}
                 value={value}
-                className="data-[state=active]:bg-muted h-[26px] rounded-md px-2.5 text-xs font-normal data-[state=active]:shadow-none dark:data-[state=active]:bg-[#262626]"
+                className="data-[state=active]:bg-muted dark:data-[state=active]:bg-raised h-[26px] rounded-md px-2.5 text-xs font-normal data-[state=active]:shadow-none"
               >
                 {value === 'mailbox'
                   ? m['pages.settings.usage.mailbox']()
@@ -295,7 +295,7 @@ function DailyChart({
       <div className="relative flex h-20 items-end gap-[2px] sm:gap-1">
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 border-t border-dashed border-[#D4D4D4] dark:border-[#333]"
+          className="border-hairline absolute inset-x-0 border-t border-dashed"
           style={{ bottom: `${(daily / top) * 100}%` }}
         />
         {Array.from({ length: cal.length }, (_, i) => {
@@ -312,12 +312,12 @@ function DailyChart({
                 className={cn(
                   'w-full rounded-t-[2px]',
                   day > cal.today
-                    ? 'bg-[#F0F0F0] dark:bg-[#222]'
+                    ? 'bg-raised'
                     : isToday
                       ? limitReached
-                        ? 'bg-[#D9A441]'
-                        : 'bg-[#006FFE]'
-                      : 'bg-[#C7C7C7] dark:bg-[#3A3A3A]',
+                        ? 'bg-warning'
+                        : 'bg-primary'
+                      : 'bg-strong',
                   hovered === day && 'opacity-80',
                 )}
                 style={{ height: `${Math.max(2.5, (n / top) * 100)}%` }}
@@ -361,7 +361,7 @@ function SenderTable({
     <div className={cn(surface, 'overflow-x-auto')}>
       <table className="w-full min-w-[480px] text-[13px]" aria-label={label}>
         <thead className="text-muted-foreground text-xs">
-          <tr className="border-b dark:border-[#252525]">
+          <tr className="dark:border-hairline border-b">
             <th scope="col" className="w-[52%] px-4 py-2 text-left font-normal">
               {heading}
             </th>
@@ -376,7 +376,7 @@ function SenderTable({
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y dark:divide-[#252525]">
+        <tbody className="dark:divide-hairline divide-y">
           {rows.length === 0 && (
             <tr>
               <td colSpan={4} className="text-muted-foreground px-4 py-6 text-center">
@@ -400,9 +400,9 @@ function SenderTable({
               <td className={cn(num, row.today === 0 && 'text-muted-foreground')}>{row.today}</td>
               <td className={num}>{row.month}</td>
               <td className="px-4 py-2.5">
-                <div aria-hidden="true" className="bg-muted h-1 rounded-sm dark:bg-[#262626]">
+                <div aria-hidden="true" className="bg-muted dark:bg-raised h-1 rounded-sm">
                   <div
-                    className="h-1 rounded-sm bg-[#A3A3A3] dark:bg-[#5B5B5B]"
+                    className="bg-foreground dark:bg-muted-foreground h-1 rounded-sm"
                     style={{ width: `${(row.month / most) * 100}%` }}
                   />
                 </div>
@@ -411,7 +411,7 @@ function SenderTable({
           ))}
         </tbody>
         <tfoot>
-          <tr className="border-t dark:border-[#2E2E2E]">
+          <tr className="dark:border-hairline border-t">
             <th scope="row" className="px-4 py-2.5 text-left font-medium">
               {m['pages.settings.usage.allOf']({ business })}
             </th>

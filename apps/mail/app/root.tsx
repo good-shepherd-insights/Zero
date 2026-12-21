@@ -18,8 +18,8 @@ import type { AppRouter } from '@zero/server/trpc';
 import { Button } from '@/components/ui/button';
 import { getLocale } from '@/paraglide/runtime';
 import { siteConfig } from '@/lib/site-config';
-import { brand } from '@zero/server/brand';
 import { signOut } from '@/lib/auth-client';
+import { brand } from '@zero/server/brand';
 import type { Route } from './+types/root';
 import { AlertCircle } from 'lucide-react';
 import { m } from '@/paraglide/messages';
@@ -60,8 +60,16 @@ export function Layout({ children }: PropsWithChildren) {
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="theme-color" content={brand.themeColor.dark} media="(prefers-color-scheme: dark)" />
-        <meta name="theme-color" content={brand.themeColor.light} media="(prefers-color-scheme: light)" />
+        <meta
+          name="theme-color"
+          content={brand.themeColor.dark}
+          media="(prefers-color-scheme: dark)"
+        />
+        <meta
+          name="theme-color"
+          content={brand.themeColor.light}
+          media="(prefers-color-scheme: light)"
+        />
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="icon" href={brand.favicon} />
         <Meta />
@@ -159,8 +167,8 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   if (isRouteErrorResponse(error) && error.status === 404) return <NotFound />;
 
   return (
-    <div className="dark:bg-background flex w-full items-center justify-center bg-white text-center">
-      <div className="flex-col items-center justify-center md:flex dark:text-gray-100">
+    <div className="dark:bg-background bg-surface flex w-full items-center justify-center text-center">
+      <div className="dark:text-foreground flex-col items-center justify-center md:flex">
         {/* Message */}
         <div className="space-y-2">
           <h2 className="text-2xl font-semibold tracking-tight">Something went wrong!</h2>
@@ -198,11 +206,11 @@ function NotFound() {
   const navigate = useNavigate();
 
   return (
-    <div className="dark:bg-background flex w-full items-center justify-center bg-white text-center">
-      <div className="flex-col items-center justify-center md:flex dark:text-gray-100">
+    <div className="dark:bg-background bg-surface flex w-full items-center justify-center text-center">
+      <div className="dark:text-foreground flex-col items-center justify-center md:flex">
         <div className="relative">
-          <h1 className="text-muted-foreground/20 text-[150px] font-bold select-none">404</h1>
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+          <h1 className="text-muted-foreground/20 select-none text-[150px] font-bold">404</h1>
+          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
             <AlertCircle className="text-muted-foreground h-20 w-20" />
           </div>
         </div>

@@ -30,10 +30,10 @@ import { Loader, GripVertical } from 'lucide-react';
 import type { DragEndEvent } from '@dnd-kit/core';
 import { useSortable } from '@dnd-kit/sortable';
 import { Badge } from '@/components/ui/badge';
+import { brand } from '@zero/server/brand';
 import { CSS } from '@dnd-kit/utilities';
 import {} from '@/components/ui/select';
 import React from 'react';
-import { brand } from '@zero/server/brand';
 
 interface SortableCategoryItemProps {
   cat: CategorySetting;
@@ -93,7 +93,7 @@ const SortableCategoryItem = React.memo(function SortableCategoryItem({
             {cat.id}
           </Badge>
           {cat.isDefault && (
-            <Badge className="border-blue-200 bg-blue-500/10 text-xs text-blue-500">Default</Badge>
+            <Badge className="border-primary bg-primary/10 text-primary text-xs">Default</Badge>
           )}
         </div>
         <div className="flex items-center gap-2">
@@ -140,13 +140,13 @@ const SortableCategoryItem = React.memo(function SortableCategoryItem({
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="bg-background hover:bg-secondary absolute top-1/2 right-2 -translate-y-1/2 rounded-full p-1"
+                  className="bg-background hover:bg-secondary absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1"
                   aria-label="Generate search query with AI"
                 >
                   {isGeneratingQuery && isActiveAi ? (
                     <Loader className="h-3 w-3 animate-spin" />
                   ) : (
-                    <Sparkles className="h-3 w-3 fill-[#8B5CF6]" />
+                    <Sparkles className="fill-ai h-3 w-3" />
                   )}
                 </button>
               </PopoverTrigger>
@@ -184,7 +184,7 @@ const SortableCategoryItem = React.memo(function SortableCategoryItem({
                   {isGeneratingQuery && isActiveAi ? (
                     <Loader className="mr-1 h-3 w-3 animate-spin" />
                   ) : (
-                    <Sparkles className="mr-1 h-3 w-3 fill-white" />
+                    <Sparkles className="mr-1 h-3 w-3 fill-current" />
                   )}
                   Generate Query
                 </Button>

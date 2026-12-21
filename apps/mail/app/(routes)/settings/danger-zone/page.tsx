@@ -96,7 +96,7 @@ function DeleteAccountDialog() {
           </DialogDescription>
         </DialogHeader>
 
-        <div className="mt-2 flex items-center gap-2 rounded-lg border border-[#FCCDD5] bg-[#FDE4E9] px-3 py-2 text-[13px] text-[#F43F5E] dark:border-[#6E2532] dark:bg-[#411D23]">
+        <div className="border-destructive-border bg-raised text-destructive dark:bg-destructive-subtle mt-2 flex items-center gap-2 rounded-lg border px-3 py-2 text-[13px]">
           <AlertTriangle className="size-4 shrink-0" />
           <span>{m['pages.settings.dangerZone.warning']()}</span>
         </div>
@@ -146,7 +146,7 @@ export default function DangerPage() {
       <SettingsGroup>
         <SettingsRow
           icon={
-            <IconTile className="border-[#FCCDD5] bg-[#FDE4E9] text-[#F43F5E] dark:border-[#6E2532] dark:bg-[#411D23] dark:text-[#F43F5E]">
+            <IconTile className="border-destructive-border bg-raised text-destructive dark:bg-destructive-subtle">
               <AlertTriangle />
             </IconTile>
           }

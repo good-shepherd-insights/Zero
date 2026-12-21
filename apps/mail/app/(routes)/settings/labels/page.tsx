@@ -103,7 +103,7 @@ export default function LabelsPage() {
           {labels.map((label) => (
             <div key={label.id} className={cn(rowClass, 'group py-2')}>
               <span
-                className="size-3 shrink-0 rounded-full border border-black/5 dark:border-white/10"
+                className="border-foreground/5 dark:border-foreground/10 size-3 shrink-0 rounded-full border"
                 style={{ backgroundColor: label.color?.backgroundColor }}
               />
               <span className="min-w-0 flex-1 truncate text-[13px]">{label.name}</span>
@@ -129,7 +129,7 @@ export default function LabelsPage() {
                       aria-label={m['common.labels.deleteLabel']()}
                       onClick={() => handleDelete(label.id!)}
                     >
-                      <Bin className="fill-[#F43F5E]" />
+                      <Bin className="fill-destructive" />
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>{m['common.labels.deleteLabel']()}</TooltipContent>

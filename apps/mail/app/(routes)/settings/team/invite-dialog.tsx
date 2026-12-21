@@ -136,7 +136,7 @@ function InviteForm({
               className={cn(
                 subtleButton,
                 'flex-1',
-                input.role === role && 'ring-1 ring-[#006FFE]/60',
+                input.role === role && 'ring-primary/60 ring-1',
               )}
               onClick={() => setInput({ ...input, role })}
             >

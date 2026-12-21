@@ -17,9 +17,9 @@ import {
 import { SettingsCard } from '@/components/settings/settings-card';
 import { Initials, RoleTag } from '@/components/settings/people';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { day, isRole, type Invite } from './team-ui';
 import { useTRPC } from '@/providers/query-provider';
 import { canRemove, splitAddress } from '@/lib/team';
+import { day, isRole, type Invite } from './team-ui';
 import { HeldMailboxes } from './held-mailboxes';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
@@ -194,7 +194,7 @@ export default function TeamPage() {
                     <div className={cn(rowTitle, 'truncate')}>
                       {pending.name} · {pending.email}
                     </div>
-                    <p className={cn(rowDescription, 'truncate', expired && 'text-[#B7791F]')}>
+                    <p className={cn(rowDescription, 'truncate', expired && 'text-warning')}>
                       {expired
                         ? m['pages.settings.team.inviteExpired']({ date: day(pending.expiresAt) })
                         : pending.sendTo
