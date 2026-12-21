@@ -1,4 +1,5 @@
 import type { HTTPRequest } from '@cloudflare/puppeteer';
+import { withoutHints } from './hints';
 import config from './reader.json';
 
 /**
@@ -18,8 +19,14 @@ const v4 = (ip: string) => {
 
 /** [first octet, second octet min, second octet max] blocks that are not the public internet. */
 const PRIVATE_V4: [number, number, number][] = [
-  [0, 0, 255], [10, 0, 255], [100, 64, 127], [127, 0, 255], [169, 254, 254], [172, 16, 31],
-  [192, 168, 168], [198, 18, 19],
+  [0, 0, 255],
+  [10, 0, 255],
+  [100, 64, 127],
+  [127, 0, 255],
+  [169, 254, 254],
+  [172, 16, 31],
+  [192, 168, 168],
+  [198, 18, 19],
 ];
 const PRIVATE_V4_24 = ['192.0.0', '192.0.2', '198.51.100', '203.0.113'];
 
@@ -33,7 +40,10 @@ const v6 = (ip: string) => {
   const tail = ip.match(/(\d+\.\d+\.\d+\.\d+)$/)?.[1];
   const four = tail && v4(tail);
   const text = four
-    ? ip.replace(tail!, `${((four[0]! << 8) | four[1]!).toString(16)}:${((four[2]! << 8) | four[3]!).toString(16)}`)
+    ? ip.replace(
+        tail!,
+        `${((four[0]! << 8) | four[1]!).toString(16)}:${((four[2]! << 8) | four[3]!).toString(16)}`,
+      )
     : ip;
   const halves = text.split('::');
   if (halves.length > 2) return undefined;
@@ -53,7 +63,9 @@ const publicV6 = (g: number[]) => {
   const nat64 = g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0);
   if (mapped || nat64) return publicV4([g[6]! >> 8, g[6]! & 255, g[7]! >> 8, g[7]! & 255]);
   // Only global unicast (2000::/3), less documentation (2001:db8::/32) and 6to4 (2002::/16).
-  return g[0]! >= 0x2000 && g[0]! <= 0x3fff && !(g[0] === 0x2001 && g[1] === 0xdb8) && g[0] !== 0x2002;
+  return (
+    g[0]! >= 0x2000 && g[0]! <= 0x3fff && !(g[0] === 0x2001 && g[1] === 0xdb8) && g[0] !== 0x2002
+  );
 };
 
 /** Whether an IP address is on the public internet. */
@@ -90,7 +102,11 @@ export const hostChecker = (lookup = resolve) => {
           : Promise.all([lookup(bare, 'A'), lookup(bare, 'AAAA')])
               .then(([a, aaaa]) => [...a, ...aaaa])
               .then((ips) => ips.length > 0 && ips.every(isPublicIp))
-              .catch(() => false),
+              .catch((error) => {
+                // Fails closed: a host we cannot resolve is not read.
+                console.warn('reader: DNS lookup failed for', bare, error);
+                return false;
+              }),
       );
     }
     return seen.get(bare)!;
@@ -110,30 +126,57 @@ export const urlAllowed = async (url: string, publicHost: (host: string) => Prom
 const LOADS = new Set(['document', 'stylesheet', 'script', 'image', 'font', 'xhr', 'fetch']);
 /** Request headers worth passing on; the rest describe the browser, not the request. */
 const PASSED = ['accept', 'accept-language', 'content-type', 'referer', 'user-agent'];
-/** Response headers that no longer hold once the worker has read and decoded the body. */
-const DROPPED = ['content-encoding', 'content-length', 'transfer-encoding'];
+/**
+ * Response headers that no longer hold once the worker has read and decoded the body, and `link`,
+ * whose preconnect and dns-prefetch hints would make the browser connect on its own.
+ */
+const DROPPED = ['content-encoding', 'content-length', 'transfer-encoding', 'link'];
 
-/** Reads at most `max` bytes of a body: when it holds more, undefined, or with `cut` its first `max` bytes. */
-const bodyUpTo = async (body: ReadableStream<Uint8Array> | null, max: number, cut = false) => {
+/**
+ * Reads a body while taking each chunk from `budget.bytes`, shared by every request of a read, so
+ * parallel requests can't each hold a full budget. Over budget: undefined (the budget is spent),
+ * or with `cut` the bytes that fit.
+ */
+const readWithin = async (
+  body: ReadableStream<Uint8Array> | null,
+  budget: { bytes: number },
+  cut = false,
+) => {
   const chunks: Uint8Array[] = [];
-  let size = 0;
   if (body) {
     const reader = body.getReader();
     for (let read = await reader.read(); !read.done; read = await reader.read()) {
-      if (size + read.value.byteLength > max) {
-        await reader.cancel().catch(() => {});
+      const fits = Math.min(read.value.byteLength, budget.bytes);
+      budget.bytes -= fits;
+      if (fits < read.value.byteLength) {
+        await reader.cancel().catch((error) => console.warn('reader: cancel failed', error));
         if (!cut) return undefined;
-        chunks.push(read.value.subarray(0, max - size));
-        size = max;
+        chunks.push(read.value.subarray(0, fits));
         break;
       }
-      size += read.value.byteLength;
       chunks.push(read.value);
     }
   }
-  const out = new Uint8Array(size);
+  const out = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.byteLength, 0));
   chunks.reduce((at, chunk) => (out.set(chunk, at), at + chunk.byteLength), 0);
   return out;
+};
+
+/** Runs at most `slots` jobs at once (at least 1); the rest wait their turn. */
+export const limiter = (slots: number) => {
+  if (!(slots >= 1)) throw new Error(`limiter needs at least one slot, got ${slots}`);
+  const waiting: (() => void)[] = [];
+  return async <T>(job: () => Promise<T>) => {
+    if (slots > 0) slots--;
+    else await new Promise<void>((go) => waiting.push(go));
+    try {
+      return await job();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else slots++;
+    }
+  };
 };
 
 /**
@@ -145,43 +188,50 @@ export const servePage = (
   isMainFrame: (request: HTTPRequest) => boolean,
   publicHost: (host: string) => Promise<boolean>,
   budget: { bytes: number },
-  get: typeof fetch = fetch,
-) => async (request: HTTPRequest) => {
-  try {
-    const url = request.url();
-    if (url.startsWith('data:') || url.startsWith('blob:')) return await request.continue();
-    const allowed =
-      LOADS.has(request.resourceType()) &&
-      !(request.resourceType() === 'document' && !isMainFrame(request)) &&
-      (await urlAllowed(url, publicHost));
-    if (!allowed) return await request.abort('blockedbyclient');
-    const headers = Object.fromEntries(
-      Object.entries(request.headers()).filter(([name]) => PASSED.includes(name.toLowerCase())),
-    );
-    const response = await get(url, {
-      method: request.method(),
-      headers,
-      body: request.postData(),
-      redirect: 'manual',
-      signal: AbortSignal.timeout(config.pageTimeoutMs),
-    });
-    const body = await bodyUpTo(response.body, budget.bytes);
-    if (!body) {
-      budget.bytes = 0;
-      return await request.abort('blockedbyclient');
+  // Swapped in tests, which have no Workers fetch or HTMLRewriter.
+  { get = fetch, pageOf = withoutHints }: { get?: typeof fetch; pageOf?: typeof withoutHints } = {},
+) => {
+  const fetchSlot = limiter(config.maxParallelFetches);
+  return async (request: HTTPRequest) => {
+    try {
+      const url = request.url();
+      if (url.startsWith('data:') || url.startsWith('blob:')) return await request.continue();
+      const allowed =
+        LOADS.has(request.resourceType()) &&
+        !(request.resourceType() === 'document' && !isMainFrame(request)) &&
+        (await urlAllowed(url, publicHost));
+      if (!allowed) return await request.abort('blockedbyclient');
+      const headers = Object.fromEntries(
+        Object.entries(request.headers()).filter(([name]) => PASSED.includes(name.toLowerCase())),
+      );
+      const { response, body } = await fetchSlot(async () => {
+        const response = await get(url, {
+          method: request.method(),
+          headers,
+          body: request.postData(),
+          redirect: 'manual',
+          signal: AbortSignal.timeout(config.pageTimeoutMs),
+        });
+        // A page loses its connection hints on the way (hints.ts); undefined is a page refused.
+        const page = request.resourceType() === 'document' ? pageOf(response) : response;
+        return { response, body: page && (await readWithin(page.body, budget)) };
+      });
+      if (!body) return await request.abort('blockedbyclient');
+      await request.respond({
+        status: response.status,
+        headers: Object.fromEntries(
+          [...response.headers].filter(([name]) => !DROPPED.includes(name.toLowerCase())),
+        ),
+        body,
+      });
+    } catch (error) {
+      // A request left unanswered stalls the page; one that fails is refused.
+      console.warn('reader: request refused', request.url(), error);
+      await request
+        .abort('blockedbyclient')
+        .catch((abortError) => console.warn('reader: abort failed', request.url(), abortError));
     }
-    budget.bytes -= body.byteLength;
-    await request.respond({
-      status: response.status,
-      headers: Object.fromEntries(
-        [...response.headers].filter(([name]) => !DROPPED.includes(name.toLowerCase())),
-      ),
-      body,
-    });
-  } catch {
-    // A request left unanswered stalls the page; one that fails is refused.
-    await request.abort('blockedbyclient').catch(() => {});
-  }
+  };
 };
 
 /** Run in every frame before its own scripts (CDP Page.addScriptToEvaluateOnNewDocument): the ways out that interception can't see. */
@@ -214,7 +264,7 @@ export const guardedText = async (
     }
     if (!response.ok) return '';
     // RFC 9309 lets a crawler read only the start of a long robots.txt.
-    return new TextDecoder().decode(await bodyUpTo(response.body, maxBytes, true));
+    return new TextDecoder().decode(await readWithin(response.body, { bytes: maxBytes }, true));
   }
   throw new Error('Not readable');
 };

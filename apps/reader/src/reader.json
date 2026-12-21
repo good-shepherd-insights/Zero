@@ -7,5 +7,6 @@
   "robotsMaxBytes": 512000,
   "dnsTimeoutMs": 3000,
   "maxReadBytes": 8000000,
+  "maxParallelFetches": 6,
   "maxLinks": 200
 }

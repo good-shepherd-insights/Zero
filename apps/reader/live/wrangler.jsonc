@@ -1,0 +1,7 @@
+{
+  // Dev-only reader probe, deployed and deleted by packages/testing/reader-escape-check.mjs.
+  "name": "zero-reader-probe-dev",
+  "main": "probe.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+}

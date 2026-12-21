@@ -55,11 +55,38 @@ async function chatReply(page, appUrl) {
 
 const envFile =(path) => parseEnv(readFileSync(path, 'utf8'));
 
+/** Signs the smoke user in through Zitadel (login from smoke.env), ending on the app's mail page. */
+export async function signIn(page, appUrl, env) {
+  await page.goto(`${appUrl}/login`);
+  // The app sends the browser on to Zitadel; wait for its form to be live.
+  await page.waitForURL((u) => !u.href.startsWith(appUrl));
+  await page.waitForLoadState('networkidle');
+  await page.locator('input').first().fill(env.SMOKE_EMAIL);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.locator('input[type=password]').fill(env.SMOKE_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL((u) => u.href.startsWith(appUrl) || /\/mfa/.test(u.pathname));
+  if (!page.url().startsWith(appUrl) && env.SMOKE_TOTP_SECRET) {
+    await page.getByText('Authenticator App', { exact: true }).click();
+    await page.locator('input').first().fill(totp(env.SMOKE_TOTP_SECRET));
+    await page.getByRole('button', { name: /Continue|Verify|Submit/ }).first().click();
+  }
+  await page.waitForURL((u) => u.href.startsWith(`${appUrl}/mail`), { timeout: 60000 });
+}
+
+/** The app and API addresses and the smoke login for `mode` (dev, staging, production). */
+export const smokeSetup = (mode) => {
+  const app = envFile(new URL(`../../apps/mail/.env.${mode}`, import.meta.url));
+  return {
+    appUrl: app.VITE_PUBLIC_APP_URL,
+    apiUrl: app.VITE_PUBLIC_BACKEND_URL,
+    env: envFile(process.env.SMOKE_ENV_FILE ?? `${homedir()}/.config/0mail-${mode}/smoke.env`),
+  };
+};
+
 async function main([mode]) {
   if (!mode) throw new Error('usage: node smoke.mjs <env>');
-  const app = envFile(new URL(`../../apps/mail/.env.${mode}`, import.meta.url));
-  const [appUrl, apiUrl] = [app.VITE_PUBLIC_APP_URL, app.VITE_PUBLIC_BACKEND_URL];
-  const env = envFile(process.env.SMOKE_ENV_FILE ?? `${homedir()}/.config/0mail-${mode}/smoke.env`);
+  const { appUrl, apiUrl, env } = smokeSetup(mode);
   const started = Date.now();
   const browser = await chromium.launch({ executablePath: env.SMOKE_CHROMIUM || undefined });
   const page = await browser.newPage();
@@ -68,21 +95,7 @@ async function main([mode]) {
     if (status !== 200) throw new Error(`smoke ${name} returned ${status}`);
   };
   try {
-    await page.goto(`${appUrl}/login`);
-    // The app sends the browser on to Zitadel; wait for its form to be live.
-    await page.waitForURL((u) => !u.href.startsWith(appUrl));
-    await page.waitForLoadState('networkidle');
-    await page.locator('input').first().fill(env.SMOKE_EMAIL);
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.locator('input[type=password]').fill(env.SMOKE_PASSWORD);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await page.waitForURL((u) => u.href.startsWith(appUrl) || /\/mfa/.test(u.pathname));
-    if (!page.url().startsWith(appUrl) && env.SMOKE_TOTP_SECRET) {
-      await page.getByText('Authenticator App', { exact: true }).click();
-      await page.locator('input').first().fill(totp(env.SMOKE_TOTP_SECRET));
-      await page.getByRole('button', { name: /Continue|Verify|Submit/ }).first().click();
-    }
-    await page.waitForURL((u) => u.href.startsWith(`${appUrl}/mail`), { timeout: 60000 });
+    await signIn(page, appUrl, env);
 
     const get = (url) =>
       page.evaluate(async (u) => {
