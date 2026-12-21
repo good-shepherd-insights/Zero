@@ -17,6 +17,9 @@ export default [
   ]),
 
   route('/login', '(auth)/login/page.tsx'),
+  // the clean sign-in addresses start sign-in like /login; Zitadel's pages follow there (zitadel-login beacon/edge)
+  route('/sign-in', '(auth)/login/page.tsx', { id: 'sign-in' }),
+  route('/sign-up', '(auth)/login/page.tsx', { id: 'sign-up' }),
   route('/login/reconnect', '(auth)/reconnect/page.tsx'),
   route('/invite/:id', '(auth)/invite/page.tsx'),
 
