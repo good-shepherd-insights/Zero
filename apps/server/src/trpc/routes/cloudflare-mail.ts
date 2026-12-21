@@ -2,9 +2,14 @@
  * Signup for mailboxes hosted on Cloudflare: domain setup (through the pluggable
  * DomainSetupProvider) and mailbox creation on a live domain.
  */
-import { connectOrigin, domainList, domainSetup } from '../../lib/cloudflare-mail/domains';
-import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
+import {
+  connectOrigin,
+  domainList,
+  domainSetup,
+  switchesMail,
+} from '../../lib/cloudflare-mail/domains';
 import { openMailbox, openPendingMailbox } from '../../lib/cloudflare-mail/open-mailbox';
+import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
 import { domainSchema, localPartSchema } from '../../lib/schemas';
 import { practiceConfig } from '../../lib/practice/practice';
 import { ReasonError } from '../../lib/error-reasons';
@@ -58,17 +63,24 @@ export const cloudflareMailRouter = router({
     domainSetupOrigin: connectOrigin(env),
     /** The tag on practice mail in a mailbox opened before its domain was live. */
     practiceLabel: practiceConfig.label,
+    /** Setup can take a domain's mail from the server it uses now, once the owner confirms. */
+    switchesMail: switchesMail(env),
   })),
 
   /** Opens hosted domain setup (when the provider has it); the customer names the domain there. */
-  connectDomain: privateProcedure.mutation(({ ctx }) =>
-    withDb(async (db) => {
-      const setup = domainSetup(db, env);
-      if (!setup.begin) throw new ReasonError('domainSetupUnavailable');
-      const { id, email, name } = ctx.sessionUser;
-      return setup.begin({ id, email, name });
-    }),
-  ),
+  connectDomain: privateProcedure
+    .input(z.object({ switchMail: z.literal(true).optional() }).optional())
+    .mutation(({ ctx, input }) =>
+      withDb(async (db) => {
+        const setup = domainSetup(db, env);
+        if (!setup.begin) throw new ReasonError('domainSetupUnavailable');
+        const { id, email, name } = ctx.sessionUser;
+        // Consent is passed on only where setup can act on it.
+        const consent =
+          input?.switchMail && switchesMail(env) ? { switchMail: true as const } : undefined;
+        return setup.begin({ id, email, name }, consent);
+      }),
+    ),
 
   startDomain: privateProcedure
     .input(z.object({ domain: domainSchema }))
@@ -117,7 +129,8 @@ export const cloudflareMailRouter = router({
       const status = await withDb(async (db) =>
         visible(await domainSetup(db, env).start(input.domain, userId), userId),
       );
-      if (!status || status.shared || status.state !== 'pending') throw new ReasonError('domainNotLive');
+      if (!status || status.shared || status.state !== 'pending')
+        throw new ReasonError('domainNotLive');
       return opening(() =>
         openPendingMailbox(withDb, env, {
           userId,

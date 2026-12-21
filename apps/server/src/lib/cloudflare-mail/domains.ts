@@ -28,6 +28,9 @@ interface DomainStatus {
   since?: Date;
 }
 
+/** The owner confirmed taking a domain's mail from the server it uses now (switchesMail). */
+export type MailSwitchConsent = { switchMail: true };
+
 export interface DomainSetupProvider {
   start(domain: string, userId: string): Promise<DomainStatus>;
   status(domain: string): Promise<DomainStatus | null>;
@@ -37,7 +40,10 @@ export interface DomainSetupProvider {
    * Hosted setup that starts before the customer names a domain: the page it returns asks for
    * it, and the provider reports the domain (owned by `userId`) once it is live.
    */
-  begin?(user: { id: string; email: string; name?: string }): Promise<{ setupUrl: string }>;
+  begin?(
+    user: { id: string; email: string; name?: string },
+    consent?: MailSwitchConsent,
+  ): Promise<{ setupUrl: string }>;
 }
 
 /** The settings domain setup reads, each optional; documented on ZeroEnv. */
@@ -216,6 +222,9 @@ export const claimPending = (db: Pick<DB, 'insert'>, domain: string, userId: str
  * marks it live after onboarding it to Email Routing and Email Sending.
  */
 export class ManualDomainSetup implements DomainSetupProvider {
+  /** Whether setup may replace mail the domain already gets elsewhere once its owner confirms. */
+  static readonly switchesMail: boolean = false;
+
   constructor(
     protected db: DB,
     protected env: DomainSetupEnv,
@@ -281,7 +290,11 @@ const RESERVED_RECORDS = [
  * which records the domain for its owner, turns on mail and opens their first mailbox.
  */
 export class ConnectDomainSetup extends ManualDomainSetup {
-  async begin(user: { id: string; email: string; name?: string }) {
+  // shortcut: connect refuses a domain whose MX or SPF clash (its session.ts clashError); set this
+  // when connect takes a confirmed switch (docs/connect-mail-switch.md).
+  static override readonly switchesMail: boolean = false;
+
+  async begin(user: { id: string; email: string; name?: string }, consent?: MailSwitchConsent) {
     const response = await fetch(`${this.env.CONNECT_URL}/v1/sessions`, {
       method: 'POST',
       headers: {
@@ -297,6 +310,7 @@ export class ConnectDomainSetup extends ManualDomainSetup {
         reserved: RESERVED_RECORDS,
         ownerEmail: user.email,
         businessName: user.name || undefined,
+        ...consent,
       }),
     });
     if (!response.ok) {
@@ -317,10 +331,12 @@ export const connectOrigin = (env: DomainSetupEnv) =>
     ? new URL(env.CONNECT_URL).origin
     : null;
 
-/** Picks the domain setup provider from config. New providers register here. */
-export const domainSetup = (db: DB, env: DomainSetupEnv): DomainSetupProvider => {
-  const shared = domainList(env.CLOUDFLARE_MAIL_SHARED_DOMAINS);
-  return connectOrigin(env)
-    ? new ConnectDomainSetup(db, env, shared)
-    : new ManualDomainSetup(db, env, shared);
-};
+/** The domain setup provider config picks. New providers register here. */
+const setupClass = (env: DomainSetupEnv) =>
+  connectOrigin(env) ? ConnectDomainSetup : ManualDomainSetup;
+
+export const domainSetup = (db: DB, env: DomainSetupEnv): DomainSetupProvider =>
+  new (setupClass(env))(db, env, domainList(env.CLOUDFLARE_MAIL_SHARED_DOMAINS));
+
+/** Whether this deployment's setup can take a domain's mail from another server, once confirmed. */
+export const switchesMail = (env: DomainSetupEnv) => setupClass(env).switchesMail;
