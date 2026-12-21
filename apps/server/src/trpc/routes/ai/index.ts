@@ -5,7 +5,14 @@ import {
   shareWithOrg,
   unshareWithOrg,
 } from './sharing';
-import { exportMemory, forgetMemory, rememberThread } from './memory';
+import {
+  editFact,
+  exportMemory,
+  forgetFacts,
+  forgetMemory,
+  memoryFacts,
+  rememberThread,
+} from './memory';
 import { compose, generateEmailSubject } from './compose';
 import { generateSearchQuery } from './search';
 import { webSearch } from './webSearch';
@@ -17,7 +24,10 @@ export const aiRouter = router({
   generateEmailSubject,
   webSearch,
   exportMemory,
+  memoryFacts,
   rememberThread,
+  editFact,
+  forgetFacts,
   forgetMemory,
   otherMailboxAccess,
   setOtherMailboxAccess,

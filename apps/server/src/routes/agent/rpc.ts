@@ -290,6 +290,14 @@ export class DriverRpcDO extends RpcTarget {
     return this.mainDo.rememberThread(threadId);
   }
 
+  async queueFacts(threadId: string) {
+    return this.mainDo.queueFacts(threadId);
+  }
+
+  async factSources(threadIds: string[]) {
+    return this.mainDo.factSources(threadIds);
+  }
+
   async forgetMemory() {
     return this.mainDo.forgetMemory();
   }

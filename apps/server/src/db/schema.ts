@@ -566,6 +566,8 @@ export const mailboxMemory = createTable(
     key: text('key').notNull(),
     fact: text('fact').notNull(),
     source: text('source').$type<'user' | 'agent'>().notNull(),
+    /** The thread the fact was drawn from; null for one the user or chat wrote. */
+    threadId: text('thread_id'),
     updatedAt: timestamp('updated_at').notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.connectionId, t.key] })],

@@ -8,7 +8,7 @@ import type { DB } from '../../../db';
 import { z } from 'zod';
 
 /** The active mailbox's scope, for its holder in our app: the one way these routes reach a store. */
-const scoped = <T>(
+export const scoped = <T>(
   ctx: { sessionUser: { id: string }; activeConnection: { id: string } },
   run: (db: DB, scope: AiScope) => Promise<T>,
 ) =>

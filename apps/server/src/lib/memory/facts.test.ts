@@ -12,7 +12,7 @@ vi.mock('../ai-access', () => ({
 }));
 vi.mock('../ai/context', () => ({ mailboxMemoryStore: () => ({ remember }) }));
 vi.mock('../server-utils', () => ({ withDb: (run: (db: unknown) => unknown) => run('db') }));
-const { drainFacts, extractFacts, factsConfig } = await import('./facts');
+const { drainFacts, extractFacts, factsConfig, rememberThreadNow } = await import('./facts');
 
 beforeEach(() => {
   aiText.mockReset();
@@ -49,6 +49,7 @@ describe('drainFacts', () => {
       key: 'k',
       fact: 'Ann pays on the 1st',
       source: 'agent',
+      threadId: 't1',
     });
     expect(q.done).toHaveBeenCalledWith('t1', 5);
   });
@@ -57,6 +58,35 @@ describe('drainFacts', () => {
     mode.memoryFacts = 'off';
     const q = queue();
     await drainFacts('box-a', q as unknown as FactQueue, async () => '<thread/>');
+    expect(aiText).not.toHaveBeenCalled();
+    expect(q.done).not.toHaveBeenCalled();
+  });
+});
+
+describe('rememberThreadNow', () => {
+  const queue = () => ({ mark: vi.fn(), done: vi.fn() });
+  const thread = { threadId: 't2', date: 9 };
+
+  it('returns the facts kept, skips one memory refuses, and marks the thread done', async () => {
+    mode.memoryFacts = 'button';
+    aiText.mockResolvedValueOnce('[{"key":"a","fact":"A"},{"key":"b","fact":"B"}]');
+    remember.mockImplementationOnce(async () => {
+      const { ReasonError } = await import('../error-reasons');
+      throw new ReasonError('memoryFull', { params: { max: 1 } });
+    });
+    const q = queue();
+    expect(await rememberThreadNow('box-a', q as unknown as FactQueue, thread, '<t/>')).toEqual([
+      { key: 'b', fact: 'B' },
+    ]);
+    expect(q.done).toHaveBeenCalledWith('t2', 9);
+  });
+
+  it('refuses with facts off, without a model call', async () => {
+    mode.memoryFacts = 'off';
+    const q = queue();
+    await expect(
+      rememberThreadNow('box-a', q as unknown as FactQueue, thread, '<t/>'),
+    ).rejects.toThrow();
     expect(aiText).not.toHaveBeenCalled();
     expect(q.done).not.toHaveBeenCalled();
   });

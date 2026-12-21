@@ -1,0 +1,1 @@
+ALTER TABLE "mail0_mailbox_memory" ADD COLUMN "thread_id" text;

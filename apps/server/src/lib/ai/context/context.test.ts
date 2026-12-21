@@ -23,7 +23,7 @@ const solo = { orgId: null, connectionId: 'solo-box', userId: 'sol', ...ours };
 
 await pg.exec(`
   CREATE TABLE mail0_org_context (organization_id text NOT NULL, kind text NOT NULL, body text NOT NULL, updated_by text, updated_at timestamp NOT NULL DEFAULT now(), PRIMARY KEY (organization_id, kind));
-  CREATE TABLE mail0_mailbox_memory (connection_id text NOT NULL, key text NOT NULL, fact text NOT NULL, source text NOT NULL, updated_at timestamp NOT NULL DEFAULT now(), PRIMARY KEY (connection_id, key));`);
+  CREATE TABLE mail0_mailbox_memory (connection_id text NOT NULL, key text NOT NULL, fact text NOT NULL, source text NOT NULL, thread_id text, updated_at timestamp NOT NULL DEFAULT now(), PRIMARY KEY (connection_id, key));`);
 
 beforeEach(() => pg.exec('DELETE FROM mail0_org_context; DELETE FROM mail0_mailbox_memory;'));
 
@@ -92,10 +92,13 @@ describe('mailbox memory', () => {
 
   it('writes the same key once, however often it runs', async () => {
     const store = mailboxMemoryStore(db, acmeAnn);
-    await store.remember({ key: 'k', fact: 'old', source: 'agent' });
+    await store.remember({ key: 'k', fact: 'old', source: 'agent', threadId: 't1' });
     await store.remember({ key: 'k', fact: 'new', source: 'user' });
     await store.remember({ key: 'k', fact: 'new', source: 'user' });
-    expect(await store.list()).toEqual([{ key: 'k', fact: 'new', source: 'user' }]);
+    // A user's edit keeps the thread the fact came from.
+    expect(await store.list()).toMatchObject([
+      { key: 'k', fact: 'new', source: 'user', threadId: 't1' },
+    ]);
   });
 
   it('stops new keys at the cap but still updates held ones', async () => {

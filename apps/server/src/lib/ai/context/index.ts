@@ -5,13 +5,13 @@
  */
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { mailboxMemory, orgContext } from '../../../db/schema';
+import { canUseMemory, memoryScope } from '../memory-gate';
 import { recallContext } from '../../memory/recall';
 import type * as dbSchema from '../../../db/schema';
 import { ReasonError } from '../../error-reasons';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { TextTask } from '../../ai-models';
 import { untrustedBlock } from '../untrusted';
-import { canUseMemory, memoryScope } from '../memory-gate';
 import aiModels from '../../ai-models.json';
 import type { AiScope } from '../scope';
 import { sharedLayer } from './shared';
@@ -96,7 +96,13 @@ export const mailboxMemoryStore = (db: Db, open: AiScope) => {
   const one = (key: string) => and(mine, eq(mailboxMemory.key, key));
   const list = (limit = maxFacts) =>
     db
-      .select({ key: mailboxMemory.key, fact: mailboxMemory.fact, source: mailboxMemory.source })
+      .select({
+        key: mailboxMemory.key,
+        fact: mailboxMemory.fact,
+        source: mailboxMemory.source,
+        threadId: mailboxMemory.threadId,
+        updatedAt: mailboxMemory.updatedAt,
+      })
       .from(mailboxMemory)
       .where(mine)
       .orderBy(desc(mailboxMemory.updatedAt))
@@ -107,7 +113,12 @@ export const mailboxMemoryStore = (db: Db, open: AiScope) => {
      * Writes the fact under `key`, replacing any fact already there. Safe to run twice. The agent
      * can't replace a fact the user wrote, and has its own lower caps.
      */
-    remember: async (input: { key: string; fact: string; source: 'user' | 'agent' }) => {
+    remember: async (input: {
+      key: string;
+      fact: string;
+      source: 'user' | 'agent';
+      threadId?: string;
+    }) => {
       const byAgent = input.source === 'agent';
       const key = z.string().trim().min(1).max(keyMaxChars).parse(input.key);
       const fact = z
@@ -132,12 +143,14 @@ export const mailboxMemoryStore = (db: Db, open: AiScope) => {
           : sql`${exists} OR ${held} < ${maxFacts}`;
         const written = await tx.execute(sql`
           INSERT INTO ${m} (${sql.identifier(m.connectionId.name)}, ${sql.identifier(m.key.name)},
-            ${sql.identifier(m.fact.name)}, ${sql.identifier(m.source.name)}, ${sql.identifier(m.updatedAt.name)})
-          SELECT ${scope.connectionId}, ${key}, ${fact}, ${input.source}, now()
+            ${sql.identifier(m.fact.name)}, ${sql.identifier(m.source.name)}, ${sql.identifier(m.threadId.name)},
+            ${sql.identifier(m.updatedAt.name)})
+          SELECT ${scope.connectionId}, ${key}, ${fact}, ${input.source}, ${input.threadId ?? null}, now()
           WHERE ${allowed}
           ON CONFLICT (${sql.identifier(m.connectionId.name)}, ${sql.identifier(m.key.name)}) DO UPDATE
             SET ${sql.identifier(m.fact.name)} = excluded.${sql.identifier(m.fact.name)},
               ${sql.identifier(m.source.name)} = excluded.${sql.identifier(m.source.name)},
+              ${sql.identifier(m.threadId.name)} = COALESCE(excluded.${sql.identifier(m.threadId.name)}, ${m}.${sql.identifier(m.threadId.name)}),
               ${sql.identifier(m.updatedAt.name)} = excluded.${sql.identifier(m.updatedAt.name)}
           RETURNING 1`);
         if (rowsOf(written).length) return;

@@ -16,7 +16,10 @@ vi.mock('../../../lib/server-utils', () => ({
   getZeroAgent: async (id: string) => ({ rememberThread, forgetMemory: () => forgetMemory(id) }),
   withDb: vi.fn(),
 }));
-vi.mock('../../../lib/ai/context', () => ({}));
+vi.mock('../../../lib/ai/context', () => ({
+  contextConfig: { memory: { keyMaxChars: 80, maxFacts: 200 } },
+}));
+vi.mock('./sharing', () => ({}));
 vi.mock('../../../lib/ai/context/shared', () => ({}));
 const memory = await import('./memory');
 const call = memory.rememberThread as unknown as (opts: unknown) => Promise<void>;

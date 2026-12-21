@@ -24,14 +24,6 @@ import {
   type ThreadListSummary,
 } from '../../lib/thread-list-summary';
 import {
-  convertToModelMessages,
-  createUIMessageStream,
-  createUIMessageStreamResponse,
-  generateText,
-  isStepCount,
-  streamText,
-} from 'ai';
-import {
   isDurableLabelMutation,
   normalizeDurableLabelMutation,
   splitLabelMutation,
@@ -46,10 +38,18 @@ import type {
   OutreachSending,
   ThreadBrief,
 } from '../../lib/driver/types';
+import {
+  convertToModelMessages,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  generateText,
+  isStepCount,
+  streamText,
+} from 'ai';
 import { type IOutgoingMessage, type ISnoozeBatch, type ParsedMessage } from '../../types';
 import { OutgoingMessageType, type OutgoingMessage } from './types';
-import { logError, scrub } from '../../lib/log-error';
 import { ownerAiScope, type AiScope } from '../../lib/ai/scope';
+import { logError, scrub } from '../../lib/log-error';
 import { ourAi } from '../../lib/ai/memory-gate';
 
 const storedSummaryJson = (thread: IGetThreadResponse) => {
@@ -64,53 +64,53 @@ import {
   resolveFilesForModel,
   sweepOrphanedAttachments,
 } from '../../lib/chat-attachments';
-import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
-import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
-import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
-import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
-import { searchAssistantSystemPrompt } from '../../lib/prompts';
-import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
-import { gmailDeliveryFailure } from '../../lib/gmail-delivery-failure';
-import { compileLabelMatcher } from '../../lib/mail-search-overlay';
-import { aiErrorReason, startMailboxAi } from '../../lib/ai-access';
-import { scheduleMailContinuation } from '../../lib/mail-schedule';
-import { MailHistoryStore } from '../../lib/mail-history-store';
-import { MailContactStore } from '../../lib/mail-contact-store';
-import { MailCleanupStore } from '../../lib/mail-cleanup-store';
-import { unwrapGmailError } from '../../lib/gmail-quota-error';
-import { MailSearchStore } from '../../lib/mail-search-store';
-import { withGmailPriority } from '../../lib/gmail-priority';
-import { connection, connectionImap } from '../../db/schema';
-import { MailDraftStore } from '../../lib/mail-draft-store';
-import { MailCountStore } from '../../lib/mail-count-store';
-import { getZeroSocketAgent, withDb } from '../../lib/server-utils';
-import { assistantSystem } from '../../lib/ai/context/assistant';
-import { drainFacts } from '../../lib/memory/facts';
-import { FactQueue } from '../../lib/memory/fact-queue';
-import { forgetMemory } from '../../lib/memory/forget';
-import { htmlToText, threadToXML } from '../../thread-workflow-utils/workflow-utils';
-import { Migratable, Queryable, Transfer } from 'dormroom';
-import { logAiCall, modelFor } from '../../lib/ai-models';
-import type { CreateDraftData } from '../../lib/schemas';
-import { mailProvider } from '../../lib/mail-providers';
-import { withRetry } from '../../lib/gmail-rate-limit';
-import { ReasonError } from '../../lib/error-reasons';
-import { ConversationStore } from './conversations';
-import { chatTools } from '../../lib/execute-tool';
-import type { gmail_v1 } from '@googleapis/gmail';
-import { Agent, type Connection } from 'agents';
-import { env, type ZeroEnv } from '../../env';
-import { isV4Message } from './v4-messages';
-import { createDb } from '../../db';
-import { DriverRpcDO } from './rpc';
 import {
   mailboxRecall,
   recallConfig,
   type RecallInput,
   type Within,
 } from '../../lib/memory/recall';
-import { eq } from 'drizzle-orm';
+import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
+import { htmlToText, threadToXML } from '../../thread-workflow-utils/workflow-utils';
+import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
+import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
+import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
+import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
+import { gmailDeliveryFailure } from '../../lib/gmail-delivery-failure';
+import { drainFacts, rememberThreadNow } from '../../lib/memory/facts';
+import { compileLabelMatcher } from '../../lib/mail-search-overlay';
+import { getZeroSocketAgent, withDb } from '../../lib/server-utils';
+import { aiErrorReason, startMailboxAi } from '../../lib/ai-access';
+import { scheduleMailContinuation } from '../../lib/mail-schedule';
+import { assistantSystem } from '../../lib/ai/context/assistant';
+import { MailHistoryStore } from '../../lib/mail-history-store';
+import { MailContactStore } from '../../lib/mail-contact-store';
+import { MailCleanupStore } from '../../lib/mail-cleanup-store';
+import { searchAssistantSystemPrompt } from '../../lib/prompts';
+import { unwrapGmailError } from '../../lib/gmail-quota-error';
+import { MailSearchStore } from '../../lib/mail-search-store';
+import { withGmailPriority } from '../../lib/gmail-priority';
+import { connection, connectionImap } from '../../db/schema';
+import { MailDraftStore } from '../../lib/mail-draft-store';
+import { MailCountStore } from '../../lib/mail-count-store';
+import { Migratable, Queryable, Transfer } from 'dormroom';
+import { logAiCall, modelFor } from '../../lib/ai-models';
+import type { CreateDraftData } from '../../lib/schemas';
+import { FactQueue } from '../../lib/memory/fact-queue';
+import { mailProvider } from '../../lib/mail-providers';
+import { withRetry } from '../../lib/gmail-rate-limit';
+import { forgetMemory } from '../../lib/memory/forget';
+import { ReasonError } from '../../lib/error-reasons';
+import { ConversationStore } from './conversations';
+import { chatTools } from '../../lib/execute-tool';
 import { otherMailboxTools, tools } from './tools';
+import type { gmail_v1 } from '@googleapis/gmail';
+import { Agent, type Connection } from 'agents';
+import { env, type ZeroEnv } from '../../env';
+import { isV4Message } from './v4-messages';
+import { createDb } from '../../db';
+import { DriverRpcDO } from './rpc';
+import { eq } from 'drizzle-orm';
 import { Effect } from 'effect';
 import { z } from 'zod';
 
@@ -1573,7 +1573,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       let cursor: string | undefined;
       do {
         const page = await this.env.THREADS_BUCKET.list({ prefix, cursor });
-        if (page.objects.length) await this.env.THREADS_BUCKET.delete(page.objects.map((o) => o.key));
+        if (page.objects.length)
+          await this.env.THREADS_BUCKET.delete(page.objects.map((o) => o.key));
         cursor = page.truncated ? page.cursor : undefined;
       } while (cursor);
     }
@@ -1586,10 +1587,28 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     await forgetMemory(scope, this.driver?.messageIds?.() ?? [], this.factQueue);
   }
 
-  /** Queues a thread for facts at its holder's request, then draws them. */
-  async rememberThread(threadId: string) {
+  /** Queues a thread for facts (new mail in Always mode), then draws them in the background. */
+  async queueFacts(threadId: string) {
     this.factQueue.mark(this.driver?.threadBriefs?.([threadId]) ?? []);
     this.ctx.waitUntil(this.drainFacts());
+  }
+
+  /** Draws a thread's facts now, at its holder's request; returns the facts kept. */
+  async rememberThread(threadId: string) {
+    const driver = this.driver;
+    const [brief] = driver?.threadBriefs?.([threadId]) ?? [];
+    if (!driver || !brief) throw new ReasonError('notThisMailbox');
+    return rememberThreadNow(
+      this.name,
+      this.factQueue,
+      brief,
+      await threadToXML((await driver.get(threadId)).messages),
+    );
+  }
+
+  /** Where remembered facts came from: each thread's sender and date. */
+  async factSources(threadIds: string[]) {
+    return this.driver?.threadBriefs?.(threadIds) ?? [];
   }
 
   /** One run at a time; drainFacts holds the rules. */

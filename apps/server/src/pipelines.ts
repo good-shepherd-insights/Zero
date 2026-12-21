@@ -15,9 +15,9 @@ import {
   createDefaultWorkflows,
   type WorkflowContext,
 } from './thread-workflow-utils/workflow-engine';
+import { AI_WORKFLOWS, isAiEnabled, planLiveRun, summariesEnabled } from './lib/ai-settings';
 import { RunCoalescer, liveRunStatus, type LiveRunResult } from './lib/thread-ai-dispatch';
 import { aiWorkflowsAllowed, getMailboxAi, limitAi, recordAiRun } from './lib/ai-access';
-import { AI_WORKFLOWS, planLiveRun, summariesEnabled } from './lib/ai-settings';
 import { isConnectionActive } from './lib/connection-status';
 import { findMailProvider } from './lib/mail-providers';
 import { DurableObject } from 'cloudflare:workers';
@@ -62,6 +62,13 @@ export class WorkflowRunner extends DurableObject<ZeroEnv> {
         return { status: 'skipped', draftAttempted: false, reason: 'workflows_disabled' };
       const user = await this.loadUser(params.connectionId);
       if (!user) return { status: 'skipped', draftAttempted: false, reason: 'no_connection' };
+      // Always mode: new mail is queued for facts; the mailbox draws them under its own rules.
+      if (isAiEnabled(user.settings) && user.settings.memoryFacts === 'proactive')
+        await (await getZeroAgent(params.connectionId))
+          .queueFacts(params.threadId)
+          .catch((error: unknown) =>
+            logError('memory facts queue', error, undefined, { id: params.connectionId }),
+          );
       const plan = planLiveRun(user.settings, { skipDraft });
       if (!plan) return { status: 'skipped', draftAttempted: false, reason: 'features_off' };
       if (!(await aiWorkflowsAllowed(user.work.scope)))
