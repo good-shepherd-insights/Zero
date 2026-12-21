@@ -4,8 +4,8 @@
   "settleIdleMs": 500,
   "settleTimeoutMs": 2000,
   "robotsTimeoutMs": 5000,
-  "robotsMaxBytes": 100000,
+  "robotsMaxBytes": 512000,
   "dnsTimeoutMs": 3000,
-  "maxPageBytes": 5000000,
+  "maxReadBytes": 8000000,
   "maxLinks": 200
 }

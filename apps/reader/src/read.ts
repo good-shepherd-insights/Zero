@@ -2,7 +2,7 @@ import type { Page as Tab } from '@cloudflare/puppeteer';
 import { readPage } from './page-script.js';
 import { withPage } from './browsers';
 import { palette } from './look';
-import { guardRequest, guardedText, hostChecker } from './guard';
+import { closeSideDoors, guardedText, hostChecker, servePage } from './guard';
 import { robotsRules } from './robots';
 import config from './reader.json';
 
@@ -15,7 +15,6 @@ const WANTED = [/contact/i, /about|who we are/i, /^(our )?services$/i];
 const visit = async (tab: Tab, url: string, timeout: number) => {
   const response = await tab.goto(url, { waitUntil: 'domcontentloaded', timeout });
   if (!response?.ok()) throw new Error('Not readable');
-  if (Number(response.headers()['content-length'] ?? 0) > config.maxPageBytes) throw new Error('Not readable');
   // A page that draws its text with scripts may still be loading: read once the network has been
   // quiet for a moment, or carry on if it never goes quiet.
   await tab
@@ -36,8 +35,15 @@ const homeOf = async (tab: Tab, website: string) => {
   }).catch(() => '');
   const allows = robotsRules(robots);
   if (!allows(start)) throw new Error('Not readable');
+  await tab.setBypassServiceWorker(true);
+  await tab.evaluateOnNewDocument(closeSideDoors);
+  // Sockets skip request interception, so the network layer refuses them.
+  const cdp = await tab.createCDPSession();
+  await cdp.send('Network.enable');
+  await cdp.send('Network.setBlockedURLs', { urls: ['ws://*', 'wss://*'] });
   await tab.setRequestInterception(true);
-  tab.on('request', guardRequest(publicHost));
+  const budget = { bytes: config.maxReadBytes };
+  tab.on('request', servePage((request) => request.frame() === tab.mainFrame(), publicHost, budget));
   await tab.setViewport({ width: 1440, height: 810 });
   return { home: await visit(tab, start, config.homeTimeoutMs), allows };
 };

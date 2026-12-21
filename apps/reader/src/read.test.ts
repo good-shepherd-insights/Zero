@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { robotsRules } from './robots';
 import { palette } from './look';
-import { hostChecker, isPublicIp, urlAllowed } from './guard';
+import { guardedText, hostChecker, isPublicIp, servePage, urlAllowed } from './guard';
 
 describe('robotsRules', () => {
   it('follows the longest rule for "*", with allow winning a tie', () => {
@@ -53,5 +53,110 @@ describe('urlAllowed', () => {
   it('refuses a host whose lookup fails', async () => {
     const check = hostChecker(async () => { throw new Error('down'); });
     expect(await urlAllowed('https://site.example/', check)).toBe(false);
+  });
+});
+
+describe('isPublicIp on malformed input', () => {
+  it('refuses rather than throws', () => {
+    for (const ip of ['1:2:3:4:5:6:7:8::', '1::2::3', '1:2:3:4:5:6:7:8:9', '::ffff:999.1.1.1'])
+      expect(isPublicIp(ip), ip).toBe(false);
+  });
+});
+
+/** A browser request as servePage sees it, recording how it was answered. */
+const fakeRequest = (url: string, type = 'document', main = true) => {
+  const answer: { how?: string; status?: number; headers?: Record<string, string>; size?: number } = {};
+  const request = {
+    url: () => url,
+    resourceType: () => type,
+    method: () => 'GET',
+    headers: () => ({ accept: '*/*', cookie: 'x' }),
+    postData: () => undefined,
+    main,
+    continue: async () => void (answer.how = 'continue'),
+    abort: async () => void (answer.how = 'abort'),
+    respond: async (r: { status: number; headers: Record<string, string>; body: Uint8Array }) =>
+      Object.assign(answer, { how: 'respond', status: r.status, headers: r.headers, size: r.body.byteLength }),
+  };
+  return { request: request as never, answer };
+};
+
+describe('servePage', () => {
+  const lookup = async (host: string, type: 'A' | 'AAAA') =>
+    type === 'AAAA' ? [] : host === 'inside.example' ? ['10.0.0.5'] : ['8.8.8.8'];
+  const isMain = (request: { main: boolean }) => request.main;
+  const site = (bytes: number, init: ResponseInit = {}) =>
+    vi.fn<typeof fetch>(async () => new Response(new Uint8Array(bytes), init));
+
+  it('fetches a public page itself and hands it back without encoding headers', async () => {
+    const get = site(1000, { headers: { 'content-encoding': 'gzip', 'content-type': 'text/html' } });
+    const { request, answer } = fakeRequest('https://site.example/');
+    await servePage(isMain as never, hostChecker(lookup), { bytes: 5000 }, get)(request);
+    expect(answer).toMatchObject({ how: 'respond', status: 200, size: 1000 });
+    expect(answer.headers).toEqual({ 'content-type': 'text/html' });
+    expect(get.mock.calls[0]![1]).toMatchObject({ redirect: 'manual', headers: { accept: '*/*' } });
+  });
+
+  it('passes a redirect back unfollowed, and refuses the next hop when it is private', async () => {
+    const get = site(0, { status: 302, headers: { location: 'http://inside.example/' } });
+    const check = hostChecker(lookup);
+    const first = fakeRequest('https://site.example/');
+    await servePage(isMain as never, check, { bytes: 5000 }, get)(first.request);
+    expect(first.answer).toMatchObject({ how: 'respond', status: 302 });
+    const hop = fakeRequest('http://inside.example/');
+    await servePage(isMain as never, check, { bytes: 5000 }, get)(hop.request);
+    expect(hop.answer.how).toBe('abort');
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses private sub-requests, iframes and media without fetching them', async () => {
+    const get = site(10);
+    for (const [url, type, main] of [
+      ['https://inside.example/a.png', 'image', true],
+      ['https://site.example/frame', 'document', false],
+      ['https://site.example/a.mp4', 'media', true],
+      ['wss://site.example/live', 'websocket', true],
+    ] as const) {
+      const { request, answer } = fakeRequest(url, type, main);
+      await servePage(isMain as never, hostChecker(lookup), { bytes: 5000 }, get)(request);
+      expect(answer.how, url).toBe('abort');
+    }
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('stops answering once the whole read passes its byte budget', async () => {
+    const budget = { bytes: 1500 };
+    const serve = servePage(isMain as never, hostChecker(lookup), budget, site(1000));
+    const first = fakeRequest('https://site.example/a.css', 'stylesheet');
+    const second = fakeRequest('https://site.example/b.css', 'stylesheet');
+    await serve(first.request);
+    await serve(second.request);
+    expect([first.answer.how, second.answer.how]).toEqual(['respond', 'abort']);
+    expect(budget.bytes).toBe(0);
+  });
+
+  it('refuses a request whose fetch fails instead of leaving it hanging', async () => {
+    const { request, answer } = fakeRequest('https://site.example/');
+    await servePage(isMain as never, hostChecker(lookup), { bytes: 5000 }, async () => {
+      throw new Error('reset');
+    })(request);
+    expect(answer.how).toBe('abort');
+  });
+});
+
+describe('guardedText', () => {
+  it('follows a redirect only to a public host', async () => {
+    const lookup = async (host: string, type: 'A' | 'AAAA') =>
+      type === 'AAAA' ? [] : host === 'inside.example' ? ['127.0.0.1'] : ['8.8.8.8'];
+    const get = vi.fn(async () => new Response(null, { status: 301, headers: { location: 'https://inside.example/robots.txt' } }));
+    vi.stubGlobal('fetch', get);
+    try {
+      await expect(
+        guardedText('https://site.example/robots.txt', hostChecker(lookup), { timeoutMs: 1000, maxBytes: 100 }),
+      ).rejects.toThrow('Not readable');
+      expect(get).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
