@@ -47,19 +47,39 @@ const words = (text: string) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()} `;
-/** Digits without trunk zeros, so a national number matches its international form. */
+/** Digits without trunk or 00 zeros, so a national number matches its international form. */
 const phoneKey = (phone: string) => phone.replace(/\D/g, '').replace(/^0+/, '');
-/** Same number, or the same with a country code in front ("+44 20 7946 0000" and "020 7946 0000"). */
+/** The two-digit country calling codes (ITU-T E.164); the only one-digit ones are 1 and 7. */
+const TWO_DIGIT_CODES = new Set(
+  '20 27 30 31 32 33 34 36 39 40 41 43 44 45 46 47 48 49 51 52 53 54 55 56 57 58 60 61 62 63 64 65 66 81 82 84 86 90 91 92 93 94 95 98'.split(
+    ' ',
+  ),
+);
+/** Codes are prefix-free: a three-digit code starts with neither a one- nor a two-digit code. */
+const countryCode = (digits: string): boolean =>
+  digits.length === 1
+    ? digits === '1' || digits === '7'
+    : digits.length === 2
+      ? TWO_DIGIT_CODES.has(digits)
+      : digits.length === 3 && !countryCode(digits[0]!) && !TWO_DIGIT_CODES.has(digits.slice(0, 2));
+/**
+ * Same number, or the same with a country code in front: "+44 20 7946 0000" and "020 7946 0000",
+ * "1-800-555-1234" and "(800) 555-1234". A number written with one trunk 0 ("020 ...") is national,
+ * so its leading digits are an area code, not a country code.
+ */
 const samePhone = (a: string, b: string) => {
   const [short, long] = [a, b].sort((x, y) => phoneKey(x).length - phoneKey(y).length);
   const [s, l] = [phoneKey(short!), phoneKey(long!)];
-  const extra = l.length - s.length;
-  const international = /^\s*(tel:)?\s*(\+|00)/i.test(long!);
-  return s.length >= 7 && l.endsWith(s) && (extra === 0 || (international && extra <= 3));
+  if (s.length < 7 || !l.endsWith(s)) return false;
+  if (s === l) return true;
+  const national = /^0(?!0)/.test(long!.replace(/^\s*tel:/i, '').replace(/[^\d+]/g, ''));
+  return !national && s.length >= 8 && countryCode(l.slice(0, l.length - s.length));
 };
-/** An address names more than a town: a number, or at least three parts ("Rose Cottage, Mill Lane, Ambridge"). */
+/** An address has a number (house or postal code) and more than one part: "Open 9-5" is not one. */
 const fullAddress = (value: string) =>
-  /\d/.test(value) || value.split(/[,\n]/).filter((p) => p.trim()).length >= 3;
+  /\d/.test(value) &&
+  (value.split(/[,\n]/).filter((part) => part.trim()).length >= 2 ||
+    value.trim().split(/\s+/).length >= 4);
 
 /** The page a quote is really on, or nothing. */
 const source = (pages: Page[], { quote, page: number }: { quote: string; page: number }) => {
