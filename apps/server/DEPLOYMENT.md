@@ -57,6 +57,12 @@ Confirm these resources in the intended Cloudflare account:
   different from `<backend URL>/a8n/notify/google`, and optional Gmail quota budgets.
   The quota namespace key comes from the OAuth client project number; service-account
   and OAuth projects must agree. Never print secret values in preflight output.
+- `CREDENTIALS_ENCRYPTION_KEYS`, a separate one per environment (format and command in
+  `.env.example`), before anyone links Gmail, Outlook or IMAP: without it linking fails. Keep a
+  copy in the secret store; losing it disconnects every linked mailbox. Dev has its own;
+  staging and production have none yet.
+- `RESEND_API_KEY`: deleting an account is confirmed by email. Without it the link is only
+  written to the worker's log, so no one can finish deleting their account.
 
 Read-only checks:
 
@@ -101,12 +107,12 @@ keep other bucket lifecycle rules intact:
 
 ```sh
 pnpm --filter @zero/server exec wrangler r2 bucket lifecycle list threads-staging
-pnpm --filter @zero/server exec wrangler r2 bucket lifecycle add threads-staging mail-assets-v1-expiry mail-assets/v1/ --expire-days 30
+pnpm --filter @zero/server exec wrangler r2 bucket lifecycle add threads-staging mail-assets-expiry mail-assets/ --expire-days 30
 pnpm --filter @zero/server exec wrangler r2 bucket lifecycle list threads
-pnpm --filter @zero/server exec wrangler r2 bucket lifecycle add threads mail-assets-v1-expiry mail-assets/v1/ --expire-days 30
+pnpm --filter @zero/server exec wrangler r2 bucket lifecycle add threads mail-assets-expiry mail-assets/ --expire-days 30
 ```
 
-Keys contain mailbox/message/attachment identity hashes. Cache expiry is safe:
+The prefix covers every key version (now `v2`). Keys contain mailbox/message/attachment identity hashes. Cache expiry is safe:
 the next read downloads Gmail data again. R2 expiration is asynchronous and is
 measured from object creation, not access. Lifecycle setup is a deployment prerequisite;
 these commands have not been applied remotely by the implementation session.
