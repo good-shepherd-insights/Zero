@@ -446,7 +446,10 @@ const Thread = memo(
             )}
             <div className="bg-border h-4 w-px shrink-0" />
             <div className="flex min-w-0 flex-1 items-center gap-2 lg:max-w-[400px]">
-              <span className={cn('truncate text-sm', displayUnread && 'font-medium')}>
+              <span
+                onMouseEnter={titleIfCut}
+                className={cn('truncate text-sm', displayUnread && 'font-medium')}
+              >
                 {highlightText(latestMessage.subject, highlight)}
               </span>
               {rowData.totalReplies > 1 && (
@@ -521,7 +524,7 @@ const Thread = memo(
                     )}
                   >
                     {isFolderSent ? (
-                      <span className="truncate overflow-hidden text-sm">
+                      <span onMouseEnter={titleIfCut} className="truncate overflow-hidden text-sm">
                         {highlightText(latestMessage.subject, highlight)}
                       </span>
                     ) : (
@@ -577,7 +580,10 @@ const Thread = memo(
                     {latestMessage.to.map((e) => e.email).join(', ')}
                   </p>
                 ) : (
-                  <p className="mt-1 line-clamp-1 w-[95%] min-w-0 overflow-hidden text-sm text-[#8C8C8C]">
+                  <p
+                    onMouseEnter={titleIfCut}
+                    className="mt-1 line-clamp-2 w-[95%] min-w-0 overflow-hidden text-sm break-words text-[#8C8C8C]"
+                  >
                     {highlightText(latestMessage.subject, highlight)}
                   </p>
                 )}

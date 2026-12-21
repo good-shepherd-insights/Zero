@@ -22,7 +22,7 @@ import AISidebar from '@/components/ui/ai-sidebar';
 import { useSettings } from '@/hooks/use-settings';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useNavigate, Link } from 'react-router';
-import { cn, formatListDate } from '@/lib/utils';
+import { cn, formatListDate, titleIfCut } from '@/lib/utils';
 import { VList, type VListHandle } from 'virtua';
 import { useSession } from '@/lib/auth-client';
 import { BimiAvatar } from '../ui/bimi-avatar';
@@ -446,7 +446,10 @@ const UnifiedThreadRow = memo(function UnifiedThreadRow({
             {avatar}
             <div className="bg-border h-4 w-px shrink-0" />
             <div className="flex min-w-0 flex-1 items-center gap-2 lg:max-w-[400px]">
-              <span className={cn('truncate text-sm', unread && 'font-medium')}>
+              <span
+                onMouseEnter={titleIfCut}
+                className={cn('truncate text-sm', unread && 'font-medium')}
+              >
                 {latest.subject}
               </span>
               {summary.totalReplies > 1 && (

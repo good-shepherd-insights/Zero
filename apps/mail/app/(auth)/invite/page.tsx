@@ -79,7 +79,6 @@ export default function InvitePage() {
                   id="invite-password"
                   type="password"
                   required
-                  minLength={8}
                   autoComplete="new-password"
                   className={field}
                   value={password}

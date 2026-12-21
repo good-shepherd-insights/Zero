@@ -1100,7 +1100,7 @@
       "invitedBy": "{inviter} invited you.",
       "passwordToOpen": "Choose a password to open your inbox.",
       "address": "Your email address",
-      "passwordHint": "At least 8 characters, with upper and lower case letters, a number and a symbol. You'll sign in with {address}.",
+      "passwordHint": "You'll sign in with {address}.",
       "submit": "Join and sign in",
       "notYou": "Not you? You can ignore this invite."
     }
