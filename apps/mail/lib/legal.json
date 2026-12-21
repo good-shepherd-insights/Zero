@@ -1,0 +1,129 @@
+{
+  "documents": {
+    "privacy": {
+      "title": "Privacy Policy",
+      "updated": "2026-12-21",
+      "sections": [
+        {
+          "title": "Who we are",
+          "paragraphs": [
+            "{product} is an email service run by {name}. This policy says what we keep about you and your mail, why, and what you can do about it. It covers the {product} app and the mail we host for you."
+          ]
+        },
+        {
+          "title": "What we store",
+          "paragraphs": [
+            "Your account: your name, email address and sign-in details, and the business and team you belong to.",
+            "Your mail: when we host your business address, we receive, store and send its email for you. That includes messages, attachments, drafts, labels and contacts. We keep them so you can read, search and reply from any device.",
+            "Other mailboxes you connect: if you connect an existing Gmail, Outlook or other mailbox, we read and change its mail only through the access you grant, to show and manage it in {product}. You can disconnect it at any time.",
+            "Usage: how much mail your business sends each day and month, so we can apply your plan's limits.",
+            "Settings you choose, such as your theme, signature and AI preferences."
+          ]
+        },
+        {
+          "title": "AI features",
+          "paragraphs": [
+            "AI features are optional and can be turned off in Settings. When they are on, the text needed for a task, such as a thread you ask to summarise or reply to, is sent to the AI providers we use to process it.",
+            "If you turn on AI memory, we keep facts drawn from your mail for that mailbox only. You choose whether its AI may read your other mailboxes or what it shares with your business. You can download or erase that memory in Settings at any time."
+          ]
+        },
+        {
+          "title": "How we use it",
+          "paragraphs": [
+            "We use your information only to provide {product}: delivering and storing mail, keeping your account secure, applying plan limits, stopping abuse such as spam, and supporting you when you ask.",
+            "We do not sell your information or use your mail for advertising."
+          ]
+        },
+        {
+          "title": "Who we share it with",
+          "paragraphs": [
+            "Service providers that run parts of {product} for us, such as hosting, mail delivery, sign-in, payments and AI processing, under agreements that limit them to that work.",
+            "Your business: admins of your business can see its mailboxes, members and usage. A mailbox held by the business stays with the business when a member leaves.",
+            "Anyone else only when the law requires it."
+          ]
+        },
+        {
+          "title": "Keeping and deleting",
+          "paragraphs": [
+            "We keep your mail and account while your account is open. You can delete mailboxes and your account in Settings; we then delete the data they hold, apart from what we must keep by law."
+          ]
+        },
+        {
+          "title": "Your choices",
+          "paragraphs": [
+            "You can see, change, download or delete your information through Settings, or ask us to do it for you. Depending on where you live you may have further rights, such as to object to processing or to complain to a data protection authority."
+          ]
+        },
+        {
+          "title": "Changes and contact",
+          "paragraphs": [
+            "We will update this page when our practices change and note the date above. For questions about privacy, contact {name} through {url}."
+          ]
+        }
+      ]
+    },
+    "terms": {
+      "title": "Terms of Service",
+      "updated": "2026-12-21",
+      "sections": [
+        {
+          "title": "Agreement",
+          "paragraphs": [
+            "These terms are an agreement between you and {name} for the use of {product}. By creating an account or using {product}, you accept them. If you use it for a business, you accept them for that business too."
+          ]
+        },
+        {
+          "title": "The service",
+          "paragraphs": [
+            "{product} gives your business an email address on its own domain, an app to read and send mail, and optional AI features. Some features, higher sending limits and extra mailbox types depend on your plan."
+          ]
+        },
+        {
+          "title": "Your account",
+          "paragraphs": [
+            "Keep your sign-in secure and your details accurate. You are responsible for what happens in your account and for the members you invite to your business.",
+            "You must have the right to use any domain you connect to {product}."
+          ]
+        },
+        {
+          "title": "Acceptable use",
+          "paragraphs": [
+            "Do not use {product} to send spam or mail people did not ask for, to send malware or phishing, to break the law, or to harm our service or other users.",
+            "Business mail is for one-to-one messages. Marketing and outreach mail must use an outreach mailbox and include an unsubscribe link.",
+            "We apply daily and monthly sending limits, track bounces and complaints, and may pause sending from a mailbox or suspend an account that breaks these rules."
+          ]
+        },
+        {
+          "title": "Plans and payment",
+          "paragraphs": [
+            "Paid plans are billed through our payment provider. Prices and limits are shown before you buy, and you can cancel at any time."
+          ]
+        },
+        {
+          "title": "Your content",
+          "paragraphs": [
+            "Your mail and files stay yours. You give us permission to store, process and send them only as needed to provide {product}, as described in our Privacy Policy."
+          ]
+        },
+        {
+          "title": "Ending",
+          "paragraphs": [
+            "You can stop using {product} and delete your account at any time. We may end or suspend access for a breach of these terms, with notice where we reasonably can."
+          ]
+        },
+        {
+          "title": "Disclaimers and liability",
+          "paragraphs": [
+            "We work to keep {product} available and your mail safe, but provide it as is, without guarantees that it will be uninterrupted or error-free. To the extent the law allows, {name} is not liable for indirect or consequential losses."
+          ]
+        },
+        {
+          "title": "Changes and contact",
+          "paragraphs": [
+            "We may update these terms and will note the date above; using {product} after a change means you accept it. For questions, contact {name} through {url}."
+          ]
+        }
+      ]
+    }
+  }
+}

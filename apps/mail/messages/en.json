@@ -444,6 +444,9 @@
     }
   },
   "pages": {
+    "legal": {
+      "updated": "Last updated: {date}"
+    },
     "error": {
       "notFound": {
         "title": "Page Not Found",
