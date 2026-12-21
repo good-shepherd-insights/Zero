@@ -1,4 +1,4 @@
-import { presetName, textOn, themeChoices, themeCss } from '.';
+import { contrast, NEUTRAL, palette, presetName, textOn, themeChoices, themeCss } from '.';
 import { describe, expect, it } from 'vitest';
 import config from './themes.json';
 
@@ -35,17 +35,18 @@ describe('themeChoices', () => {
 });
 
 describe('themeCss', () => {
-  it('puts the theme on the tokens for light and dark', () => {
+  it('writes every token for light and dark', () => {
     const css = themeCss({ id: 'brand', colours: ['#13315c', '#e07a1f', '#f6f4ef'] });
-    expect(css).toMatch(/^:root\{--primary:#13315c;--primary-foreground:#ffffff;/);
-    expect(css).toContain('.dark{--primary:#e07a1f;--primary-foreground:#000000;');
+    expect(css).toMatch(/^:root\{--canvas:#[0-9A-F]{6};/);
+    expect(css).toContain('.dark{--canvas:');
+    for (const token of ['--primary:', '--primary-foreground:', '--selected:', '--ai-subtle:'])
+      expect(css.split(token)).toHaveLength(3);
   });
 
-  it('tints the dark surfaces from the main colour and the config base', () => {
-    const css = themeCss({ id: 'brand', colours: ['#13315c', '#e07a1f', '#f6f4ef'] });
-    const { base, page, side } = config.dark;
-    expect(css).toContain(`--sidebar-background:color-mix(in srgb, #13315c ${side}%, ${base});`);
-    expect(css).toContain(`--background:color-mix(in srgb, #13315c ${page}%, ${base});`);
+  it('writes Neutral when no theme is saved', () => {
+    expect(themeCss()).toBe(
+      themeCss({ id: 'neutral', colours: [...NEUTRAL, '#000000', '#000000'] as never }),
+    );
   });
 
   it('writes nothing for colours that are not plain hex', () => {
@@ -59,5 +60,47 @@ describe('textOn', () => {
   it('picks whichever of black and white reads better', () => {
     expect(textOn('#ffffff')).toBe('#000000');
     expect(textOn('#13315c')).toBe('#ffffff');
+  });
+});
+
+// Brands that break naive theming: no hue, neon, pure red, and a two-colour brand.
+const STRESS = [
+  ['#111111'],
+  ['#f7f7f2'],
+  ['#e5ff00'],
+  ['#ff0000'],
+  ['#808080'],
+  ['#1b365d', '#f08a3c'],
+];
+const BRANDS = [NEUTRAL, ...config.presets.map((p) => p.colours), ...STRESS];
+const { text, ui } = config.contrast;
+const SURFACES = ['surface', 'canvas', 'sidebar-background', 'raised', 'selected'];
+
+describe.each(
+  BRANDS.flatMap((b) =>
+    (['light', 'dark'] as const).map((mode) => [b.join('+'), mode, b] as const),
+  ),
+)('WCAG AA for %s in %s', (_, mode, brand) => {
+  const p = palette(brand, mode);
+  const pass = (fg: string, bg: string, min: number) =>
+    expect(contrast(p[fg]!, p[bg]!), `${fg} on ${bg}`).toBeGreaterThanOrEqual(min);
+
+  it('text and muted text on every surface', () => {
+    for (const bg of [...SURFACES, 'strong']) pass('foreground', bg, text);
+    for (const bg of SURFACES) pass('muted-foreground', bg, text);
+  });
+
+  it('the brand colour as a button, a link and a focus ring', () => {
+    pass('primary-foreground', 'primary', text);
+    pass('primary', 'surface', text);
+    pass('primary', 'canvas', ui);
+  });
+
+  it('status colours as text, on their tint, and as fills', () => {
+    for (const name of Object.keys(config.status.hues)) {
+      pass(name, 'surface', text);
+      pass(name, `${name}-subtle`, text);
+      pass(`${name}-foreground`, name, text);
+    }
   });
 });

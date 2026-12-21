@@ -1,5 +1,47 @@
 {
-  "dark": { "base": "#0a0a0a", "page": 60, "side": 44 },
+  "$comment": "OKLCH on the color package's scale: lightness 0-100, chroma 0-~37, hue in degrees. Ramp entries are [lightness, share of the brand's chroma, chroma cap].",
+  "ramp": {
+    "light": {
+      "canvas": [96.5, 0.22, 2.6],
+      "sidebar-background": [94.5, 0.36, 4.2],
+      "surface": [99.4, 0.07, 0.9],
+      "raised": [94.5, 0.24, 3],
+      "strong": [89.5, 0.32, 4.2],
+      "hairline": [89.5, 0.16, 2],
+      "foreground": [21, 0.1, 1.6],
+      "muted-foreground": [48, 0.14, 2.2]
+    },
+    "dark": {
+      "canvas": [14, 0.24, 2.8],
+      "sidebar-background": [17.5, 0.36, 4.4],
+      "surface": [20, 0.24, 3],
+      "raised": [25.5, 0.26, 3.4],
+      "strong": [30.5, 0.3, 4],
+      "hairline": [28.5, 0.18, 2.4],
+      "foreground": [96, 0.04, 0.8],
+      "muted-foreground": [73, 0.1, 1.8]
+    }
+  },
+  "primary": { "light": { "min": 30, "max": 52 }, "dark": { "min": 74, "max": 88 } },
+  "maxChroma": 17,
+  "greyChroma": 2,
+  "selectedShare": { "light": 12, "dark": 20 },
+  "contrast": { "text": 4.5, "ui": 3 },
+  "status": {
+    "$comment": "Colours that carry meaning keep their hue in every theme: [hue, chroma]. Tones per mode are [lightness, share of the hue's chroma]: solid (text and fills), subtle (tinted backgrounds), border.",
+    "hues": {
+      "destructive": [25, 17],
+      "success": [148, 13],
+      "warning": [70, 13],
+      "ai": [295, 17],
+      "info": [255, 15],
+      "attention": [45, 17],
+      "pink": [350, 15]
+    },
+    "light": { "solid": [50, 1], "subtle": [95, 0.25], "border": [87, 0.45] },
+    "dark": { "solid": [76, 1], "subtle": [27, 0.3], "border": [35, 0.45] }
+  },
+  "neutral": ["#000000"],
   "presets": [
     { "id": "harbor", "colours": ["#1e3a5f", "#6b9bf2", "#f3f6fb"] },
     { "id": "sage", "colours": ["#2f4a3a", "#86bb96", "#f2f6f3"] },

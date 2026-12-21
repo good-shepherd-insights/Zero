@@ -1,5 +1,5 @@
 /** Picker pieces shared by the sign-up theme step and Settings > Appearance. */
-import { themeColours, type ThemeChoice } from '@/lib/themes';
+import { NEUTRAL, themeColours, type ThemeChoice } from '@/lib/themes';
 import { segmentGroup, segmentItem } from '@/lib/row-styles';
 import { Laptop, Moon, Sun } from 'lucide-react';
 import { m } from '@/paraglide/messages';
@@ -13,24 +13,13 @@ const modes = [
   { value: 'system', label: () => m['common.themes.system'](), icon: Laptop },
 ] as const;
 
-/** The neutral default's look, from the app's own tokens. */
-export const NEUTRAL = {
-  button: 'var(--primary)',
-  buttonText: 'var(--primary-foreground)',
-  page: 'var(--background)',
-  side: 'var(--muted)',
-};
-const NEUTRAL_SWATCHES = ['var(--background)', 'var(--muted)', 'var(--skyBlue)'];
-/** A theme's colours in order (schemas.ts theme.colours); also the swatch keys. */
-const SWATCH_ROLES = ['main', 'accent', 'paper'] as const;
 const THUMB_PANES = [
   { pane: 'list', rows: 4 },
   { pane: 'message', rows: 3 },
 ];
 
 /** What `choice` paints in this mode. */
-export const lookOf = (choice: ThemeChoice, dark: boolean) =>
-  choice.theme ? themeColours(choice.theme, dark) : NEUTRAL;
+export const lookOf = (choice: ThemeChoice, dark: boolean) => themeColours(choice.theme, dark);
 
 /** Light / Dark / System in one pill. */
 export function ModeSwitch({ value, onChange }: { value: Mode; onChange: (mode: Mode) => void }) {
@@ -53,15 +42,16 @@ export function ModeSwitch({ value, onChange }: { value: Mode; onChange: (mode: 
   );
 }
 
-/** The theme's colours as small chips. */
+/** The brand colours the theme is made from (main, and accent when it differs), as chips. */
 export function Swatches({ choice, className }: { choice: ThemeChoice; className?: string }) {
+  const brand = [...new Set((choice.theme?.colours ?? NEUTRAL).slice(0, 2))];
   return (
     <span className="flex gap-1">
-      {SWATCH_ROLES.map((role, i) => (
+      {brand.map((colour) => (
         <span
-          key={role}
+          key={colour}
           className={cn('border-border h-5 w-3 rounded-sm border', className)}
-          style={{ background: (choice.theme?.colours ?? NEUTRAL_SWATCHES)[i] }}
+          style={{ background: colour }}
         />
       ))}
     </span>
@@ -85,7 +75,11 @@ export function ThemeThumb({ choice, dark }: { choice: ThemeChoice; dark: boolea
         <span className={cn(bar, 'w-1/2')} />
       </div>
       {THUMB_PANES.map(({ pane, rows }) => (
-        <div key={pane} className="bg-foreground/5 flex flex-col gap-2 rounded-md p-1.5">
+        <div
+          key={pane}
+          className="flex flex-col gap-2 rounded-md p-1.5"
+          style={{ background: look.pane }}
+        >
           {Array.from({ length: rows }, (_, i) => (
             <span key={i} className={cn(bar, i % 2 ? 'w-1/2' : 'w-4/5')} />
           ))}

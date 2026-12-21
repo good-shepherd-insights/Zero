@@ -17,7 +17,8 @@ export function ClientProviders({ children }: PropsWithChildren) {
 
   const theme = data?.settings.colorTheme || 'system';
   const colours = data?.settings.theme;
-  const css = useMemo(() => colours && themeCss(colours), [colours?.id, colours?.colours.join()]);
+  // Neutral when nothing is saved, so no one sees the old fixed colours.
+  const css = useMemo(() => themeCss(colours ?? undefined), [colours?.id, colours?.colours.join()]);
 
   return (
     <NuqsAdapter>
@@ -29,7 +30,7 @@ export function ClientProviders({ children }: PropsWithChildren) {
           defaultTheme={theme}
         >
           {/* The chosen theme's colours on the app's tokens; validated hex only (themeCss). */}
-          {css && <style>{css}</style>}
+          <style>{css}</style>
           <SidebarProvider>
             <PostHogProvider>
               <LoadingProvider>
