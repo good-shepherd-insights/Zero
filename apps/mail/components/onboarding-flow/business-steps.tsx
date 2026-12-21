@@ -48,7 +48,7 @@ export function WebsiteStep({ state, config, nav, next }: StepProps) {
         </Button>
         <button
           type="button"
-          className="text-sm text-[#B7B7B7] underline-offset-2 hover:text-white hover:underline"
+          className="text-muted-foreground hover:text-foreground text-sm underline-offset-2 hover:underline"
           onClick={() => next({ website: undefined, domain: undefined, found: undefined })}
         >
           {m['signup.website.none']()}

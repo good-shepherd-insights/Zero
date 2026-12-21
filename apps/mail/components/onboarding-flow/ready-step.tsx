@@ -76,7 +76,7 @@ export function ReadyStep({ state, settings, user, nav: { current, total }, fini
             ) : (
               <span
                 aria-hidden="true"
-                className="flex size-[18px] items-center justify-center rounded-full bg-[#006FFE] text-white"
+                className="bg-highlight flex size-[18px] items-center justify-center rounded-full text-white"
               >
                 <Check className="size-3" />
               </span>
@@ -112,7 +112,7 @@ export function ReadyStep({ state, settings, user, nav: { current, total }, fini
       >
         {live || !domain ? m['signup.ready.open']() : m['signup.ready.lookAround']()}
       </Button>
-      <p className="text-center text-xs text-[#B7B7B7]/60">{m['signup.ready.team']()}</p>
+      <p className="text-muted-foreground/60 text-center text-xs">{m['signup.ready.team']()}</p>
     </Shell>
   );
 }

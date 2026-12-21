@@ -26,9 +26,10 @@ export function Shell({
   laterLabel?: string;
   children: React.ReactNode;
 }) {
-  const link = 'flex items-center gap-1 text-sm text-[#B7B7B7] transition-colors hover:text-white';
+  const link =
+    'flex items-center gap-1 text-muted-foreground hover:text-foreground text-sm transition-colors';
   return (
-    <main className="dark relative flex min-h-screen w-full flex-col overflow-y-auto bg-[#0F0F0F] text-white">
+    <main className="auth bg-background text-foreground dark relative flex min-h-screen w-full flex-col overflow-y-auto">
       <PixelatedBackground
         className="pointer-events-none absolute left-1/2 top-[-40px] z-0 h-auto w-screen min-w-[1920px] -translate-x-1/2 object-cover"
         style={{
@@ -37,7 +38,7 @@ export function Shell({
         }}
       />
       <header className="relative z-10 flex w-full justify-center px-4 pt-6">
-        <nav className="flex w-full max-w-4xl items-center justify-between gap-3 rounded-xl border-t border-[#2A2A2A] bg-[#1E1E1E] p-3 px-6">
+        <nav className="border-border bg-muted flex w-full max-w-4xl items-center justify-between gap-3 rounded-xl border-t p-3 px-6">
           <div className="flex items-center gap-4">
             <BrandLogo size={28} />
             {onBack && (
@@ -57,7 +58,7 @@ export function Shell({
                 key={index}
                 className={cn(
                   'h-1.5 w-3 rounded-sm',
-                  index < current ? 'bg-[#006FFE]' : 'bg-muted-foreground/30',
+                  index < current ? 'bg-highlight' : 'bg-muted-foreground/30',
                 )}
               />
             ))}
@@ -75,11 +76,11 @@ export function Shell({
         <div className="w-full" style={{ maxWidth: width }}>
           <h1 className="text-center text-4xl font-medium md:text-5xl">{title}</h1>
           {description && (
-            <p className="mx-auto mt-3 max-w-xl text-center text-base font-medium text-[#B7B7B7]">
+            <p className="text-muted-foreground mx-auto mt-3 max-w-xl text-center text-base font-medium">
               {description}
             </p>
           )}
-          <div className="mt-8 space-y-4 rounded-2xl border border-[#2A2A2A] bg-[#1E1E1E]/80 p-4 shadow-md backdrop-blur-sm sm:p-6">
+          <div className="border-border bg-muted/80 mt-8 space-y-4 rounded-2xl border p-4 shadow-md backdrop-blur-sm sm:p-6">
             {children}
           </div>
         </div>

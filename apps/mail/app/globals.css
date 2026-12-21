@@ -91,9 +91,22 @@
   --subtleBlack: #1f1f1f;
   --skyBlue: #0066ff;
   --shinyGray: #a1a1a1;
+
+  /* Pickers and highlights shared across flows */
+  --segment: var(--muted);
+  --segment-selected: #ffffff;
+  --highlight: #006ffe;
+  --highlight-text: #0050c8;
+  --panel-row: #fafafa;
+  --panel-row-border: #e7e7e7;
 }
 
 .dark {
+  --segment: #202020;
+  --segment-selected: #313131;
+  --highlight-text: #8bb8ff;
+  --panel-row: #141414;
+  --panel-row-border: #252525;
   /* Theme colors (dark mode) */
   --background: hsl(240 3.9% 7%);
   --foreground: hsl(0 0% 98%);
@@ -199,6 +212,12 @@
   --color-subtleBlack: var(--subtleBlack);
   --color-skyBlue: var(--skyBlue);
   --color-shinyGray: var(--shinyGray);
+  --color-segment: var(--segment);
+  --color-segment-selected: var(--segment-selected);
+  --color-highlight: var(--highlight);
+  --color-highlight-text: var(--highlight-text);
+  --color-panel-row: var(--panel-row);
+  --color-panel-row-border: var(--panel-row-border);
 
   /* sidebar colors */
   --color-sidebar: var(--sidebar-background);
@@ -371,7 +390,7 @@
   }
 
   *[class^='text-'] {
-    @apply bg-foreground/20 animate-pulse rounded-md text-transparent select-none;
+    @apply bg-foreground/20 animate-pulse select-none rounded-md text-transparent;
   }
 
   .skeleton-bg {

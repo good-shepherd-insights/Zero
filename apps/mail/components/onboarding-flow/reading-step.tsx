@@ -107,7 +107,7 @@ export function ReadingStep({ state, nav, next }: StepProps) {
               {done ? (
                 <span
                   aria-hidden="true"
-                  className="flex size-[18px] items-center justify-center rounded-full bg-[#006FFE] text-white"
+                  className="bg-highlight flex size-[18px] items-center justify-center rounded-full text-white"
                 >
                   <Check className="size-3" />
                 </span>
