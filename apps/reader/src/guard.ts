@@ -1,4 +1,5 @@
 import type { HTTPRequest } from '@cloudflare/puppeteer';
+import { withoutHints } from './hints';
 import config from './reader.json';
 
 /**
@@ -128,18 +129,6 @@ const PASSED = ['accept', 'accept-language', 'content-type', 'referer', 'user-ag
 const DROPPED = ['content-encoding', 'content-length', 'transfer-encoding', 'link'];
 
 /**
- * Removes resource hints (preconnect, dns-prefetch, prefetch, prerender) from a page: the browser
- * acts on them outside request interception.
- * shortcut: hints a script adds later, or markup this pattern misreads, still reach the browser;
- * they open a connection but send no request. Upgrade if Browser Run takes Chromium prefs.
- */
-export const withoutHints = (html: string) =>
-  html.replace(
-    /<link\b[^>]*\brel\s*=\s*["']?[^"'>]*\b(?:preconnect|dns-prefetch|prefetch|prerender)\b[^>]*>/gi,
-    '',
-  );
-
-/**
  * Reads a body while taking each chunk from `budget.bytes`, shared by every request of a read, so
  * parallel requests can't each hold a full budget. Over budget: undefined (the budget is spent),
  * or with `cut` the bytes that fit.
@@ -169,8 +158,9 @@ const readWithin = async (
   return out;
 };
 
-/** Runs at most `slots` jobs at once; the rest wait their turn. */
+/** Runs at most `slots` jobs at once (at least 1); the rest wait their turn. */
 export const limiter = (slots: number) => {
+  if (!(slots >= 1)) throw new Error(`limiter needs at least one slot, got ${slots}`);
   const waiting: (() => void)[] = [];
   return async <T>(job: () => Promise<T>) => {
     if (slots > 0) slots--;
@@ -194,7 +184,8 @@ export const servePage = (
   isMainFrame: (request: HTTPRequest) => boolean,
   publicHost: (host: string) => Promise<boolean>,
   budget: { bytes: number },
-  get: typeof fetch = fetch,
+  // Swapped in tests, which have no Workers fetch or HTMLRewriter.
+  { get = fetch, pageOf = withoutHints }: { get?: typeof fetch; pageOf?: typeof withoutHints } = {},
 ) => {
   const fetchSlot = limiter(config.maxParallelFetches);
   return async (request: HTTPRequest) => {
@@ -217,22 +208,17 @@ export const servePage = (
           redirect: 'manual',
           signal: AbortSignal.timeout(config.pageTimeoutMs),
         });
-        return { response, body: await readWithin(response.body, budget) };
+        // A page loses its connection hints on the way (hints.ts); undefined is a page refused.
+        const page = request.resourceType() === 'document' ? pageOf(response) : response;
+        return { response, body: page && (await readWithin(page.body, budget)) };
       });
       if (!body) return await request.abort('blockedbyclient');
-      const html =
-        request.resourceType() === 'document' &&
-        response.headers.get('content-type')?.includes('text/html');
       await request.respond({
         status: response.status,
         headers: Object.fromEntries(
           [...response.headers].filter(([name]) => !DROPPED.includes(name.toLowerCase())),
         ),
-        // Byte for byte (Buffer's latin1 maps each byte to one char and back), so a page in any
-        // charset keeps its bytes; the markup matched is ASCII.
-        body: html
-          ? Buffer.from(withoutHints(Buffer.from(body).toString('latin1')), 'latin1')
-          : body,
+        body,
       });
     } catch {
       // A request left unanswered stalls the page; one that fails is refused.

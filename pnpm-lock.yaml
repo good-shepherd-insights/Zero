@@ -538,6 +538,9 @@ importers:
       '@zero/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      miniflare:
+        specifier: 5.20261006.1-alpha
+        version: 5.20261006.1-alpha(@types/node@22.15.29)
       typescript:
         specifier: 'catalog:'
         version: 5.8.3

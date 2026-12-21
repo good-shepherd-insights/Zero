@@ -1,12 +1,4 @@
-import {
-  guardedText,
-  hostChecker,
-  isPublicIp,
-  limiter,
-  servePage,
-  urlAllowed,
-  withoutHints,
-} from './guard';
+import { guardedText, hostChecker, isPublicIp, limiter, servePage, urlAllowed } from './guard';
 import { describe, expect, it, vi } from 'vitest';
 import { robotsRules } from './robots';
 import { palette } from './look';
@@ -130,6 +122,9 @@ const fakeRequest = (url: string, type = 'document', main = true) => {
   return { request: request as never, answer };
 };
 
+/** Pages as fetched: hint removal (HTMLRewriter) is tested in workerd, in hints.test.ts. */
+const same = (response: Response) => response;
+
 describe('servePage', () => {
   const lookup = async (host: string, type: 'A' | 'AAAA') =>
     type === 'AAAA' ? [] : host === 'inside.example' ? ['10.0.0.5'] : ['8.8.8.8'];
@@ -142,36 +137,24 @@ describe('servePage', () => {
       headers: { 'content-encoding': 'gzip', 'content-type': 'text/html' },
     });
     const { request, answer } = fakeRequest('https://site.example/');
-    await servePage(isMain as never, hostChecker(lookup), { bytes: 5000 }, get)(request);
+    await servePage(
+      isMain as never,
+      hostChecker(lookup),
+      { bytes: 5000 },
+      { get, pageOf: same },
+    )(request);
     expect(answer).toMatchObject({ how: 'respond', status: 200, size: 1000 });
     expect(answer.headers).toEqual({ 'content-type': 'text/html' });
-  });
-
-  it('hands a page back without its hints or Link header', async () => {
-    const get = vi.fn<typeof fetch>(
-      async () =>
-        new Response('<link rel="preconnect" href="https://10.0.0.1"><p>Hé €</p>', {
-          headers: { 'content-type': 'text/html', link: '<https://10.0.0.1>; rel=preconnect' },
-        }),
-    );
-    const { request, answer } = fakeRequest('https://site.example/');
-    await servePage(isMain as never, hostChecker(lookup), { bytes: 5000 }, get)(request);
-    expect(answer.headers).toEqual({ 'content-type': 'text/html' });
-    // Characters outside ASCII keep their exact UTF-8 bytes (€ is E2 82 AC).
-    expect(new Uint8Array(answer.body as Uint8Array)).toEqual(
-      new TextEncoder().encode('<p>Hé €</p>'),
-    );
-    expect(get.mock.calls[0]![1]).toMatchObject({ redirect: 'manual', headers: { accept: '*/*' } });
   });
 
   it('passes a redirect back unfollowed, and refuses the next hop when it is private', async () => {
     const get = site(0, { status: 302, headers: { location: 'http://inside.example/' } });
     const check = hostChecker(lookup);
     const first = fakeRequest('https://site.example/');
-    await servePage(isMain as never, check, { bytes: 5000 }, get)(first.request);
+    await servePage(isMain as never, check, { bytes: 5000 }, { get, pageOf: same })(first.request);
     expect(first.answer).toMatchObject({ how: 'respond', status: 302 });
     const hop = fakeRequest('http://inside.example/');
-    await servePage(isMain as never, check, { bytes: 5000 }, get)(hop.request);
+    await servePage(isMain as never, check, { bytes: 5000 }, { get, pageOf: same })(hop.request);
     expect(hop.answer.how).toBe('abort');
     expect(get).toHaveBeenCalledTimes(1);
   });
@@ -185,7 +168,12 @@ describe('servePage', () => {
       ['wss://site.example/live', 'websocket', true],
     ] as const) {
       const { request, answer } = fakeRequest(url, type, main);
-      await servePage(isMain as never, hostChecker(lookup), { bytes: 5000 }, get)(request);
+      await servePage(
+        isMain as never,
+        hostChecker(lookup),
+        { bytes: 5000 },
+        { get, pageOf: same },
+      )(request);
       expect(answer.how, url).toBe('abort');
     }
     expect(get).not.toHaveBeenCalled();
@@ -193,7 +181,10 @@ describe('servePage', () => {
 
   it('stops answering once the whole read passes its byte budget', async () => {
     const budget = { bytes: 1500 };
-    const serve = servePage(isMain as never, hostChecker(lookup), budget, site(1000));
+    const serve = servePage(isMain as never, hostChecker(lookup), budget, {
+      get: site(1000),
+      pageOf: same,
+    });
     const first = fakeRequest('https://site.example/a.css', 'stylesheet');
     const second = fakeRequest('https://site.example/b.css', 'stylesheet');
     await serve(first.request);
@@ -204,7 +195,10 @@ describe('servePage', () => {
 
   it('shares the budget chunk by chunk, so parallel requests never read past it together', async () => {
     const budget = { bytes: 1500 };
-    const serve = servePage(isMain as never, hostChecker(lookup), budget, site(1000));
+    const serve = servePage(isMain as never, hostChecker(lookup), budget, {
+      get: site(1000),
+      pageOf: same,
+    });
     const requests = [1, 2, 3].map((n) =>
       fakeRequest(`https://site.example/${n}.css`, 'stylesheet'),
     );
@@ -215,11 +209,49 @@ describe('servePage', () => {
     expect(budget.bytes).toBe(0);
   });
 
+  it('answers a preload (a font or script request) through the guard like any other', async () => {
+    const get = site(10);
+    const kept = fakeRequest('https://site.example/f.woff2', 'font');
+    const refused = fakeRequest('https://inside.example/m.js', 'script');
+    const serve = servePage(
+      isMain as never,
+      hostChecker(lookup),
+      { bytes: 5000 },
+      { get, pageOf: same },
+    );
+    await serve(kept.request);
+    await serve(refused.request);
+    expect([kept.answer.how, refused.answer.how]).toEqual(['respond', 'abort']);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a page its page check refuses (a UTF-16 page)', async () => {
+    const { request, answer } = fakeRequest('https://site.example/');
+    await servePage(
+      isMain as never,
+      hostChecker(lookup),
+      { bytes: 5000 },
+      {
+        get: site(10),
+        pageOf: () => undefined,
+      },
+    )(request);
+    expect(answer.how).toBe('abort');
+  });
+
   it('refuses a request whose fetch fails instead of leaving it hanging', async () => {
     const { request, answer } = fakeRequest('https://site.example/');
-    await servePage(isMain as never, hostChecker(lookup), { bytes: 5000 }, async () => {
-      throw new Error('reset');
-    })(request);
+    await servePage(
+      isMain as never,
+      hostChecker(lookup),
+      { bytes: 5000 },
+      {
+        get: async () => {
+          throw new Error('reset');
+        },
+        pageOf: same,
+      },
+    )(request);
     expect(answer.how).toBe('abort');
   });
 });
@@ -267,15 +299,5 @@ describe('limiter', () => {
     );
     expect(done).toEqual([1, 2, 3, 4, 5]);
     expect(most).toBe(2);
-  });
-});
-
-describe('withoutHints', () => {
-  it('removes connection hints and keeps other links', () => {
-    const html = `<head><link rel="preconnect" href="https://a.example"><link rel=dns-prefetch href=//b.example>
-<LINK href="https://c.example/x" REL='prefetch'><link rel="stylesheet preconnect" href="/s.css"><link rel="stylesheet" href="/t.css"><link rel="icon" href="/i.png"></head>`;
-    expect(withoutHints(html)).toBe(
-      `<head>\n<link rel="stylesheet" href="/t.css"><link rel="icon" href="/i.png"></head>`,
-    );
   });
 });
