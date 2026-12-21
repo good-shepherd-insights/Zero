@@ -2089,7 +2089,7 @@ const ContentPreview = ({
     </div>
     <div className="flex justify-end gap-2 p-2">
       <button
-        className="bg-destructive hover:bg-destructive flex h-7 items-center gap-0.5 overflow-hidden rounded-md border px-1.5 text-sm shadow-sm dark:border-none"
+        className="bg-destructive hover:bg-destructive/90 flex h-7 items-center gap-0.5 overflow-hidden rounded-md border px-1.5 text-sm shadow-sm dark:border-none"
         onClick={async () => {
           if (onReject) {
             await onReject();
@@ -2102,7 +2102,7 @@ const ContentPreview = ({
         <span>Reject</span>
       </button>
       <button
-        className="bg-success hover:bg-success flex h-7 items-center gap-0.5 overflow-hidden rounded-md border px-1.5 text-sm shadow-sm dark:border-none"
+        className="bg-success hover:bg-success/90 flex h-7 items-center gap-0.5 overflow-hidden rounded-md border px-1.5 text-sm shadow-sm dark:border-none"
         onClick={async () => {
           if (onAccept) {
             await onAccept(content);

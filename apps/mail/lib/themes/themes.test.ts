@@ -2,6 +2,7 @@ import { contrast, NEUTRAL, palette, presetName, textOn, themeChoices, themeCss 
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import config from './themes.json';
+import Color from 'color';
 
 describe('themeChoices', () => {
   it('offers the website colours first, then neutral, then every preset', () => {
@@ -73,7 +74,14 @@ const STRESS = [
   ['#808080'],
   ['#1b365d', '#f08a3c'],
 ];
-const BRANDS = [NEUTRAL, ...config.presets.map((p) => p.colours), ...STRESS];
+// Every hue at full strength, so no brand colour outside the list above fails either.
+const HUES = Array.from({ length: 12 }, (_, i) => [
+  `#${Color.hsl(i * 30, 100, 50)
+    .hex()
+    .slice(1)
+    .toLowerCase()}`,
+]);
+const BRANDS = [NEUTRAL, ...config.presets.map((p) => p.colours), ...STRESS, ...HUES];
 const { text, ui } = config.contrast;
 const SURFACES = ['surface', 'canvas', 'sidebar-background', 'raised', 'selected'];
 
@@ -88,7 +96,7 @@ describe.each(
 
   it('text and muted text on every surface', () => {
     for (const bg of [...SURFACES, 'strong']) pass('foreground', bg, text);
-    for (const bg of SURFACES) pass('muted-foreground', bg, text);
+    for (const bg of [...SURFACES, 'strong']) pass('muted-foreground', bg, text);
   });
 
   it('the brand colour as a button, a link and a focus ring', () => {

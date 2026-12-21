@@ -23,7 +23,7 @@ export const field =
 
 /** Secondary button matching the thread toolbar buttons. */
 export const subtleButton =
-  'h-8 rounded-lg border border-hairline bg-surface px-2.5 text-[13px] font-normal shadow-none hover:bg-raised dark:border-none dark:bg-strong dark:hover:bg-strong';
+  'h-8 rounded-lg border border-hairline bg-surface px-2.5 text-[13px] font-normal shadow-none hover:bg-raised dark:border-none dark:bg-strong dark:hover:bg-raised';
 
 /** Primary action button, compact. */
 export const primaryButton = 'h-8 rounded-lg px-3 text-[13px]';

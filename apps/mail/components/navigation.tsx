@@ -182,7 +182,7 @@ export function Navigation() {
               </div>
             </a>
             <Button
-              className="bg-surface text-foreground hover:bg-surface hover:text-foreground h-8"
+              className="bg-surface text-foreground hover:bg-raised hover:text-foreground h-8"
               onClick={() => {
                 if (session) {
                   navigate('/mail/inbox');

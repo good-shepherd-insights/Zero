@@ -30,7 +30,7 @@ export function Nav({ links, isCollapsed }: NavProps) {
                     buttonVariants({ variant: link.variant, size: 'icon' }),
                     'h-9 w-9',
                     link.variant === 'default' &&
-                      'dark:bg-muted dark:text-muted-foreground dark:hover:bg-muted dark:hover:text-foreground',
+                      'dark:bg-muted dark:text-muted-foreground dark:hover:bg-strong dark:hover:text-foreground',
                   )}
                 >
                   <link.icon className="h-4 w-4" />
@@ -49,7 +49,7 @@ export function Nav({ links, isCollapsed }: NavProps) {
               className={cn(
                 buttonVariants({ variant: link.variant, size: 'sm' }),
                 link.variant === 'default' &&
-                  'dark:bg-muted dark:hover:bg-muted dark:text-foreground dark:hover:text-foreground',
+                  'dark:bg-muted dark:hover:bg-strong dark:text-foreground dark:hover:text-foreground',
                 'justify-start',
               )}
             >

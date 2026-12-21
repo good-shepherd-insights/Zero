@@ -269,7 +269,7 @@ export function MailLayout() {
                               onClick={() => {
                                 setMail({ ...mail, bulkSelected: [] });
                               }}
-                              className="bg-foreground text-muted-foreground hover:bg-foreground flex h-6 items-center gap-1 rounded-md px-2 text-xs"
+                              className="bg-raised text-muted-foreground hover:bg-strong flex h-6 items-center gap-1 rounded-md px-2 text-xs"
                             >
                               <X className="fill-muted-foreground h-3 w-3" />
                               <span>esc</span>

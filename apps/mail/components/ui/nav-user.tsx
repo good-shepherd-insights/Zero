@@ -184,7 +184,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
             aria-label={m['navigation.sidebar.unifiedInbox']()}
             aria-current={isUnifiedActive ? 'page' : undefined}
             className={cn(
-              'bg-raised text-foreground/70 hover:bg-raised hover:text-foreground dark:text-muted-foreground dark:hover:bg-strong flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[5px] transition-colors',
+              'bg-raised text-foreground/70 hover:bg-strong hover:text-foreground dark:text-muted-foreground dark:hover:bg-strong flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[5px] transition-colors',
               isUnifiedActive && ['text-foreground dark:bg-strong', ACTIVE_ACCOUNT_RING],
             )}
           >

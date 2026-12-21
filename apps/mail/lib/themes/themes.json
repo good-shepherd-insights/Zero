@@ -19,7 +19,7 @@
       "strong": [30.5, 0.3, 4],
       "hairline": [28.5, 0.18, 2.4],
       "foreground": [96, 0.04, 0.8],
-      "muted-foreground": [73, 0.1, 1.8]
+      "muted-foreground": [75, 0.1, 1.8]
     }
   },
   "primary": { "light": { "min": 30, "max": 52 }, "dark": { "min": 74, "max": 88 } },
