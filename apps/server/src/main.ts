@@ -74,9 +74,6 @@ export interface ImapConnectionInput {
   >;
 }
 
-const SENTRY_HOST = 'o4509328786915328.ingest.us.sentry.io';
-const SENTRY_PROJECT_IDS = new Set(['4509328795303936']);
-
 export class DbRpcDO extends RpcTarget {
   constructor(
     private mainDo: ZeroDB,
@@ -784,31 +781,30 @@ const app = new Hono<HonoContext>()
     try {
       const envelopeBytes = await c.req.arrayBuffer();
       const envelope = new TextDecoder().decode(envelopeBytes);
-      const piece = envelope.split('\n')[0];
-      const header = JSON.parse(piece);
+      const header = JSON.parse(envelope.split('\n')[0]!);
       const dsn = new URL(header['dsn']);
-      const project_id = dsn.pathname?.replace('/', '');
+      const projectId = dsn.pathname.replace('/', '');
+      // Our own DSN (mail's instrument.ts) when no Sentry project is set: crashes are only logged.
+      const own = dsn.hostname === new URL(c.req.url).hostname;
+      const sentry = env.SENTRY_DSN ? new URL(env.SENTRY_DSN) : null;
+      const forward =
+        !!sentry &&
+        dsn.hostname === sentry.hostname &&
+        projectId === sentry.pathname.replace('/', '');
+      if (!own && !forward) throw new Error(`Unknown crash report DSN: ${dsn.hostname}`);
 
-      if (dsn.hostname !== SENTRY_HOST) {
-        throw new Error(`Invalid sentry hostname: ${dsn.hostname}`);
-      }
-
-      if (!project_id || !SENTRY_PROJECT_IDS.has(project_id)) {
-        throw new Error(`Invalid sentry project id: ${project_id}`);
-      }
-
-      // Keep our own record of client crashes: the Sentry project is not ours to read.
+      // Keep our own record of client crashes, with or without a Sentry project.
       for (const line of envelope.split('\n')) {
         if (!line.includes('"exception"')) continue;
         for (const { message, path, release } of clientErrorsOf(line))
           logError('client-error', message, c, { path, release });
       }
 
-      const upstream_sentry_url = `https://${SENTRY_HOST}/api/${project_id}/envelope/`;
-      await fetch(upstream_sentry_url, {
-        method: 'POST',
-        body: envelopeBytes,
-      });
+      if (forward && sentry)
+        await fetch(`https://${sentry.hostname}/api/${projectId}/envelope/`, {
+          method: 'POST',
+          body: envelopeBytes,
+        });
 
       return c.json({}, { status: 200 });
     } catch (e) {
