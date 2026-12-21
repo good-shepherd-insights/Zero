@@ -86,7 +86,7 @@ export function ReadingStep({ state, nav, next }: StepProps) {
           <Globe className="size-3.5" />
           {website}
         </div>
-        <div className="h-[200px] bg-white/5">
+        <div className="bg-foreground/5 h-[200px]">
           {home && (
             <img
               src={`data:image/jpeg;base64,${home.picture}`}
