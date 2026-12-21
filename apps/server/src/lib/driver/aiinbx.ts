@@ -133,9 +133,13 @@ const respond = async (
   );
 };
 
-/** A call whose success carries a JSON body. */
-const request = async <T>(apiKey: string, path: string, init: RequestInit, fetcher: Fetch) =>
-  (await respond(apiKey, path, init, fetcher)).json() as Promise<T>;
+/** A call to AI Inbx's API whose success carries a JSON body; a failure throws its problem. */
+export const aiInbxApi = async <T>(
+  apiKey: string,
+  path: string,
+  init: RequestInit = {},
+  fetcher: Fetch = fetch,
+) => (await respond(apiKey, path, init, fetcher)).json() as Promise<T>;
 
 /** Statuses AI Inbx answers before sending anything. */
 const REFUSED_STATUSES = new Set([400, 401, 402, 403, 413, 422, 429]);
@@ -205,7 +209,7 @@ export const aiInbxTransport = (
     let delivered = 0;
     let refused = 0;
     for (const { asked: list, ...addressed } of sends) {
-      const response = await request<AiInbxSent>(
+      const response = await aiInbxApi<AiInbxSent>(
         apiKey,
         '/emails',
         { method: 'POST', body: JSON.stringify({ ...message, ...addressed }) },
@@ -242,7 +246,7 @@ export const aiInbxTransport = (
 
 /** Reads one email (`GET /emails/{id}`), e.g. the one an `email.received` event names. */
 export const fetchAiInbxEmail = (apiKey: string, emailId: string, fetcher: Fetch = fetch) =>
-  request<AiInbxEmail>(apiKey, `/emails/${encodeURIComponent(emailId)}`, {}, fetcher);
+  aiInbxApi<AiInbxEmail>(apiKey, `/emails/${encodeURIComponent(emailId)}`, {}, fetcher);
 
 /**
  * Rebuilds a received AI Inbx email as RFC 5322, for `deliver()`. `hosts`: where attachment
@@ -329,6 +333,36 @@ type AiInbxRule = {
     }
 );
 
+/**
+ * The id of `key`'s space, made on first use. AI Inbx keeps `external_id` unique in the workspace
+ * (409 `external_id_taken`, docs.aiinbx.com/guides/spaces), so two mailboxes opening it at once
+ * make one space.
+ */
+export const aiInbxSpace = async (apiKey: string, key: string, fetcher: Fetch = fetch) => {
+  const find = async () =>
+    (
+      await aiInbxApi<Page<{ id: string }>>(
+        apiKey,
+        `/spaces?external_id=${encodeURIComponent(key)}`,
+        {},
+        fetcher,
+      )
+    ).data[0]?.id;
+  const found = await find();
+  if (found) return found;
+  const body = JSON.stringify({ name: key, external_id: key });
+  try {
+    return (await aiInbxApi<{ id: string }>(apiKey, '/spaces', { method: 'POST', body }, fetcher))
+      .id;
+  } catch (error) {
+    // Another mailbox of the business made it first.
+    const made =
+      error instanceof MailSendError && error.code === 'external_id_taken' && (await find());
+    if (made) return made;
+    throw error;
+  }
+};
+
 const addressIn = (value: string) => (value.match(/<([^>]+)>/)?.[1] ?? value).trim().toLowerCase();
 
 /**
@@ -351,7 +385,7 @@ export const aiInbxSending = (
   const call = (path: string, init: RequestInit = {}) =>
     respond(settings.apiKey, path, init, fetcher);
   const api = <T>(path: string, init: RequestInit = {}) =>
-    request<T>(settings.apiKey, path, init, fetcher);
+    aiInbxApi<T>(settings.apiKey, path, init, fetcher);
   const post = <T>(path: string, body: unknown, method = 'POST') =>
     api<T>(path, { method, body: JSON.stringify(body) });
   const address = addressIn(settings.address);
@@ -393,34 +427,12 @@ export const aiInbxSending = (
   };
   const inSpace = async () => `space=${encodeURIComponent(await space())}`;
 
-  const findSpace = (key: string) =>
-    api<Page<{ id: string }>>(`/spaces?external_id=${encodeURIComponent(key)}`).then(
-      (page) => page.data[0]?.id,
-    );
-  /**
-   * The business's space, made on first use, with this address assigned to it. AI Inbx keeps
-   * `external_id` unique in the workspace (409 `external_id_taken`, docs.aiinbx.com/guides/spaces),
-   * so two mailboxes opening it at once make one space.
-   */
+  /** The business's space, with this address assigned to it. */
   const openSpace = async () => {
     const key = settings.spaceKey;
     if (!key)
       throw new MailSendError('Not this mailbox: it belongs to no business', 'not_found', 0);
-    const id =
-      (await findSpace(key)) ??
-      (
-        await post<{ id: string }>('/spaces', {
-          name: key,
-          external_id: key,
-        }).catch(async (error) => {
-          // Another mailbox of the business made it first.
-          if (error instanceof MailSendError && error.code === 'external_id_taken') {
-            const found = await findSpace(key);
-            if (found) return { id: found };
-          }
-          throw error;
-        })
-      ).id;
+    const id = await aiInbxSpace(settings.apiKey, key, fetcher);
     const assigned = await api<Page<{ space_id: string | null }>>(
       `/addresses?address=${encodeURIComponent(address)}`,
     );
