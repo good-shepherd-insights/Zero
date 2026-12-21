@@ -100,6 +100,7 @@
   --highlight-text: hsl(216 100% 39.2%);
   --panel-row: hsl(0 0% 98%);
   --panel-row-border: hsl(0 0% 90.6%);
+  --tile: hsl(0 0% 100%);
 }
 
 .dark {
@@ -143,6 +144,7 @@
   --highlight-text: hsl(217 100% 77.3%);
   --panel-row: hsl(0 0% 7.8%);
   --panel-row-border: hsl(0 0% 14.5%);
+  --tile: hsl(0 0% 12.5%);
   /* The sign-in board's dark palette (approved 2026-12-20). */
   --auth-background: #0f0f0f;
   --auth-foreground: #ffffff;
@@ -220,6 +222,7 @@
   --color-highlight-text: var(--highlight-text);
   --color-panel-row: var(--panel-row);
   --color-panel-row-border: var(--panel-row-border);
+  --color-tile: var(--tile);
 
   /* sidebar colors */
   --color-sidebar: var(--sidebar-background);
