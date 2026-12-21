@@ -120,6 +120,19 @@
   --panel: hsl(240 3.7% 10.2%);
 }
 
+/* Signed-out pages (login, invite, reconnect): the sign-in board's dark palette; light uses :root as is. */
+.dark .auth {
+  --background: #0f0f0f;
+  --foreground: #ffffff;
+  --muted: #1e1e1e;
+  --muted-foreground: #b7b7b7;
+  --border: #2a2a2a;
+  --input: #2a2a2a;
+  --primary: #ffffff;
+  --primary-foreground: #000000;
+  --destructive: #f87171;
+}
+
 @theme inline {
   /* Theme colors */
   --color-background: var(--background);

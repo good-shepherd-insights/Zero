@@ -12,6 +12,8 @@ const colour = z.string().regex(/^#[0-9a-f]{6}$/i);
 export const brand = z
   .object({
     name: z.string().min(1),
+    /** What this app is called where it stands alone, such as the sign-in screens. */
+    product: z.string().min(1),
     description: z.string().min(1),
     url: z.string().url(),
     /** Sender address of account emails (sign-up, password reset); its domain must be verified in Resend. */
