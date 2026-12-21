@@ -1601,7 +1601,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   /** Forgets what the AI learned from this mailbox; its mail stays. */
   async forgetMemory() {
     const scope = ourAi(await withDb((db) => ownerAiScope(db, this.name)));
-    await forgetMemory(scope, this.driver?.messageIds?.() ?? [], this.factQueue);
+    await forgetMemory(scope, this.labelStore.everSeen().messageIds, this.factQueue);
   }
 
   /** Queues a thread for facts (new mail in Always mode), then draws them in the background. */

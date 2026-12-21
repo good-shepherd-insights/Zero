@@ -566,14 +566,6 @@ export class CloudflareMailManager implements MailManager {
     };
   }
 
-  messageIds() {
-    const ids: string[] = [];
-    let page;
-    while ((page = this.store.messageKeysAfter(ids.at(-1) ?? '', 1000)).length)
-      ids.push(...page.map((row) => row.key));
-    return ids;
-  }
-
   threadBriefs(threadIds: string[]): ThreadBrief[] {
     return threadIds.flatMap((threadId) => {
       const newest = this.store.threadMessages(threadId).at(-1);

@@ -150,8 +150,6 @@ export interface MailManager {
     keyword: string[];
     graph: string[];
   };
-  /** Every message id this mailbox holds, for removing what was derived from them. */
-  messageIds?(): string[];
   /** Each thread's newest message, in brief, in the order given; unknown ids are left out. */
   threadBriefs?(threadIds: string[]): ThreadBrief[];
   sendingStatus?(): Promise<SendingStatus>;

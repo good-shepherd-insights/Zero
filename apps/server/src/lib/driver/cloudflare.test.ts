@@ -1,15 +1,11 @@
-import type { SendPool } from '../usage';
+import { assertSendable, CloudflareMailManager, type SearchBackfillLimits } from './cloudflare';
 import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
-import {
-  assertSendable,
-  CloudflareMailManager,
-  type SearchBackfillLimits,
-} from './cloudflare';
 import { MailSendError, type MailTransport } from './types';
 import type { LabelStorage } from '../mail-label-store';
 import type { IOutgoingMessage } from '../../types';
 import { describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
+import type { SendPool } from '../usage';
 
 // Off: search takes the in-memory scan, so the SQL path can be checked against it.
 const searchSql = vi.hoisted(() => ({ on: true }));
@@ -52,7 +48,13 @@ const raw = (headers: Record<string, string>, body = 'Hello there') =>
 
 /** An in-memory send pool; lib/usage's Postgres one is tested there. */
 const fakePool = (dailyLimit: number, monthlyLimit: number, sentThisMonth = 0): SendPool => {
-  const usage = { plan: { name: 'Free', price: { amount: 0, currency: 'USD' } }, sentToday: 0, dailyLimit, sentThisMonth, monthlyLimit };
+  const usage = {
+    plan: { name: 'Free', price: { amount: 0, currency: 'USD' } },
+    sentToday: 0,
+    dailyLimit,
+    sentThisMonth,
+    monthlyLimit,
+  };
   return {
     reserve: async (n) => {
       if (usage.sentToday + n > dailyLimit) return 'day';
@@ -412,7 +414,10 @@ describe('CloudflareMailManager', () => {
     const { driver } = setup();
     await driver.createLabel({ name: 'Practice' });
     const label = (await driver.getUserLabels()).find((l) => l.name === 'Practice')!;
-    const { threadId } = await driver.deliver(raw({ From: 'a@else.test', 'Message-ID': '<p@else.test>' }, 'hi'), [label.id]);
+    const { threadId } = await driver.deliver(
+      raw({ From: 'a@else.test', 'Message-ID': '<p@else.test>' }, 'hi'),
+      [label.id],
+    );
     expect((await driver.get(threadId)).messages[0]!.tags).toContainEqual(
       expect.objectContaining({ id: label.id, name: 'Practice' }),
     );
@@ -420,7 +425,9 @@ describe('CloudflareMailManager', () => {
 
   it('never lets mail reusing a stored Message-ID replace that message, nor a draft write over mail', async () => {
     const { driver } = setup();
-    const original = await driver.deliver(raw({ From: 'a@else.test', 'Message-ID': '<x@else.test>' }, 'original'));
+    const original = await driver.deliver(
+      raw({ From: 'a@else.test', 'Message-ID': '<x@else.test>' }, 'original'),
+    );
     await driver.modifyLabels([original.threadId], { addLabels: ['ARCHIVE'], removeLabels: [] });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const forged = raw({ From: 'evil@else.test', 'Message-ID': '<x@else.test>' }, 'forged');
@@ -433,11 +440,18 @@ describe('CloudflareMailManager', () => {
     // Both are kept: the other mail in the inbox under its own key, the original only archived.
     const inbox = (await driver.list({ folder: 'inbox' })).threads;
     expect(inbox).toHaveLength(1);
-    const inboxBodies = (await driver.get(inbox[0]!.id)).messages.map((message) => message.decodedBody);
+    const inboxBodies = (await driver.get(inbox[0]!.id)).messages.map(
+      (message) => message.decodedBody,
+    );
     expect(inboxBodies.join()).toContain('forged');
     expect(inboxBodies.join()).not.toContain('original');
     const [message] = (await driver.get(original.threadId)).messages;
-    await driver.createDraft({ id: message!.id, to: 'b@else.test', subject: 'D', message: '<p>draft</p>' } as never);
+    await driver.createDraft({
+      id: message!.id,
+      to: 'b@else.test',
+      subject: 'D',
+      message: '<p>draft</p>',
+    } as never);
     expect(await read()).toContain('original');
   });
 
@@ -526,10 +540,9 @@ describe('CloudflareMailManager', () => {
       threads: [{ id: bob.threadId, historyId: null }],
       nextPageToken: null,
     });
-    expect(warn).toHaveBeenLastCalledWith(
-      '[Cloudflare Driver] search could not apply operators',
-      { ignoredOperators: ['cc', 'has'] },
-    );
+    expect(warn).toHaveBeenLastCalledWith('[Cloudflare Driver] search could not apply operators', {
+      ignoredOperators: ['cc', 'has'],
+    });
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/@/);
     // Search never reads stored messages.
     expect(reads).not.toHaveBeenCalled();
@@ -540,20 +553,46 @@ describe('CloudflareMailManager', () => {
     const { driver } = setup();
     const at = (day: number) => `Mon, ${day} Jun 2026 10:00:00 +0000`;
     const ann = await driver.deliver(
-      raw({ From: 'Ann <ann@else.test>', To: 'me@biz.test', Subject: 'Invoice', 'Message-ID': '<a1@else.test>', Date: at(1) }),
+      raw({
+        From: 'Ann <ann@else.test>',
+        To: 'me@biz.test',
+        Subject: 'Invoice',
+        'Message-ID': '<a1@else.test>',
+        Date: at(1),
+      }),
     );
     const bob = await driver.deliver(
-      raw({ From: 'bob@else.test', To: 'me@biz.test', Cc: 'cc@else.test', Subject: 'Lunch', 'Message-ID': '<b1@else.test>', Date: 'Tue, 2 Jun 2026 00:00:00 +0000' }),
+      raw({
+        From: 'bob@else.test',
+        To: 'me@biz.test',
+        Cc: 'cc@else.test',
+        Subject: 'Lunch',
+        'Message-ID': '<b1@else.test>',
+        Date: 'Tue, 2 Jun 2026 00:00:00 +0000',
+      }),
     );
     const spam = await driver.deliver(
-      raw({ From: 'spam@else.test', To: 'me@biz.test', Subject: 'Win', 'Message-ID': '<s1@else.test>', Date: at(3) }),
+      raw({
+        From: 'spam@else.test',
+        To: 'me@biz.test',
+        Subject: 'Win',
+        'Message-ID': '<s1@else.test>',
+        Date: at(3),
+      }),
     );
     const sent = await driver.create(outgoing({ subject: 'Invoice follow-up' }));
-    await driver.createDraft({ to: 'x@else.test', subject: 'Draft note', message: '<p>d</p>' } as never);
+    await driver.createDraft({
+      to: 'x@else.test',
+      subject: 'Draft note',
+      message: '<p>d</p>',
+    } as never);
     await driver.createLabel({ name: 'Clients' });
     const [clients] = await driver.getUserLabels();
     await driver.applyTagLabels([ann.threadId, sent.threadId!], [clients!.id], []);
-    await driver.modifyLabels([bob.threadId], { addLabels: ['STARRED', 'IMPORTANT'], removeLabels: ['UNREAD'] });
+    await driver.modifyLabels([bob.threadId], {
+      addLabels: ['STARRED', 'IMPORTANT'],
+      removeLabels: ['UNREAD'],
+    });
     await driver.modifyLabels([spam.threadId], { addLabels: ['SPAM'], removeLabels: [] });
     // A sent copy marked unread is still not "unread".
     await driver.markAsUnread([sent.threadId!]);
@@ -659,7 +698,7 @@ describe('CloudflareMailManager', () => {
     warn.mockRestore();
   });
 
-  it('recalls threads by keyword and by shared sender, in brief, and lists every message', async () => {
+  it('recalls threads by keyword and by shared sender, in brief', async () => {
     const { driver } = setup({ fullText: { bodyMaxChars: 100 } });
     const mail = (id: string, from: string, body: string) =>
       driver.deliver(
@@ -675,7 +714,6 @@ describe('CloudflareMailManager', () => {
     expect(driver.threadBriefs([a.threadId, 'gone'])).toMatchObject([
       { threadId: a.threadId, subject: 'a', sender: 'ann@x.test' },
     ]);
-    expect(driver.messageIds()).toHaveLength(3);
   });
 
   it('matches body words once the keyword index is filled, keeping to: while it fills', async () => {
