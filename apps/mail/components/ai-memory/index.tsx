@@ -4,6 +4,14 @@
  * Memory. Upstream files only mount these. The server owns every rule (mode, Maryland Insights
  * AI only, provider support); this hides what it would refuse.
  */
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { AlertCircle, Check, Pencil, RefreshCw, Search, Trash2, ChevronRight } from 'lucide-react';
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
@@ -372,6 +380,7 @@ export function MemorySettings() {
   const [query, setQuery] = useState('');
   const [all, setAll] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const [confirmForget, setConfirmForget] = useState(false);
   const found = memory.facts.filter((f) =>
     f.fact.toLowerCase().includes(query.trim().toLowerCase()),
   );
@@ -408,13 +417,28 @@ export function MemorySettings() {
             size="sm"
             className="text-destructive hover:text-destructive"
             disabled={memory.forgetAll.isPending}
-            onClick={() =>
-              window.confirm(m['aiMemory.forgetAllConfirm']()) && memory.forgetAll.mutate()
-            }
+            onClick={() => setConfirmForget(true)}
           >
             {m['aiMemory.forgetAll']()}
           </Button>
         )}
+        <Dialog open={confirmForget} onOpenChange={setConfirmForget}>
+          <DialogContent showOverlay>
+            <DialogHeader>
+              <DialogTitle>{m['aiMemory.forgetAllConfirm']()}</DialogTitle>
+            </DialogHeader>
+            <DialogFooter className="mt-2">
+              <DialogClose asChild>
+                <Button variant="outline">{m['common.actions.cancel']()}</Button>
+              </DialogClose>
+              <DialogClose asChild>
+                <Button variant="destructive" onClick={() => memory.forgetAll.mutate()}>
+                  {m['aiMemory.forgetAll']()}
+                </Button>
+              </DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </div>
   );
