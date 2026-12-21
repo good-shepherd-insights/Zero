@@ -38,7 +38,7 @@ describe('themeChoices', () => {
 describe('themeCss', () => {
   it('writes every token for light and dark', () => {
     const css = themeCss({ id: 'brand', colours: ['#13315c', '#e07a1f', '#f6f4ef'] });
-    expect(css).toMatch(/^:root\{--canvas:#[0-9A-F]{6};/);
+    expect(css).toMatch(/^:root\{--canvas:#[0-9a-f]{6};/);
     expect(css).toContain('.dark{--canvas:');
     for (const token of ['--primary:', '--primary-foreground:', '--selected:', '--ai-subtle:'])
       expect(css.split(token)).toHaveLength(3);

@@ -67,8 +67,9 @@ const fromOklch = (l: number, c: number, h: number) => Color([l, c, h], 'oklch' 
  * clipping never moves the lightness the contrast depends on. */
 const inGamut = (l: number, c: number, h: number) => {
   for (let k = c; k > 0; k -= 0.25)
-    if (Math.abs(toOklch(fromOklch(l, k, h).hex())[0] - l) < 0.6) return fromOklch(l, k, h).hex();
-  return fromOklch(l, 0, h).hex();
+    if (Math.abs(toOklch(fromOklch(l, k, h).hex())[0] - l) < 0.6)
+      return fromOklch(l, k, h).hex().toLowerCase();
+  return fromOklch(l, 0, h).hex().toLowerCase();
 };
 
 export const contrast = (a: string, b: string) => Color(a).contrast(Color(b));
@@ -104,7 +105,8 @@ export const palette = ([mainHex, accentHex = mainHex]: readonly string[], mode:
   out['primary-foreground'] = textOn(out.primary);
   out.selected = Color(out.surface!)
     .mix(Color(out.primary), config.selectedShare[mode] / 100)
-    .hex();
+    .hex()
+    .toLowerCase();
   for (const [name, [h, c]] of Object.entries(config.status.hues)) {
     const tones = config.status[mode];
     out[name] = inGamut(tones.solid[0], c * tones.solid[1], h);
