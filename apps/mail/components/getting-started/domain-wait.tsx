@@ -42,7 +42,7 @@ export function WaitingBadge({ email }: { email: string }) {
   const pending = usePendingDomain();
   if (pending?.address !== email.toLowerCase()) return null;
   return (
-    <span className="shrink-0 whitespace-nowrap rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-700 dark:bg-[#1f1705] dark:text-amber-500">
+    <span className="bg-warning-subtle text-warning shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px]">
       {m['gettingStarted.waitingBadge']()}
     </span>
   );
@@ -52,16 +52,16 @@ const step = (done: boolean | 'now') =>
   done === true ? (
     <span
       aria-hidden="true"
-      className="flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[#006FFE] text-white"
+      className="bg-primary text-primary-foreground flex size-[18px] shrink-0 items-center justify-center rounded-full"
     >
       <Check className="size-3" />
     </span>
   ) : done === 'now' ? (
     <span
       aria-hidden="true"
-      className="flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-amber-500"
+      className="border-warning flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px]"
     >
-      <span className="size-2 rounded-full bg-amber-500" />
+      <span className="bg-warning size-2 rounded-full" />
     </span>
   ) : (
     <span

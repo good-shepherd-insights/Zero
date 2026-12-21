@@ -130,7 +130,7 @@ export const AddConnectionDialog = ({
           </DialogDescription>
         </DialogHeader>
         {!canCreateConnection && (
-          <div className="mt-2 flex justify-between gap-2 rounded-lg border border-red-800 bg-red-800/20 p-2">
+          <div className="border-destructive bg-destructive/20 mt-2 flex justify-between gap-2 rounded-lg border p-2">
             <span className="text-sm">
               You can only connect 1 email in the free tier.{' '}
               <span
