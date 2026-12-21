@@ -7,13 +7,16 @@ vi.mock('../teams', () => ({
 }));
 vi.mock('../cloudflare-mail/open-mailbox', () => ({ openHostedMailbox: vi.fn(async () => ({})) }));
 const domain = { id: 'dom_1', name: 'acme.test', verified_at: null as string | null };
-const aiInbxApi = vi.fn(async (_key: string, path: string, _init: RequestInit) => {
+const aiInbxApi = vi.fn(async (_key: string, path: string, init: RequestInit) => {
   if (path.startsWith('/domains?')) return { data: [] };
+  // POST /domains answers for the name it was given; its MX sits on that name.
+  const name = init.body ? (JSON.parse(String(init.body)) as { name: string }).name : domain.name;
   return {
     ...domain,
+    name,
     records: [
       { type: 'TXT', name: 'aibx._domainkey', value: 'k=rsa; p=abc' },
-      { type: 'MX', name: 'acme.test', value: '10 in.aiinbx.test' },
+      { type: 'MX', name, value: '10 in.aiinbx.test' },
     ],
   };
 });
@@ -82,6 +85,38 @@ describe('aiInbxDomainLive', () => {
       env,
       expect.objectContaining({ address: 'ann@acme.test', providerId: 'aiinbx', welcome: false }),
     );
+  });
+
+  it('puts outreach on the mail subdomain connect placed it on, nested too, and nowhere else', async () => {
+    domain.verified_at = '2026-12-21T00:00:00Z';
+    const nested = { ...session, mailDomain: 'mail.outreach.acme.test' };
+    expect((await aiInbxDomainLive(nested, run)).status).toBe(204);
+    expect(aiInbxApi).toHaveBeenCalledWith(
+      'key',
+      '/domains',
+      expect.objectContaining({
+        body: JSON.stringify({ name: 'mail.outreach.acme.test', space_id: 'spc_1' }),
+      }),
+    );
+    // Only AI Inbx's records, all on the subdomain; no Email Routing call (so no catch-all).
+    expect(zone.map((r) => r.name)).toEqual([
+      'aibx._domainkey.mail.outreach.acme.test',
+      'mail.outreach.acme.test',
+    ]);
+    const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(urls.some((url) => url.includes('/email/'))).toBe(false);
+    expect(openHostedMailbox).toHaveBeenCalledWith(
+      expect.anything(),
+      env,
+      expect.objectContaining({ address: 'ann@mail.outreach.acme.test' }),
+    );
+    // The same event again adds no record and opens no second mailbox.
+    vi.mocked(openHostedMailbox).mockClear();
+    db.query.hostedMailbox.findFirst = async () => ({}) as never;
+    expect((await aiInbxDomainLive(nested, run)).status).toBe(204);
+    expect(zone).toHaveLength(2);
+    expect(openHostedMailbox).not.toHaveBeenCalled();
+    db.query.hostedMailbox.findFirst = async () => undefined;
   });
 
   it('waits, without setup, until AI Inbx and DNS are configured', async () => {

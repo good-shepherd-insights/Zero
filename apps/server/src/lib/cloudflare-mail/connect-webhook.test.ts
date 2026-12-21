@@ -425,6 +425,49 @@ describe('connectWebhook', () => {
     ).toBe(400);
   });
 
+  it('puts mail on a nested mail subdomain only, and a repeat opens no second mailbox or rule', async () => {
+    // connect's subdomain entry: the owner typed outreach.acme.test, which already has mail.
+    const nested = {
+      ...event,
+      session: { ...event.session, mailDomain: 'mail.outreach.acme.test' },
+    };
+    vi.mocked(openMailbox).mockClear();
+    vi.mocked(pendingOn).mockResolvedValue([]);
+    const first = fakeDb(undefined);
+    const run = { env, findProvider, withDb: first.withDb };
+    expect((await connectWebhook(await post(nested), run, cloudflareDomainLive)).status).toBe(204);
+    expect(calls.filter((c) => c.includes('/email/routing'))).toEqual([
+      'POST /zones/z1/email/routing/dns',
+    ]);
+    const enable = vi
+      .mocked(fetch)
+      .mock.calls.find(([url]) => String(url).endsWith('/email/routing/dns'));
+    expect(JSON.parse(String(enable?.[1]?.body))).toEqual({ name: 'mail.outreach.acme.test' });
+    expect(first.row()).toMatchObject({ domain: 'mail.outreach.acme.test', state: 'live' });
+    expect(vi.mocked(openMailbox).mock.calls[0]?.[2]).toMatchObject({
+      domain: 'mail.outreach.acme.test',
+    });
+    // The owner's pending claim on the connected domain goes.
+    expect(first.deletes.map((w) => new PgDialect().sqlToQuery(w).params)).toEqual([
+      ['acme.test', 'u1', 'pending'],
+    ]);
+
+    // The same event again, once its mailbox exists and sending is on.
+    calls.length = 0;
+    vi.mocked(openMailbox).mockClear();
+    sendingNames = ['mail.outreach.acme.test'];
+    subscribed = [{ domain: 'mail.outreach.acme.test' }];
+    const again = fakeDb(first.row(), true);
+    const repeat = { env, findProvider, withDb: again.withDb };
+    expect((await connectWebhook(await post(nested), repeat, cloudflareDomainLive)).status).toBe(
+      204,
+    );
+    // Only the idempotent subdomain MX/SPF call is repeated: no catch-all, no new sending or rule.
+    expect(calls.filter((c) => !c.startsWith('GET'))).toEqual(['POST /zones/z1/email/routing/dns']);
+    expect(openMailbox).not.toHaveBeenCalled();
+    expect(again.updates).toEqual([]);
+  });
+
   it('asks connect to retry when Cloudflare fails, without marking it live', async () => {
     failPath = '/catch_all';
     const { withDb, updates } = fakeDb({ userId: 'u1', state: 'pending', details: {} });
