@@ -88,7 +88,7 @@ export function AiSettingsPanel({ layout = 'page' }: { layout?: AiSettingsLayout
                   'overflow-x-auto border-b px-3 py-2 md:w-48 md:flex-col md:items-stretch md:border-b-0 md:border-r md:p-3',
                   hairline,
                 )
-              : cn('w-full border-b pb-2', hairline),
+              : cn('w-full overflow-x-auto border-b pb-2', hairline),
           )}
         >
           {SECTIONS.map(({ value, label, icon: Icon }) => (

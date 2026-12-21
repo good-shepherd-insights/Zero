@@ -207,7 +207,7 @@ export function ThreadMemory({ threadId, messages }: { threadId: string; message
           open={open === threadId && !!facts.length}
           onOpenChange={(o) => !o && setOpen(null)}
         >
-          <DrawerContent className="px-5 pb-6">
+          <DrawerContent className="bg-panelLight dark:bg-panelDark px-5 pb-6 shadow-2xl">
             <DrawerTitle className="flex items-center gap-2 py-4 text-base font-normal">
               <BrandLogo size={16} alt="" />
               {m['aiMemory.toast']({ count: facts.length })}
@@ -477,7 +477,7 @@ export function MemorySettings() {
               </span>
             </button>
             <Drawer open={sheet} onOpenChange={setSheet}>
-              <DrawerContent className="max-h-[85vh] px-5 pb-6">
+              <DrawerContent className="bg-panelLight dark:bg-panelDark max-h-[85vh] px-5 pb-6 shadow-2xl">
                 <DrawerTitle className="py-4 text-base font-normal">
                   {m['aiMemory.facts']()}
                 </DrawerTitle>
