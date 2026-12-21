@@ -1,5 +1,6 @@
 import { described, parseAnswer, proven } from './facts';
 import { describe, expect, it } from 'vitest';
+import type { Page } from '@zero/reader';
 
 const pages = [
   {
@@ -63,6 +64,33 @@ describe('proven', () => {
     expect(described(pages, answer)).toEqual([
       expect.objectContaining({ part: 'help', text: 'homeowners keep their heating running' }),
     ]);
+  });
+
+  it('reads phones and addresses written outside the US', () => {
+    const uk: Page[] = [
+      { url: 'https://a.example/', text: 'Rose Cottage, Mill Lane, Ambridge. Ring 020 7946 0000.' },
+    ];
+    const answer = parseAnswer(
+      JSON.stringify({
+        facts: [
+          { field: 'phone', value: '+44 20 7946 0000', quote: 'Ring 020 7946 0000', page: 0 },
+          {
+            field: 'address',
+            value: 'Rose Cottage, Mill Lane, Ambridge',
+            quote: 'Rose Cottage, Mill Lane, Ambridge',
+            page: 0,
+          },
+        ],
+      }),
+    );
+    expect(proven(uk, answer).map((fact) => fact.field)).toEqual(['phone', 'address']);
+    // A different number that only shares its last digits is not the same phone.
+    const other = parseAnswer(
+      JSON.stringify({
+        facts: [{ field: 'phone', value: '7946 0000', quote: 'Ring 020 7946 0000', page: 0 }],
+      }),
+    );
+    expect(proven(uk, other)).toEqual([]);
   });
 
   it('drops the sentence start the model repeats', () => {

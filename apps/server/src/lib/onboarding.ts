@@ -16,6 +16,14 @@ export const onboardingConfig = z
     /** Shown before the domain change when the domain gets its mail elsewhere now. */
     /** Shown instead of Connect while connect can't take a domain that already gets mail. */
     mailElsewhere: z.string(),
+    /** How long the facts read from a website may be. */
+    facts: z.object({
+      valueChars: z.number().int().positive(),
+      quoteChars: z.number().int().positive(),
+      pageNameChars: z.number().int().positive(),
+      helpWords: z.number().int().positive(),
+      topicsWords: z.number().int().positive(),
+    }),
     addressSuggestions: z.array(z.string().regex(/^[a-z0-9._-]+$/)),
     /** A row shows only when one of its chat tools is enabled (chat.json). */
     agentTools: z.array(
