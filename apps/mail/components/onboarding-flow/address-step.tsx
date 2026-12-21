@@ -94,9 +94,7 @@ export function AddressStep({ state, config, user, nav, next, save }: StepProps)
             role="alert"
             className="m-0 rounded-lg border border-amber-500/40 px-3.5 py-3 text-[13px] leading-[19px]"
           >
-            {config.mailElsewhere
-              .replaceAll('{domain}', domain)
-              .replaceAll('{provider}', mail.provider)}
+            {m['signup.address.mailElsewhere']({ domain, provider: mail.provider })}
           </p>
         ) : (
           <>

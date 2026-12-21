@@ -1319,7 +1319,8 @@
       "name": "Name people see",
       "nameHint": "From your account and business details.",
       "connectNote": "Next you connect {domain}. You’ll type the domain again there: the setup never takes it from us, so nobody can start it for a domain they don’t control.",
-      "connect": "Connect {domain}"
+      "connect": "Connect {domain}",
+      "mailElsewhere": "{domain} already gets its email through {provider}. Connecting a domain that already has email isn't possible yet, so nothing has been changed and your mail there keeps working."
     },
     "accounts": {
       "title": "Bring in your other inboxes",
@@ -1332,7 +1333,37 @@
       "title": "Use AI in your mail?",
       "description": "Agents work inside your mail with these tools.",
       "agents": "Agents",
-      "offNote": "Off means no agent touches your mail. Change it in Settings."
+      "offNote": "Off means no agent touches your mail. Change it in Settings.",
+      "tools": {
+        "draft": {
+          "title": "Draft replies",
+          "hint": "In your voice, from how you write."
+        },
+        "summarize": {
+          "title": "Summarize threads",
+          "hint": "Long threads in a few lines."
+        },
+        "label": {
+          "title": "Sort and label",
+          "hint": "Files new mail under labels."
+        },
+        "search": {
+          "title": "Search your inbox",
+          "hint": "Ask in plain words."
+        },
+        "clear": {
+          "title": "Clear the clutter",
+          "hint": "Archive, trash or mark read in bulk."
+        },
+        "lookup": {
+          "title": "Look things up",
+          "hint": "Prices, companies and news."
+        },
+        "send": {
+          "title": "Send",
+          "hint": "Only after you approve it."
+        }
+      }
     },
     "theme": {
       "title": "Make it yours",

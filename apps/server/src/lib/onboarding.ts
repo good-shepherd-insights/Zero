@@ -1,6 +1,6 @@
 /**
  * The sign-up flow's options: on or off, where the AI switch starts, address suggestions, the
- * agent tool rows and the AI apps shown beside the brand. A deployment changes these in
+ * agent tool rows and the AI apps shown beside the brand. Words live in the app's messages. A deployment changes these in
  * onboarding.json, never in code.
  */
 import config from './onboarding.json';
@@ -13,9 +13,6 @@ export const onboardingConfig = z
     aiStartsOn: z.boolean(),
     /** How long reading the website's other pages may take, after its homepage. */
     readSeconds: z.number().int().min(1).max(60),
-    /** Shown before the domain change when the domain gets its mail elsewhere now. */
-    /** Shown instead of Connect while connect can't take a domain that already gets mail. */
-    mailElsewhere: z.string(),
     /** How long the facts read from a website may be. */
     facts: z.object({
       valueChars: z.number().int().positive(),
@@ -25,13 +22,14 @@ export const onboardingConfig = z
       topicsWords: z.number().int().positive(),
     }),
     addressSuggestions: z.array(z.string().regex(/^[a-z0-9._-]+$/)),
-    /** A row shows only when one of its chat tools is enabled (chat.json). */
+    /**
+     * A row shows only when one of its chat tools is enabled (chat.json). Its words are the
+     * signup.ai.tools.<id> messages, so an id needs those before it can be listed here.
+     */
     agentTools: z.array(
       z.object({
-        id: z.string(),
+        id: z.enum(['draft', 'summarize', 'label', 'search', 'clear', 'lookup', 'send']),
         icon: z.enum(['pen', 'list', 'tag', 'search', 'archive', 'globe', 'send']),
-        title: z.string(),
-        hint: z.string(),
         tools: z.array(z.string()).min(1),
       }),
     ),
