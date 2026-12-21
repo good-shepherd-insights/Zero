@@ -42,9 +42,9 @@ describe('immutable mailbox attachment cache', () => {
     await new MailAssetCache(bucket, 'mailbox-b').read(['attachment', 'm', 'a'], load);
     expect(load).toHaveBeenCalledTimes(5);
     expect(objects.size).toBe(5);
-    expect([...objects.keys()].every((key) => /^mail-assets\/v1\/[a-f0-9]{64}$/.test(key))).toBe(
-      true,
-    );
+    expect(
+      [...objects.keys()].every((key) => /^mail-assets\/v2\/[a-f0-9]{64}\/[a-f0-9]{64}$/.test(key)),
+    ).toBe(true);
   });
 
   it('does not cache provider errors or missing data and retries a failed download', async () => {

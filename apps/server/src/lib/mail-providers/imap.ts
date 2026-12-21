@@ -1,9 +1,9 @@
 import { tokenAuth, type Connection, type MailProvider } from './types';
+import { ImapMailManager, imapRawPrefix } from '../driver/imap';
 import { imapConnectionsRouter } from '../../trpc/routes/imap';
 import type { ImapManagerSettings } from '../driver/types';
 import { IMAP_TOKEN_MARKER } from '../connection-status';
 import { connectionImap } from '../../db/schema';
-import { ImapMailManager } from '../driver/imap';
 import { createDb } from '../../db';
 import { eq } from 'drizzle-orm';
 import { env } from '../../env';
@@ -70,6 +70,7 @@ export const imap = {
   },
   available: (env) => env.IMAP_ENABLED === 'true',
   setup: imapConnectionsRouter,
+  stores: (conn) => [imapRawPrefix(conn.id)],
   async open(conn, { db, storage }) {
     const row = await db.query.connectionImap.findFirst({
       where: eq(connectionImap.connectionId, conn.id),

@@ -115,6 +115,6 @@ describe('chat archive reach', () => {
     expect(naming).toEqual(['src/lib/chat-attachments.ts']);
     const own = readFileSync(join(__dirname, 'chat-attachments.ts'), 'utf8');
     expect(own.match(/chat-archive/g)).toHaveLength(1);
-    expect(own.match(/\bARCHIVE\b/g)).toHaveLength(2); // its definition and the archive's put path
+    expect(own.match(/\bARCHIVE\b/g)).toHaveLength(3); // its definition, its write and its delete
   });
 });

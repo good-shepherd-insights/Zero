@@ -1,7 +1,8 @@
 import { oauthConfigured, tokenAuth, type MailProvider } from './types';
+import { gmailAssetsOf, GoogleMailManager } from '../driver/google';
 import { gmailPushQueues, gmailPushWebhook } from './google-push';
 import { getGmailQuotaGovernor } from '../gmail-quota-client';
-import { GoogleMailManager } from '../driver/google';
+import { assetPrefix } from '../mail-asset-cache';
 
 export const google = {
   id: 'google' as const,
@@ -19,6 +20,7 @@ export const google = {
   },
   available: (env) => oauthConfigured('google', env),
   open: async (conn) => new GoogleMailManager({ auth: tokenAuth(conn) }),
+  stores: async (conn) => [await assetPrefix(gmailAssetsOf(conn.userId, conn.email))],
   oauthDriver: (auth) => new GoogleMailManager({ auth }),
   quota: (conn) => getGmailQuotaGovernor().status(conn.email.trim().toLowerCase()),
   inbound: { webhook: gmailPushWebhook, queue: gmailPushQueues },

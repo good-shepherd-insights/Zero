@@ -8,7 +8,7 @@ import {
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
 import { getActiveConnection, getZeroDB } from '../../lib/server-utils';
 import { isConnectionActive } from '../../lib/connection-status';
-import { removeMailbox } from '../../lib/remove-mailbox';
+import { removeMailboxes } from '../../lib/remove-mailbox';
 import { ReasonError } from '../../lib/error-reasons';
 
 import { TRPCError } from '@trpc/server';
@@ -66,7 +66,7 @@ export const connectionsRouter = router({
       // Only the owner's own mailbox: the chat cleanup below is not scoped to the user.
       const mailbox = await db.findUserConnection(connectionId);
       if (!mailbox) throw new ReasonError('mailboxNotFound');
-      await removeMailbox(connectionId, () => db.deleteConnection(connectionId));
+      await removeMailboxes([connectionId], () => db.deleteConnection(connectionId));
       await unrouteMailbox(mailbox);
 
       const activeConnection = await getActiveConnection();

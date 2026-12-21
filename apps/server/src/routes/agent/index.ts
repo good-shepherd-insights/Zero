@@ -76,6 +76,7 @@ import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispa
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
 import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
 import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
+import { findMailProvider, mailProvider } from '../../lib/mail-providers';
 import { gmailDeliveryFailure } from '../../lib/gmail-delivery-failure';
 import { drainFacts, rememberThreadNow } from '../../lib/memory/facts';
 import { compileLabelMatcher } from '../../lib/mail-search-overlay';
@@ -97,10 +98,10 @@ import { Migratable, Queryable, Transfer } from 'dormroom';
 import { logAiCall, modelFor } from '../../lib/ai-models';
 import type { CreateDraftData } from '../../lib/schemas';
 import { FactQueue } from '../../lib/memory/fact-queue';
-import { mailProvider } from '../../lib/mail-providers';
 import { withRetry } from '../../lib/gmail-rate-limit';
 import { forgetMemory } from '../../lib/memory/forget';
 import { ReasonError } from '../../lib/error-reasons';
+import { wipeMailbox } from '../../lib/wipe-mailbox';
 import { ConversationStore } from './conversations';
 import { chatTools } from '../../lib/execute-tool';
 import { otherMailboxTools, tools } from './tools';
@@ -1564,19 +1565,35 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   /**
-   * Drops this mailbox's whole mail store: stored messages, thread snapshots and the DO's own
-   * storage. Only for a pending mailbox (practice mail only); a real one is kept for handover.
+   * Queues this mailbox's removal, just before its connection row is deleted. It waits, so work
+   * under way (a sync, an AI run) ends before the wipe instead of writing after it.
    */
-  async wipeMailStore() {
-    if (!this.name) throw new Error('No mailbox to wipe'); // an empty name would list every mailbox
-    for (const prefix of [`cloudflare-mail/${this.name}/`, `${this.name}/`]) {
-      let cursor: string | undefined;
-      do {
-        const page = await this.env.THREADS_BUCKET.list({ prefix, cursor });
-        if (page.objects.length)
-          await this.env.THREADS_BUCKET.delete(page.objects.map((o) => o.key));
-        cursor = page.truncated ? page.cursor : undefined;
-      } while (cursor);
+  async scheduleWipe() {
+    const mailbox = await withDb((db) =>
+      db.query.connection.findFirst({ where: eq(connection.id, this.name) }),
+    );
+    const prefixes =
+      (mailbox && (await findMailProvider(mailbox.providerId)?.stores?.(mailbox))) ?? [];
+    await this.schedule(5 * 60, 'wipeRemoved', { prefixes });
+  }
+
+  /** Deletes all this mailbox holds, once its connection row is gone; retried until it works. */
+  async wipeRemoved({ prefixes }: { prefixes: string[] }) {
+    try {
+      const kept = await withDb((db) =>
+        db.query.connection.findFirst({
+          columns: { id: true },
+          where: eq(connection.id, this.name),
+        }),
+      );
+      if (kept) return; // The delete failed or was refused.
+      this.driver = null;
+      const wiped = await wipeMailbox(this.name, { prefixes, ...this.labelStore.everSeen() });
+      console.info('[mailbox] wiped', { connectionId: this.name, ...wiped });
+    } catch (error) {
+      logError('mailbox wipe', error, undefined, { id: this.name });
+      await this.schedule(10 * 60, 'wipeRemoved', { prefixes });
+      return;
     }
     await this.destroy();
   }

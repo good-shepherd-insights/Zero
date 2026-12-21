@@ -13,12 +13,12 @@
  *
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
-import type { AiScope } from '../../lib/ai/scope';
 import { withThreadListSummaries } from '../../lib/thread-list-page';
 import type { OutreachSending } from '../../lib/driver/types';
 import type { CreateDraftData } from '../../lib/schemas';
 import { ZeroDriver, type FolderSyncResult } from '.';
 import type { IOutgoingMessage } from '../../types';
+import type { AiScope } from '../../lib/ai/scope';
 import { RpcTarget } from 'cloudflare:workers';
 
 export class DriverRpcDO extends RpcTarget {
@@ -302,8 +302,8 @@ export class DriverRpcDO extends RpcTarget {
     return this.mainDo.forgetMemory();
   }
 
-  async wipeMailStore() {
-    return this.mainDo.wipeMailStore();
+  async scheduleWipe() {
+    return this.mainDo.scheduleWipe();
   }
 
   async searchContacts(query: string, limit = 10) {

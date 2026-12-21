@@ -231,6 +231,9 @@ const defaultDeps = async (): Promise<CloudflareDriverDeps> => {
   };
 };
 
+/** Where a hosted mailbox's raw mail is kept. */
+export const hostedRawPrefix = (connectionId: string) => `cloudflare-mail/${connectionId}/`;
+
 export class CloudflareMailManager implements MailManager {
   /** Mail arrives by push (`deliver`); the mailbox never needs a polling alarm. */
   readonly pushOnly = true;
@@ -300,7 +303,7 @@ export class CloudflareMailManager implements MailManager {
   // ---------------------------------------------------------------- storage
 
   private rawKey(key: string) {
-    return `cloudflare-mail/${this.settings.connectionId}/${key}.eml`;
+    return `${hostedRawPrefix(this.settings.connectionId)}${key}.eml`;
   }
 
   private folderFor(label: string) {

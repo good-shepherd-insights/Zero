@@ -115,6 +115,9 @@ const defaultDeps = async (): Promise<ImapDriverDeps> => {
   };
 };
 
+/** Where an IMAP mailbox's raw copies are kept. */
+export const imapRawPrefix = (connectionId: string) => `imap-raw/${connectionId}/`;
+
 export class ImapMailManager implements MailManager {
   private client: ImapClient | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -434,7 +437,7 @@ export class ImapMailManager implements MailManager {
   }
 
   private rawCacheKey(folder: string, uidValidity: number, uid: number) {
-    return `imap-raw/${this.settings.connectionId}/${stableId('f', folder)}-${uidValidity}-${uid}.eml`;
+    return `${imapRawPrefix(this.settings.connectionId)}${stableId('f', folder)}-${uidValidity}-${uid}.eml`;
   }
 
   /** Raw RFC 5322 bytes for messages, from R2 when cached, else one FETCH per folder. */

@@ -29,6 +29,10 @@ import * as he from 'he';
 
 const ZERO_SUGGESTION_HEADER_LC = ZERO_SUGGESTION_HEADER.toLowerCase();
 
+/** The asset cache's name for a Gmail mailbox. */
+export const gmailAssetsOf = (userId: string, email: string) =>
+  JSON.stringify([userId, email.trim().toLowerCase()]);
+
 export class GoogleMailManager implements MailManager {
   private auth;
   private gmail;
@@ -56,7 +60,7 @@ export class GoogleMailManager implements MailManager {
   constructor(public config: ManagerConfig) {
     this.assets = new MailAssetCache(
       env.THREADS_BUCKET,
-      JSON.stringify([config.auth.userId, config.auth.email.trim().toLowerCase()]),
+      gmailAssetsOf(config.auth.userId, config.auth.email),
     );
     const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = env;
     if (!clientId || !clientSecret) throw new Error('Google sign-in is not configured');

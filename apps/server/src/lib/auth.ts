@@ -20,9 +20,10 @@ import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { mailProvider, unrouteMailbox } from './mail-providers';
 import { phoneNumber, jwt, bearer } from 'better-auth/plugins';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { clearMailboxChatData } from './chat-attachments';
+import { clearChatArchive } from './chat-attachments';
 import { getSocialProviders } from './auth-providers';
 import { getAuthRecoveryURL } from './auth-recovery';
+import { removeMailboxes } from './remove-mailbox';
 import { getZeroDB, withDb } from './server-utils';
 import { redis, resend, twilio } from './services';
 import { getContext } from 'hono/context-storage';
@@ -264,8 +265,11 @@ export const createAuth = () => {
             console.log('Failed to revoke some accounts');
           }
 
-          await db.deleteUser();
-          await Promise.all(connections.map((connection) => clearMailboxChatData(connection.id)));
+          await clearChatArchive(user.id);
+          await removeMailboxes(
+            connections.map((connection) => connection.id),
+            () => db.deleteUser(),
+          );
           // unrouteMailbox logs and swallows its own failures, so routing never blocks a delete.
           await Promise.all(connections.map(unrouteMailbox));
         },

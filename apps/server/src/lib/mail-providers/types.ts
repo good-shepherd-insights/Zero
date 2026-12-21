@@ -91,6 +91,8 @@ export interface MailProvider {
   open(connection: Connection, host: MailboxHost): Promise<MailManager>;
   /** OAuth providers only: the driver from tokens alone, for sign-in and token revocation. */
   oauthDriver?(auth: ManagerConfig['auth']): MailManager;
+  /** Where its driver keeps mail in object storage (key prefixes), emptied with the mailbox. */
+  stores?(connection: Connection): string[] | Promise<string[]>;
   /** API quota shown with sync status; `retryAt` is when a paused sync resumes. */
   quota?(connection: Connection): Promise<{ retryAt: number }>;
   /**

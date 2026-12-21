@@ -29,6 +29,20 @@ function fixture() {
 }
 
 describe('durable message label outbox', () => {
+  it('lists every message and thread it has held, deleted ones too', () => {
+    const { store, db } = fixture();
+    store.importMessages('t1', [{ id: 'kept', labels: [] }]);
+    store.importMessages('t2', [{ id: 'removed', labels: [] }]);
+    store.importMessages('t3', [{ id: 'expunged', labels: [] }]);
+    store.removeThread('t2');
+    db.exec("DELETE FROM mail_message_labels WHERE message_id = 'expunged'");
+    const seen = store.everSeen();
+    expect(seen.messageIds.sort()).toEqual(['expunged', 'kept', 'removed']);
+    expect(seen.threadIds.sort()).toEqual(['t1', 't2', 't3']);
+    // A dropped message may come back (it moved): nothing refuses it.
+    expect(store.isDeleted('expunged')).toBe(false);
+  });
+
   it('preserves app MUTE state without dispatching it as a Gmail label', () => {
     const { store, reopen } = fixture();
     store.importMessages('t', [{ id: 'm', labels: ['INBOX'] }]);

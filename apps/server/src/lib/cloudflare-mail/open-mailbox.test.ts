@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const createHostedMailbox = vi.fn(async () => ({ id: 'conn-1', address: 'me@hosted.test' }));
 const deliverMail = vi.fn();
-const wipeMailStore = vi.fn();
 const logError = vi.fn();
+const removeMailboxes = vi.fn((_ids: string[], deleteRows: () => Promise<unknown>) => deleteRows());
 
 vi.mock('../../env', () => ({ env: {} }));
 const transitionMailbox = vi.fn(async () => true);
@@ -22,10 +22,10 @@ vi.mock('../server-utils', () => ({
     findUser: async () => ({ defaultConnectionId: 'x' }),
     updateUser: vi.fn(),
   }),
-  getZeroAgent: async () => ({ retryMailboxSync: vi.fn(), deliverMail, wipeMailStore }),
+  getZeroAgent: async () => ({ retryMailboxSync: vi.fn(), deliverMail }),
 }));
 vi.mock('../remove-mailbox', () => ({
-  removeMailbox: async (_id: string, deleteRow: () => Promise<unknown>) => deleteRow(),
+  removeMailboxes: (...args: [string[], () => Promise<unknown>]) => removeMailboxes(...args),
 }));
 
 const { openHostedMailbox, openMailbox, activatePendingMailbox, removePendingMailboxes } =
@@ -104,14 +104,14 @@ describe('activatePendingMailbox', () => {
 });
 
 describe('removePendingMailboxes', () => {
-  it('wipes each mailbox\'s practice mail before its row goes', async () => {
+  it('unsets a default among them, then removes them with their mail', async () => {
     const order: string[] = [];
-    wipeMailStore.mockImplementation(async () => order.push('wipe'));
     const db = {
       update: () => ({ set: () => ({ where: async () => order.push('unset default') }) }),
       delete: () => ({ where: async () => order.push('delete row') }),
     };
     await removePendingMailboxes((run) => run(db as never), ['p1']);
-    expect(order).toEqual(['unset default', 'wipe', 'delete row']);
+    expect(order).toEqual(['unset default', 'delete row']);
+    expect(removeMailboxes).toHaveBeenCalledWith(['p1'], expect.any(Function));
   });
 });

@@ -72,6 +72,13 @@ export class MailLabelStore {
     this.storage.exec(
       'CREATE TABLE IF NOT EXISTS mail_deleted_messages (message_id TEXT PRIMARY KEY)',
     );
+    // Messages whose row went, for everSeen(); unlike mail_deleted_messages it blocks nothing.
+    this.storage.exec(
+      'CREATE TABLE IF NOT EXISTS mail_dropped_messages (message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL)',
+    );
+    this.storage
+      .exec(`CREATE TRIGGER IF NOT EXISTS mail_message_dropped AFTER DELETE ON mail_message_labels
+      BEGIN INSERT OR IGNORE INTO mail_dropped_messages VALUES (OLD.message_id, OLD.thread_id); END`);
     this.storage.exec(
       'CREATE TABLE IF NOT EXISTS mail_deleted_threads (thread_id TEXT PRIMARY KEY)',
     );
@@ -108,11 +115,22 @@ export class MailLabelStore {
           AND NOT EXISTS (
             SELECT 1 FROM mail_thread_synthetic_labels s WHERE s.thread_id = t.thread_id
           )`);
-        this.storage.exec(
-          "INSERT INTO mail_label_migrations VALUES ('synthetic-from-threads-v1')",
-        );
+        this.storage.exec("INSERT INTO mail_label_migrations VALUES ('synthetic-from-threads-v1')");
       });
     }
+  }
+
+  /** Every message and thread this mailbox has held, to find what was derived from them. */
+  everSeen() {
+    const ids = (query: string) => [...this.storage.exec(query)].map((row) => String(row.id));
+    return {
+      messageIds: ids(`SELECT message_id AS id FROM mail_message_labels
+        UNION SELECT message_id FROM mail_dropped_messages
+        UNION SELECT message_id FROM mail_deleted_messages`),
+      threadIds: ids(`SELECT thread_id AS id FROM mail_message_labels
+        UNION SELECT thread_id FROM mail_dropped_messages
+        UNION SELECT thread_id FROM mail_deleted_threads`),
+    };
   }
 
   importMessages(

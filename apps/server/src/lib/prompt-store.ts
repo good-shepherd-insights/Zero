@@ -37,6 +37,14 @@ export const promptSettings = async (connectionId: string) =>
     ),
   ) as Record<EPrompts, { value: string; default: string; custom: boolean }>;
 
+/** Drops every prompt of a removed mailbox. */
+export const clearPrompts = (connectionId: string) =>
+  Promise.all(
+    Object.values(EPrompts).map((type) =>
+      env.prompts_storage.delete(overrideKey(connectionId, type)),
+    ),
+  );
+
 /** Stores the owner's prompt, or removes it when it is blank or the default. */
 export const savePrompt = async (connectionId: string, type: EPrompts, content: string) => {
   const key = overrideKey(connectionId, type);

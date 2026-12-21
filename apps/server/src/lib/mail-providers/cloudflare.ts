@@ -1,12 +1,12 @@
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted, tellPool } from './hosted';
 import { cloudflareDomainLive, connectWebhook } from '../cloudflare-mail/connect-webhook';
 import { handleSendingEvent, sendingEventSchema } from '../cloudflare-mail/events';
+import { CloudflareMailManager, hostedRawPrefix } from '../driver/cloudflare';
 import { domainSetup, RESERVED_RECORDS } from '../cloudflare-mail/domains';
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
 import { hostedSettingsFor } from '../cloudflare-mail/mailboxes';
 import { handleInboundEmail } from '../cloudflare-mail/inbound';
 import { openMailbox } from '../cloudflare-mail/open-mailbox';
-import { CloudflareMailManager } from '../driver/cloudflare';
 import { tokenAuth, type MailProvider } from './types';
 import { withDb } from '../server-utils';
 import { logError } from '../log-error';
@@ -58,6 +58,7 @@ export const cloudflare = {
   },
   openMailbox: (input) => openMailbox(withDb, env, input),
   unregisterAddress: (address) => withDb((db) => domainSetup(db, env).unregisterAddress(address)),
+  stores: (conn) => [hostedRawPrefix(conn.id)],
   reactivate: reactivateHosted,
   domainConnect: { reserved: RESERVED_RECORDS, live: cloudflareDomainLive },
   inbound: {

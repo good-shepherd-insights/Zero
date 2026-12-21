@@ -3,6 +3,15 @@ export interface MailAssetBucket {
   put(key: string, value: string): Promise<unknown>;
 }
 
+const sha256 = async (text: string) =>
+  Array.from(
+    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))),
+    (byte) => byte.toString(16).padStart(2, '0'),
+  ).join('');
+
+/** Where one mailbox's assets are kept, so they can be listed and deleted with it. */
+export const assetPrefix = async (mailbox: string) => `mail-assets/v2/${await sha256(mailbox)}/`;
+
 // Gmail attachment bytes and MIME parts are immutable for a message ID. Draft
 // edits replace the underlying message ID, so changed attachments get new keys.
 export class MailAssetCache {
@@ -14,11 +23,7 @@ export class MailAssetCache {
   ) {}
 
   async read(parts: string[], load: () => Promise<string | undefined>) {
-    const hash = await crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode(JSON.stringify([this.mailbox, ...parts])),
-    );
-    const key = `mail-assets/v1/${Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+    const key = `${await assetPrefix(this.mailbox)}${await sha256(JSON.stringify(parts))}`;
     const existing = this.inFlight.get(key);
     if (existing) return existing;
     const request = this.fetch(key, load);

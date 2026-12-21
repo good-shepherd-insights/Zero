@@ -238,6 +238,13 @@ export async function archiveChats(
 export const archiveMailboxChats = (connectionId: string, userId: string, handoverId: string) =>
   env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId)).archiveChatsFor(userId, handoverId);
 
+/** Deletes a removed user's archived chats. */
+export const clearChatArchive = async (userId: string) => {
+  const keys = (await listObjects(`${ARCHIVE}/${userId}/`)).map((object) => object.key);
+  for (let i = 0; i < keys.length; i += 1000)
+    await env.THREADS_BUCKET.delete(keys.slice(i, i + 1000));
+};
+
 /**
  * Deletes attachments no conversation references. Files uploaded within
  * `graceMs` are kept: they may still be in the composer or a queued message.

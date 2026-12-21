@@ -10,6 +10,7 @@ import { connectOrigin, domainList } from '../cloudflare-mail/domains';
 import { AIINBX_RESERVED, aiInbxDomainLive } from './aiinbx-domain';
 import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
 import { verifyWebhookSignature } from '../webhook-signature';
+import { hostedRawPrefix } from '../driver/cloudflare';
 import { getZeroAgent, withDb } from '../server-utils';
 import { parseJson } from '../parse-json';
 import { memberBusiness } from '../teams';
@@ -128,6 +129,7 @@ export const aiinbx = {
   },
   // Outreach mailboxes are opened on a domain brought through connect, with AI Inbx's records.
   available: (env) => !!env.AIINBX_API_KEY && !!env.CLOUDFLARE_DNS_TOKEN && !!connectOrigin(env),
+  stores: (conn) => [hostedRawPrefix(conn.id)],
   reactivate: reactivateHosted,
   domainConnect: { reserved: AIINBX_RESERVED, live: aiInbxDomainLive },
   inbound: { webhook },
