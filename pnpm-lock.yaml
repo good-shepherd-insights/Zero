@@ -287,9 +287,6 @@ importers:
       date-fns-tz:
         specifier: ^3.2.0
         version: 3.2.0(date-fns@4.1.0)
-      dedent:
-        specifier: ^1.5.3
-        version: 1.6.0
       deepmerge:
         specifier: 4.3.1
         version: 4.3.1
