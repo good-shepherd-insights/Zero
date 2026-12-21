@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
-import { Button } from '@/components/ui/button';
 import { signupButton } from '@/lib/row-styles';
+import { Button } from '@/components/ui/button';
 import { errorText } from '@/lib/error-text';
 import { rowList } from '@/lib/row-styles';
 import { m } from '@/paraglide/messages';

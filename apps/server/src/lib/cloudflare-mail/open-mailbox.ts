@@ -10,17 +10,17 @@ import {
   type MailboxStatus,
 } from './mailboxes';
 import { practiceConfig, practiceMessages, type BusinessFacts } from '../practice/practice';
-import { connection, hostedMailbox, user } from '../../db/schema';
 import type { MailProviderId } from '../mail-providers/ids';
 import { domainSetup, isReservedAddress } from './domains';
 import { getZeroAgent, getZeroDB } from '../server-utils';
 import { welcomeConfig, welcomeMessage } from './welcome';
+import { connection, hostedMailbox, user } from '../../db/schema';
 import { removeMailbox } from '../remove-mailbox';
 import { writeLetters } from '../practice/write';
-import { and, eq, inArray } from 'drizzle-orm';
 import type { ZeroEnv } from '../../env';
 import { logError } from '../log-error';
 import type { DB } from '../../db';
+import { and, eq, inArray } from 'drizzle-orm';
 
 type OpenInput = {
   userId: string;
@@ -157,10 +157,7 @@ export const removePendingMailboxes = async (
 ) => {
   if (!ids.length) return;
   await withDb((db) =>
-    db
-      .update(user)
-      .set({ defaultConnectionId: null })
-      .where(inArray(user.defaultConnectionId, ids)),
+    db.update(user).set({ defaultConnectionId: null }).where(inArray(user.defaultConnectionId, ids)),
   );
   // Its mail is practice mail only, so its store goes too (a real mailbox's is kept).
   for (const id of ids)
