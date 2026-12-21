@@ -2,8 +2,10 @@
  * The contract every mail provider implements. A provider is one module exporting a
  * `MailProvider`, listed once in ./index.ts; nothing else in the app names it.
  */
+import type { ConnectLive, ConnectRun } from '../cloudflare-mail/connect-webhook';
 import { authProviders, isProviderEnabled } from '../auth-providers';
 import type { MailManager, ManagerConfig } from '../driver/types';
+import type { ConnectRecord } from '../cloudflare-mail/domains';
 import type { LabelStorage } from '../mail-label-store';
 import type { connection } from '../../db/schema';
 import type { AnyTRPCRouter } from '@trpc/server';
@@ -116,6 +118,19 @@ export interface MailProvider {
    * Reads config only.
    */
   available?(env: ZeroEnv): boolean;
+  /**
+   * Takes a customer domain through the connect service for this provider's mail type
+   * (lib/cloudflare-mail/connect-webhook.ts).
+   */
+  domainConnect?: {
+    /**
+     * Records the provider adds once the domain is live, relative to it ("@" is the domain):
+     * connect holds a domain whose own records would clash with them.
+     */
+    reserved: ConnectRecord[];
+    /** Finishes a setup started for this provider's mail type once connect says it is live. */
+    live(session: ConnectLive, run: ConnectRun): Promise<Response>;
+  };
   /** The provider's setup API (connect, settings), mounted at `connections.<id>`. */
   setup?: AnyTRPCRouter;
   inbound?: {

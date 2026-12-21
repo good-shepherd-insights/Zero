@@ -2,7 +2,7 @@
  * Every mail provider the app runs, side by side. Adding one is a module implementing
  * `MailProvider` (./types.ts), its id in ./ids.ts and one entry in `registered`.
  */
-import type { MailProvider } from './types';
+import type { MailProvider, ProviderCapabilities } from './types';
 import type { MailProviderId } from './ids';
 import { cloudflare } from './cloudflare';
 import type { ZeroEnv } from '../../env';
@@ -40,6 +40,29 @@ const byId = new Map<string, MailProvider>(
 /** Whether this deployment offers new `provider` mailboxes: it has a way to connect and is set up. */
 export const isOffered = (provider: MailProvider, env: ZeroEnv) =>
   provider.capabilities.connect !== 'none' && (provider.available?.(env) ?? true);
+
+/** The connect kinds and signup forms the signup step has a mailbox form for. */
+const SIGNUP_STEPS = [
+  'hosted',
+  'server-settings',
+] as const satisfies ProviderCapabilities['connect'][];
+type SignupStep = (typeof SIGNUP_STEPS)[number];
+const isSignupStep = (kind: string): kind is SignupStep =>
+  (SIGNUP_STEPS as readonly string[]).includes(kind);
+
+/**
+ * The form the signup step makes `provider`'s mailboxes on: the connect screen's where signup has
+ * it and the deployment offers it, else bringing a domain through connect (`domainConnect`) if
+ * the provider is set up for it, else null.
+ */
+export const signupStep = (
+  provider: MailProvider,
+  env: ZeroEnv,
+): SignupStep | 'domain-connect' | null => {
+  const { connect } = provider.capabilities;
+  if (isOffered(provider, env) && isSignupStep(connect)) return connect;
+  return provider.domainConnect && (provider.available?.(env) ?? true) ? 'domain-connect' : null;
+};
 
 /** Undefined for an id no provider registered, e.g. a row left by a removed provider. */
 export const findMailProvider = (id: string) => byId.get(id);

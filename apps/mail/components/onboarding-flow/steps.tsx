@@ -1,10 +1,12 @@
 import { WebsiteStep, TellStep } from './business-steps';
 import { MailTypeStepPage } from './mail-type-step';
+import { OutreachStep } from './outreach-step';
 import { AccountsStep } from './accounts-step';
 import { ReadingStep } from './reading-step';
 import { LearnedStep } from './learned-step';
 import { AddressStep } from './address-step';
 import type { OnboardingStep } from './flow';
+import { addressDomain } from './domain-of';
 import { ThemeStep } from './theme-step';
 import { ReadyStep } from './ready-step';
 import { AiStep } from './ai-step';
@@ -28,7 +30,17 @@ export const STEPS: OnboardingStep[] = [
     Component: TellStep,
   },
   { id: 'mail-type', when: ({ mailTypeCount }) => mailTypeCount > 1, Component: MailTypeStepPage },
-  { id: 'address', when: ({ state }) => !!state.domain, Component: AddressStep },
+  // Mailbox steps follow the chosen mail types (all of them if none was asked).
+  {
+    id: 'address',
+    when: ({ state }) => !!addressDomain(state),
+    Component: AddressStep,
+  },
+  {
+    id: 'outreach',
+    when: ({ state }) => !!state.mailboxSteps?.includes('domain-connect'),
+    Component: OutreachStep,
+  },
   {
     id: 'accounts',
     when: ({ oauthProviders }) => oauthProviders.length > 0,

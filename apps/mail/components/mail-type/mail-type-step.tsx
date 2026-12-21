@@ -33,8 +33,8 @@ export function MailTypeStep({
   onContinue,
   stacked = false,
 }: {
-  /** Opens the mailbox step of the first chosen type that has one. */
-  onContinue: (step: Step) => void;
+  /** Opens the mailbox step of the first chosen type that has one; `steps` are all chosen ones. */
+  onContinue: (step: Step, steps: Step[]) => void;
   /** Full-screen sign-up: the note above a full-width Continue. */
   stacked?: boolean;
 }) {
@@ -188,7 +188,13 @@ export function MailTypeStep({
           className={cn(stacked && primaryButton)}
           // Continue opens a mailbox step, so it needs a type that has one.
           disabled={!next}
-          onClick={() => next?.step && onContinue(next.step)}
+          onClick={() =>
+            next?.step &&
+            onContinue(
+              next.step,
+              types.flatMap((type) => (isChosen(type) && type.step ? [type.step] : [])),
+            )
+          }
         >
           {next
             ? m['pages.settings.connections.mailType.continue']()

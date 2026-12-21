@@ -1,5 +1,5 @@
+import { addressDomain, domainOf } from './domain-of';
 import { describe, expect, it } from 'vitest';
-import { domainOf } from './domain-of';
 
 describe('domainOf', () => {
   it('takes the bare host from what people type', () => {
@@ -11,5 +11,16 @@ describe('domainOf', () => {
     expect(domainOf('')).toBeNull();
     expect(domainOf('bayside')).toBeNull();
     expect(domainOf('not a site')).toBeNull();
+  });
+});
+
+describe('addressDomain', () => {
+  it('gives the business address domain only when the hosted type was chosen or never asked', () => {
+    const domain = 'bayside.co';
+    expect(addressDomain({ step: 'x', domain })).toBe(domain);
+    expect(addressDomain({ step: 'x', domain, mailboxSteps: ['hosted', 'domain-connect'] })).toBe(
+      domain,
+    );
+    expect(addressDomain({ step: 'x', domain, mailboxSteps: ['domain-connect'] })).toBeUndefined();
   });
 });

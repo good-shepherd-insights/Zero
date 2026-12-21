@@ -16,6 +16,9 @@ export const SIDEBAR_WIDTH_ICON = '3rem';
 export const SIDEBAR_KEYBOARD_SHORTCUT = 'b';
 export const BASE_URL = import.meta.env.VITE_PUBLIC_APP_URL;
 export const INBOX_PATH = '/mail/inbox';
+export const CONNECTIONS_PATH = '/settings/connections';
+/** Settings › Connections with the add-mailbox dialog open. */
+export const ADD_MAILBOX_PATH = `${CONNECTIONS_PATH}?add=mailbox`;
 export const MAX_URL_LENGTH = 2000;
 export const CACHE_BURST_KEY = 'cache-burst:v0.0.6';
 

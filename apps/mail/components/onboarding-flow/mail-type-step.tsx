@@ -12,8 +12,8 @@ export function MailTypeStepPage({ nav, next }: StepProps) {
       title={m['pages.settings.connections.mailType.title']()}
       description={m['pages.settings.connections.mailType.description']()}
     >
-      {/* shortcut: every chosen type continues to the hosted address step; add a step per mailbox kind when outreach gets its own. */}
-      <MailTypeStep stacked onContinue={() => void next()} />
+      {/* The chosen types' mailbox steps decide which of the flow's mailbox steps follow. */}
+      <MailTypeStep stacked onContinue={(_, steps) => void next({ mailboxSteps: steps })} />
     </Shell>
   );
 }

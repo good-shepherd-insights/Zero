@@ -149,8 +149,11 @@ export function CloudflareMailboxForm({
   );
 }
 
-/** Starts hosted domain setup; `url` is the page to frame in DomainSetupOverlay. */
-export function useDomainSetup() {
+/**
+ * Starts hosted domain setup for a mail type (default business mail); `url` is the page to frame
+ * in DomainSetupOverlay.
+ */
+export function useDomainSetup(mailType?: string) {
   const trpc = useTRPC();
   const { data: options } = useQuery(trpc.connections.cloudflare.options.queryOptions());
   const connect = useMutation(trpc.connections.cloudflare.connectDomain.mutationOptions());
@@ -159,7 +162,9 @@ export function useDomainSetup() {
   const close = useCallback(() => setUrl(null), []);
   const open = async () => {
     try {
-      const next = new URL((await connect.mutateAsync()).setupUrl);
+      const next = new URL(
+        (await connect.mutateAsync(mailType ? { mailType } : undefined)).setupUrl,
+      );
       // Only the configured setup site may be framed.
       if (next.protocol === 'https:' && next.origin === options?.domainSetupOrigin)
         setUrl(next.href);

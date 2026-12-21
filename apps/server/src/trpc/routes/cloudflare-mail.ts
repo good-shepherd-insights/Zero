@@ -7,9 +7,11 @@ import { openMailbox, openPendingMailbox } from '../../lib/cloudflare-mail/open-
 import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
 import { domainSchema, localPartSchema } from '../../lib/schemas';
 import { practiceConfig } from '../../lib/practice/practice';
+import { findMailProvider } from '../../lib/mail-providers';
 import { ReasonError } from '../../lib/error-reasons';
 import { MailboxLimitError } from '../../lib/usage';
 import { privateProcedure, router } from '../trpc';
+import { MAIL_TYPES } from '../../lib/mail-types';
 import { withDb } from '../../lib/server-utils';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -60,15 +62,33 @@ export const cloudflareMailRouter = router({
     practiceLabel: practiceConfig.label,
   })),
 
-  /** Opens hosted domain setup (when the provider has it); the customer names the domain there. */
-  connectDomain: privateProcedure.mutation(({ ctx }) =>
-    withDb(async (db) => {
-      const setup = domainSetup(db, env);
-      if (!setup.begin) throw new ReasonError('domainSetupUnavailable');
-      const { id, email, name } = ctx.sessionUser;
-      return setup.begin({ id, email, name });
-    }),
-  ),
+  /**
+   * Opens hosted domain setup (when the provider has it) for a mail type (default business mail);
+   * the customer names the domain there, and the type's provider finishes it once it is live.
+   */
+  connectDomain: privateProcedure
+    .input(z.object({ mailType: z.string() }).optional())
+    .mutation(({ input, ctx }) =>
+      withDb(async (db) => {
+        const setup = domainSetup(db, env);
+        const type = input
+          ? MAIL_TYPES.find((t) => t.id === input.mailType)
+          : MAIL_TYPES.find((t) => t.provider === 'cloudflare');
+        const provider = type && findMailProvider(type.provider);
+        if (
+          !setup.begin ||
+          !type ||
+          !provider?.domainConnect ||
+          provider.available?.(env) === false
+        )
+          throw new ReasonError('domainSetupUnavailable');
+        const { id, email, name } = ctx.sessionUser;
+        return setup.begin(
+          { id, email, name },
+          { mailType: type.id, reserved: provider.domainConnect.reserved },
+        );
+      }),
+    ),
 
   startDomain: privateProcedure
     .input(z.object({ domain: domainSchema }))
@@ -80,6 +100,11 @@ export const cloudflareMailRouter = router({
         ),
       ),
     ),
+
+  /** The user's hosted domain setup still to finish, for the waiting screen; null if none. */
+  pendingSetup: privateProcedure.query(({ ctx }) =>
+    withDb(async (db) => (await domainSetup(db, env).pending?.(ctx.sessionUser.id)) ?? null),
+  ),
 
   domainStatus: privateProcedure
     .input(z.object({ domain: domainSchema }))

@@ -1,4 +1,4 @@
-import { findMailProvider, mailProvider, mailProviders } from './index';
+import { findMailProvider, mailProvider, mailProviders, signupStep } from './index';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../env', () => ({ env: {} }));
@@ -22,5 +22,19 @@ describe('mail provider registry', () => {
     const google = { GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' };
     expect(mailProvider('google').available?.(google as never)).toBe(true);
     expect(mailProvider('google').available?.({} as never)).toBe(false);
+  });
+
+  it('brings outreach domains through connect only once AI Inbx, DNS and connect are set up', () => {
+    const aiinbx = mailProvider('aiinbx');
+    const setUp = {
+      AIINBX_API_KEY: 'key',
+      CLOUDFLARE_DNS_TOKEN: 'dns',
+      CONNECT_URL: 'https://connect.test',
+      CONNECT_API_KEY: 'ck',
+    } as never;
+    expect(signupStep(aiinbx, setUp)).toBe('domain-connect');
+    expect(signupStep(aiinbx, { AIINBX_API_KEY: 'key' } as never)).toBeNull();
+    expect(signupStep(mailProvider('cloudflare'), {} as never)).toBe('hosted');
+    expect(signupStep(mailProvider('google'), {} as never)).toBeNull();
   });
 });

@@ -1,12 +1,12 @@
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted, tellPool } from './hosted';
+import { cloudflareDomainLive, connectWebhook } from '../cloudflare-mail/connect-webhook';
 import { handleSendingEvent, sendingEventSchema } from '../cloudflare-mail/events';
+import { domainSetup, RESERVED_RECORDS } from '../cloudflare-mail/domains';
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
-import { connectWebhook } from '../cloudflare-mail/connect-webhook';
 import { hostedSettingsFor } from '../cloudflare-mail/mailboxes';
 import { handleInboundEmail } from '../cloudflare-mail/inbound';
 import { openMailbox } from '../cloudflare-mail/open-mailbox';
 import { CloudflareMailManager } from '../driver/cloudflare';
-import { domainSetup } from '../cloudflare-mail/domains';
 import { tokenAuth, type MailProvider } from './types';
 import { withDb } from '../server-utils';
 import { logError } from '../log-error';
@@ -59,6 +59,7 @@ export const cloudflare = {
   openMailbox: (input) => openMailbox(withDb, env, input),
   unregisterAddress: (address) => withDb((db) => domainSetup(db, env).unregisterAddress(address)),
   reactivate: reactivateHosted,
+  domainConnect: { reserved: RESERVED_RECORDS, live: cloudflareDomainLive },
   inbound: {
     email: handleInboundEmail,
     queue: {
@@ -67,7 +68,13 @@ export const cloudflare = {
       },
       consume: sendingEvents,
     },
-    webhook: (request, ctx) => connectWebhook(request, env, withDb, (work) => ctx.waitUntil(work)),
+    // connect's webhook: every mail type's domain setup, by the type its session was started for.
+    webhook: (request, ctx) =>
+      connectWebhook(
+        request,
+        { env, withDb, later: (work) => ctx.waitUntil(work) },
+        cloudflareDomainLive,
+      ),
   },
   setup: cloudflareMailRouter,
 } satisfies MailProvider;

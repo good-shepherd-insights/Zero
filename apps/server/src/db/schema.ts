@@ -233,6 +233,19 @@ export const cloudflareMailDomain = createTable('cloudflare_mail_domain', {
 });
 
 /**
+ * A connect domain setup this app started, and the mail type it was started for: connect's
+ * `domain.live` names the session, and the type's provider finishes it (connect-webhook.ts).
+ */
+export const connectSession = createTable('connect_session', {
+  id: text('id').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  mailType: text('mail_type').notNull(),
+  createdAt: timestamp('created_at').notNull(),
+});
+
+/**
  * Better Auth organization plugin tables (lib/teams). A business is an organization; it owns
  * every domain in `organization_domain`, and each member owns their own mailbox on one of them.
  */

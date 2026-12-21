@@ -6,6 +6,7 @@ import {
   errorCodesOf,
   isReservedAddress,
   otherMailHost,
+  RESERVED_RECORDS,
 } from './domains';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -22,15 +23,24 @@ let taken = false;
 /** One-table fake of the queries the domain setup providers make. */
 const fakeDb = () => {
   let row: { domain: string; userId: string; state: string; details: unknown } | undefined;
+  const inserted: object[] = [];
   return {
     row: () => row,
+    inserted,
     db: {
+      // The latest connect session: the last one inserted.
+      select: () => ({
+        from: () => ({
+          where: () => ({ orderBy: () => ({ limit: async () => inserted.slice(-1) }) }),
+        }),
+      }),
       query: {
         cloudflareMailDomain: { findFirst: async () => row },
         hostedMailbox: { findFirst: async () => (taken ? {} : undefined) },
       },
       insert: () => ({
         values: (v: { domain: string; userId: string; state: string }) => ({
+          then: (done: (value: undefined) => void) => done(void inserted.push(v)),
           onConflictDoUpdate: async ({ set }: { set: object }) =>
             void (row = !row
               ? { ...v, details: null }
@@ -63,10 +73,18 @@ describe('ConnectDomainSetup', () => {
       Response.json({ id: 's1', url: 'https://connect.test/s/s1' }, { status: 201 }),
     );
     vi.stubGlobal('fetch', fetch);
-    const setup = new ConnectDomainSetup(fakeDb().db, env, []);
-    expect(await setup.begin({ id: 'u1', email: 'ann@example.com', name: 'Ann' })).toEqual({
+    const db = fakeDb();
+    const setup = new ConnectDomainSetup(db.db, env, []);
+    const business = { mailType: 'business', reserved: RESERVED_RECORDS };
+    expect(
+      await setup.begin({ id: 'u1', email: 'ann@example.com', name: 'Ann' }, business),
+    ).toEqual({
       setupUrl: 'https://connect.test/s/s1',
     });
+    // The webhook finishes the domain with this type's provider.
+    expect(db.inserted).toEqual([
+      expect.objectContaining({ id: 's1', userId: 'u1', mailType: 'business' }),
+    ]);
     expect(fetch.mock.calls[0]![0]).toBe('https://connect.test/v1/sessions');
     expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toEqual({
       returnUrl: 'https://app.test/mail/inbox',
@@ -84,10 +102,32 @@ describe('ConnectDomainSetup', () => {
     const body = { errors: [{ code: 1001, message: 'ann@example.com is taken' }, { code: '7' }] };
     vi.stubGlobal('fetch', async () => Response.json(body, { status: 409 }));
     const begin = () =>
-      new ConnectDomainSetup(fakeDb().db, env, []).begin({ id: 'u1', email: 'ann@example.com' });
+      new ConnectDomainSetup(fakeDb().db, env, []).begin(
+        { id: 'u1', email: 'ann@example.com' },
+        { mailType: 'business', reserved: RESERVED_RECORDS },
+      );
     await expect(begin()).rejects.toThrow(/^connect: HTTP 409, codes 1001$/);
     vi.stubGlobal('fetch', async () => new Response('ann@example.com: bad', { status: 500 }));
     await expect(begin()).rejects.toThrow(/^connect: HTTP 500, codes none$/);
+  });
+
+  it('waits on the latest session until its domain has a mailbox, and not once connect forgot it', async () => {
+    const db = fakeDb();
+    const setup = new ConnectDomainSetup(db.db, env, []);
+    expect(await setup.pending('u1')).toBeNull();
+    db.inserted.push({ id: 's1', userId: 'u1', mailType: 'outreach', createdAt: new Date(0) });
+    const reply = (body: object, status = 200) =>
+      vi.stubGlobal('fetch', async () => Response.json(body, { status }));
+    reply({ domain: null, status: 'needs_domain' });
+    expect(await setup.pending('u1')).toBeNull();
+    reply({ domain: 'Acme.test', status: 'pending' });
+    expect(await setup.pending('u1')).toEqual({ domain: 'acme.test', since: new Date(0) });
+    reply({ domain: 'acme.test', status: 'live' });
+    expect(await setup.pending('u1')).toEqual({ domain: 'acme.test', since: new Date(0) });
+    taken = true;
+    expect(await setup.pending('u1')).toBeNull();
+    reply({}, 404);
+    expect(await setup.pending('u1')).toBeNull();
   });
 
   it("starts no session from the form, so nothing skips connect's first screen", async () => {

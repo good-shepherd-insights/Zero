@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ADD_MAILBOX_PATH, INBOX_PATH } from '@/lib/constants';
 import type { UserSettings } from '@zero/server/schemas';
 import type { inferRouterOutputs } from '@trpc/server';
 import { useTRPC } from '@/providers/query-provider';
@@ -6,7 +7,6 @@ import { useSettings } from '@/hooks/use-settings';
 import type { AppRouter } from '@zero/server/trpc';
 import { useSession } from '@/lib/auth-client';
 import { errorText } from '@/lib/error-text';
-import { INBOX_PATH } from '@/lib/constants';
 import { m } from '@/paraglide/messages';
 import { Navigate } from 'react-router';
 import { STEPS } from './steps';
@@ -58,7 +58,7 @@ export function OnboardingFlow() {
   const { mutateAsync: saveRemote } = useMutation(trpc.settings.save.mutationOptions());
 
   // Switched off: new accounts go where upstream sends them.
-  if (config && !config.enabled) return <Navigate to="/settings/connections?add=mailbox" replace />;
+  if (config && !config.enabled) return <Navigate to={ADD_MAILBOX_PATH} replace />;
   if (!config || !settingsData || !mailTypes || !providers || !session) return null;
 
   const settings = settingsData.settings;

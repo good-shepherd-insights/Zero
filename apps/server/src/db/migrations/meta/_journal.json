@@ -400,6 +400,13 @@
       "when": 1797880644832,
       "tag": "0055_memory_fact_thread",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1797889194791,
+      "tag": "0056_connect_session",
+      "breakpoints": true
     }
   ]
 }

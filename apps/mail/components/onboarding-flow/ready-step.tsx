@@ -1,8 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
-import { signupButton } from '@/lib/row-styles';
 import { Button } from '@/components/ui/button';
+import { signupButton } from '@/lib/row-styles';
 import { errorText } from '@/lib/error-text';
+import { addressDomain } from './domain-of';
 import { rowList } from '@/lib/row-styles';
 import { m } from '@/paraglide/messages';
 import type { StepProps } from './flow';
@@ -16,7 +17,7 @@ const number = new Intl.NumberFormat('en-US');
 /** What was set up, and whether the address works yet or waits for the domain. */
 export function ReadyStep({ state, settings, user, nav: { current, total }, finish }: StepProps) {
   const trpc = useTRPC();
-  const domain = state.domain;
+  const domain = addressDomain(state);
   const { data: status } = useQuery({
     ...trpc.connections.cloudflare.domainStatus.queryOptions({ domain: domain ?? '' }),
     enabled: !!domain,

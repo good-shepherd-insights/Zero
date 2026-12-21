@@ -1,16 +1,24 @@
 /**
  * POST /inbound/cloudflare: the connect service reports a customer domain live (its zone is
- * now in our Cloudflare account). Turns on Email Routing to this worker and Email Sending for
- * the domain, marks it live, and opens the owner's first mailbox on it. A non-2xx reply makes
- * connect retry; each step picks up where a failed attempt stopped.
+ * now in our Cloudflare account). The provider of the mail type the setup was started for
+ * finishes it (MailProvider.domainConnect); for business mail that turns on Email Routing to this
+ * worker and Email Sending for the domain, marks it live, and opens the owner's first mailbox on
+ * it. A non-2xx reply makes connect retry; each step picks up where a failed attempt stopped.
  */
-import { hostedMailbox, cloudflareMailDomain, user, userSettings } from '../../db/schema';
+import {
+  connectSession,
+  hostedMailbox,
+  cloudflareMailDomain,
+  user,
+  userSettings,
+} from '../../db/schema';
+import { activatePendingMailbox, openMailbox, removePendingMailboxes } from './open-mailbox';
 import { claimPending, cloudflareApi, normalizeDomain } from './domains';
 import { verifyWebhookSignature } from '../webhook-signature';
 import { localPartOf, userSettingsSchema } from '../schemas';
 import { MailboxTakenError, pendingOn } from './mailboxes';
-import { activatePendingMailbox, openMailbox, removePendingMailboxes } from './open-mailbox';
 import { SUBSCRIBED_EVENTS } from './events';
+import { MAIL_TYPES } from '../mail-types';
 import { parseJson } from '../parse-json';
 import { and, eq, ne } from 'drizzle-orm';
 import type { ZeroEnv } from '../../env';
@@ -26,6 +34,7 @@ const connectEvent = z.object({
   type: z.enum(['domain.live', 'domain.stalled', 'domain.expired']),
   /** `reference` is the owning user's id (see ConnectDomainSetup). */
   session: z.object({
+    id: z.string(),
     domain: z.string(),
     reference: z.string().optional(),
     zone: z.object({ host: z.string(), id: z.string() }).optional(),
@@ -33,6 +42,28 @@ const connectEvent = z.object({
     mailDomain: z.string().optional(),
   }),
 });
+
+/** A live domain's session, as connect posts it. */
+export type ConnectLive = z.infer<typeof connectEvent>['session'];
+
+/** What a provider's `domain.live` handler runs with. */
+export type ConnectRun = {
+  env: ZeroEnv;
+  withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>;
+  later?: (work: Promise<unknown>) => void;
+};
+
+/**
+ * Where connect placed the product's mail: a subdomain of the connected domain (`mailDomain`,
+ * when the owner kept the domain's own mail), or the domain. Null for a subdomain of anything else.
+ */
+export const mailDomainOf = (session: ConnectLive) => {
+  const connected = normalizeDomain(session.domain);
+  const domain = normalizeDomain(session.mailDomain ?? connected);
+  const subdomain = domain !== connected;
+  if (subdomain && !domain.endsWith(`.${connected}`)) return null;
+  return { connected, domain, subdomain };
+};
 
 /**
  * Email Routing (catch-all to this worker; on a `subdomain`, rules per address instead), Email
@@ -161,13 +192,17 @@ export const enableHostedMail = async (
     });
 };
 
+/**
+ * Checks connect's signature, then hands `domain.live` to the provider of the mail type its
+ * session was started for (MAIL_TYPES, by `connect_session`). A session saved with no type,
+ * started before types were saved, is business mail: `fallback`.
+ */
 export const connectWebhook = async (
   request: Request,
-  env: ZeroEnv,
-  withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>,
-  later?: (work: Promise<unknown>) => void,
+  run: ConnectRun,
+  fallback: (session: ConnectLive, run: ConnectRun) => Promise<Response>,
 ) => {
-  const secret = env.CONNECT_WEBHOOK_SECRET;
+  const secret = run.env.CONNECT_WEBHOOK_SECRET;
   const body = await request.text();
   if (
     !secret ||
@@ -177,15 +212,33 @@ export const connectWebhook = async (
   const event = parseJson(connectEvent, body);
   if (!event) return new Response('Bad event', { status: 400 });
   if (event.type !== 'domain.live') return new Response(null, { status: 204 });
-  const connected = normalizeDomain(event.session.domain);
+  const saved = await run.withDb((db) =>
+    db.query.connectSession.findFirst({ where: eq(connectSession.id, event.session.id) }),
+  );
+  if (!saved) return fallback(event.session, run);
+  // The registry imports this file's provider, so it is loaded when needed, not at import.
+  const { findMailProvider } = await import('../mail-providers');
+  const type = MAIL_TYPES.find((t) => t.id === saved.mailType);
+  const live = type && findMailProvider(type.provider)?.domainConnect?.live;
+  if (!live) return new Response('No setup for this mail type', { status: 422 });
+  return live(event.session, run);
+};
+
+/**
+ * Business mail's `domain.live`: Email Routing and Sending on the domain (enableHostedMail), the
+ * domain recorded live for its owner and their business, and their first mailbox opened on it.
+ */
+export const cloudflareDomainLive = async (
+  session: ConnectLive,
+  { env, withDb, later }: ConnectRun,
+) => {
   // Mail goes where connect placed our records: a subdomain of the connected domain, or the domain.
-  const domain = normalizeDomain(event.session.mailDomain ?? connected);
-  const subdomain = domain !== connected;
-  if (subdomain && !domain.endsWith(`.${connected}`))
-    return new Response('Bad event', { status: 400 });
+  const placed = mailDomainOf(session);
+  if (!placed) return new Response('Bad event', { status: 400 });
+  const { connected, domain, subdomain } = placed;
   // The session's reference is the user who started it. Sessions from before that used the
   // domain itself, which proves no owner, so they are ignored.
-  const owner = event.session.reference;
+  const owner = session.reference;
   if (!owner || owner === connected) return new Response(null, { status: 204 });
   // connect hands over a domain only once its zone is in our account: that is the proof, so a
   // pending claim someone else started here goes to connect's owner. A live one stays put.
@@ -199,7 +252,7 @@ export const connectWebhook = async (
     console.warn('[cloudflare-mail] domain belongs to another account');
     return new Response(null, { status: 204 });
   }
-  const zone = event.session.zone;
+  const zone = session.zone;
   if (zone?.host !== 'cloudflare') return new Response('Unsupported DNS host', { status: 422 });
   // Also for a live domain: a repeat delivery finishes any step added since it went live.
   try {
@@ -255,7 +308,10 @@ export const connectWebhook = async (
   try {
     // Pending mailboxes of anyone but the proven owner lapse; the owner's own is turned on below.
     const others = await withDb((db) => pendingOn(db, domain, owner, false));
-    await removePendingMailboxes(withDb, others.map(({ id }) => id));
+    await removePendingMailboxes(
+      withDb,
+      others.map(({ id }) => id),
+    );
     const account = await withDb(async (db) => ({
       user: await db.query.user.findFirst({ where: eq(user.id, owner) }),
       has: await db.query.hostedMailbox.findFirst({
@@ -296,7 +352,10 @@ export const connectWebhook = async (
       const stale =
         signUp && signUp !== domain ? await withDb((db) => pendingOn(db, signUp, owner, true)) : [];
       if (stale.length) {
-        await removePendingMailboxes(withDb, stale.map(({ id }) => id));
+        await removePendingMailboxes(
+          withDb,
+          stale.map(({ id }) => id),
+        );
         await withDb((db) =>
           db.update(user).set({ defaultConnectionId: opened.id }).where(eq(user.id, owner)),
         );

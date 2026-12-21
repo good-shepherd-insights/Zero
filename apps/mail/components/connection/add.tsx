@@ -8,6 +8,7 @@ import {
 } from '../ui/dialog';
 import { CloudflareMailboxForm } from './cloudflare-mailbox-form';
 import { IMAP_PRESETS, type ImapPreset } from './imap-presets';
+import { OutreachMailboxForm } from './outreach-mailbox-form';
 import { emailProviders, INBOX_PATH } from '@/lib/constants';
 import { MailTypeStep } from '../mail-type/mail-type-step';
 import { Building2, Mail, UserPlus } from 'lucide-react';
@@ -54,7 +55,9 @@ export const AddConnectionDialog = ({
     providers?.some((offered) => offered.id === provider.providerId && offered.connect === 'oauth'),
   );
   const [open, setOpen] = useState(!!initialMode);
-  const [mode, setMode] = useState<'providers' | 'mail-type' | Connect>(initialMode ?? 'providers');
+  const [mode, setMode] = useState<'providers' | 'mail-type' | 'domain-connect' | Connect>(
+    initialMode ?? 'providers',
+  );
   const [preset, setPreset] = useState<ImapPreset | undefined>();
   // One dialog at a time: this one hides, keeping what was typed, while domain setup is open.
   const [setupOpen, setSetupOpen] = useState(false);
@@ -102,24 +105,28 @@ export const AddConnectionDialog = ({
           <DialogTitle>
             {mode === 'mail-type'
               ? m['pages.settings.connections.mailType.title']()
-              : mode === 'hosted'
-                ? m['hostedMailbox.title']()
-                : mode === 'server-settings'
-                  ? preset
-                    ? m['pages.settings.connections.imap.connectProvider']({
-                        provider: preset.name,
-                      })
-                    : m['pages.settings.connections.imap.title']()
-                  : m['pages.settings.connections.connectEmail']()}
+              : mode === 'domain-connect'
+                ? m['outreachMailbox.title']()
+                : mode === 'hosted'
+                  ? m['hostedMailbox.title']()
+                  : mode === 'server-settings'
+                    ? preset
+                      ? m['pages.settings.connections.imap.connectProvider']({
+                          provider: preset.name,
+                        })
+                      : m['pages.settings.connections.imap.title']()
+                    : m['pages.settings.connections.connectEmail']()}
           </DialogTitle>
           <DialogDescription>
             {mode === 'mail-type'
               ? m['pages.settings.connections.mailType.description']()
-              : mode === 'hosted'
-                ? m['hostedMailbox.description']()
-                : mode === 'server-settings'
-                  ? m['pages.settings.connections.imap.description']()
-                  : m['pages.settings.connections.connectEmailDescription']()}
+              : mode === 'domain-connect'
+                ? m['outreachMailbox.description']()
+                : mode === 'hosted'
+                  ? m['hostedMailbox.description']()
+                  : mode === 'server-settings'
+                    ? m['pages.settings.connections.imap.description']()
+                    : m['pages.settings.connections.connectEmailDescription']()}
           </DialogDescription>
         </DialogHeader>
         {!canCreateConnection && (
@@ -141,6 +148,11 @@ export const AddConnectionDialog = ({
         )}
         {mode === 'mail-type' ? (
           <MailTypeStep onContinue={setMode} />
+        ) : mode === 'domain-connect' ? (
+          <OutreachMailboxForm
+            onSetupOpenChange={setSetupOpen}
+            onBack={() => setMode('mail-type')}
+          />
         ) : mode === 'hosted' ? (
           <CloudflareMailboxForm
             onSetupOpenChange={setSetupOpen}

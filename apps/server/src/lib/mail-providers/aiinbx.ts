@@ -6,9 +6,10 @@ import { hostedSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/ma
 import { aiInbxEmailToRaw, AiInbxMailManager, fetchAiInbxEmail } from '../driver/aiinbx';
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted } from './hosted';
 import { RATE_LIMIT_SCOPES, tokenAuth, type MailProvider } from './types';
+import { connectOrigin, domainList } from '../cloudflare-mail/domains';
+import { AIINBX_RESERVED, aiInbxDomainLive } from './aiinbx-domain';
 import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
 import { verifyWebhookSignature } from '../webhook-signature';
-import { domainList } from '../cloudflare-mail/domains';
 import { getZeroAgent, withDb } from '../server-utils';
 import { parseJson } from '../parse-json';
 import { memberBusiness } from '../teams';
@@ -125,7 +126,10 @@ export const aiinbx = {
       storage,
     });
   },
+  // Outreach mailboxes are opened on a domain brought through connect, with AI Inbx's records.
+  available: (env) => !!env.AIINBX_API_KEY && !!env.CLOUDFLARE_DNS_TOKEN && !!connectOrigin(env),
   reactivate: reactivateHosted,
+  domainConnect: { reserved: AIINBX_RESERVED, live: aiInbxDomainLive },
   inbound: { webhook },
   setup: aiInbxMailRouter,
 } satisfies MailProvider;

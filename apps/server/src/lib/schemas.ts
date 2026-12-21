@@ -244,6 +244,8 @@ export const userSettingsSchema = z.object({
       domain: domainSchema.optional(),
       /** The address picked for `domain`; the domain.live webhook opens it. */
       localPart: localPartSchema.optional(),
+      /** The mailbox steps of the mail types chosen at signup (mailTypes.list `step`). */
+      mailboxSteps: z.array(z.string().max(40)).max(10).optional(),
       displayName: z.string().max(200).optional(),
       /** The AI step was answered, so its switch shows the saved setting, not config's start. */
       aiChosen: z.boolean().optional(),

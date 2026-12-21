@@ -3,6 +3,7 @@ import {
   useDomainSetup,
 } from '@/components/connection/cloudflare-mailbox-form';
 import { useTRPC } from '@/providers/query-provider';
+import { localPartOf } from '@zero/server/schemas';
 import { useSettings } from '@/hooks/use-settings';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -11,18 +12,29 @@ import { rowList } from '@/lib/row-styles';
 import { m } from '@/paraglide/messages';
 import { Check } from 'lucide-react';
 
-/** The mailbox opened at sign-up whose domain still connects, or null. */
+/**
+ * The domain still connecting: the mailbox opened at sign-up, else the latest domain setup with
+ * no mailbox yet (any mail type), whose first mailbox takes the user's own name. Null if none.
+ */
 function usePendingDomain() {
   const trpc = useTRPC();
   const { data: settings } = useSettings();
+  const { data: session } = useSession();
   const state = settings?.settings.onboarding;
   const domain = state?.pending ? state.domain : undefined;
   const { data: status } = useQuery({
     ...trpc.connections.cloudflare.domainStatus.queryOptions({ domain: domain ?? '' }),
     enabled: !!domain,
   });
-  if (!domain || !state?.localPart || !status || status.state === 'live') return null;
-  return { domain, address: `${state.localPart}@${domain}`, since: status.since };
+  const { data: setup } = useQuery(trpc.connections.cloudflare.pendingSetup.queryOptions());
+  if (domain && state?.localPart && status && status.state !== 'live')
+    return { domain, address: `${state.localPart}@${domain}`, since: status.since };
+  if (!setup || !session) return null;
+  return {
+    domain: setup.domain,
+    address: `${localPartOf(session.user.email)}@${setup.domain}`,
+    since: setup.since,
+  };
 }
 
 /** "Waiting for domain" on the pending mailbox's row in Settings › Connections. */

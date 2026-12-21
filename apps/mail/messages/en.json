@@ -1064,6 +1064,10 @@
     "option": "Business email",
     "optionHint": "An address on your own domain, hosted for you"
   },
+  "outreachMailbox": {
+    "title": "Create your outreach address",
+    "description": "Outreach sends from its own domain, so replies and spam reports never touch your business email."
+  },
   "auth": {
     "name": "Your name",
     "email": "Email",

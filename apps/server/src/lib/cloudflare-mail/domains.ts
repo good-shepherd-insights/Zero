@@ -3,9 +3,9 @@
  * the built-in one without touching mail code. Signup only ever calls `start` and `status`;
  * a provider reports "domain is live" by returning `state: 'live'` (and persisting it).
  */
-import { cloudflareMailDomain, hostedMailbox } from '../../db/schema';
+import { cloudflareMailDomain, connectSession, hostedMailbox } from '../../db/schema';
+import { desc, eq, like, ne, or } from 'drizzle-orm';
 import type { ZeroEnv } from '../../env';
-import { eq, ne } from 'drizzle-orm';
 import type { DB } from '../../db';
 import { z } from 'zod';
 
@@ -39,7 +39,16 @@ export interface DomainSetupProvider {
    * Hosted setup that starts before the customer names a domain: the page it returns asks for
    * it, and the provider reports the domain (owned by `userId`) once it is live.
    */
-  begin?(user: { id: string; email: string; name?: string }): Promise<{ setupUrl: string }>;
+  begin?(
+    user: { id: string; email: string; name?: string },
+    /** The mail type the domain is for, and the records its provider will add (`reserved`). */
+    purpose: { mailType: string; reserved: ConnectRecord[] },
+  ): Promise<{ setupUrl: string }>;
+  /**
+   * The user's latest hosted setup while it still has a domain to wait for: being connected, or
+   * live with no mailbox on it yet (its provider still finishing). Null otherwise.
+   */
+  pending?(userId: string): Promise<{ domain: string; since: Date } | null>;
 }
 
 /** The settings domain setup reads, each optional; documented on ZeroEnv. */
@@ -345,7 +354,10 @@ export class ManualDomainSetup implements DomainSetupProvider {
  * SPF or DMARC would clash, before the nameserver switch, and never adds these itself. MX
  * priorities are left out: Email Routing picks its own per zone.
  */
-const RESERVED_RECORDS = [
+/** A record as connect takes it: name relative to the domain ("@" is the domain). */
+export type ConnectRecord = { type: string; name: string; content: string; priority?: number };
+
+export const RESERVED_RECORDS: ConnectRecord[] = [
   ...MAIL_RECORDS.map(({ type, name, value }) => ({ type, name, content: value })),
   // The DMARC Email Sending added in our live zones (2026-12-15); not documented as fixed. If it
   // changes, connect holds returning customers instead of letting a second DMARC through.
@@ -358,7 +370,10 @@ const RESERVED_RECORDS = [
  * which records the domain for its owner, turns on mail and opens their first mailbox.
  */
 export class ConnectDomainSetup extends ManualDomainSetup {
-  async begin(user: { id: string; email: string; name?: string }) {
+  async begin(
+    user: { id: string; email: string; name?: string },
+    { mailType, reserved }: { mailType: string; reserved: ConnectRecord[] },
+  ) {
     const response = await fetch(`${this.env.CONNECT_URL}/v1/sessions`, {
       method: 'POST',
       headers: {
@@ -371,7 +386,7 @@ export class ConnectDomainSetup extends ManualDomainSetup {
         // The webhook opens the mailbox before connect says done, so the inbox already has it.
         returnUrl: `${this.env.VITE_PUBLIC_APP_URL}/mail/inbox`,
         reference: user.id,
-        reserved: RESERVED_RECORDS,
+        reserved,
         ownerEmail: user.email,
         businessName: user.name || undefined,
       }),
@@ -381,10 +396,50 @@ export class ConnectDomainSetup extends ManualDomainSetup {
       throw new Error(`connect: HTTP ${response.status}, codes ${codesText(body)}`);
     }
     const session = z
-      .object({ url: z.string().url() })
+      .object({ id: z.string(), url: z.string().url() })
       .safeParse(await response.json().catch(() => null));
     if (!session.success) throw new Error('connect: unexpected session reply');
+    // Its `domain.live` goes to this mail type's provider (connect-webhook.ts).
+    await this.db.insert(connectSession).values({
+      id: session.data.id,
+      userId: user.id,
+      mailType,
+      createdAt: new Date(),
+    });
     return { setupUrl: session.data.url };
+  }
+
+  async pending(userId: string) {
+    const [latest] = await this.db
+      .select()
+      .from(connectSession)
+      .where(eq(connectSession.userId, userId))
+      .orderBy(desc(connectSession.createdAt))
+      .limit(1);
+    if (!latest) return null;
+    // connect owns the session's domain and progress.
+    const response = await fetch(`${this.env.CONNECT_URL}/v1/sessions/${latest.id}`, {
+      headers: { authorization: `Bearer ${this.env.CONNECT_API_KEY}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    // connect deletes a session 30 days after it ends: nothing left to wait for.
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`connect: HTTP ${response.status}`);
+    const session = z
+      .object({ domain: z.string().nullish(), status: z.string() })
+      .safeParse(await response.json().catch(() => null));
+    if (!session.success) throw new Error('connect: unexpected session reply');
+    const { domain, status } = session.data;
+    if (!domain || status === 'needs_domain' || status === 'expired') return null;
+    const name = normalizeDomain(domain);
+    if (status === 'live') {
+      // On the domain, or the mail subdomain connect placed it on.
+      const opened = await this.db.query.hostedMailbox.findFirst({
+        where: or(eq(hostedMailbox.domain, name), like(hostedMailbox.domain, `%.${name}`)),
+      });
+      if (opened) return null;
+    }
+    return { domain: name, since: latest.createdAt };
   }
 }
 
