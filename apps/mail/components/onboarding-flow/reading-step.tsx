@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { primaryButton, rowList } from '@/lib/row-styles';
+import { signupButton, rowList } from '@/lib/row-styles';
 import { useTRPC } from '@/providers/query-provider';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -129,7 +129,7 @@ export function ReadingStep({ state, nav, next }: StepProps) {
       )}
       <Button
         type="button"
-        className={primaryButton}
+        className={signupButton}
         disabled={pending || (!failed && !(home && read))}
         onClick={() => {
           setPending(true);

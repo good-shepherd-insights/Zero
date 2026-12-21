@@ -1,5 +1,5 @@
 import { iconTile, rowList } from '@/lib/row-styles';
-import { primaryButton } from '@/lib/row-styles';
+import { signupButton } from '@/lib/row-styles';
 import { emailProviders } from '@/lib/constants';
 import { Button } from '@/components/ui/button';
 import { authClient } from '@/lib/auth-client';
@@ -53,7 +53,7 @@ export function AccountsStep({ state, oauthProviders, nav, next }: StepProps) {
       <p className="text-muted-foreground text-[13px] leading-snug">
         {m['signup.accounts.note']()}
       </p>
-      <Button type="button" className={primaryButton} onClick={() => void next()}>
+      <Button type="button" className={signupButton} onClick={() => void next()}>
         {m['signup.continue']()}
       </Button>
     </Shell>

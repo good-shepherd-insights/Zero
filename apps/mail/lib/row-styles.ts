@@ -1,7 +1,11 @@
 import { cn } from '@/lib/utils';
 
-/** The full-width button the sign-up page uses: white on dark, dark on light. */
+/** The white full-width button the settings pages use. */
 export const primaryButton =
+  'h-12 w-full rounded-lg bg-white text-base font-medium text-black hover:bg-white/90';
+
+/** The sign-up flow's full-width button, from the theme: white on dark, dark on light. */
+export const signupButton =
   'bg-primary text-primary-foreground hover:bg-primary/90 h-12 w-full rounded-lg text-base font-medium';
 
 /** The bordered list the settings rows use. */

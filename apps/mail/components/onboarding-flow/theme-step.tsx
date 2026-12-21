@@ -1,4 +1,4 @@
-import { primaryButton, segmentGroup, segmentItem } from '@/lib/row-styles';
+import { signupButton, segmentGroup, segmentItem } from '@/lib/row-styles';
 import { Laptop, Moon, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { m } from '@/paraglide/messages';
@@ -49,7 +49,7 @@ export function ThemeStep({ settings, nav, next }: StepProps) {
       </div>
       <Button
         type="button"
-        className={primaryButton}
+        className={signupButton}
         onClick={() => void next({}, { colorTheme: mode })}
       >
         {m['signup.continue']()}

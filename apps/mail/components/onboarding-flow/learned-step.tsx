@@ -1,4 +1,4 @@
-import { primaryButton } from '@/lib/row-styles';
+import { signupButton } from '@/lib/row-styles';
 import { signatureLines } from '@/lib/signature';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
@@ -184,7 +184,7 @@ export function LearnedStep({ state, user, nav, next }: StepProps) {
             )}
           </div>
         </div>
-        <Button type="submit" className={primaryButton} disabled={pending}>
+        <Button type="submit" className={signupButton} disabled={pending}>
           {m['signup.learned.confirm']()}
         </Button>
       </form>

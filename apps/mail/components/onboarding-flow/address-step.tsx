@@ -5,7 +5,7 @@ import {
 import { useTRPC } from '@/providers/query-provider';
 import { localPartOf } from '@zero/server/schemas';
 import { useQuery } from '@tanstack/react-query';
-import { primaryButton, segmentGroup, segmentItem } from '@/lib/row-styles';
+import { signupButton, segmentGroup, segmentItem } from '@/lib/row-styles';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useCallback, useState } from 'react';
@@ -105,7 +105,7 @@ export function AddressStep({ state, config, user, nav, next, save }: StepProps)
             </p>
             <Button
               type="submit"
-              className={primaryButton}
+              className={signupButton}
               disabled={setup.opening || !localPart.trim() || blocked}
             >
               {m['signup.address.connect']({ domain })}

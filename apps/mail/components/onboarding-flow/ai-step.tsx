@@ -1,5 +1,5 @@
 import { Archive, Globe, List, PenLine, Search, Send, Tag } from 'lucide-react';
-import { primaryButton } from '@/lib/row-styles';
+import { signupButton } from '@/lib/row-styles';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { iconTile } from '@/lib/row-styles';
@@ -65,7 +65,7 @@ export function AiStep({ config, settings, state, nav, next }: StepProps) {
       </p>
       <Button
         type="button"
-        className={primaryButton}
+        className={signupButton}
         disabled={pending}
         onClick={async () => {
           setPending(true);

@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
-import { primaryButton } from '@/lib/row-styles';
+import { signupButton } from '@/lib/row-styles';
 import { Button } from '@/components/ui/button';
 import { errorText } from '@/lib/error-text';
 import { rowList } from '@/lib/row-styles';
@@ -88,7 +88,7 @@ export function ReadyStep({ state, settings, user, nav: { current, total }, fini
       </div>
       <Button
         type="button"
-        className={primaryButton}
+        className={signupButton}
         disabled={pending}
         onClick={async () => {
           setPending(true);
