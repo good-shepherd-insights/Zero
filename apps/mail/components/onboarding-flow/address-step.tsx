@@ -5,7 +5,7 @@ import {
 import { useTRPC } from '@/providers/query-provider';
 import { localPartOf } from '@zero/server/schemas';
 import { useQuery } from '@tanstack/react-query';
-import { primaryButton } from '@/lib/row-styles';
+import { primaryButton, segmentGroup, segmentItem } from '@/lib/row-styles';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useCallback, useState } from 'react';
@@ -73,19 +73,14 @@ export function AddressStep({ state, config, user, nav, next, save }: StepProps)
           />
           <span className="text-muted-foreground shrink-0 text-sm">@{domain}</span>
         </div>
-        <div className="bg-muted flex shrink-0 flex-wrap items-center gap-0.5 self-start rounded-lg p-0.5 dark:bg-[#202020]">
+        <div className={cn(segmentGroup, 'shrink-0 flex-wrap self-start')}>
           {suggestions.map((suggestion) => (
             <button
               key={suggestion}
               type="button"
               aria-pressed={localPart === suggestion}
               onClick={() => setLocalPart(suggestion)}
-              className={cn(
-                'flex h-7 items-center rounded-md px-2.5 text-[13px] transition-colors',
-                localPart === suggestion
-                  ? 'text-foreground shadow-xs bg-white dark:bg-[#313131]'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
+              className={segmentItem(localPart === suggestion)}
             >
               {suggestion}@
             </button>
