@@ -618,8 +618,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
   /**
    * Dispatches owed AI thread workflow runs (summary, labels, auto-draft, vectors)
-   * for threads that received new mail. Entitlement (Autumn `brain-activity`) is
-   * checked by the runner. Runs are leased, not awaited: the workflow calls back into
+   * for threads that received new mail. The runner checks the holder's plan
+   * (aiWorkflows). Runs are leased, not awaited: the workflow calls back into
    * this DO (getThread, label writes) and must not wait on the mailbox work gate. A
    * lost run (eviction, crash) is re-dispatched when its lease expires.
    */
