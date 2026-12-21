@@ -1598,11 +1598,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     const driver = this.driver;
     const [brief] = driver?.threadBriefs?.([threadId]) ?? [];
     if (!driver || !brief) throw new ReasonError('notThisMailbox');
-    return rememberThreadNow(
-      this.name,
-      this.factQueue,
-      brief,
-      await threadToXML((await driver.get(threadId)).messages),
+    return rememberThreadNow(this.name, this.factQueue, brief, async () =>
+      threadToXML((await driver.get(threadId)).messages),
     );
   }
 

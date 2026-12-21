@@ -59,6 +59,37 @@ export const forgetFacts = activeConnectionProcedure
     }),
   );
 
+/** Undoes a Remember: each fact it saved is forgotten, or set back to the text it replaced. */
+export const undoRemember = activeConnectionProcedure
+  .input(
+    z.object({
+      facts: z
+        .array(
+          z.object({
+            key,
+            previous: z.object({ fact: z.string(), threadId: z.string().nullable() }).optional(),
+          }),
+        )
+        .min(1)
+        .max(contextConfig.memory.maxFacts),
+    }),
+  )
+  .mutation(({ ctx, input }) =>
+    scoped(ctx, async (db, scope) => {
+      const memory = mailboxMemoryStore(db, scope);
+      for (const { key, previous } of input.facts)
+        if (!previous) await memory.forget(key);
+        // Only the agent's own facts are ever replaced by a Remember, so they go back as its.
+        else
+          await memory.remember({
+            key,
+            fact: previous.fact,
+            source: 'agent',
+            threadId: previous.threadId ?? undefined,
+          });
+    }),
+  );
+
 /** Forgets what the AI learned from the active mailbox; its mail stays. Works with AI off. */
 export const forgetMemory = activeConnectionProcedure.mutation(async ({ ctx }) =>
   (await getZeroAgent(ctx.activeConnection.id)).forgetMemory(),

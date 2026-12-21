@@ -90,7 +90,7 @@ function useRemember(threadId: string) {
     },
     select: (run) => ({ status: run.state.status, kept: run.state.data as unknown[] | undefined }),
   });
-  const forget = useMutation(trpc.ai.forgetFacts.mutationOptions());
+  const undo = useMutation(trpc.ai.undoRemember.mutationOptions());
   const { mutate } = useMutation(
     trpc.ai.rememberThread.mutationOptions({
       // Options-level callbacks run even once the thread is closed.
@@ -102,8 +102,9 @@ function useRemember(threadId: string) {
           action: {
             label: m['aiMemory.undo'](),
             onClick: () =>
-              forget.mutate(
-                { keys: kept.map((f) => f.key) },
+              // Facts it replaced go back to their old text; new ones are forgotten.
+              undo.mutate(
+                { facts: kept },
                 {
                   onSuccess: () => queryClient.invalidateQueries(trpc.ai.memoryFacts.queryFilter()),
                   onError: () => toast.error(m['aiMemory.failed']()),

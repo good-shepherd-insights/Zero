@@ -50,23 +50,45 @@ const factsAi = async (connectionId: string) => {
 
 type MailboxAi = NonNullable<Awaited<ReturnType<typeof factsAi>>>;
 
+/** A kept fact, with the text it replaced so an undo can put that back. */
+export type KeptFact = {
+  key: string;
+  fact: string;
+  previous?: { fact: string; threadId: string | null };
+};
+
 /** Draws one thread's facts into memory, one model call; returns the facts kept. */
 const drawFacts = async (ai: MailboxAi, threadId: string, threadText: string) => {
   await limitAi(ai.work);
   const facts = await extractFacts(ai.work.scope, threadText);
   return withDb(async (db) => {
     const memory = mailboxMemoryStore(db, ai.work.scope);
-    const kept: { key: string; fact: string }[] = [];
+    const before = new Map((await memory.list()).map((f) => [f.key, f]));
+    const kept: KeptFact[] = [];
     // A full memory or a fact the user wrote stops this fact only.
     for (const f of facts)
       await memory.remember({ ...f, source: 'agent', threadId }).then(
-        () => kept.push(f),
+        () => {
+          const was = before.get(f.key);
+          kept.push(was ? { ...f, previous: { fact: was.fact, threadId: was.threadId } } : f);
+        },
         (error: unknown) => {
           if (!(error instanceof ReasonError) && !(error instanceof z.ZodError)) throw error;
         },
       );
     return kept;
   });
+};
+
+/** Draws in flight, per mailbox and thread: a Remember and the background drain share one call. */
+const drawing = new Map<string, Promise<KeptFact[]>>();
+const drawOnce = (ai: MailboxAi, threadId: string, threadText: () => Promise<string>) => {
+  const id = `${ai.work.scope.connectionId}:${threadId}`;
+  const run =
+    drawing.get(id) ??
+    (async () => drawFacts(ai, threadId, await threadText()))().finally(() => drawing.delete(id));
+  drawing.set(id, run);
+  return run;
 };
 
 /**
@@ -81,7 +103,7 @@ export const drainFacts = async (
   const ai = await factsAi(connectionId);
   if (!ai) return;
   for (const { threadId, newest } of queue.due(factsConfig.batch)) {
-    await drawFacts(ai, threadId, await threadText(threadId));
+    await drawOnce(ai, threadId, () => threadText(threadId));
     queue.done(threadId, newest);
   }
 };
@@ -91,11 +113,11 @@ export const rememberThreadNow = async (
   connectionId: string,
   queue: FactQueue,
   thread: { threadId: string; date: number },
-  threadText: string,
+  threadText: () => Promise<string>,
 ) => {
   const ai = await factsAi(connectionId);
   if (!ai) throw new ReasonError('aiDisabled');
-  const kept = await drawFacts(ai, thread.threadId, threadText);
+  const kept = await drawOnce(ai, thread.threadId, threadText);
   queue.mark([thread]);
   queue.done(thread.threadId, thread.date);
   return kept;

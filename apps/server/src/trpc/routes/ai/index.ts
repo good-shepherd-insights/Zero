@@ -1,18 +1,19 @@
 import {
-  orgShares,
-  otherMailboxAccess,
-  setOtherMailboxAccess,
-  shareWithOrg,
-  unshareWithOrg,
-} from './sharing';
-import {
   editFact,
   exportMemory,
   forgetFacts,
   forgetMemory,
   memoryFacts,
   rememberThread,
+  undoRemember,
 } from './memory';
+import {
+  orgShares,
+  otherMailboxAccess,
+  setOtherMailboxAccess,
+  shareWithOrg,
+  unshareWithOrg,
+} from './sharing';
 import { compose, generateEmailSubject } from './compose';
 import { generateSearchQuery } from './search';
 import { webSearch } from './webSearch';
@@ -28,6 +29,7 @@ export const aiRouter = router({
   rememberThread,
   editFact,
   forgetFacts,
+  undoRemember,
   forgetMemory,
   otherMailboxAccess,
   setOtherMailboxAccess,

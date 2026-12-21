@@ -10,7 +10,10 @@ vi.mock('../ai-access', () => ({
   getMailboxAi: async () => ({ work: { scope, perMinute: 1 }, settings: mode }),
   limitAi: async () => {},
 }));
-vi.mock('../ai/context', () => ({ mailboxMemoryStore: () => ({ remember }) }));
+const held: { key: string; fact: string; threadId: string | null }[] = [];
+vi.mock('../ai/context', () => ({
+  mailboxMemoryStore: () => ({ remember, list: async () => held }),
+}));
 vi.mock('../server-utils', () => ({ withDb: (run: (db: unknown) => unknown) => run('db') }));
 const { drainFacts, extractFacts, factsConfig, rememberThreadNow } = await import('./facts');
 
@@ -75,17 +78,46 @@ describe('rememberThreadNow', () => {
       throw new ReasonError('memoryFull', { params: { max: 1 } });
     });
     const q = queue();
-    expect(await rememberThreadNow('box-a', q as unknown as FactQueue, thread, '<t/>')).toEqual([
-      { key: 'b', fact: 'B' },
-    ]);
+    expect(
+      await rememberThreadNow('box-a', q as unknown as FactQueue, thread, async () => '<t/>'),
+    ).toEqual([{ key: 'b', fact: 'B' }]);
     expect(q.done).toHaveBeenCalledWith('t2', 9);
+  });
+
+  it('returns the text a fact replaced, so an undo can restore it', async () => {
+    mode.memoryFacts = 'button';
+    held.push({ key: 'a', fact: 'old', threadId: 't0' });
+    aiText.mockResolvedValueOnce('[{"key":"a","fact":"new"}]');
+    expect(
+      await rememberThreadNow('box-a', queue() as unknown as FactQueue, thread, async () => '<t/>'),
+    ).toEqual([{ key: 'a', fact: 'new', previous: { fact: 'old', threadId: 't0' } }]);
+    held.length = 0;
+  });
+
+  it('shares one model call with a drain already drawing the same thread', async () => {
+    mode.memoryFacts = 'button';
+    aiText.mockResolvedValue('[{"key":"k","fact":"F"}]');
+    const drain = drainFacts(
+      'box-a',
+      { due: () => [{ threadId: 't2', newest: 9 }], done: vi.fn() } as unknown as FactQueue,
+      async () => '<t/>',
+    );
+    const now = rememberThreadNow(
+      'box-a',
+      queue() as unknown as FactQueue,
+      thread,
+      async () => '<t/>',
+    );
+    await Promise.all([drain, now]);
+    expect(aiText).toHaveBeenCalledTimes(1);
+    aiText.mockReset();
   });
 
   it('refuses with facts off, without a model call', async () => {
     mode.memoryFacts = 'off';
     const q = queue();
     await expect(
-      rememberThreadNow('box-a', q as unknown as FactQueue, thread, '<t/>'),
+      rememberThreadNow('box-a', q as unknown as FactQueue, thread, async () => '<t/>'),
     ).rejects.toThrow();
     expect(aiText).not.toHaveBeenCalled();
     expect(q.done).not.toHaveBeenCalled();
