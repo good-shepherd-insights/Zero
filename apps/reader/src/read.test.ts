@@ -15,16 +15,18 @@ describe('robotsRules', () => {
 });
 
 describe('palette', () => {
-  it('darkens the main colour until white reads on it, and skips see-through and unstyled ones', () => {
-    const [main, highlight, background] = palette([
-      'rgba(0, 0, 0, 0)',
-      'rgb(0, 0, 238)',
-      'rgb(232, 118, 43)',
-      'rgb(238, 241, 245)',
-    ]);
-    expect(main).not.toBe('#e8762b');
-    expect(highlight).toBe('#ffffff');
-    expect(background).toBe('#eef1f5');
+  it('hands over the first two colourful colours as they are, skipping see-through and unstyled ones', () => {
+    expect(
+      palette([
+        'rgba(0, 0, 0, 0)',
+        'rgb(0, 0, 238)',
+        'rgb(232, 118, 43)',
+        'rgb(238, 241, 245)',
+        'rgb(232, 118, 43)',
+        'rgb(19, 49, 92)',
+        'rgb(200, 30, 30)',
+      ]),
+    ).toEqual(['#e8762b', '#13315c']);
   });
 });
 

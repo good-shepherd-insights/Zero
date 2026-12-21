@@ -13,31 +13,22 @@ const channels = (css: string): Rgb | undefined => {
 const hex = (rgb: number[]) =>
   `#${rgb.map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`;
 
-// WCAG 2 relative luminance and contrast ratio.
-const linear = (c: number) =>
-  c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4;
-const luminance = ([r, g, b]: Rgb) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-const contrast = (a: Rgb, b: Rgb) => {
-  const [x, y] = [luminance(a), luminance(b)];
-  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
-};
-
-const WHITE: Rgb = [255, 255, 255];
-const PALE: Rgb = [247, 247, 247];
 /** A browser's own link colours say nothing about the business. */
 const UNSTYLED = ['#0000ee', '#551a8b'];
 const colourful = (rgb: Rgb) =>
   Math.max(...rgb) - Math.min(...rgb) > 60 && !UNSTYLED.includes(hex(rgb));
 
-/** Main, highlight and background: white reads on the main, and the main reads on the other two. */
-export const palette = (css: string[]): string[] => {
-  const found = css.map(channels).filter((rgb) => rgb !== undefined);
-  let main = found.find(colourful);
-  if (!main) return [];
-  while (contrast(main, WHITE) < 4.5) main = [main[0] * 0.85, main[1] * 0.85, main[2] * 0.85];
-  const chosen = main;
-  const readable = found.filter((c) => contrast(c, chosen) >= 4.5);
-  const highlight = readable.find(colourful) ?? WHITE;
-  const background = readable.find((c) => luminance(c) > 0.85 && hex(c) !== '#ffffff') ?? PALE;
-  return [chosen, highlight, background].map(hex);
-};
+/**
+ * Main and accent: the first two colourful colours the homepage uses, as it uses them. Making
+ * them readable is the app's theme algorithm's job (apps/mail/lib/themes), not the reader's.
+ */
+export const palette = (css: string[]): string[] =>
+  [
+    ...new Set(
+      css
+        .map(channels)
+        .filter((rgb): rgb is Rgb => rgb !== undefined)
+        .filter(colourful)
+        .map(hex),
+    ),
+  ].slice(0, 2);
