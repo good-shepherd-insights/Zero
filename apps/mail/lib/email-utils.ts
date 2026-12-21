@@ -1,4 +1,5 @@
 import * as emailAddresses from 'email-addresses';
+import { textOn } from '@/lib/themes';
 import type { Sender } from '@/types';
 import DOMPurify from 'dompurify';
 import Color from 'color';
@@ -7,7 +8,9 @@ export const fixNonReadableColors = (
   rootElement: HTMLElement,
   options?: { minContrast?: number; defaultBackground?: string },
 ) => {
-  const { minContrast = 3.5, defaultBackground = '#ffffff' } = options || {};
+  // An email with no background of its own sits on the theme's surface.
+  const surface = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim();
+  const { minContrast = 3.5, defaultBackground = surface } = options || {};
   const elements = Array.from<HTMLElement>(rootElement.querySelectorAll('*'));
   elements.unshift(rootElement);
 
@@ -33,9 +36,7 @@ export const fixNonReadableColors = (
       const contrast = blendedText.contrast(effectiveBg);
 
       if (contrast < minContrast) {
-        const blackContrast = Color('#000000').contrast(effectiveBg);
-        const whiteContrast = Color('#ffffff').contrast(effectiveBg);
-        el.style.color = blackContrast >= whiteContrast ? '#000000' : '#ffffff';
+        el.style.color = textOn(effectiveBg.hex());
       }
     } catch (error) {
       console.error('Error fixing non-readable colors:', error);

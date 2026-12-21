@@ -1,3 +1,4 @@
+import { DEFAULT_LABEL_COLOR } from '@/lib/label-colors';
 import { trpcClient } from '@/providers/query-provider';
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const getCurrentThreadId = () => {
@@ -161,8 +162,8 @@ export const toolExecutors = {
       await trpcClient.labels.create.mutate({
         name: params.name,
         color: {
-          backgroundColor: params.backgroundColor || '#1C2A41',
-          textColor: params.textColor || '#D8E6FD',
+          backgroundColor: params.backgroundColor || DEFAULT_LABEL_COLOR.backgroundColor,
+          textColor: params.textColor || DEFAULT_LABEL_COLOR.textColor,
         },
       });
 

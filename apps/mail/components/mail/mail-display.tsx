@@ -54,6 +54,7 @@ import { BimiAvatar } from '../ui/bimi-avatar';
 import { RenderLabels } from './render-labels';
 import { errorText } from '@/lib/error-text';
 import { MailContent } from './mail-content';
+import { PRINT_CSS } from '@/lib/print-css';
 import { ThreadMemory } from '../ai-memory';
 import { m } from '@/paraglide/messages';
 import { useParams } from 'react-router';
@@ -83,7 +84,7 @@ const getFileIcon = (filename: string) => {
 
   switch (extension) {
     case 'pdf':
-      return <PDF className="fill-[#F43F5E]" />;
+      return <PDF className="fill-destructive" />;
     case 'jpg':
       return <ImageFile />;
     case 'jpeg':
@@ -99,7 +100,7 @@ const getFileIcon = (filename: string) => {
     case 'webp':
       return <ImageFile />;
     default:
-      return <FileText className="h-4 w-4 text-[#8B5CF6]" />;
+      return <FileText className="text-ai h-4 w-4" />;
   }
 };
 
@@ -141,7 +142,7 @@ const StreamingText = ({ text }: { text: string }) => {
     <div className="flex items-center gap-2">
       <div
         className={cn(
-          'bg-linear-to-r bg-size-[200%_100%] from-neutral-500 via-neutral-300 to-neutral-500 bg-clip-text text-sm leading-relaxed text-transparent',
+          'bg-linear-to-r bg-size-[200%_100%] from-foreground via-strong to-foreground bg-clip-text text-sm leading-relaxed text-transparent',
           isComplete ? 'animate-shine-slow' : '',
         )}
       >
@@ -204,43 +205,43 @@ const MailDisplayLabels = ({ labels }: { labels: string[] }) => {
 
         switch (normalizedLabel) {
           case 'important':
-            icon = <Lightning className="h-3.5 w-3.5 fill-white" />;
-            bgColor = 'bg-[#F59E0D]';
+            icon = <Lightning className="fill-warning-foreground h-3.5 w-3.5" />;
+            bgColor = 'bg-warning';
             labelText = m['common.mailCategories.important']();
             break;
           case 'promotions':
-            icon = <Tag className="h-3.5 w-3.5 fill-white" />;
-            bgColor = 'bg-[#F43F5E]';
+            icon = <Tag className="fill-destructive-foreground h-3.5 w-3.5" />;
+            bgColor = 'bg-destructive';
             labelText = m['common.mailCategories.promotions']();
             break;
           case 'personal':
-            icon = <User className="h-3.5 w-3.5 fill-white" />;
-            bgColor = 'bg-[#39AE4A]';
+            icon = <User className="fill-success-foreground h-3.5 w-3.5" />;
+            bgColor = 'bg-success';
             labelText = m['common.mailCategories.personal']();
             break;
           case 'updates':
-            icon = <Bell className="h-3.5 w-3.5 fill-white" />;
-            bgColor = 'bg-[#8B5CF6]';
+            icon = <Bell className="fill-ai-foreground h-3.5 w-3.5" />;
+            bgColor = 'bg-ai';
             labelText = m['common.mailCategories.updates']();
             break;
           case 'work':
-            icon = <Briefcase className="h-3.5 w-3.5 text-white" />;
+            icon = <Briefcase className="text-primary-foreground h-3.5 w-3.5" />;
             bgColor = '';
             labelText = m['common.mailCategories.work']();
             break;
           case 'forums':
-            icon = <Users className="h-3.5 w-3.5 text-white" />;
-            bgColor = 'bg-blue-600';
+            icon = <Users className="text-primary-foreground h-3.5 w-3.5" />;
+            bgColor = 'bg-primary';
             labelText = m['common.mailCategories.forums']();
             break;
           case 'notes':
-            icon = <StickyNote className="h-3.5 w-3.5 text-white" />;
-            bgColor = 'bg-amber-500';
+            icon = <StickyNote className="text-warning-foreground h-3.5 w-3.5" />;
+            bgColor = 'bg-warning';
             labelText = m['common.mailCategories.notes']();
             break;
           case 'starred':
-            icon = <Star className="h-3.5 w-3.5 fill-white text-white" />;
-            bgColor = 'bg-yellow-500';
+            icon = <Star className="fill-warning-foreground text-warning-foreground h-3.5 w-3.5" />;
+            bgColor = 'bg-warning';
             labelText = m['common.mailCategories.starred']();
             break;
           default:
@@ -251,7 +252,7 @@ const MailDisplayLabels = ({ labels }: { labels: string[] }) => {
           <Tooltip key={label}>
             <TooltipTrigger>
               <Badge
-                className={`rounded-md p-1 ${bgColor} dark:border-panelDark -ml-1.5 border-2 border-white transition-transform first:ml-0`}
+                className={`rounded-md p-1 ${bgColor} dark:border-panelDark border-hairline -ml-1.5 border-2 transition-transform first:ml-0`}
               >
                 {icon}
               </Badge>
@@ -311,7 +312,7 @@ const ThreadAttachments = ({ attachments }: { attachments: Attachment[] }) => {
     <div className="mt-2 w-full">
       <div className="flex items-center gap-2">
         <span className="text-sm font-medium">
-          Thread Attachments <span className="text-[#8D8D8D]">[{attachments.length}]</span>
+          Thread Attachments <span className="text-muted-foreground">[{attachments.length}]</span>
         </span>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
@@ -319,7 +320,7 @@ const ThreadAttachments = ({ attachments }: { attachments: Attachment[] }) => {
           <button
             key={`${attachment.attachmentId}-${attachment.filename}`}
             onClick={() => handleDownload(attachment)}
-            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-[#F0F0F0] dark:bg-[#262626] dark:hover:bg-[#303030]"
+            className="hover:bg-raised dark:bg-raised dark:hover:bg-strong flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm"
           >
             <span className="text-muted-foreground">{getFileIcon(attachment.filename)}</span>
             <AttachmentName filename={attachment.filename} className="max-w-[200px]" />
@@ -349,15 +350,15 @@ const AiSummary = () => {
   return (
     <div
       data-tip="summarize"
-      className="mt-2 max-w-3xl rounded-xl border border-[#8B5CF6] bg-white px-4 py-2 dark:bg-[#252525]"
+      className="border-ai bg-surface dark:bg-raised mt-2 max-w-3xl rounded-xl border px-4 py-2"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex cursor-pointer items-center" onClick={handleToggle}>
-        <TextShimmer className="text-xs font-medium text-[#929292]">Summary</TextShimmer>
+        <TextShimmer className="text-muted-foreground text-xs font-medium">Summary</TextShimmer>
 
         {!isLoading && (
           <ChevronDown
-            className={`ml-1 h-2.5 w-2.5 fill-[#929292] transition-transform ${showSummary ? 'rotate-180' : ''}`}
+            className={`fill-muted-foreground ml-1 h-2.5 w-2.5 transition-transform ${showSummary ? 'rotate-180' : ''}`}
           />
         )}
       </div>
@@ -379,11 +380,11 @@ const ActionButton = ({ onClick, icon, text, shortcut }: ActionButtonProps) => {
   return (
     <button
       onClick={onClick}
-      className="inline-flex h-7 items-center justify-center gap-1 overflow-hidden rounded-md border bg-white px-1.5 dark:border-none dark:bg-[#313131]"
+      className="bg-surface dark:bg-strong inline-flex h-7 items-center justify-center gap-1 overflow-hidden rounded-md border px-1.5 dark:border-none"
     >
       {icon}
       <div className="flex items-center justify-center gap-2.5 pl-0.5 pr-1">
-        <div className="justify-start text-sm leading-none text-black dark:text-white">{text}</div>
+        <div className="text-foreground justify-start text-sm leading-none">{text}</div>
       </div>
       {shortcut && (
         <kbd
@@ -850,201 +851,7 @@ const MailDisplay = ({
         <head>
           <meta charset="utf-8">
           <title>Print Email - ${emailData.subject || 'No Subject'}</title>
-          <style>
-            * {
-              margin: 0;
-              padding: 0;
-              box-sizing: border-box;
-            }
-
-            body {
-              font-family: Arial, sans-serif;
-              line-height: 1.5;
-              color: #333;
-              background: white;
-              padding: 20px;
-              font-size: 12px;
-            }
-
-            .email-container {
-              max-width: 100%;
-              margin: 0 auto;
-              background: white;
-            }
-
-            .email-header {
-              margin-bottom: 25px;
-            }
-
-            .email-title {
-              font-size: 18px;
-              font-weight: bold;
-              color: #000;
-              margin-bottom: 15px;
-              word-wrap: break-word;
-            }
-
-            .email-meta {
-              margin-bottom: 20px;
-            }
-
-            .meta-row {
-              margin-bottom: 5px;
-              display: flex;
-              align-items: flex-start;
-            }
-
-            .meta-label {
-              font-weight: bold;
-              min-width: 60px;
-              color: #333;
-              margin-right: 10px;
-            }
-
-            .meta-value {
-              flex: 1;
-              word-wrap: break-word;
-              color: #333;
-            }
-
-            .separator {
-              width: 100%;
-              height: 1px;
-              background: #ddd;
-              margin: 20px 0;
-            }
-
-            .email-body {
-              margin: 20px 0;
-              background: white;
-            }
-
-            .email-content {
-              word-wrap: break-word;
-              overflow-wrap: break-word;
-              font-size: 12px;
-              line-height: 1.6;
-            }
-
-            .email-content img {
-              max-width: 100% !important;
-              height: auto !important;
-              display: block;
-              margin: 10px 0;
-            }
-
-            .email-content table {
-              width: 100%;
-              border-collapse: collapse;
-              margin: 10px 0;
-            }
-
-            .email-content td, .email-content th {
-              padding: 6px;
-              text-align: left;
-              font-size: 11px;
-            }
-
-            .email-content a {
-              color: #0066cc;
-              text-decoration: underline;
-            }
-
-            .attachments-section {
-              margin-top: 25px;
-              background: white;
-            }
-
-            .attachments-title {
-              font-size: 14px;
-              font-weight: bold;
-              color: #000;
-              margin-bottom: 10px;
-            }
-
-            .attachment-item {
-              margin-bottom: 5px;
-              font-size: 11px;
-              padding: 3px 0;
-            }
-
-            .attachment-name {
-              font-weight: 500;
-              color: #333;
-            }
-
-            .attachment-size {
-              color: #666;
-              font-size: 10px;
-            }
-
-            .labels-section {
-              margin: 10px 0;
-            }
-
-            .label-badge {
-              display: inline-block;
-              padding: 2px 6px;
-              background: #f5f5f5;
-              color: #333;
-              font-size: 10px;
-              margin-right: 5px;
-              margin-bottom: 3px;
-            }
-
-            @media print {
-              body {
-                margin: 0;
-                padding: 15px;
-                font-size: 11px;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-              }
-
-              .email-container {
-                max-width: none;
-                width: 100%;
-              }
-
-
-              .separator {
-                background: #000 !important;
-              }
-
-              .email-content a {
-                color: #000 !important;
-              }
-
-              .label-badge {
-                background: #f0f0f0 !important;
-                border: 1px solid #ccc;
-              }
-
-              .no-print {
-                display: none !important;
-              }
-
-              /* Remove any default borders */
-              * {
-                border: none !important;
-                box-shadow: none !important;
-              }
-
-              /* Ensure clean page breaks */
-              .email-header {
-                page-break-after: avoid;
-              }
-
-              .attachments-section {
-                page-break-inside: avoid;
-              }
-            }
-
-            @page {
-              margin: 0.5in;
-              size: A4;
-            }
-          </style>
+          <style>${PRINT_CSS}</style>
         </head>
         <body>
           <div class="email-container">
@@ -1215,14 +1022,14 @@ const MailDisplay = ({
         <PopoverTrigger asChild>
           <div
             key={person.email}
-            className="dark:bg-panelDark inline-flex items-center justify-start gap-1.5 overflow-hidden rounded-full border bg-white p-1 pr-2"
+            className="dark:bg-panelDark bg-surface inline-flex items-center justify-start gap-1.5 overflow-hidden rounded-full border p-1 pr-2"
           >
             <BimiAvatar
               email={person.email}
               name={person.name || person.email}
               className="h-5 w-5"
             />
-            <div className="text-panelDark justify-start text-sm font-medium leading-none dark:text-white">
+            <div className="text-panelDark dark:text-foreground justify-start text-sm font-medium leading-none">
               {person.name || person.email}
             </div>
           </div>
@@ -1306,10 +1113,10 @@ const MailDisplay = ({
           >
             {index === 0 && (
               <>
-                <span className="inline-flex items-center gap-2 font-medium text-black dark:text-white">
+                <span className="text-foreground inline-flex items-center gap-2 font-medium">
                   <span>
                     {emailData.subject}{' '}
-                    <span className="text-muted-foreground dark:text-[#8C8C8C]">
+                    <span className="text-muted-foreground">
                       {totalEmails && totalEmails > 1 && `[${totalEmails}]`}
                     </span>
                   </span>
@@ -1327,7 +1134,7 @@ const MailDisplay = ({
                   ) : null}
                   <div
                     className={cn(
-                      'text-muted-foreground flex items-center gap-2 text-sm dark:text-[#8C8C8C]',
+                      'text-muted-foreground flex items-center gap-2 text-sm',
                       zen && 'hidden',
                     )}
                   >
@@ -1428,7 +1235,7 @@ const MailDisplay = ({
                                 }}
                                 ref={triggerRef}
                               >
-                                <p className="text-muted-foreground text-xs underline dark:text-[#8C8C8C]">
+                                <p className="text-muted-foreground text-xs underline">
                                   {m['common.mailDisplay.details']()}
                                 </p>
                               </button>
@@ -1444,7 +1251,7 @@ const MailDisplay = ({
                             >
                               <div className="space-y-1 text-sm">
                                 <div className="flex">
-                                  <span className="w-24 text-end text-gray-500">
+                                  <span className="text-muted-foreground w-24 text-end">
                                     {m['common.mailDisplay.from']()}:
                                   </span>
                                   <div className="ml-3">
@@ -1459,7 +1266,7 @@ const MailDisplay = ({
                                   </div>
                                 </div>
                                 <div className="flex">
-                                  <span className="w-24 text-nowrap text-end text-gray-500">
+                                  <span className="text-muted-foreground w-24 text-nowrap text-end">
                                     {m['common.mailDisplay.to']()}:
                                   </span>
                                   <span className="text-muted-foreground ml-3 text-nowrap">
@@ -1470,7 +1277,7 @@ const MailDisplay = ({
                                 </div>
                                 {emailData?.replyTo && emailData.replyTo.length > 0 && (
                                   <div className="flex">
-                                    <span className="w-24 text-nowrap text-end text-gray-500">
+                                    <span className="text-muted-foreground w-24 text-nowrap text-end">
                                       {m['common.mailDisplay.replyTo']()}:
                                     </span>
                                     <span className="text-muted-foreground ml-3 text-nowrap">
@@ -1480,7 +1287,7 @@ const MailDisplay = ({
                                 )}
                                 {emailData?.cc && emailData.cc.length > 0 && (
                                   <div className="flex">
-                                    <span className="shrink-0text-nowrap w-24 text-end text-gray-500">
+                                    <span className="shrink-0text-nowrap text-muted-foreground w-24 text-end">
                                       {m['common.mailDisplay.cc']()}:
                                     </span>
                                     <span className="text-muted-foreground ml-3 text-nowrap">
@@ -1492,7 +1299,7 @@ const MailDisplay = ({
                                 )}
                                 {emailData?.bcc && emailData.bcc.length > 0 && (
                                   <div className="flex">
-                                    <span className="w-24 text-end text-gray-500">
+                                    <span className="text-muted-foreground w-24 text-end">
                                       {m['common.mailDisplay.bcc']()}:
                                     </span>
                                     <span className="text-muted-foreground ml-3 text-nowrap">
@@ -1503,7 +1310,7 @@ const MailDisplay = ({
                                   </div>
                                 )}
                                 <div className="flex">
-                                  <span className="w-24 text-end text-gray-500">
+                                  <span className="text-muted-foreground w-24 text-end">
                                     {m['common.mailDisplay.date']()}:
                                   </span>
                                   <span className="text-muted-foreground ml-3 text-nowrap">
@@ -1514,7 +1321,7 @@ const MailDisplay = ({
                                   </span>
                                 </div>
                                 <div className="flex">
-                                  <span className="w-24 text-end text-gray-500">
+                                  <span className="text-muted-foreground w-24 text-end">
                                     {m['common.mailDisplay.mailedBy']()}:
                                   </span>
                                   <span className="text-muted-foreground ml-3 text-nowrap">
@@ -1522,7 +1329,7 @@ const MailDisplay = ({
                                   </span>
                                 </div>
                                 <div className="flex">
-                                  <span className="w-24 text-end text-gray-500">
+                                  <span className="text-muted-foreground w-24 text-end">
                                     {m['common.mailDisplay.signedBy']()}:
                                   </span>
                                   <span className="text-muted-foreground ml-3 text-nowrap">
@@ -1531,11 +1338,11 @@ const MailDisplay = ({
                                 </div>
                                 {emailData.tls && (
                                   <div className="flex items-center">
-                                    <span className="w-24 text-end text-gray-500">
+                                    <span className="text-muted-foreground w-24 text-end">
                                       {m['common.mailDisplay.security']()}:
                                     </span>
                                     <div className="text-muted-foreground ml-3 flex items-center gap-1">
-                                      <Lock className="h-4 w-4 text-green-600" />{' '}
+                                      <Lock className="text-success h-4 w-4" />{' '}
                                       {m['common.mailDisplay.standardEncryption']()}
                                     </div>
                                   </div>
@@ -1546,7 +1353,7 @@ const MailDisplay = ({
                         </div>
 
                         <div className="flex items-center justify-center">
-                          <div className="text-muted-foreground flex-nowrap! mr-2 flex flex-col items-end text-sm font-medium dark:text-[#8C8C8C]">
+                          <div className="text-muted-foreground flex-nowrap! mr-2 flex flex-col items-end text-sm font-medium">
                             <time className="whitespace-nowrap">
                               {emailData?.receivedOn ? formatDate(emailData.receivedOn) : ''}
                             </time>
@@ -1565,12 +1372,12 @@ const MailDisplay = ({
                                   e.stopPropagation();
                                   e.preventDefault();
                                 }}
-                                className="inline-flex h-7 w-7 items-center justify-center gap-1 overflow-hidden rounded-md bg-white focus:outline-none focus:ring-0 dark:bg-[#313131]"
+                                className="bg-surface dark:bg-strong inline-flex h-7 w-7 items-center justify-center gap-1 overflow-hidden rounded-md focus:outline-none focus:ring-0"
                               >
                                 <ThreeDots className="fill-iconLight dark:fill-iconDark" />
                               </button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="bg-white dark:bg-[#313131]">
+                            <DropdownMenuContent align="end" className="bg-surface dark:bg-strong">
                               <DropdownMenuItem
                                 onClick={(e) => {
                                   e.preventDefault();
@@ -1598,7 +1405,7 @@ const MailDisplay = ({
                                     )();
                                   }}
                                 >
-                                  <HardDriveDownload className="fill-iconLight dark:text-iconDark dark:fill-iconLight mr-2 h-4 w-4" />
+                                  <HardDriveDownload className="fill-iconLight dark:text-iconDark mr-2 h-4 w-4" />
                                   Download All Attachments
                                 </DropdownMenuItem>
                               )}
@@ -1608,7 +1415,7 @@ const MailDisplay = ({
                       </div>
                       <div className="flex justify-between">
                         <div className="flex gap-1">
-                          <p className="text-muted-foreground text-sm font-medium dark:text-[#8C8C8C]">
+                          <p className="text-muted-foreground text-sm font-medium">
                             {m['common.mailDisplay.to']()}:{' '}
                             {(() => {
                               // Combine to and cc recipients
@@ -1643,7 +1450,7 @@ const MailDisplay = ({
                             })()}
                           </p>
                           {(emailData?.bcc?.length || 0) > 0 && (
-                            <p className="text-muted-foreground text-sm font-medium dark:text-[#8C8C8C]">
+                            <p className="text-muted-foreground text-sm font-medium">
                               Bcc:{' '}
                               {emailData?.bcc?.map((recipient, index) => (
                                 <span key={recipient.email}>
@@ -1742,15 +1549,15 @@ const MailDisplay = ({
                         className="flex"
                       >
                         <button
-                          className="flex cursor-pointer items-center gap-1 rounded-[5px] bg-[#FAFAFA] px-1.5 py-1 text-sm font-medium hover:bg-[#F0F0F0] dark:bg-[#262626] dark:hover:bg-[#303030]"
+                          className="bg-canvas hover:bg-raised dark:bg-raised dark:hover:bg-strong flex cursor-pointer items-center gap-1 rounded-[5px] px-1.5 py-1 text-sm font-medium"
                           onClick={() => openAttachment(attachment)}
                         >
                           {getFileIcon(attachment.filename)}
                           <AttachmentName
                             filename={attachment.filename}
-                            className="max-w-[200px] text-sm text-black dark:text-white"
+                            className="text-foreground max-w-[200px] text-sm"
                           />{' '}
-                          <span className="text-muted-foreground whitespace-nowrap text-sm dark:text-[#929292]">
+                          <span className="text-muted-foreground whitespace-nowrap text-sm">
                             {formatFileSize(attachment.size)}
                           </span>
                         </button>
@@ -1758,10 +1565,10 @@ const MailDisplay = ({
                           onClick={() => downloadAttachment(attachment)}
                           className="flex cursor-pointer items-center gap-1 rounded-[5px] px-1.5 py-1 text-sm"
                         >
-                          <HardDriveDownload className="text-muted-foreground dark:text-muted-foreground h-4 w-4 fill-[#FAFAFA] dark:fill-[#262626]" />
+                          <HardDriveDownload className="text-muted-foreground fill-surface dark:fill-raised h-4 w-4" />
                         </button>
                         {index < (messageAttachments?.length || 0) - 1 && (
-                          <div className="m-auto h-2 w-px bg-[#E0E0E0] dark:bg-[#424242]" />
+                          <div className="bg-strong m-auto h-2 w-px" />
                         )}
                       </div>
                     ))}
@@ -1776,7 +1583,7 @@ const MailDisplay = ({
                       setMode('reply');
                       setActiveReplyId(emailData.id);
                     }}
-                    icon={<Reply className="fill-muted-foreground dark:fill-[#9B9B9B]" />}
+                    icon={<Reply className="fill-muted-foreground" />}
                     text={m['common.mail.reply']()}
                     shortcut={isLastEmail ? 'r' : undefined}
                   />
@@ -1787,7 +1594,7 @@ const MailDisplay = ({
                       setMode('replyAll');
                       setActiveReplyId(emailData.id);
                     }}
-                    icon={<ReplyAll className="fill-muted-foreground dark:fill-[#9B9B9B]" />}
+                    icon={<ReplyAll className="fill-muted-foreground" />}
                     text={m['common.mail.replyAll']()}
                     shortcut={isLastEmail ? 'a' : undefined}
                   />
@@ -1798,7 +1605,7 @@ const MailDisplay = ({
                       setMode('forward');
                       setActiveReplyId(emailData.id);
                     }}
-                    icon={<Forward className="fill-muted-foreground dark:fill-[#9B9B9B]" />}
+                    icon={<Forward className="fill-muted-foreground" />}
                     text={m['common.mail.forward']()}
                     shortcut={isLastEmail ? 'f' : undefined}
                   />

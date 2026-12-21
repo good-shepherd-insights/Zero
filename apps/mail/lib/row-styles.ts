@@ -2,7 +2,7 @@ import { cn } from '@/lib/utils';
 
 /** The white full-width button the settings pages use. */
 export const primaryButton =
-  'h-12 w-full rounded-lg bg-white text-base font-medium text-black hover:bg-white/90';
+  'h-12 w-full rounded-lg bg-surface text-base font-medium text-foreground hover:bg-surface/90';
 
 /** The sign-up flow's full-width button, from the theme: white on dark, dark on light. */
 export const signupButton =

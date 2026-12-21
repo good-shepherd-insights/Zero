@@ -8,6 +8,8 @@
 */
 @import 'tailwindcss';
 @import './ai-chat.css';
+/* Note colours become fills by name (notes-utils borderToBackgroundColorClass). */
+@source inline('bg-{destructive,attention,warning,success,info,ai,pink}');
 
 /* Plugins */
 @plugin "tailwindcss-animate";
@@ -141,6 +143,7 @@
   --tile: var(--raised);
   /* Dims what sits behind a dialog or a photo; black in both modes, like every OS scrim. */
   --scrim: #000000;
+  --scrim-foreground: #ffffff;
 }
 
 .dark {
@@ -235,6 +238,7 @@
   --color-hairline: var(--hairline);
   --color-selected: var(--selected);
   --color-scrim: var(--scrim);
+  --color-scrim-foreground: var(--scrim-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive-subtle: var(--destructive-subtle);

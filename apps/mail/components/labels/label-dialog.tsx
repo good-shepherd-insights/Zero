@@ -13,8 +13,8 @@ import {
   FormLabel,
   FormMessage,
 } from '@/components/ui/form';
+import { DEFAULT_LABEL_COLOR, LABEL_COLORS } from '@/lib/label-colors';
 import { CurvedArrow } from '@/components/icons/icons';
-import { LABEL_COLORS } from '@/lib/label-colors';
 import type { Label as LabelType } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -64,12 +64,12 @@ export function LabelDialog({
       if (editingLabel) {
         form.reset({
           name: editingLabel.name,
-          color: editingLabel.color || { backgroundColor: '#E2E2E2', textColor: '#000000' },
+          color: editingLabel.color || DEFAULT_LABEL_COLOR,
         });
       } else {
         form.reset({
           name: '',
-          color: { backgroundColor: '#E2E2E2', textColor: '#000000' },
+          color: DEFAULT_LABEL_COLOR,
         });
       }
     }
@@ -85,7 +85,7 @@ export function LabelDialog({
     setDialogOpen(false);
     form.reset({
       name: '',
-      color: { backgroundColor: '#E2E2E2', textColor: '#000000' },
+      color: DEFAULT_LABEL_COLOR,
     });
   };
 
@@ -131,10 +131,10 @@ export function LabelDialog({
                       <button
                         key={color.backgroundColor}
                         type="button"
-                        className={`h-10 w-10 rounded-[4px] border-[0.5px] border-white/10 transition-all ${
+                        className={`border-hairline/10 h-10 w-10 rounded-[4px] border-[0.5px] transition-all ${
                           formColor?.backgroundColor.toString() === color.backgroundColor &&
                           formColor.textColor.toString() === color.textColor
-                            ? 'scale-110 ring-2 ring-blue-500 ring-offset-1'
+                            ? 'ring-primary scale-110 ring-2 ring-offset-1'
                             : 'hover:scale-105'
                         }`}
                         style={{ backgroundColor: color.backgroundColor }}
@@ -158,9 +158,9 @@ export function LabelDialog({
                 {editingLabel
                   ? m['common.actions.saveChanges']()
                   : m['common.labels.createLabel']()}
-                <div className="flex h-5 items-center justify-center gap-1 rounded-sm bg-white/10 px-1 dark:bg-black/10">
-                  <Command className="h-3 w-3 text-white dark:text-[#929292]" />
-                  <CurvedArrow className="mt-1.5 h-3.5 w-3.5 fill-white dark:fill-[#929292]" />
+                <div className="bg-primary-foreground/10 flex h-5 items-center justify-center gap-1 rounded-sm px-1">
+                  <Command className="text-primary-foreground h-3 w-3" />
+                  <CurvedArrow className="fill-primary-foreground mt-1.5 h-3.5 w-3.5" />
                 </div>
               </Button>
             </div>

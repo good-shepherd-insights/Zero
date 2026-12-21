@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { EmptyStateIcon } from '../icons/empty-state-svg';
+import { PRINT_CSS } from '@/lib/print-css';
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
@@ -167,7 +168,7 @@ function ThreadBarButton({
           {children}
         </button>
       </TooltipTrigger>
-      <TooltipContent side="bottom" className="bg-white dark:bg-[#313131]">
+      <TooltipContent side="bottom" className="bg-surface dark:bg-strong">
         {label}
       </TooltipContent>
     </Tooltip>
@@ -394,198 +395,7 @@ export function ThreadDisplay() {
         <head>
           <meta charset="utf-8">
           <title>Print Thread - ${emailData?.latest?.subject || 'No Subject'}</title>
-          <style>
-            * {
-              margin: 0;
-              padding: 0;
-              box-sizing: border-box;
-            }
-
-            body {
-              font-family: Arial, sans-serif;
-              line-height: 1.5;
-              color: #333;
-              background: white;
-              padding: 20px;
-              font-size: 12px;
-            }
-
-            .email-container {
-              max-width: 100%;
-              margin: 0 auto;
-              background: white;
-            }
-
-            .email-header {
-              margin-bottom: 25px;
-            }
-
-            .email-title {
-              font-size: 18px;
-              font-weight: bold;
-              color: #000;
-              margin-bottom: 15px;
-              word-wrap: break-word;
-            }
-
-            .email-meta {
-              margin-bottom: 20px;
-            }
-
-            .meta-row {
-              margin-bottom: 5px;
-              display: flex;
-              align-items: flex-start;
-            }
-
-            .meta-label {
-              font-weight: bold;
-              min-width: 60px;
-              color: #333;
-              margin-right: 10px;
-            }
-
-            .meta-value {
-              flex: 1;
-              word-wrap: break-word;
-              color: #333;
-            }
-
-            .separator {
-              width: 100%;
-              height: 1px;
-              background: #ddd;
-              margin: 20px 0;
-            }
-
-            .email-body {
-              margin: 20px 0;
-              background: white;
-            }
-
-            .email-content {
-              word-wrap: break-word;
-              overflow-wrap: break-word;
-              font-size: 12px;
-              line-height: 1.6;
-            }
-
-            .email-content img {
-              max-width: 100% !important;
-              height: auto !important;
-              display: block;
-              margin: 10px 0;
-            }
-
-            .email-content table {
-              width: 100%;
-              border-collapse: collapse;
-              margin: 10px 0;
-            }
-
-            .email-content td, .email-content th {
-              padding: 6px;
-              text-align: left;
-              font-size: 11px;
-            }
-
-            .email-content a {
-              color: #0066cc;
-              text-decoration: underline;
-            }
-
-            .attachments-section {
-              margin-top: 25px;
-              background: white;
-            }
-
-            .attachments-title {
-              font-size: 14px;
-              font-weight: bold;
-              color: #000;
-              margin-bottom: 10px;
-            }
-
-            .attachment-item {
-              margin-bottom: 5px;
-              font-size: 11px;
-              padding: 3px 0;
-            }
-
-            .attachment-name {
-              font-weight: 500;
-              color: #333;
-            }
-
-            .attachment-size {
-              color: #666;
-              font-size: 10px;
-            }
-
-            .labels-section {
-              margin: 10px 0;
-            }
-
-            .label-badge {
-              display: inline-block;
-              padding: 2px 6px;
-              background: #f5f5f5;
-              color: #333;
-              font-size: 10px;
-              margin-right: 5px;
-              margin-bottom: 3px;
-            }
-
-            @media print {
-              body {
-                margin: 0;
-                padding: 15px;
-                font-size: 11px;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-              }
-
-              .email-container {
-                max-width: none;
-                width: 100%;
-              }
-
-              .separator {
-                background: #000 !important;
-              }
-
-              .email-content a {
-                color: #000 !important;
-              }
-
-              .label-badge {
-                background: #f0f0f0 !important;
-                border: 1px solid #ccc;
-              }
-
-              .no-print {
-                display: none !important;
-              }
-
-              * {
-                border: none !important;
-                box-shadow: none !important;
-              }
-
-              .email-header {
-                page-break-after: avoid;
-              }
-
-              .attachments-section {
-                page-break-inside: avoid;
-              }
-            }
-
-            @page {
-              margin: 0.5in;
-              size: A4;
-            }
-          </style>
+          <style>${PRINT_CSS}</style>
         </head>
         <body>
           ${emailData?.messages
@@ -826,16 +636,14 @@ export function ThreadDisplay() {
                 <EmptyStateIcon width={200} height={200} />
                 <div className="mt-4">
                   <p className="text-lg">It&apos;s empty here</p>
-                  <p className="text-md text-muted-foreground dark:text-white/50">
-                    Choose an email to view details
-                  </p>
+                  <p className="text-md text-muted-foreground">Choose an email to view details</p>
                   <div className={cn('mt-4 grid grid-cols-1 gap-2', aiEnabled && 'xl:grid-cols-2')}>
                     {aiEnabled && (
                       <button
                         onClick={toggleAISidebar}
-                        className="inline-flex h-7 items-center justify-center gap-0.5 overflow-hidden rounded-lg border bg-white px-2 dark:border-none dark:bg-[#313131]"
+                        className="bg-surface dark:bg-strong inline-flex h-7 items-center justify-center gap-0.5 overflow-hidden rounded-lg border px-2 dark:border-none"
                       >
-                        <Sparkles className="mr-1 h-3.5 w-3.5 fill-[#959595]" />
+                        <Sparkles className="fill-muted-foreground mr-1 h-3.5 w-3.5" />
                         <div className="flex items-center justify-center gap-2.5 px-0.5">
                           <div className="text-base-gray-950 justify-start text-sm leading-none">
                             {brand.name} chat
@@ -845,9 +653,9 @@ export function ThreadDisplay() {
                     )}
                     <button
                       onClick={() => setIsComposeOpen('true')}
-                      className="inline-flex h-7 items-center justify-center gap-0.5 overflow-hidden rounded-lg border bg-white px-2 dark:border-none dark:bg-[#313131]"
+                      className="bg-surface dark:bg-strong inline-flex h-7 items-center justify-center gap-0.5 overflow-hidden rounded-lg border px-2 dark:border-none"
                     >
-                      <Mail className="mr-1 h-3.5 w-3.5 fill-[#959595]" />
+                      <Mail className="fill-muted-foreground mr-1 h-3.5 w-3.5" />
                       <div className="flex items-center justify-center gap-2.5 px-0.5">
                         <div className="dark:text-base-gray-950 justify-start text-sm leading-none">
                           Send email
@@ -920,7 +728,7 @@ export function ThreadDisplay() {
                   data-tip="draft"
                   className="bg-muted h-7.5 inline-flex items-center justify-center gap-1 overflow-hidden rounded-lg px-2.5"
                 >
-                  <Reply className="fill-muted-foreground dark:fill-[#9B9B9B]" />
+                  <Reply className="fill-muted-foreground" />
                   <span className="hidden whitespace-nowrap text-sm leading-none sm:inline">
                     {m['common.threadDisplay.replyAll']()}
                   </span>
@@ -940,8 +748,8 @@ export function ThreadDisplay() {
                     className={cn(
                       'ml-[2px] mt-[2.4px] h-5 w-5',
                       isStarred
-                        ? 'fill-yellow-400 stroke-yellow-400'
-                        : 'fill-transparent stroke-[#9D9D9D] dark:stroke-[#9D9D9D]',
+                        ? 'fill-warning stroke-warning'
+                        : 'stroke-muted-foreground fill-transparent',
                     )}
                   />
                 </ThreadBarButton>
@@ -961,7 +769,7 @@ export function ThreadDisplay() {
                       <ThreeDots className="fill-iconLight dark:fill-iconDark" />
                     </button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="bg-white dark:bg-[#313131]">
+                  <DropdownMenuContent align="end" className="bg-surface dark:bg-strong">
                     {/* <DropdownMenuItem onClick={() => setIsFullscreen(!isFullscreen)}>
                       <Expand className="fill-iconLight dark:fill-iconDark mr-2" />
                       <span>
@@ -1013,9 +821,9 @@ export function ThreadDisplay() {
                   <ThreadBarButton
                     label={m['common.mail.moveToBin']()}
                     onClick={() => moveThreadTo('bin')}
-                    className="size-7.5 border border-[#FCCDD5] bg-[#FDE4E9] dark:border-[#6E2532] dark:bg-[#411D23]"
+                    className="size-7.5 border-destructive-border bg-raised dark:bg-destructive-subtle border"
                   >
-                    <Trash className="fill-[#F43F5E]" />
+                    <Trash className="fill-destructive" />
                   </ThreadBarButton>
                 )}
               </div>

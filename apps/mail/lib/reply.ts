@@ -1,4 +1,5 @@
 import type { ParsedMessage, Sender } from '@/types';
+import { EMAIL_COLOURS } from './email-colours';
 
 export type ReplyMode = 'reply' | 'replyAll' | 'forward';
 
@@ -174,7 +175,7 @@ export const buildQuotedOriginal = (original: {
   body?: string;
 }): string => {
   const attribution = `On ${escapeHtml(original.date)}, ${formatAddress(original.sender) || 'Unknown sender'} wrote:`;
-  return `<br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">${attribution}<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid rgb(204,204,204);padding-left:1ex">${original.body ?? ''}</blockquote></div>`;
+  return `<br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">${attribution}<br></div><blockquote class="gmail_quote" style="margin:0px 0px 0px 0.8ex;border-left:1px solid ${EMAIL_COLOURS.quoteBorder};padding-left:1ex">${original.body ?? ''}</blockquote></div>`;
 };
 
 export const buildForwardedOriginal = (original: {

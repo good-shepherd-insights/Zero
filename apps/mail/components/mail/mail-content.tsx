@@ -123,9 +123,7 @@ export function MailContent({ id, html, senderEmail, threadId }: MailContentProp
       const topLevelEls = Array.from(root.children) as HTMLElement[];
       topLevelEls.forEach((el) => {
         try {
-          fixNonReadableColors(el, {
-            defaultBackground: resolvedTheme === 'dark' ? 'rgb(10,10,10)' : '#ffffff',
-          });
+          fixNonReadableColors(el);
         } catch (err) {
           console.error('Failed to fix colors in email content:', err);
         }
@@ -183,7 +181,7 @@ export function MailContent({ id, html, senderEmail, threadId }: MailContentProp
   return (
     <>
       {cspViolation && !isTrustedSender && !data?.settings?.externalImages && (
-        <div className="flex items-center justify-start bg-amber-600/20 px-2 py-1 text-sm text-amber-600">
+        <div className="bg-warning/20 text-warning flex items-center justify-start px-2 py-1 text-sm">
           <p>{m['common.actions.hiddenImagesWarning']()}</p>
           <button
             onClick={() => setTemporaryImagesEnabled(!temporaryImagesEnabled)}

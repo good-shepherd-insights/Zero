@@ -18,9 +18,9 @@ const EmptyStateBase = ({
 }: EmptyStateBaseProps) => {
   // Theme-specific values
   const viewBox = isDarkTheme ? '0 0 192 192' : '0 0 192 198';
-  const bgFill = isDarkTheme ? '#141414' : '#FAFAFA';
+  const bgFill = isDarkTheme ? 'var(--surface)' : 'var(--canvas)';
   const bgOpacity = isDarkTheme ? '0.25' : '1';
-  const borderColor = isDarkTheme ? 'white' : '#DBDBDB';
+  const borderColor = isDarkTheme ? 'var(--foreground)' : 'var(--hairline)';
   const borderOpacity = isDarkTheme ? '0.15' : '1';
   const borderWidth = isDarkTheme ? '1' : '0.5';
 
@@ -127,28 +127,30 @@ const EmptyStateBase = ({
   ) : null;
 
   // Configure fill colors for elements
-  const clipFill = isDarkTheme ? 'white' : 'white';
-  const envelopeLetterFill = isDarkTheme ? 'white' : '#B0B0B0';
+  const clipFill = 'var(--surface)';
+  const envelopeLetterFill = isDarkTheme ? 'var(--foreground)' : 'var(--muted-foreground)';
   const envelopeLetterOpacity = isDarkTheme ? '0.3' : '1';
   const lineColors = !isDarkTheme
-    ? ['#E7E7E7', '#F0F0F0', '#F6F6F6', '#FAFAFA']
-    : ['white', 'white', 'white', 'white'];
+    ? ['var(--strong)', 'var(--raised)', 'var(--raised)', 'var(--canvas)']
+    : Array<string>(4).fill('var(--foreground)');
   const lineOpacities = isDarkTheme ? ['0.1', '0.075', '0.05', '0.025'] : ['1', '1', '1', '1'];
 
   // Paint definitions
-  const paint0Stop0Color = isDarkTheme ? 'white' : 'white';
+  // Dark mode draws faint light glows, light mode solid paper.
+  const glow = isDarkTheme ? 'var(--foreground)' : 'var(--surface)';
+  const paint0Stop0Color = glow;
   const paint0Stop0Opacity = isDarkTheme ? '0.1' : '1';
-  const paint0Stop1Color = isDarkTheme ? 'white' : 'white';
+  const paint0Stop1Color = glow;
   const paint0Stop1Opacity = isDarkTheme ? '0.05' : '1';
 
-  const paint1Stop0Color = 'white';
+  const paint1Stop0Color = 'var(--foreground)';
   const paint1Stop0Opacity = '0.1';
-  const paint1Stop1Color = '#323232';
+  const paint1Stop1Color = 'var(--strong)';
   const paint1Stop1Opacity = '0';
 
-  const paint2Stop0Color = isDarkTheme ? 'white' : 'white';
+  const paint2Stop0Color = glow;
   const paint2Stop0Opacity = isDarkTheme ? '0.1' : '1';
-  const paint2Stop1Color = isDarkTheme ? 'white' : 'white';
+  const paint2Stop1Color = glow;
   const paint2Stop1Opacity = isDarkTheme ? '0.05' : '1';
 
   return (

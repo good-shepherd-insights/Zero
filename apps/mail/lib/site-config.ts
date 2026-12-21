@@ -1,3 +1,4 @@
+import { EMAIL_COLOURS } from './email-colours';
 import { brand } from '@zero/server/brand';
 
 /** The page title, description and share card, from the brand config. */
@@ -9,4 +10,4 @@ export const siteConfig = {
 };
 
 /** The optional line under sent mail (the zeroSignature setting). */
-export const sentViaSignature = `<p style="color: #666; font-size: 12px;">Sent via <a href="${brand.url}" style="color: #0066cc; text-decoration: none;">${brand.name}</a></p>`;
+export const sentViaSignature = `<p style="color: ${EMAIL_COLOURS.signature}; font-size: 12px;">Sent via <a href="${brand.url}" style="color: ${EMAIL_COLOURS.signatureLink}; text-decoration: none;">${brand.name}</a></p>`;
