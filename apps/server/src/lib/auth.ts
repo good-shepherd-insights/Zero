@@ -17,6 +17,7 @@ import {
 import { type Account, betterAuth, type BetterAuthOptions } from 'better-auth';
 import { getBrowserTimezone, isValidTimezone } from './timezones';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { mailProvider, unrouteMailbox } from './mail-providers';
 import { phoneNumber, jwt, bearer } from 'better-auth/plugins';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { clearMailboxChatData } from './chat-attachments';
@@ -27,7 +28,6 @@ import { redis, resend, twilio } from './services';
 import { getContext } from 'hono/context-storage';
 import { teamsGuard, teamsPlugin } from './teams';
 import type { CreateEmailOptions } from 'resend';
-import { mailProvider } from './mail-providers';
 import { defaultUserSettings } from './schemas';
 import type { HonoContext } from '../ctx';
 import { billing } from './billing';
@@ -266,6 +266,8 @@ export const createAuth = () => {
 
           await db.deleteUser();
           await Promise.all(connections.map((connection) => clearMailboxChatData(connection.id)));
+          // unrouteMailbox logs and swallows its own failures, so routing never blocks a delete.
+          await Promise.all(connections.map(unrouteMailbox));
         },
       },
     },
@@ -366,14 +368,8 @@ const createAuthConfig = () => {
     },
     baseURL: env.VITE_PUBLIC_BACKEND_URL,
     secret: env.BETTER_AUTH_SECRET,
-    trustedOrigins: [
-      env.VITE_PUBLIC_APP_URL,
-      'https://app.0.email',
-      'https://sapi.0.email',
-      'https://staging.0.email',
-      'https://0.email',
-      'http://localhost:3000',
-    ],
+    // Each env's own app URL (wrangler.jsonc vars); local's is http://localhost:3000.
+    trustedOrigins: [env.VITE_PUBLIC_APP_URL],
     // Each sign-in re-checks the Zitadel role; the cookie cache never outlives the session.
     session: (({ sessionSeconds }) => ({
       expiresIn: sessionSeconds,
