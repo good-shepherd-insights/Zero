@@ -3,11 +3,11 @@
 // Usage: node smoke.mjs <env>; the addresses come from apps/mail/.env.<env>.
 // Login from SMOKE_ENV_FILE (default ~/.config/0mail-<env>/smoke.env, never committed):
 // SMOKE_EMAIL, SMOKE_PASSWORD, optional SMOKE_TOTP_SECRET (base32) and SMOKE_CHROMIUM (browser path).
-import { chromium } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { parseEnv } from 'node:util';
 import { homedir } from 'node:os';
+import { parseEnv } from 'node:util';
+import { chromium } from '@playwright/test';
 
 /** RFC 6238 code for a base32 secret at a time in ms. */
 export function totp(secret, now = Date.now()) {
@@ -34,9 +34,7 @@ async function chatReply(page, appUrl) {
         // The app holds two sockets to the same chat, and each gets the reply: read one.
         source ??= ws;
         if (ws !== source) return;
-        for (const chunk of String(frame.body ?? '')
-          .split('\n')
-          .filter(Boolean)) {
+        for (const chunk of String(frame.body ?? '').split('\n').filter(Boolean)) {
           const part = JSON.parse(chunk.replace(/^data: /, ''));
           if (part?.type === 'text-delta') text += part.delta;
           if (part?.type === 'error') text += `[error ${part.errorText}]`;
@@ -50,15 +48,12 @@ async function chatReply(page, appUrl) {
   await input.click();
   await input.pressSequentially('Smoke check: reply with the single word OK.');
   await page.keyboard.press('Enter');
-  const finished = await Promise.race([
-    done.then(() => true),
-    page.waitForTimeout(90000).then(() => false),
-  ]);
+  const finished = await Promise.race([done.then(() => true), page.waitForTimeout(90000).then(() => false)]);
   const ok = finished && text.trim() && !text.includes('[error');
   return [ok ? 200 : 500, JSON.stringify(text.trim().slice(0, 120) || 'no reply')];
 }
 
-const envFile = (path) => parseEnv(readFileSync(path, 'utf8'));
+const envFile =(path) => parseEnv(readFileSync(path, 'utf8'));
 
 /** Signs the smoke user in through Zitadel (login from smoke.env), ending on the app's mail page. */
 export async function signIn(page, appUrl, env) {
@@ -74,10 +69,7 @@ export async function signIn(page, appUrl, env) {
   if (!page.url().startsWith(appUrl) && env.SMOKE_TOTP_SECRET) {
     await page.getByText('Authenticator App', { exact: true }).click();
     await page.locator('input').first().fill(totp(env.SMOKE_TOTP_SECRET));
-    await page
-      .getByRole('button', { name: /Continue|Verify|Submit/ })
-      .first()
-      .click();
+    await page.getByRole('button', { name: /Continue|Verify|Submit/ }).first().click();
   }
   await page.waitForURL((u) => u.href.startsWith(`${appUrl}/mail`), { timeout: 60000 });
 }
@@ -111,38 +103,21 @@ async function main([mode]) {
         return { status: r.status, body: await r.text() };
       }, url);
     const trpc = async (path, input = null) => {
-      const r = await get(
-        `${apiUrl}/api/trpc/${path}?input=${encodeURIComponent(JSON.stringify({ json: input }))}`,
-      );
-      return {
-        status: r.status,
-        data: r.status === 200 ? JSON.parse(r.body).result.data.json : r.body.slice(0, 200),
-      };
+      const r = await get(`${apiUrl}/api/trpc/${path}?input=${encodeURIComponent(JSON.stringify({ json: input }))}`);
+      return { status: r.status, data: r.status === 200 ? JSON.parse(r.body).result.data.json : r.body.slice(0, 200) };
     };
 
     const session = JSON.parse((await get(`${apiUrl}/api/auth/get-session`)).body);
     const existing = session?.user && Date.parse(session.user.createdAt) < started;
-    check(
-      'sign-in',
-      existing ? 200 : 401,
-      existing ? session.user.email : 'no session or a new user',
-    );
+    check('sign-in', existing ? 200 : 401, existing ? session.user.email : 'no session or a new user');
 
     const connections = await trpc('connections.list');
     const mailbox = connections.data?.connections?.[0]?.id;
-    check(
-      'mailboxes',
-      mailbox ? connections.status : 404,
-      `${connections.data?.connections?.length ?? 0}`,
-    );
+    check('mailboxes', mailbox ? connections.status : 404, `${connections.data?.connections?.length ?? 0}`);
     const threads = await trpc('mail.listThreads', { folder: 'inbox', maxResults: 5 });
     check('inbox', threads.status, `${threads.data?.threads?.length ?? threads.data} threads`);
     const labels = await trpc('labels.list');
-    check(
-      'labels',
-      labels.status,
-      `${Array.isArray(labels.data) ? labels.data.length : labels.data} labels`,
-    );
+    check('labels', labels.status, `${Array.isArray(labels.data) ? labels.data.length : labels.data} labels`);
     const chat = await get(`${apiUrl}/agents/zero-agent/${mailbox}/conversations`);
     check('chat history', chat.status);
     check('chat reply', ...(await chatReply(page, appUrl)));

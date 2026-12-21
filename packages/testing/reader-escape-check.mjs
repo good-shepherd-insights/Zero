@@ -2,7 +2,8 @@
 // the dev server's sign-up route (as a user would; a chain that starts on workers.dev can't fetch
 // another workers.dev Worker of the account, error 1042), checks that every request came through
 // the reader's worker and that nothing private answered, then deletes the probe.
-// Needs wrangler credentials for the account (CLOUDFLARE_* env) and the smoke login (smoke.mjs).
+// Needs wrangler credentials for the dev account (CLOUDFLARE_* env), READER_CHECK_DEV_ACCOUNT_ID
+// set to that account's id, and the smoke login (smoke.mjs).
 // Usage: node packages/testing/reader-escape-check.mjs
 import { execFileSync, spawn } from 'node:child_process';
 import { signIn, smokeSetup } from './smoke.mjs';
@@ -41,23 +42,34 @@ const check = (ok, what) => {
   if (!ok) failures.push(what);
 };
 
-const key = randomBytes(16).toString('hex');
-const deployed = wrangler('deploy', '--var', `PROBE_KEY:${key}`);
-const origin = deployed.match(/https:\/\/zero-reader-probe-dev\.[\w.-]+\.workers\.dev/)?.[0];
-if (!origin) throw new Error(`probe address not found in:\n${deployed}`);
+// The probe goes only to the dev account named in the env; wrangler deploys to CLOUDFLARE_ACCOUNT_ID.
+const devAccount = process.env.READER_CHECK_DEV_ACCOUNT_ID;
+if (!devAccount || process.env.CLOUDFLARE_ACCOUNT_ID !== devAccount)
+  throw new Error('CLOUDFLARE_ACCOUNT_ID must equal READER_CHECK_DEV_ACCOUNT_ID (the dev account)');
 
-const tail = spawn('npx', ['wrangler', 'tail', 'zero-reader-probe-dev', '--format', 'json'], {
-  cwd: here,
-});
+const key = randomBytes(16).toString('hex');
+let tail;
+let deployed = false;
 let log = '';
-tail.stdout.on('data', (chunk) => (log += chunk));
 try {
+  const out = wrangler('deploy', '--var', `PROBE_KEY:${key}`);
+  deployed = true;
+  const origin = out.match(/https:\/\/zero-reader-probe-dev\.[\w.-]+\.workers\.dev/)?.[0];
+  if (!origin) throw new Error(`probe address not found in:\n${out}`);
+
+  tail = spawn('npx', ['wrangler', 'tail', 'zero-reader-probe-dev', '--format', 'json'], {
+    cwd: here,
+  });
+  tail.stdout.on('data', (chunk) => (log += chunk));
   // The tail needs a moment before it sees requests.
   await new Promise((wait) => setTimeout(wait, 8000));
 
-  for (const answer of await (await fetch(`${origin}/egress?key=${key}`)).json())
+  const egress = await fetch(`${origin}/egress?key=${key}`);
+  if (!egress.ok) throw new Error(`probe /egress returned ${egress.status}`);
+  // Cloudflare's own refusal: 1003 for an IP literal, 1016 for a host that resolves privately.
+  for (const answer of await egress.json())
     check(
-      answer.error || answer.status >= 400,
+      /error code: 10(03|16)\b/.test(answer.body ?? ''),
       `Workers fetch refuses ${answer.target} (${answer.status ?? answer.error} ${answer.body ?? ''})`.trim(),
     );
 
@@ -86,9 +98,15 @@ try {
   // Late requests from the page still reach the tail.
   await new Promise((wait) => setTimeout(wait, 10000));
 } finally {
-  tail.kill();
-  wrangler('delete', '--force');
-  console.log('probe deleted');
+  tail?.kill();
+  if (deployed)
+    try {
+      wrangler('delete', '--force');
+      console.log('probe deleted');
+    } catch (error) {
+      console.log(`FAIL probe not deleted, delete zero-reader-probe-dev by hand: ${error.message}`);
+      failures.push('probe deleted');
+    }
 }
 
 const hits = [...log.matchAll(/"\{\\"hit\\":\\"([\w-]+)\\",\\"via\\":\\"(\w+)\\"\}"/g)].map(
