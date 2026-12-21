@@ -32,7 +32,7 @@
     "db:studio": "dotenv -- pnpm run -C apps/server db:studio",
     "sentry:sourcemaps": "sentry-cli sourcemaps inject --org zero-7y --project nextjs ./apps/mail/.next && sentry-cli sourcemaps upload --org zero-7y --project nextjs ./apps/mail/.next",
     "scripts": "dotenv -- pnpx tsx ./scripts/run.ts",
-    "test": "pnpm --filter @zero/server exec vitest run src scripts && pnpm --filter @zero/mail test",
+    "test": "pnpm --filter @zero/server exec vitest run src scripts && pnpm --filter @zero/mail test && node --test scripts/*.test.mjs",
     "test:e2e": "pnpm --filter @zero/testing test:e2e",
     "test:watch": "pnpm --filter=@zero/testing test:watch",
     "test:coverage": "pnpm --filter=@zero/testing test:coverage",

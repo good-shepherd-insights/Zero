@@ -1,7 +1,9 @@
 {
   "name": "@zero/mail",
   "config": {
-    "keepAssetsDays": 7
+    "keepAssetsDays": 7,
+    "assetsMaxFiles": 20000,
+    "assetsMaxFileBytes": 26214400
   },
   "version": "0.1.0",
   "private": true,

@@ -20,7 +20,9 @@ test('carries recent files forward, drops old ones, stores only the new build', 
   const app = mkdtempSync(join(tmpdir(), 'keep-assets-'));
   const run = () => execFileSync('node', [script, 'dev'], { cwd: app, encoding: 'utf8' });
   execFileSync('git', ['init', '-q'], { cwd: app });
-  writeFileSync(join(app, 'package.json'), JSON.stringify({ config: { keepAssetsDays: 7 } }));
+  const config = { keepAssetsDays: 7, assetsMaxFiles: 100, assetsMaxFileBytes: 1000 };
+  const setConfig = (c) => writeFileSync(join(app, 'package.json'), JSON.stringify({ config: c }));
+  setConfig(config);
   const assets = join(app, 'build/client/assets');
   const build = (...names) => {
     rmSync(assets, { recursive: true, force: true });
@@ -54,5 +56,11 @@ test('carries recent files forward, drops old ones, stores only the new build', 
   run();
   assert.ok(!existsSync(join(assets, 'a-1.js')), 'carried file still ages out');
   assert.ok(existsSync(join(assets, 'a-2.js')));
+
+  setConfig({ ...config, assetsMaxFiles: 1 });
+  assert.throws(run, /over Cloudflare's limits, 3 files \(max 1\)/);
+  setConfig(config);
+  writeFileSync(join(assets, 'huge.js'), 'x'.repeat(1001));
+  assert.throws(run, /over 1000 bytes: assets\/huge\.js/);
   rmSync(app, { recursive: true });
 });
