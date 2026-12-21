@@ -2,7 +2,7 @@
  * Themes the app can wear, from pluggable sources: the business's own website colours, the
  * neutral default and the presets in themes.json. A new source is one more entry in `sources`.
  */
-import type { UserSettings } from '@zero/server/schemas';
+import { hexColour, type UserSettings } from '@zero/server/schemas';
 import { m } from '@/paraglide/messages';
 import config from './themes.json';
 
@@ -14,11 +14,13 @@ export type ThemeChoice = { id: string; name: string; detail: string; theme?: Th
 
 type Source = (from: { colours?: string[]; domain?: string }) => ThemeChoice[];
 
-const HEX = /^#[0-9a-f]{6}$/;
-const asTheme = (id: string, colours: string[] = []): Theme | undefined =>
-  colours.length === 3 && colours.every((c) => HEX.test(c))
-    ? { id, colours: colours as Theme['colours'] }
+/** Three colours as a theme; any case of hex is taken, anything else is not a theme. */
+const asTheme = (id: string, colours: string[] = []): Theme | undefined => {
+  const lower = colours.map((c) => c.toLowerCase());
+  return lower.length === 3 && lower.every((c) => hexColour.safeParse(c).success)
+    ? { id, colours: lower as Theme['colours'] }
     : undefined;
+};
 
 /** A preset's name is the signup.theme.presets.<id> message, so a preset needs one. */
 export const presetName = (id: string) =>

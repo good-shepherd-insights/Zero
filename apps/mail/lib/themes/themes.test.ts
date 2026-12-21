@@ -17,6 +17,14 @@ describe('themeChoices', () => {
     expect(choices[1]!.theme).toBeUndefined();
   });
 
+  it('takes website colours in any case', () => {
+    const [brand] = themeChoices({
+      colours: ['#13315C', '#E07A1F', '#F6F4EF'],
+      domain: 'a.example',
+    });
+    expect(brand!.theme!.colours).toEqual(['#13315c', '#e07a1f', '#f6f4ef']);
+  });
+
   it('leaves the brand out without three website colours', () => {
     expect(themeChoices({ colours: ['#13315c'], domain: 'a.example' })[0]!.id).toBe('neutral');
   });

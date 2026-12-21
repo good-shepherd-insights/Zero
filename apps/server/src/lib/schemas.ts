@@ -196,7 +196,7 @@ export const defaultAiSettings: AiSettings = {
 };
 
 /** A colour as "#rrggbb", lowercase. */
-const hexColour = z.string().regex(/^#[0-9a-f]{6}$/);
+export const hexColour = z.string().regex(/^#[0-9a-f]{6}$/);
 
 export const userSettingsSchema = z.object({
   language: z.string(),
