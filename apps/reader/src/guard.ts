@@ -102,7 +102,11 @@ export const hostChecker = (lookup = resolve) => {
           : Promise.all([lookup(bare, 'A'), lookup(bare, 'AAAA')])
               .then(([a, aaaa]) => [...a, ...aaaa])
               .then((ips) => ips.length > 0 && ips.every(isPublicIp))
-              .catch(() => false),
+              .catch((error) => {
+                // Fails closed: a host we cannot resolve is not read.
+                console.warn('reader: DNS lookup failed for', bare, error);
+                return false;
+              }),
       );
     }
     return seen.get(bare)!;
@@ -145,7 +149,7 @@ const readWithin = async (
       const fits = Math.min(read.value.byteLength, budget.bytes);
       budget.bytes -= fits;
       if (fits < read.value.byteLength) {
-        await reader.cancel().catch(() => {});
+        await reader.cancel().catch((error) => console.warn('reader: cancel failed', error));
         if (!cut) return undefined;
         chunks.push(read.value.subarray(0, fits));
         break;
@@ -220,9 +224,12 @@ export const servePage = (
         ),
         body,
       });
-    } catch {
+    } catch (error) {
       // A request left unanswered stalls the page; one that fails is refused.
-      await request.abort('blockedbyclient').catch(() => {});
+      console.warn('reader: request refused', request.url(), error);
+      await request
+        .abort('blockedbyclient')
+        .catch((abortError) => console.warn('reader: abort failed', request.url(), abortError));
     }
   };
 };
