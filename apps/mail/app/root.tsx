@@ -68,6 +68,13 @@ export function Layout({ children }: PropsWithChildren) {
         {import.meta.env.REACT_SCAN && (
           <script crossOrigin="anonymous" src="//unpkg.com/react-scan/dist/auto.global.js" />
         )}
+        {/* Inline in the HTML: if a build file fails to load, entry.client never runs, so its
+            vite:preloadError reload can't either. Same guard. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `addEventListener('error',e=>{if((e.target.src||e.target.href||'').startsWith(location.origin+'/assets/'))(${reloadForNewBuild})()},true)`,
+          }}
+        />
         <Links />
       </head>
       <body className="antialiased">
