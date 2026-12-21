@@ -1,1 +1,3 @@
-pnpm lint-staged
+# Fails the commit when a staged file isn't prettier-formatted. Check only: it never writes, so
+# unstaged work in the tree is left alone. Fix with: pnpm exec prettier --write <file>
+git diff --cached --name-only --diff-filter=ACMR -z | xargs -0 -r pnpm exec prettier --check --ignore-unknown

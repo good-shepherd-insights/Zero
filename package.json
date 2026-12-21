@@ -21,7 +21,6 @@
     "check:format": "prettier . --check",
     "check:react": "react-doctor apps/mail --yes --no-telemetry --no-warnings --blocking error",
     "check:react:json": "react-doctor apps/mail --yes --no-telemetry --blocking error --json",
-    "lint-staged": "prettier --write --ignore-unknown",
     "docker:db:up": "docker compose -f docker-compose.db.yaml up -d",
     "docker:db:stop": "docker compose -f docker-compose.db.yaml stop",
     "docker:db:down": "docker compose -f docker-compose.db.yaml down",
