@@ -94,6 +94,25 @@ describe('rememberThreadNow', () => {
     held.length = 0;
   });
 
+  it('remembering a thread twice adds no copy: the model sees its facts, a restated one is dropped', async () => {
+    mode.memoryFacts = 'button';
+    held.push({ key: 'lift', fact: 'The elevator is booked for Saturday.', threadId: 't2' });
+    aiText.mockResolvedValueOnce(
+      '[{"key":"elevator-date","fact":"the elevator is booked for saturday."},{"key":"lift","fact":"The elevator is booked for Sunday."}]',
+    );
+    expect(
+      await rememberThreadNow('box-a', queue() as unknown as FactQueue, thread, async () => '<t/>'),
+    ).toEqual([
+      {
+        key: 'lift',
+        fact: 'The elevator is booked for Sunday.',
+        previous: { fact: 'The elevator is booked for Saturday.', threadId: 't2' },
+      },
+    ]);
+    expect(aiText.mock.lastCall?.[3]).toContain('lift: The elevator is booked for Saturday.');
+    held.length = 0;
+  });
+
   it('shares one model call with a drain already drawing the same thread', async () => {
     mode.memoryFacts = 'button';
     aiText.mockResolvedValue('[{"key":"k","fact":"F"}]');
