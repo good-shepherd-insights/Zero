@@ -138,8 +138,17 @@ export interface MailProvider {
     email?(message: ForwardableEmailMessage, env: ZeroEnv): Promise<boolean>;
     /** Queues it consumes, by exact name (configured per environment). */
     queue?: { names: string[]; consume(batch: MessageBatch<unknown>): Promise<void> };
-    /** Served at POST /inbound/:providerId. Checks its own signature; `ctx` runs work after the reply. */
-    webhook?(request: Request, ctx: { waitUntil(work: Promise<unknown>): void }): Promise<Response>;
+    /**
+     * Served at POST /inbound/:providerId. Checks its own signature; `ctx` runs work after the
+     * reply, and finds another provider to hand an event to (the registry, without importing it).
+     */
+    webhook?(
+      request: Request,
+      ctx: {
+        waitUntil(work: Promise<unknown>): void;
+        findProvider(id: string): MailProvider | undefined;
+      },
+    ): Promise<Response>;
   };
 }
 

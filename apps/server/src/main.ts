@@ -807,6 +807,7 @@ const app = new Hono<HonoContext>()
     if (!webhook) return c.json({ error: 'Not found' }, { status: 404 });
     return webhook(c.req.raw, {
       waitUntil: (work) => c.executionCtx.waitUntil(work),
+      findProvider: findMailProvider,
     });
   });
 /** The ids of the providers whose capability `need` is on; hosted mail declares neither. */

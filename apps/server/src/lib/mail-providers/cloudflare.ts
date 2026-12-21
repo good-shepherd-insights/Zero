@@ -72,7 +72,7 @@ export const cloudflare = {
     webhook: (request, ctx) =>
       connectWebhook(
         request,
-        { env, withDb, later: (work) => ctx.waitUntil(work) },
+        { env, withDb, later: (work) => ctx.waitUntil(work), findProvider: ctx.findProvider },
         cloudflareDomainLive,
       ),
   },

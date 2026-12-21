@@ -38,7 +38,11 @@ const db = {
     hostedMailbox: { findFirst: async () => undefined },
   },
 };
-const run = { env, withDb: (<T>(work: (d: never) => Promise<T>) => work(db as never)) as never };
+const run = {
+  env,
+  findProvider: () => undefined,
+  withDb: (<T>(work: (d: never) => Promise<T>) => work(db as never)) as never,
+};
 
 /** Cloudflare DNS: `zone` holds what is there; POSTs add to it. */
 let zone: { type: string; name: string; content: string }[] = [];

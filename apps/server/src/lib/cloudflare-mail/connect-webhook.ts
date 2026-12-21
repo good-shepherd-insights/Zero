@@ -16,6 +16,7 @@ import { activatePendingMailbox, openMailbox, removePendingMailboxes } from './o
 import { claimPending, cloudflareApi, normalizeDomain } from './domains';
 import { verifyWebhookSignature } from '../webhook-signature';
 import { localPartOf, userSettingsSchema } from '../schemas';
+import type { MailProvider } from '../mail-providers/types';
 import { MailboxTakenError, pendingOn } from './mailboxes';
 import { SUBSCRIBED_EVENTS } from './events';
 import { MAIL_TYPES } from '../mail-types';
@@ -51,6 +52,8 @@ export type ConnectRun = {
   env: ZeroEnv;
   withDb: <T>(run: (db: DB) => Promise<T>) => Promise<T>;
   later?: (work: Promise<unknown>) => void;
+  /** The mail provider registry's lookup. */
+  findProvider: (id: string) => MailProvider | undefined;
 };
 
 /**
@@ -216,10 +219,8 @@ export const connectWebhook = async (
     db.query.connectSession.findFirst({ where: eq(connectSession.id, event.session.id) }),
   );
   if (!saved) return fallback(event.session, run);
-  // The registry imports this file's provider, so it is loaded when needed, not at import.
-  const { findMailProvider } = await import('../mail-providers');
   const type = MAIL_TYPES.find((t) => t.id === saved.mailType);
-  const live = type && findMailProvider(type.provider)?.domainConnect?.live;
+  const live = type && run.findProvider(type.provider)?.domainConnect?.live;
   if (!live) return new Response('No setup for this mail type', { status: 422 });
   return live(event.session, run);
 };
