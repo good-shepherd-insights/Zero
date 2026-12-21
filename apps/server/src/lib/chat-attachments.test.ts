@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const clearChatData = vi.fn();
+const archiveChatsFor = vi.fn();
 const idFromName = vi.fn((name: string) => `id:${name}`);
-const get = vi.fn(() => ({ clearChatData }));
+const get = vi.fn(() => ({ archiveChatsFor, clearChatData }));
 
 const bucketGet = vi.fn(async (key: string) => ({ text: async () => `markdown of ${key}` }));
 const bucketPut = vi.fn();
@@ -21,7 +22,8 @@ vi.mock('./ai-models', () => ({ logAiCall }));
 const limitAi = vi.fn(async () => {});
 vi.mock('./ai-access', () => ({ limitAi }));
 
-const { clearMailboxChatData, resolveFilesForModel, storeAttachment } = await import('./chat-attachments');
+const { archiveMailboxChats, clearMailboxChatData, resolveFilesForModel, storeAttachment } =
+  await import('./chat-attachments');
 
 describe('clearMailboxChatData', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -31,6 +33,26 @@ describe('clearMailboxChatData', () => {
     expect(idFromName.mock.calls).toEqual([['mailbox-1']]);
     expect(get.mock.calls).toEqual([['id:mailbox-1']]);
     expect(clearChatData).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('archiveMailboxChats', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const move = () => archiveMailboxChats('mailbox-1', 'user-1', 'removal-1');
+
+  it('archives, then clears; the agent aborting itself after the clear is not a failure', async () => {
+    clearChatData.mockRejectedValueOnce(new Error('destroyed'));
+    await move();
+    expect(archiveChatsFor).toHaveBeenCalledWith('user-1', 'removal-1');
+    expect(clearChatData).toHaveBeenCalledOnce();
+  });
+
+  it('stops the move when the archive or the clear really failed', async () => {
+    archiveChatsFor.mockRejectedValueOnce(new Error('r2 down'));
+    await expect(move()).rejects.toThrow('r2 down');
+    expect(clearChatData).not.toHaveBeenCalled();
+    clearChatData.mockRejectedValueOnce(new Error('r2 down'));
+    await expect(move()).rejects.toThrow('r2 down');
   });
 });
 
@@ -81,7 +103,10 @@ describe('storeAttachment AI usage', () => {
   it('counts a document against the plan, and stores nothing when the plan is spent', async () => {
     vi.clearAllMocks();
     limitAi.mockRejectedValueOnce(new Error('rateLimited'));
-    const work = { scope: { orgId: 'org-a', connectionId: 'mailbox-1', userId: 'u' }, perMinute: 1 };
+    const work = {
+      scope: { orgId: 'org-a', connectionId: 'mailbox-1', userId: 'u' },
+      perMinute: 1,
+    };
     const pdf = new File(['%PDF'], 'report.pdf', { type: 'application/pdf' });
     await expect(storeAttachment(work, pdf)).rejects.toThrow('rateLimited');
     expect(toMarkdown).not.toHaveBeenCalled();
@@ -90,7 +115,10 @@ describe('storeAttachment AI usage', () => {
 
   it('never counts an image, which goes to the model as it is', async () => {
     vi.clearAllMocks();
-    const work = { scope: { orgId: 'org-a', connectionId: 'mailbox-1', userId: 'u' }, perMinute: 1 };
+    const work = {
+      scope: { orgId: 'org-a', connectionId: 'mailbox-1', userId: 'u' },
+      perMinute: 1,
+    };
     await storeAttachment(work, new File(['png'], 'a.png', { type: 'image/png' }));
     expect(limitAi).not.toHaveBeenCalled();
   });

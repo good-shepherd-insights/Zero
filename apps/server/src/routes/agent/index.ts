@@ -3918,11 +3918,10 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     );
   }
 
-  /** The mailbox moves to someone else: `userId`'s chats go to R2 under their id first. */
+  /** The mailbox moves to someone else: `userId`'s chats go to R2 under their id, to clear after. */
   async archiveChatsFor(userId: string, handoverId: string) {
     await this.leaveConversation();
     await archiveChats(userId, this.name, handoverId, this.conversations().allMessagesJson());
-    await this.clearChatData();
   }
 
   /** Called when the mailbox is removed: drops all chat history and attachments. */

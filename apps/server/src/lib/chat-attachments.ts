@@ -235,8 +235,29 @@ export async function archiveChats(
 }
 
 /** Archives `userId`'s chats on a mailbox before it moves on, then empties it. Throws, so the move stops. */
-export const archiveMailboxChats = (connectionId: string, userId: string, handoverId: string) =>
-  env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId)).archiveChatsFor(userId, handoverId);
+export const archiveMailboxChats = async (
+  connectionId: string,
+  userId: string,
+  handoverId: string,
+) => {
+  await chatAgent(connectionId).archiveChatsFor(userId, handoverId);
+  await clearChats(connectionId);
+};
+
+const chatAgent = (connectionId: string) =>
+  env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId));
+
+/**
+ * Empties a mailbox's chat. The agent deletes everything, then aborts itself, which can fail the
+ * call that asked with 'destroyed': that is success.
+ */
+const clearChats = async (connectionId: string) => {
+  try {
+    await chatAgent(connectionId).clearChatData();
+  } catch (error) {
+    if (!(error instanceof Error && error.message === 'destroyed')) throw error;
+  }
+};
 
 /** Deletes a removed user's archived chats. */
 export const clearChatArchive = async (userId: string) => {
@@ -274,8 +295,7 @@ export async function deleteAllAttachments(connectionId: string) {
 /** Drops a mailbox's AI chat history and attachments. Never throws. */
 export async function clearMailboxChatData(connectionId: string) {
   try {
-    const agent = env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId));
-    await agent.clearChatData();
+    await clearChats(connectionId);
   } catch (error) {
     console.warn('[chat] clearing chat data failed; deleting attachments directly', error);
     await deleteAllAttachments(connectionId).catch(() => {});
