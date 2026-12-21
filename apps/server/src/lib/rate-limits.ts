@@ -32,6 +32,8 @@ export const RATE_LIMITS = {
   'imap-create': { tokens: 10, window: '10m', failClosed: true },
   // Each read starts a paid browser on the website the user typed.
   'website-read': { tokens: 10, window: '10m', failClosed: true },
+  // Each check asks DNS about the domain the user typed.
+  'mail-check': { tokens: 30, window: '10m', failClosed: true },
 } satisfies Record<string, RouteLimit>;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

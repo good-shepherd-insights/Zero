@@ -2,7 +2,9 @@ import type { Page as Tab } from '@cloudflare/puppeteer';
 import { readPage } from './page-script.js';
 import { withPage } from './browsers';
 import { palette } from './look';
+import { guardRequest, guardedText, hostChecker } from './guard';
 import { robotsRules } from './robots';
+import config from './reader.json';
 
 /** One page as read: `name` is the link text that led to it, none for the homepage. */
 export type Page = { url: string; name?: string; text: string };
@@ -13,21 +15,31 @@ const WANTED = [/contact/i, /about|who we are/i, /^(our )?services$/i];
 const visit = async (tab: Tab, url: string, timeout: number) => {
   const response = await tab.goto(url, { waitUntil: 'domcontentloaded', timeout });
   if (!response?.ok()) throw new Error('Not readable');
+  if (Number(response.headers()['content-length'] ?? 0) > config.maxPageBytes) throw new Error('Not readable');
   // A page that draws its text with scripts may still be loading: read once the network has been
-  // quiet for 0.5s, or after 2s if it never goes quiet.
-  await tab.waitForNetworkIdle({ idleTime: 500, timeout: 2000 }).catch(() => {});
-  return tab.evaluate(readPage);
+  // quiet for a moment, or carry on if it never goes quiet.
+  await tab
+    .waitForNetworkIdle({ idleTime: config.settleIdleMs, timeout: config.settleTimeoutMs })
+    .catch(() => {});
+  const page = await tab.evaluate(readPage);
+  return { ...page, links: page.links.slice(0, config.maxLinks) };
 };
 
 const homeOf = async (tab: Tab, website: string) => {
   const start = `https://${website}/`;
-  const robots = await fetch(new URL('/robots.txt', start), { signal: AbortSignal.timeout(5000) })
-    .then((response) => (response.ok ? response.text() : ''))
-    .catch(() => '');
+  const publicHost = hostChecker();
+  // Checked here too, so a private host is refused before a browser loads anything.
+  if (!(await publicHost(website))) throw new Error('Not readable');
+  const robots = await guardedText(new URL('/robots.txt', start).href, publicHost, {
+    timeoutMs: config.robotsTimeoutMs,
+    maxBytes: config.robotsMaxBytes,
+  }).catch(() => '');
   const allows = robotsRules(robots);
   if (!allows(start)) throw new Error('Not readable');
+  await tab.setRequestInterception(true);
+  tab.on('request', guardRequest(publicHost));
   await tab.setViewport({ width: 1440, height: 810 });
-  return { home: await visit(tab, start, 20_000), allows };
+  return { home: await visit(tab, start, config.homeTimeoutMs), allows };
 };
 
 /** The homepage's look: the top of it as a JPEG (base64), its colours and its logo. */
@@ -64,7 +76,7 @@ export const readPages = (website: string, seconds: number) =>
       if (Date.now() - started > seconds * 1000) break;
       if (pages.some((page) => page.url === link.url)) continue;
       // One page failing costs its facts, not the read.
-      const page = await visit(tab, link.url, 8000).catch(() => undefined);
+      const page = await visit(tab, link.url, config.pageTimeoutMs).catch(() => undefined);
       if (page) pages.push({ url: page.url, name: link.text || undefined, text: page.text });
     }
     return pages;
