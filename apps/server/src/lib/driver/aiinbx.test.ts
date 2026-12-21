@@ -154,6 +154,66 @@ describe('aiInbxTransport', () => {
   });
 });
 
+describe('aiInbxTransport with unsubscribe', () => {
+  const send = (fetcher: typeof fetch) =>
+    aiInbxTransport('key', fetcher, { unsubscribe: true }).send({
+      from: 'me@cold.test',
+      recipients: ['lead@prospect.test', 'boss@prospect.test', 'LEAD@prospect.test'],
+      raw: RAW,
+    });
+
+  it('sends each distinct recipient their own copy, marked for one-click unsubscribe', async () => {
+    let n = 0;
+    const { fetcher, calls } = fakeFetch(() =>
+      json({ message_id: `m${++n}@cold.test`, suppressed: [] }),
+    );
+    expect(await send(fetcher)).toEqual({ messageIds: ['m1@cold.test', 'm2@cold.test'] });
+    expect(calls.map((call) => call.body.to)).toEqual([
+      ['lead@prospect.test'],
+      ['boss@prospect.test'],
+    ]);
+    for (const { body } of calls) {
+      expect(body).toMatchObject({ unsubscribe: true, subject: 'Quick question' });
+      expect(body).not.toHaveProperty('cc');
+      expect(body).not.toHaveProperty('bcc');
+    }
+  });
+
+  it('counts suppressed copies as refused and fails only when every copy is', async () => {
+    const some = fakeFetch((_, init) =>
+      String(init!.body).includes('lead@')
+        ? json({ message_id: 'x@cold.test', suppressed: ['lead@prospect.test'] })
+        : json({ message_id: 'y@cold.test', suppressed: [] }),
+    );
+    expect(await send(some.fetcher)).toEqual({ messageIds: ['y@cold.test'], refused: 1 });
+    const all = fakeFetch((_, init) =>
+      json({ message_id: 'z@cold.test', suppressed: JSON.parse(String(init!.body)).to }),
+    );
+    await expect(send(all.fetcher)).rejects.toMatchObject({ code: 'E_RECIPIENT_SUPPRESSED' });
+  });
+
+  it('reports the copies already sent when a later one fails, so a retry skips them', async () => {
+    const { fetcher } = fakeFetch((_, init) =>
+      String(init!.body).includes('boss@')
+        ? json({ code: 'allowance_reached', detail: 'Out of emails' }, 402)
+        : json({ message_id: 'm1@cold.test', suppressed: [] }),
+    );
+    await expect(send(fetcher)).rejects.toMatchObject({
+      code: 'allowance_reached',
+      delivered: 1,
+    });
+    const late = fakeFetch((_, init) =>
+      String(init!.body).includes('boss@')
+        ? json({ code: 'timeout' }, 408)
+        : json({ message_id: 'm1@cold.test', suppressed: [] }),
+    );
+    await expect(send(late.fetcher)).rejects.toMatchObject({
+      delivered: undefined,
+      messageIds: ['m1@cold.test'],
+    });
+  });
+});
+
 const received: AiInbxEmail = {
   id: 'eml_00000000000000000000000000000001',
   message_id: 'reply-1@prospect.test',

@@ -28,6 +28,7 @@ import { parseRawMessage, toBase64 } from '../imap/message';
 import type { LabelStorage } from '../mail-label-store';
 import { logError, scrub } from '../log-error';
 import { createMimeMessage } from 'mimetext';
+import { MAIL_TYPES } from '../mail-types';
 import type { Address } from 'postal-mime';
 
 const AIINBX_API = 'https://api.aiinbx.com/api/v2';
@@ -146,8 +147,11 @@ const addresses = (list: Address[] | undefined) =>
     .filter(Boolean);
 
 /**
- * Sends a built message with `POST /emails`. Returns the Message-ID AI Inbx gave it, after
- * `before` (the mailbox's space) and with the response handed to `sent` (its pacing).
+ * Sends a built message with `POST /emails`. Returns the Message-IDs AI Inbx gave it, after
+ * `before` (the mailbox's space) and with each response handed to `sent` (its pacing).
+ * `unsubscribe`: AI Inbx adds one-click unsubscribe headers and a link to each recipient's copy.
+ * The link is personal (one recipient per such send), so each recipient gets a copy addressed
+ * to them alone.
  */
 export const aiInbxTransport = (
   apiKey: string,
@@ -155,6 +159,7 @@ export const aiInbxTransport = (
   hooks: {
     before?: () => Promise<unknown>;
     sent?: (email: AiInbxSent, scheduled: ScheduledCount | null) => void;
+    unsubscribe?: boolean;
   } = {},
 ): MailTransport => ({
   async send({ recipients, raw, scheduledAt, countedAt }) {
@@ -166,54 +171,72 @@ export const aiInbxTransport = (
     const shown = new Set([...to, ...cc].map((address) => address.toLowerCase()));
     const bcc = recipients.filter((address) => !shown.has(address.toLowerCase()));
     const references = header('references')?.match(/[^\s<>]+/g);
-    const response = await request<AiInbxSent>(
-      apiKey,
-      '/emails',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          from: email.from?.address && {
-            ...(email.from.name && { name: email.from.name }),
-            address: email.from.address,
-          },
-          to,
-          ...(cc.length && { cc }),
-          ...(bcc.length && { bcc }),
-          ...(email.replyTo?.length && { reply_to: addresses(email.replyTo) }),
-          subject: email.subject ?? '',
-          ...(email.html && { html: email.html }),
-          ...(email.text && { text: email.text }),
-          ...(header('in-reply-to') && { in_reply_to: header('in-reply-to') }),
-          ...(references?.length && { references }),
-          ...(scheduledAt && { scheduled_at: scheduledAt }),
-          ...(email.attachments.length && {
-            attachments: email.attachments.map((attachment) => ({
-              filename: attachment.filename ?? 'attachment',
-              content_type: attachment.mimeType,
-              content: toBase64(attachment.content),
-              ...(attachment.contentId && { cid: attachment.contentId.replace(/^<|>$/g, '') }),
-            })),
-          }),
-        }),
+    const message = {
+      from: email.from?.address && {
+        ...(email.from.name && { name: email.from.name }),
+        address: email.from.address,
       },
-      fetcher,
-    );
-    // Only distinct addresses this send asked for, whatever the list holds.
-    const asked = new Set(recipients.map((address) => address.toLowerCase()));
-    const refused = new Set(
-      response.suppressed
-        .map((address) => address.toLowerCase())
-        .filter((address) => asked.has(address)),
-    ).size;
-    if (refused >= asked.size)
+      ...(email.replyTo?.length && { reply_to: addresses(email.replyTo) }),
+      subject: email.subject ?? '',
+      ...(email.html && { html: email.html }),
+      ...(email.text && { text: email.text }),
+      ...(header('in-reply-to') && { in_reply_to: header('in-reply-to') }),
+      ...(references?.length && { references }),
+      ...(scheduledAt && { scheduled_at: scheduledAt }),
+      ...(email.attachments.length && {
+        attachments: email.attachments.map((attachment) => ({
+          filename: attachment.filename ?? 'attachment',
+          content_type: attachment.mimeType,
+          content: toBase64(attachment.content),
+          ...(attachment.contentId && { cid: attachment.contentId.replace(/^<|>$/g, '') }),
+        })),
+      }),
+    };
+    const sends = hooks.unsubscribe
+      ? recipients
+          .filter(
+            (address, i) =>
+              recipients.findIndex((b) => b.toLowerCase() === address.toLowerCase()) === i,
+          )
+          .map((address) => ({ asked: [address], to: [address], unsubscribe: true }))
+      : [{ asked: recipients, to, ...(cc.length && { cc }), ...(bcc.length && { bcc }) }];
+
+    const messageIds: string[] = [];
+    let delivered = 0;
+    let refused = 0;
+    for (const { asked: list, ...addressed } of sends) {
+      const response = await request<AiInbxSent>(
+        apiKey,
+        '/emails',
+        { method: 'POST', body: JSON.stringify({ ...message, ...addressed }) },
+        fetcher,
+      ).catch((error: unknown) => {
+        // Copies already sent stay sent: say how many, unless this one may have gone too (timeout).
+        if (!delivered || !(error instanceof MailSendError)) throw error;
+        const known = error.delivered === undefined ? undefined : delivered;
+        throw new MailSendError(error.message, error.code, known, messageIds);
+      });
+      // Only distinct addresses this send asked for, whatever the list holds.
+      const asked = new Set(list.map((address) => address.toLowerCase()));
+      const dropped = new Set(
+        response.suppressed
+          .map((address) => address.toLowerCase())
+          .filter((address) => asked.has(address)),
+      ).size;
+      refused += dropped;
+      delivered += list.length - dropped;
+      if (dropped >= asked.size) continue;
+      messageIds.push(response.message_id);
+      hooks.sent?.(
+        response,
+        scheduledAt && countedAt
+          ? { recipients: list.length - dropped, countedAt, scheduledAt }
+          : null,
+      );
+    }
+    if (!messageIds.length)
       throw new MailSendError('Every recipient is suppressed', 'E_RECIPIENT_SUPPRESSED', 0);
-    hooks.sent?.(
-      response,
-      scheduledAt && countedAt
-        ? { recipients: recipients.length - refused, countedAt, scheduledAt }
-        : null,
-    );
-    return { messageIds: [response.message_id], ...(refused && { refused }) };
+    return { messageIds, ...(refused && { refused }) };
   },
 });
 
@@ -715,6 +738,11 @@ export const aiInbxSending = (
   return sending;
 };
 
+/** Whether this provider's mail type promises an unsubscribe link on every send (mail-types.json). */
+const UNSUBSCRIBE_LINK = MAIL_TYPES.some(
+  (type) => type.provider === 'aiinbx' && type.unsubscribeLink,
+);
+
 export class AiInbxMailManager extends CloudflareMailManager {
   sending: ReturnType<typeof aiInbxSending>;
 
@@ -732,6 +760,7 @@ export class AiInbxMailManager extends CloudflareMailManager {
             .sending!.space()
             .catch((error) => logError('AI Inbx space', error, undefined, { level: 'warn' })),
         sent: (email, scheduled) => holder.sending!.record(email, scheduled),
+        unsubscribe: UNSUBSCRIBE_LINK,
       }),
       ...deps,
     });
