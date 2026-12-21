@@ -50,6 +50,7 @@ export const onboardingRouter = router({
 
   /** Another provider's mail server the domain uses now, or null: switching takes its mail. */
   mailCheck: privateProcedure
+    .use(createRateLimiterMiddleware('mail-check'))
     .input(z.object({ domain: domainSchema }))
     .query(async ({ input }) => ({
       provider: otherMailHost((await lookupMx(input.domain, fetch)).map((record) => record.host)),
