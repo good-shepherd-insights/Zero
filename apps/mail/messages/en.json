@@ -567,6 +567,7 @@
         "business": "Your business",
         "brandTag": "Brand",
         "brandDetail": "Made from {domain}'s website colors. Light and dark versions are both included.",
+        "fromWebsite": "A theme from your website",
         "useWebsite": "Use my website's colors",
         "useWebsiteDetail": "We read {domain} and make a theme from its colors.",
         "reading": "Reading your website...",
@@ -1380,7 +1381,7 @@
       "brand": "Your brand",
       "fromDomain": "From {domain}",
       "neutral": "Neutral",
-      "default": "The default",
+      "default": "Default",
       "preset": "Preset",
       "presets": {
         "harbor": "Harbor",

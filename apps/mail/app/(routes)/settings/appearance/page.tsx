@@ -139,7 +139,7 @@ function Appearance({ settings, refetch }: { settings: UserSettings; refetch: ()
           ) : (
             <SettingsGroup>
               <SettingsRow
-                title={m['pages.settings.appearance.useWebsite']()}
+                title={m['pages.settings.appearance.fromWebsite']()}
                 description={
                   look.isError
                     ? m['pages.settings.appearance.readFailed']({ domain })
