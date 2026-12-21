@@ -58,11 +58,9 @@ export class GoogleMailManager implements MailManager {
       env.THREADS_BUCKET,
       JSON.stringify([config.auth.userId, config.auth.email.trim().toLowerCase()]),
     );
-    this.auth = new GmailQuotaAuth(
-      config.auth.email,
-      env.GOOGLE_CLIENT_ID,
-      env.GOOGLE_CLIENT_SECRET,
-    );
+    const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = env;
+    if (!clientId || !clientSecret) throw new Error('Google sign-in is not configured');
+    this.auth = new GmailQuotaAuth(config.auth.email, clientId, clientSecret);
 
     if (config.auth)
       this.auth.setCredentials({

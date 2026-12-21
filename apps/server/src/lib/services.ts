@@ -7,34 +7,27 @@ export const resend = () =>
     ? new Resend(env.RESEND_API_KEY)
     : { emails: { send: async (...args: unknown[]) => console.log(args) } };
 
-export const redis = () => createRedis(env.REDIS_URL, env.REDIS_TOKEN);
+export const redis = () => {
+  if (!env.REDIS_URL) throw new Error('Redis is not configured');
+  return createRedis(env.REDIS_URL, env.REDIS_TOKEN);
+};
 
 export const twilio = () => {
-  //   if (env.NODE_ENV === 'development' && !forceUseRealService) {
-  //     return {
-  //       messages: {
-  //         send: async (to: string, body: string) =>
-  //           console.log(`[TWILIO:MOCK] Sending message to ${to}: ${body}`),
-  //       },
-  //     };
-  //   }
-
-  if (!env.TWILIO_ACCOUNT_SID || !env.TWILIO_AUTH_TOKEN || !env.TWILIO_PHONE_NUMBER) {
-    throw new Error('Twilio is not configured correctly');
-  }
+  const { TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: token, TWILIO_PHONE_NUMBER: from } = env;
+  if (!sid || !token || !from) throw new Error('Twilio is not configured correctly');
 
   const send = async (to: string, body: string) => {
     const response = await fetch(
-      `https://api.twilio.com/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages.json`,
+      `https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`,
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
-          Authorization: `Basic ${btoa(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`)}`,
+          Authorization: `Basic ${btoa(`${sid}:${token}`)}`,
         },
         body: new URLSearchParams({
           To: to,
-          From: env.TWILIO_PHONE_NUMBER,
+          From: from,
           Body: body,
         }),
       },

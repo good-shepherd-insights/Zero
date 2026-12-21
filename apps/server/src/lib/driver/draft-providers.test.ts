@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
   graphPost: vi.fn(),
   graphDelete: vi.fn(),
 }));
-vi.mock('../../env', () => ({ env: {} }));
+vi.mock('../../env', () => ({ env: { GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' } }));
 vi.mock('../server-utils', () => ({ getActiveConnection: vi.fn(), getZeroDB: vi.fn() }));
 vi.mock('../gmail-quota-auth', () => ({
   GmailQuotaAuth: class {

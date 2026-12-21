@@ -5,7 +5,7 @@ import { gmailPriority } from './gmail-priority';
 import { env } from '../env';
 
 export function getGmailQuotaGovernor() {
-  const project = env.GOOGLE_CLIENT_ID.split('-')[0];
+  const project = env.GOOGLE_CLIENT_ID?.split('-')[0];
   if (!project || !env.GMAIL_QUOTA) throw new Error('Gmail quota governor is not configured');
   return env.GMAIL_QUOTA.get(env.GMAIL_QUOTA.idFromName(`gmail-project:${project}`));
 }

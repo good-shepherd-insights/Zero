@@ -35,56 +35,31 @@ export type ZeroEnv = ProviderEnv &
     READER?: Service<Reader>;
     prompts_storage: KVNamespace;
     NODE_ENV: 'local' | 'development' | 'production';
-    JWT_SECRET: 'secret';
-    ELEVENLABS_API_KEY: '1234567890';
+    JWT_SECRET?: string;
     /** 'true' shuts the voice service's calls (routes/ai.ts); every env sets it: calls stay off. */
     DISABLE_CALLS?: string;
-    DROP_AGENT_TABLES: 'false';
-    THREAD_SYNC_MAX_COUNT: '5' | '20' | '10';
-    THREAD_SYNC_LOOP: 'false' | 'true';
+    /** 'false' stops the sync loop; anything else, or unset, runs it. */
+    THREAD_SYNC_LOOP?: string;
     /** 'true' is the kill switch for every AI thread workflow (pipelines.ts); unset runs them. */
     DISABLE_WORKFLOWS?: string;
-    AUTORAG_ID: '';
-    CLOUDFLARE_ACCOUNT_ID: '';
-    CLOUDFLARE_API_TOKEN: '';
-    BASE_URL: string;
+    /** The AutoRAG index inbox search asks; unset turns that search off. */
+    AUTORAG_ID?: string;
     VITE_PUBLIC_APP_URL: string;
-    DATABASE_URL: string;
     BETTER_AUTH_SECRET: string;
-    BETTER_AUTH_URL: string;
-    GOOGLE_CLIENT_ID: string;
-    GOOGLE_CLIENT_SECRET: string;
-    RESEND_API_KEY: string;
-    VITE_PUBLIC_POSTHOG_KEY: string;
-    VITE_PUBLIC_POSTHOG_HOST: string;
+    GOOGLE_CLIENT_ID?: string;
+    GOOGLE_CLIENT_SECRET?: string;
+    RESEND_API_KEY?: string;
     COOKIE_DOMAIN: string;
-    BETTER_AUTH_TRUSTED_ORIGINS: string;
-    GITHUB_CLIENT_ID: string;
-    GITHUB_CLIENT_SECRET: string;
-    GOOGLE_REDIRECT_URI: string;
-    GOOGLE_APPLICATION_CREDENTIALS: string;
-    HISTORY_OFFSET: string;
-    ZERO_CLIENT_ID: string;
-    ZERO_CLIENT_SECRET: string;
     VITE_PUBLIC_BACKEND_URL: string;
-    REDIS_URL: string;
-    REDIS_TOKEN: string;
-    BRAIN_URL: string;
-    COMPOSIO_API_KEY: string;
-    GROQ_API_KEY: string;
-    EARLY_ACCESS_ENABLED: string;
-    GOOGLE_GENERATIVE_AI_API_KEY: string;
-    AUTUMN_SECRET_KEY: string;
-    AI_SYSTEM_PROMPT: string;
-    TWILIO_ACCOUNT_SID: string;
-    TWILIO_AUTH_TOKEN: string;
-    TWILIO_PHONE_NUMBER: string;
-    VITE_PUBLIC_ELEVENLABS_AGENT_ID: string;
-    REACT_SCAN: string;
-    MICROSOFT_CLIENT_ID: string;
-    MICROSOFT_CLIENT_SECRET: string;
+    REDIS_URL?: string;
+    REDIS_TOKEN?: string;
+    AUTUMN_SECRET_KEY?: string;
+    TWILIO_ACCOUNT_SID?: string;
+    TWILIO_AUTH_TOKEN?: string;
+    TWILIO_PHONE_NUMBER?: string;
+    MICROSOFT_CLIENT_ID?: string;
+    MICROSOFT_CLIENT_SECRET?: string;
     VOICE_SECRET?: string;
-    ARCADE_API_KEY: string;
     /** This env's AI Gateway: every model call goes through it. */
     AI_GATEWAY_ID: string;
     /** "on" where this env's AI Gateway can pay for web searches (credits or a stored key). */
@@ -94,8 +69,6 @@ export type ZeroEnv = ProviderEnv &
     GMAIL_PUSH_URL?: string;
     /** The Sentry project client crash reports go on to; unset, they are only logged here. */
     SENTRY_DSN?: string;
-    AXIOM_API_TOKEN: string;
-    AXIOM_DATASET: string;
     /**
      * Comma-separated `version:base64Key` pairs of 32-byte AES-256-GCM keys for IMAP/SMTP
      * credentials, e.g. `2:...,1:...`. The highest version encrypts; any listed version decrypts.
@@ -135,5 +108,7 @@ export type ZeroEnv = ProviderEnv &
     VECTORIZE_MESSAGE: VectorizeIndex;
   };
 
+// The one declared boundary: wrangler's generated Env types only the local env's vars, so this
+// type, written by hand with every optional value optional, is the honest one.
 const env = _env as unknown as ZeroEnv;
 export { env };

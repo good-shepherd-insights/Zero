@@ -26,6 +26,13 @@ import {
   keywordFromLabelId,
   keywordLabelId,
 } from '../imap/keywords';
+import type {
+  IGetThreadResponse,
+  ImapManagerSettings,
+  MailManager,
+  ManagerConfig,
+  ParsedDraft,
+} from './types';
 import {
   attachmentPayload,
   listedAttachments,
@@ -39,23 +46,16 @@ import {
 } from '../imap/folders';
 import { ImapIndexStore, headersFromBlock, stableId, type StoredMessage } from '../imap/imap-store';
 import { OAuthRefreshError, refreshAccessToken, type OAuthClientCredentials } from '../imap/oauth';
-import type {
-  IGetThreadResponse,
-  ImapManagerSettings,
-  MailManager,
-  ManagerConfig,
-  ParsedDraft,
-} from './types';
 import { SmtpAuthError, SmtpClient, stripBccHeader, type SmtpAuth } from '../smtp/client';
 import { MailConnectionError, type SocketFactory } from '../mail-transport/socket';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { HEADER_FIELDS, ImapSyncEngine, defaultSyncOptions } from '../imap/sync';
-import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
-import { type MailCategory } from '../imap/categorize';
 import { hasFlag, LOCAL_LABEL_TERMS, messageTags } from '../imap/message-tags';
+import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
 import { compileLocalLabelQuery } from '../mail-search-overlay';
 import { sanitizeContext, StandardizedError } from './errors';
 import { CredentialCipher } from '../crypto/credentials';
+import { type MailCategory } from '../imap/categorize';
 import type { CreateDraftData } from '../schemas';
 import { translateSearch } from '../imap/search';
 import { toSequenceSet } from '../imap/parser';
@@ -103,12 +103,14 @@ const defaultDeps = async (): Promise<ImapDriverDeps> => {
       },
     },
     oauthClients: {
-      google: env.GOOGLE_CLIENT_ID
-        ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
-        : undefined,
-      microsoft: env.MICROSOFT_CLIENT_ID
-        ? { clientId: env.MICROSOFT_CLIENT_ID, clientSecret: env.MICROSOFT_CLIENT_SECRET }
-        : undefined,
+      google:
+        env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+          ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
+          : undefined,
+      microsoft:
+        env.MICROSOFT_CLIENT_ID && env.MICROSOFT_CLIENT_SECRET
+          ? { clientId: env.MICROSOFT_CLIENT_ID, clientSecret: env.MICROSOFT_CLIENT_SECRET }
+          : undefined,
     },
   };
 };
