@@ -121,8 +121,23 @@ export const urlAllowed = async (url: string, publicHost: (host: string) => Prom
 const LOADS = new Set(['document', 'stylesheet', 'script', 'image', 'font', 'xhr', 'fetch']);
 /** Request headers worth passing on; the rest describe the browser, not the request. */
 const PASSED = ['accept', 'accept-language', 'content-type', 'referer', 'user-agent'];
-/** Response headers that no longer hold once the worker has read and decoded the body. */
-const DROPPED = ['content-encoding', 'content-length', 'transfer-encoding'];
+/**
+ * Response headers that no longer hold once the worker has read and decoded the body, and `link`,
+ * whose preconnect and dns-prefetch hints would make the browser connect on its own.
+ */
+const DROPPED = ['content-encoding', 'content-length', 'transfer-encoding', 'link'];
+
+/**
+ * Removes resource hints (preconnect, dns-prefetch, prefetch, prerender) from a page: the browser
+ * acts on them outside request interception.
+ * shortcut: hints a script adds later, or markup this pattern misreads, still reach the browser;
+ * they open a connection but send no request. Upgrade if Browser Run takes Chromium prefs.
+ */
+export const withoutHints = (html: string) =>
+  html.replace(
+    /<link\b[^>]*\brel\s*=\s*["']?[^"'>]*\b(?:preconnect|dns-prefetch|prefetch|prerender)\b[^>]*>/gi,
+    '',
+  );
 
 /**
  * Reads a body while taking each chunk from `budget.bytes`, shared by every request of a read, so
@@ -205,12 +220,19 @@ export const servePage = (
         return { response, body: await readWithin(response.body, budget) };
       });
       if (!body) return await request.abort('blockedbyclient');
+      const html =
+        request.resourceType() === 'document' &&
+        response.headers.get('content-type')?.includes('text/html');
       await request.respond({
         status: response.status,
         headers: Object.fromEntries(
           [...response.headers].filter(([name]) => !DROPPED.includes(name.toLowerCase())),
         ),
-        body,
+        // Byte for byte (Buffer's latin1 maps each byte to one char and back), so a page in any
+        // charset keeps its bytes; the markup matched is ASCII.
+        body: html
+          ? Buffer.from(withoutHints(Buffer.from(body).toString('latin1')), 'latin1')
+          : body,
       });
     } catch {
       // A request left unanswered stalls the page; one that fails is refused.

@@ -1,11 +1,21 @@
+import {
+  guardedText,
+  hostChecker,
+  isPublicIp,
+  limiter,
+  servePage,
+  urlAllowed,
+  withoutHints,
+} from './guard';
 import { describe, expect, it, vi } from 'vitest';
 import { robotsRules } from './robots';
 import { palette } from './look';
-import { guardedText, hostChecker, isPublicIp, limiter, servePage, urlAllowed } from './guard';
 
 describe('robotsRules', () => {
   it('follows the longest rule for "*", with allow winning a tie', () => {
-    const allows = robotsRules('User-agent: bot\nDisallow: /\n\nUser-agent: *\nDisallow: /private\nAllow: /private/open$\n');
+    const allows = robotsRules(
+      'User-agent: bot\nDisallow: /\n\nUser-agent: *\nDisallow: /private\nAllow: /private/open$\n',
+    );
     expect(allows('https://a.example/')).toBe(true);
     expect(allows('https://a.example/private/x')).toBe(false);
     expect(allows('https://a.example/private/open')).toBe(true);
@@ -28,7 +38,22 @@ describe('palette', () => {
 
 describe('isPublicIp', () => {
   it('refuses private, loopback, link-local and mapped private addresses', () => {
-    for (const ip of ['10.0.0.1', '127.0.0.1', '169.254.169.254', '172.16.0.1', '192.168.1.1', '100.64.0.1', '0.0.0.0', '::1', '::', 'fe80::1', 'fd00::1', '::ffff:127.0.0.1', '64:ff9b::a00:1', '2001:db8::1'])
+    for (const ip of [
+      '10.0.0.1',
+      '127.0.0.1',
+      '169.254.169.254',
+      '172.16.0.1',
+      '192.168.1.1',
+      '100.64.0.1',
+      '0.0.0.0',
+      '::1',
+      '::',
+      'fe80::1',
+      'fd00::1',
+      '::ffff:127.0.0.1',
+      '64:ff9b::a00:1',
+      '2001:db8::1',
+    ])
       expect(isPublicIp(ip), ip).toBe(false);
   });
   it('accepts public addresses', () => {
@@ -39,7 +64,13 @@ describe('isPublicIp', () => {
 
 describe('urlAllowed', () => {
   const lookup = async (host: string, type: 'A' | 'AAAA') =>
-    type === 'AAAA' ? [] : host === 'inside.example' ? ['10.0.0.5'] : host === 'mixed.example' ? ['8.8.8.8', '127.0.0.1'] : ['8.8.8.8'];
+    type === 'AAAA'
+      ? []
+      : host === 'inside.example'
+        ? ['10.0.0.5']
+        : host === 'mixed.example'
+          ? ['8.8.8.8', '127.0.0.1']
+          : ['8.8.8.8'];
   it('needs every address of the host to be public, a web scheme and the default port', async () => {
     const check = hostChecker(lookup);
     expect(await urlAllowed('https://site.example/a', check)).toBe(true);
@@ -51,7 +82,9 @@ describe('urlAllowed', () => {
     expect(await urlAllowed('file:///etc/passwd', check)).toBe(false);
   });
   it('refuses a host whose lookup fails', async () => {
-    const check = hostChecker(async () => { throw new Error('down'); });
+    const check = hostChecker(async () => {
+      throw new Error('down');
+    });
     expect(await urlAllowed('https://site.example/', check)).toBe(false);
   });
 });
@@ -65,7 +98,13 @@ describe('isPublicIp on malformed input', () => {
 
 /** A browser request as servePage sees it, recording how it was answered. */
 const fakeRequest = (url: string, type = 'document', main = true) => {
-  const answer: { how?: string; status?: number; headers?: Record<string, string>; size?: number } = {};
+  const answer: {
+    how?: string;
+    status?: number;
+    headers?: Record<string, string>;
+    size?: number;
+    body?: Uint8Array | string;
+  } = {};
   const request = {
     url: () => url,
     resourceType: () => type,
@@ -75,8 +114,18 @@ const fakeRequest = (url: string, type = 'document', main = true) => {
     main,
     continue: async () => void (answer.how = 'continue'),
     abort: async () => void (answer.how = 'abort'),
-    respond: async (r: { status: number; headers: Record<string, string>; body: Uint8Array }) =>
-      Object.assign(answer, { how: 'respond', status: r.status, headers: r.headers, size: r.body.byteLength }),
+    respond: async (r: {
+      status: number;
+      headers: Record<string, string>;
+      body: Uint8Array | string;
+    }) =>
+      Object.assign(answer, {
+        how: 'respond',
+        status: r.status,
+        headers: r.headers,
+        size: typeof r.body === 'string' ? r.body.length : r.body.byteLength,
+        body: r.body,
+      }),
   };
   return { request: request as never, answer };
 };
@@ -89,11 +138,29 @@ describe('servePage', () => {
     vi.fn<typeof fetch>(async () => new Response(new Uint8Array(bytes), init));
 
   it('fetches a public page itself and hands it back without encoding headers', async () => {
-    const get = site(1000, { headers: { 'content-encoding': 'gzip', 'content-type': 'text/html' } });
+    const get = site(1000, {
+      headers: { 'content-encoding': 'gzip', 'content-type': 'text/html' },
+    });
     const { request, answer } = fakeRequest('https://site.example/');
     await servePage(isMain as never, hostChecker(lookup), { bytes: 5000 }, get)(request);
     expect(answer).toMatchObject({ how: 'respond', status: 200, size: 1000 });
     expect(answer.headers).toEqual({ 'content-type': 'text/html' });
+  });
+
+  it('hands a page back without its hints or Link header', async () => {
+    const get = vi.fn<typeof fetch>(
+      async () =>
+        new Response('<link rel="preconnect" href="https://10.0.0.1"><p>Hé €</p>', {
+          headers: { 'content-type': 'text/html', link: '<https://10.0.0.1>; rel=preconnect' },
+        }),
+    );
+    const { request, answer } = fakeRequest('https://site.example/');
+    await servePage(isMain as never, hostChecker(lookup), { bytes: 5000 }, get)(request);
+    expect(answer.headers).toEqual({ 'content-type': 'text/html' });
+    // Characters outside ASCII keep their exact UTF-8 bytes (€ is E2 82 AC).
+    expect(new Uint8Array(answer.body as Uint8Array)).toEqual(
+      new TextEncoder().encode('<p>Hé €</p>'),
+    );
     expect(get.mock.calls[0]![1]).toMatchObject({ redirect: 'manual', headers: { accept: '*/*' } });
   });
 
@@ -138,7 +205,9 @@ describe('servePage', () => {
   it('shares the budget chunk by chunk, so parallel requests never read past it together', async () => {
     const budget = { bytes: 1500 };
     const serve = servePage(isMain as never, hostChecker(lookup), budget, site(1000));
-    const requests = [1, 2, 3].map((n) => fakeRequest(`https://site.example/${n}.css`, 'stylesheet'));
+    const requests = [1, 2, 3].map((n) =>
+      fakeRequest(`https://site.example/${n}.css`, 'stylesheet'),
+    );
     await Promise.all(requests.map(({ request }) => serve(request)));
     const served = requests.filter(({ answer }) => answer.how === 'respond');
     expect(served.reduce((sum, { answer }) => sum + answer.size!, 0)).toBeLessThanOrEqual(1500);
@@ -159,11 +228,20 @@ describe('guardedText', () => {
   it('follows a redirect only to a public host', async () => {
     const lookup = async (host: string, type: 'A' | 'AAAA') =>
       type === 'AAAA' ? [] : host === 'inside.example' ? ['127.0.0.1'] : ['8.8.8.8'];
-    const get = vi.fn(async () => new Response(null, { status: 301, headers: { location: 'https://inside.example/robots.txt' } }));
+    const get = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 301,
+          headers: { location: 'https://inside.example/robots.txt' },
+        }),
+    );
     vi.stubGlobal('fetch', get);
     try {
       await expect(
-        guardedText('https://site.example/robots.txt', hostChecker(lookup), { timeoutMs: 1000, maxBytes: 100 }),
+        guardedText('https://site.example/robots.txt', hostChecker(lookup), {
+          timeoutMs: 1000,
+          maxBytes: 100,
+        }),
       ).rejects.toThrow('Not readable');
       expect(get).toHaveBeenCalledTimes(1);
     } finally {
@@ -189,5 +267,15 @@ describe('limiter', () => {
     );
     expect(done).toEqual([1, 2, 3, 4, 5]);
     expect(most).toBe(2);
+  });
+});
+
+describe('withoutHints', () => {
+  it('removes connection hints and keeps other links', () => {
+    const html = `<head><link rel="preconnect" href="https://a.example"><link rel=dns-prefetch href=//b.example>
+<LINK href="https://c.example/x" REL='prefetch'><link rel="stylesheet preconnect" href="/s.css"><link rel="stylesheet" href="/t.css"><link rel="icon" href="/i.png"></head>`;
+    expect(withoutHints(html)).toBe(
+      `<head>\n<link rel="stylesheet" href="/t.css"><link rel="icon" href="/i.png"></head>`,
+    );
   });
 });
