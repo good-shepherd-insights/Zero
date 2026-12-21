@@ -1,5 +1,8 @@
 {
   "name": "@zero/mail",
+  "config": {
+    "keepAssetsDays": 7
+  },
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,9 +12,9 @@
     "build:dev": "react-router build --mode dev",
     "start": "wrangler dev --port 3000 --show-interactive-dev-session=false",
     "types": "wrangler types --strict-vars=false",
-    "deploy": "node ../../scripts/deploy-branch.mjs production && react-router build && wrangler deploy",
-    "deploy:staging": "node ../../scripts/deploy-branch.mjs staging && react-router build --mode staging && wrangler deploy",
-    "deploy:dev": "node ../../scripts/deploy-branch.mjs dev && react-router build --mode dev && wrangler deploy && node ../../packages/testing/smoke.mjs dev",
+    "deploy": "node ../../scripts/deploy-branch.mjs production && react-router build && node ../../scripts/keep-assets.mjs production && wrangler deploy",
+    "deploy:staging": "node ../../scripts/deploy-branch.mjs staging && react-router build --mode staging && node ../../scripts/keep-assets.mjs staging && wrangler deploy",
+    "deploy:dev": "node ../../scripts/deploy-branch.mjs dev && react-router build --mode dev && node ../../scripts/keep-assets.mjs dev && wrangler deploy && node ../../packages/testing/smoke.mjs dev",
     "lint": "eslint .",
     "test": "vitest run",
     "machine-translate": "inlang machine translate --project project.inlang"

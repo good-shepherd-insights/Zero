@@ -96,6 +96,12 @@ async function main([mode]) {
   page.on('console', (m) => note(`${m.type()} ${m.text()}`));
   page.on('pageerror', (e) => note(`pageerror ${e.message}`));
   page.on('requestfailed', (r) => note(`requestfailed ${r.url()} ${r.failure()?.errorText}`));
+  // A script or stylesheet answered with HTML or an error status: the blank-page case.
+  page.on('response', (r) => {
+    const type = r.request().resourceType();
+    if ((type === 'script' || type === 'stylesheet') && (!r.ok() || r.headers()['content-type']?.includes('text/html')))
+      note(`bad ${type} ${r.status()} ${r.url()} ${JSON.stringify(r.headers())}`);
+  });
   const check = (name, status, detail = '') => {
     console.log(`smoke ${name}: ${status}${detail && ` ${detail}`}`);
     if (status !== 200) throw new Error(`smoke ${name} returned ${status}`);
