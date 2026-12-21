@@ -1,6 +1,7 @@
 {
   "name": "@zero/mail",
   "config": {
+    "keepAssetsStore": "~/.local/state/zero/deploy-assets",
     "keepAssetsDays": 7,
     "assetsMaxFiles": 20000,
     "assetsMaxFileBytes": 26214400

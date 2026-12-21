@@ -19,9 +19,14 @@ const script = new URL('./keep-assets.mjs', import.meta.url).pathname;
 test('carries recent files forward, drops old ones, stores only the new build', () => {
   const app = mkdtempSync(join(tmpdir(), 'keep-assets-'));
   const run = () => execFileSync('node', [script, 'dev'], { cwd: app, encoding: 'utf8' });
-  execFileSync('git', ['init', '-q'], { cwd: app });
-  const config = { keepAssetsDays: 7, assetsMaxFiles: 100, assetsMaxFileBytes: 1000 };
-  const setConfig = (c) => writeFileSync(join(app, 'package.json'), JSON.stringify({ config: c }));
+  const config = {
+    keepAssetsStore: join(app, 'store'),
+    keepAssetsDays: 7,
+    assetsMaxFiles: 100,
+    assetsMaxFileBytes: 1000,
+  };
+  const setConfig = (c) =>
+    writeFileSync(join(app, 'package.json'), JSON.stringify({ name: '@x/app', config: c }));
   setConfig(config);
   const assets = join(app, 'build/client/assets');
   const build = (...names) => {
@@ -29,7 +34,7 @@ test('carries recent files forward, drops old ones, stores only the new build', 
     mkdirSync(join(assets, 'icons'), { recursive: true });
     for (const n of names) writeFileSync(join(assets, n), n);
   };
-  const store = join(app, '.git/deploy-assets/dev');
+  const store = join(app, 'store/@x/app/dev');
 
   build('a-1.js', 'icons/x.svg');
   run();
