@@ -19,6 +19,7 @@ const SITES: [file: string, how: How, count: number][] = [
   ['lib/analyze/interests.ts', 'model', 1],
   ['lib/chat-attachments.ts', 'logged', 1],
   ['lib/memory/facts.ts', 'model', 1],
+  ['lib/practice/write.ts', 'model', 1],
   ['lib/thread-short-summary.ts', 'model', 1],
   ['pipelines.effect.ts', 'run', 1],
   ['routes/agent/index.ts', 'model', 2],
