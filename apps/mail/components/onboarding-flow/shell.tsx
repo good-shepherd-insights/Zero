@@ -29,7 +29,7 @@ export function Shell({
   const link =
     'flex items-center gap-1 text-muted-foreground hover:text-foreground text-sm transition-colors';
   return (
-    <main className="auth bg-background text-foreground dark relative flex min-h-screen w-full flex-col overflow-y-auto">
+    <main className="auth bg-background text-foreground relative flex min-h-screen w-full flex-col overflow-y-auto">
       <PixelatedBackground
         className="pointer-events-none absolute left-1/2 top-[-40px] z-0 h-auto w-screen min-w-[1920px] -translate-x-1/2 object-cover"
         style={{

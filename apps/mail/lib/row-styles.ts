@@ -1,8 +1,8 @@
 import { cn } from '@/lib/utils';
 
-/** The white full-width button the sign-up page uses. */
+/** The full-width button the sign-up page uses: white on dark, dark on light. */
 export const primaryButton =
-  'h-12 w-full rounded-lg bg-white text-base font-medium text-black hover:bg-white/90';
+  'bg-primary text-primary-foreground hover:bg-primary/90 h-12 w-full rounded-lg text-base font-medium';
 
 /** The bordered list the settings rows use. */
 export const rowList =
