@@ -161,11 +161,11 @@ function FeaturesPane() {
 }
 
 const DISABLED_FEATURES = [
-  () => m['pages.settings.ai.disabledList.chat']({ brand: brand.name }),
-  m['pages.settings.ai.disabledList.compose'],
-  m['pages.settings.ai.disabledList.search'],
-  m['pages.settings.ai.disabledList.summaries'],
-  m['pages.settings.ai.disabledList.background'],
+  { id: 'chat', text: () => m['pages.settings.ai.disabledList.chat']({ brand: brand.name }) },
+  { id: 'compose', text: m['pages.settings.ai.disabledList.compose'] },
+  { id: 'search', text: m['pages.settings.ai.disabledList.search'] },
+  { id: 'summaries', text: m['pages.settings.ai.disabledList.summaries'] },
+  { id: 'background', text: m['pages.settings.ai.disabledList.background'] },
 ];
 
 /** Master switch: turns off every AI feature in the app and on the server. */
@@ -230,10 +230,10 @@ function DisableAiCheckbox() {
       </div>
       {disabled && (
         <ul className="text-muted-foreground mt-3 grid gap-1.5 pl-7 text-[13px] sm:grid-cols-2">
-          {DISABLED_FEATURES.map((feature, i) => (
-            <li key={i} className="flex items-center gap-1.5">
+          {DISABLED_FEATURES.map(({ id, text }) => (
+            <li key={id} className="flex items-center gap-1.5">
               <Ban className="text-destructive/70 size-3 shrink-0" />
-              {feature()}
+              {text()}
             </li>
           ))}
         </ul>
