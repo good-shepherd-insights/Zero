@@ -1,14 +1,12 @@
 {
   "facts": {
-    "entity": "[legal entity name]",
     "address": "555 Quince Orchard Rd, Gaithersburg, MD 20878",
     "email": "support@marylandinsights.com",
     "phone": "+1 (240) 441-5259",
     "state": "Maryland",
-    "deletionTime": "[number of days]",
-    "backupTime": "[number of days]",
-    "logTime": "[number of days]",
-    "aiLogTime": "[number of days]"
+    "deletionTime": "30 days",
+    "backupTime": "30 days",
+    "logTime": "30 days"
   },
   "documents": {
     "privacy": {
@@ -18,7 +16,7 @@
         {
           "title": "Who we are",
           "paragraphs": [
-            "{product} is an email service run by {name} ({entity}), {address}. This policy covers the {product} app and the mail we host. It says what we collect, why, who receives it, how long we keep it and what you can ask us to do.",
+            "{product} is an email service run by {name}, {address}. This policy covers the {product} app and the mail we host. It says what we collect, why, who receives it, how long we keep it and what you can ask us to do.",
             "For your account, billing and use of the service, we decide how your information is used. For the mail in a business's mailboxes, we act for that business and follow its instructions. If you wrote to a business that uses {product} and want your information changed or deleted, please ask that business first. We will help it answer you."
           ]
         },
@@ -27,7 +25,7 @@
           "paragraphs": [
             "Account details: your name, email address, sign-in identifiers, business, role and team, and any website you give us at sign-up. We read that website to fill in your business details.",
             "Mail: the messages, attachments, drafts, labels, notes and contacts in your mailboxes, with details such as sender, recipients, subject and time. Mail can contain sensitive information. We use it only to run the service for you.",
-            "Connected accounts: when you connect Gmail, Outlook or another mailbox, we keep the access tokens or the encrypted password needed to reach it, and copies of its mail so the app can show and search it.",
+            "Connected accounts: when you connect Gmail, Outlook or another mailbox, we keep the access tokens or password needed to reach it, encrypted, and copies of its mail so the app can show and search it.",
             "Billing: your plan, subscription status and usage. Our payment providers collect your card details. We do not receive your full card number.",
             "Usage and delivery: how many messages each mailbox sends, how much AI it uses, and bounces and spam complaints.",
             "Technical information: IP address, browser details, request times, and error reports with the page and app version.",
@@ -46,7 +44,7 @@
           "title": "AI features",
           "paragraphs": [
             "AI features are on when you start, and you can turn them all off in Settings. When you use one, we send the text it needs to AI models run by Cloudflare. That can be a thread, a draft, an attachment or a question. On plans that include it, AI also summarizes and labels new mail automatically. You can turn those features off separately.",
-            "Cloudflare says it does not use this content to train AI models. Requests pass through our AI gateway, which keeps a log of the text sent and the reply so we can fix problems and stop abuse. We keep those logs for {aiLogTime}.",
+            "Cloudflare says it does not use this content to train AI models. Requests pass through our AI gateway, which does not keep the text sent or the reply. We log only whose request it was, when and for which feature.",
             "AI memory helps {name}'s own AI recall your mail. It includes a search index of message meaning and facts drawn from your threads. Facts are saved when you ask, or automatically only if you choose that setting. Memory belongs to one mailbox unless you let its AI read your other mailboxes or share items with your business. You can download it or erase it in Settings.",
             "Only {name}'s own AI can use AI memory. An outside AI app never gets it. If you connect an outside app, the mail you let it reach is handled under that app's own policy.",
             "AI can be wrong. We do not use it to make decisions about you that have legal or similarly significant effects."
@@ -79,10 +77,11 @@
         {
           "title": "Keeping and deleting",
           "paragraphs": [
-            "We keep your account and mail while your account is open. A message you delete from the bin of a mailbox we host is removed from our mail storage. Mail in a connected account also follows that provider's own rules.",
-            "Deleting a mailbox closes it and erases its AI memory. Deleting your account removes your profile, settings and connections. Neither step removes every stored copy of the mail or its search index. To have those deleted, email {email}, and we will delete them within {deletionTime}. Backup copies expire within a further {backupTime}.",
-            "Mailboxes held by a business stay with it when an admin removes a member. The member's AI chats on that mailbox are moved to an archive the next holder cannot open. We keep it until the former member asks us to delete it.",
-            "We keep daily send counts for about 62 days, records used to count bounces and complaints for about 14 days, and technical logs for {logTime}. Opt-outs from outreach mail are kept so they stay honored. We keep billing records for as long as tax and accounting law requires."
+            "We keep your account and mail while your account is open. A message you delete from the bin of a mailbox we host is removed from our mail storage. Search and AI entries made from it can remain until the mailbox is deleted. Mail in a connected account also follows that provider's own rules.",
+            "Deleting a mailbox in Settings also deletes the mail we store for it, its attachments, search index, AI memory and AI chats. Deleting your account does the same for every mailbox you hold, including one on a business's domain, and removes your profile, settings and connections. This usually finishes within minutes and always within {deletionTime}. Backup copies expire within a further {backupTime}. Mail in a connected Gmail, Outlook or other account stays with that provider.",
+            "Some things need a request to {email}: your sign-in, which our other products share, and copies of outreach mail held by AI Inbx. We act on a deletion request within {deletionTime}.",
+            "Mailboxes held by a business stay with it when an admin removes a member. The member's AI chats on that mailbox are moved to an archive the next holder cannot open. We keep it until the former member deletes their account or asks us to delete it.",
+            "We keep daily send counts for about 62 days, records used to count bounces and complaints for about 14 days, and technical logs for up to {logTime}. Opt-outs from outreach mail are kept so they stay honored. We keep billing records for as long as tax and accounting law requires."
           ]
         },
         {
@@ -111,7 +110,7 @@
         {
           "title": "Security",
           "paragraphs": [
-            "The app uses encrypted connections, passwords for connected mailboxes are encrypted before we store them, and sign-ins expire. No service is completely secure. If a breach affects your information, we will tell you as the law requires. Report a security concern to {email}."
+            "The app uses encrypted connections, passwords and access tokens for connected mailboxes are encrypted before we store them, and sign-ins expire. No service is completely secure. If a breach affects your information, we will tell you as the law requires. Report a security concern to {email}."
           ]
         },
         {
@@ -136,7 +135,7 @@
         {
           "title": "Agreement",
           "paragraphs": [
-            "These terms are an agreement between you and {name} ({entity}) for the use of {product}. By creating an account or using {product}, you accept them. If you use {product} for a business, you confirm you can accept these terms for it, and \"you\" includes that business.",
+            "These terms are an agreement between you and {name} for the use of {product}. By creating an account or using {product}, you accept them. If you use {product} for a business, you confirm you can accept these terms for it, and \"you\" includes that business.",
             "You must be at least 18 and able to enter a contract. Our Privacy Policy explains how we handle information."
           ]
         },
