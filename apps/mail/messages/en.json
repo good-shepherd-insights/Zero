@@ -1463,16 +1463,43 @@
     "remembering": "Remembering…",
     "remembered": "Remembered {count}",
     "tryAgain": "Try again",
-    "reading": "Reading {count} messages in this thread. You can keep working.",
+    "reading": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "Reading {count} message in this thread. You can keep working.",
+          "countPlural=other": "Reading {count} messages in this thread. You can keep working."
+        }
+      }
+    ],
     "couldNot": "Couldn’t remember this thread. Nothing was saved.",
     "nothing": "Nothing lasting to remember in this thread.",
-    "count": "{count} facts remembered.",
+    "count": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{count} fact remembered.",
+          "countPlural=other": "{count} facts remembered."
+        }
+      }
+    ],
     "show": "Show",
     "hide": "Hide",
     "fromThread": "Remembered from this thread",
     "onlyYours": "Only your assistant uses these, when it writes or answers for {mailbox}.",
     "settingsPath": "Settings › AI › Memory",
-    "toast": "Remembered {count} facts",
+    "toast": [
+      {
+        "declarations": ["input count", "local countPlural = count: plural"],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "Remembered {count} fact",
+          "countPlural=other": "Remembered {count} facts"
+        }
+      }
+    ],
     "undo": "Undo",
     "done": "Done",
     "from": "From {sender}, {date}",
