@@ -12,6 +12,7 @@ node_modules
 
 # testing
 /coverage
+packages/testing/smoke-failures
 playwright-report
 test-results
 

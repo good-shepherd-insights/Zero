@@ -48,7 +48,7 @@ function Preview({
   return (
     <div
       aria-hidden="true"
-      className="border-border grid min-h-[300px] grid-cols-[minmax(120px,200px)_minmax(0,1fr)] overflow-hidden rounded-xl border text-[13px]"
+      className="border-border grid min-h-[300px] grid-cols-[120px_minmax(0,1fr)] sm:grid-cols-[minmax(120px,200px)_minmax(0,1fr)] overflow-hidden rounded-xl border text-[13px]"
       style={{ background: look.page }}
     >
       <div className="flex flex-col gap-2 p-3" style={{ background: look.side }}>

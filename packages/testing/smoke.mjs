@@ -4,7 +4,7 @@
 // Login from SMOKE_ENV_FILE (default ~/.config/0mail-<env>/smoke.env, never committed):
 // SMOKE_EMAIL, SMOKE_PASSWORD, optional SMOKE_TOTP_SECRET (base32) and SMOKE_CHROMIUM (browser path).
 import { createHmac } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { parseEnv } from 'node:util';
 import { chromium } from '@playwright/test';
@@ -90,6 +90,12 @@ async function main([mode]) {
   const started = Date.now();
   const browser = await chromium.launch({ executablePath: env.SMOKE_CHROMIUM || undefined });
   const page = await browser.newPage();
+  // Kept for the failure report: what the page said, since nothing server-side records it.
+  const consoleLog = [];
+  const note = (s) => consoleLog.push(`${new Date().toISOString()} ${s}`);
+  page.on('console', (m) => note(`${m.type()} ${m.text()}`));
+  page.on('pageerror', (e) => note(`pageerror ${e.message}`));
+  page.on('requestfailed', (r) => note(`requestfailed ${r.url()} ${r.failure()?.errorText}`));
   const check = (name, status, detail = '') => {
     console.log(`smoke ${name}: ${status}${detail && ` ${detail}`}`);
     if (status !== 200) throw new Error(`smoke ${name} returned ${status}`);
@@ -123,6 +129,13 @@ async function main([mode]) {
     check('chat reply', ...(await chatReply(page, appUrl)));
     const billing = await trpc('billing.account');
     check('billing', billing.status);
+  } catch (error) {
+    const dir = new URL(`./smoke-failures/${mode}-${new Date().toISOString().replace(/[:.]/g, '-')}/`, import.meta.url);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(new URL('console.log', dir), `${page.url()}\n${consoleLog.join('\n')}\n`);
+    await page.screenshot({ path: new URL('page.png', dir).pathname, fullPage: true }).catch(() => {});
+    console.error(`smoke failure saved to ${dir.pathname}`);
+    throw error;
   } finally {
     await browser.close();
   }
