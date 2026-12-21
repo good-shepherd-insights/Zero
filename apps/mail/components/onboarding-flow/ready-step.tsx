@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
-import { primaryButton } from '@/lib/row-styles';
+import { signupButton } from '@/lib/row-styles';
 import { Button } from '@/components/ui/button';
 import { errorText } from '@/lib/error-text';
 import { rowList } from '@/lib/row-styles';
@@ -76,7 +76,7 @@ export function ReadyStep({ state, settings, user, nav: { current, total }, fini
             ) : (
               <span
                 aria-hidden="true"
-                className="flex size-[18px] items-center justify-center rounded-full bg-[#006FFE] text-white"
+                className="bg-highlight text-highlight-foreground flex size-[18px] items-center justify-center rounded-full"
               >
                 <Check className="size-3" />
               </span>
@@ -88,7 +88,7 @@ export function ReadyStep({ state, settings, user, nav: { current, total }, fini
       </div>
       <Button
         type="button"
-        className={primaryButton}
+        className={signupButton}
         disabled={pending}
         onClick={async () => {
           setPending(true);
@@ -99,7 +99,11 @@ export function ReadyStep({ state, settings, user, nav: { current, total }, fini
                 localPart: state.localPart,
                 domain,
                 name: state.displayName || undefined,
-                business: state.business?.name,
+                business: {
+                  name: state.business?.name,
+                  about: state.business?.about,
+                  address: state.business?.address,
+                },
               });
               await finish({ pending: true });
             } else await finish();
@@ -112,7 +116,7 @@ export function ReadyStep({ state, settings, user, nav: { current, total }, fini
       >
         {live || !domain ? m['signup.ready.open']() : m['signup.ready.lookAround']()}
       </Button>
-      <p className="text-center text-xs text-[#B7B7B7]/60">{m['signup.ready.team']()}</p>
+      <p className="text-muted-foreground/60 text-center text-xs">{m['signup.ready.team']()}</p>
     </Shell>
   );
 }

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { primaryButton, rowList } from '@/lib/row-styles';
+import { signupButton, rowList } from '@/lib/row-styles';
 import { useTRPC } from '@/providers/query-provider';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -86,7 +86,7 @@ export function ReadingStep({ state, nav, next }: StepProps) {
           <Globe className="size-3.5" />
           {website}
         </div>
-        <div className="h-[200px] bg-white/5">
+        <div className="bg-foreground/5 h-[200px]">
           {home && (
             <img
               src={`data:image/jpeg;base64,${home.picture}`}
@@ -107,7 +107,7 @@ export function ReadingStep({ state, nav, next }: StepProps) {
               {done ? (
                 <span
                   aria-hidden="true"
-                  className="flex size-[18px] items-center justify-center rounded-full bg-[#006FFE] text-white"
+                  className="bg-highlight text-highlight-foreground flex size-[18px] items-center justify-center rounded-full"
                 >
                   <Check className="size-3" />
                 </span>
@@ -129,7 +129,7 @@ export function ReadingStep({ state, nav, next }: StepProps) {
       )}
       <Button
         type="button"
-        className={primaryButton}
+        className={signupButton}
         disabled={pending || (!failed && !(home && read))}
         onClick={() => {
           setPending(true);

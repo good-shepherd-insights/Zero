@@ -1,5 +1,5 @@
 import { Archive, Globe, List, PenLine, Search, Send, Tag } from 'lucide-react';
-import { primaryButton } from '@/lib/row-styles';
+import { signupButton } from '@/lib/row-styles';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { iconTile } from '@/lib/row-styles';
@@ -53,8 +53,8 @@ export function AiStep({ config, settings, state, nav, next }: StepProps) {
                 <Icon />
               </span>
               <span className="flex-1">
-                <span className="block text-sm font-medium leading-snug">{row.title}</span>
-                <span className="text-muted-foreground text-[13px] leading-snug">{row.hint}</span>
+                <span className="block text-sm font-medium leading-snug">{m[`signup.ai.tools.${row.id}.title`]()}</span>
+                <span className="text-muted-foreground text-[13px] leading-snug">{m[`signup.ai.tools.${row.id}.hint`]()}</span>
               </span>
             </div>
           );
@@ -65,7 +65,7 @@ export function AiStep({ config, settings, state, nav, next }: StepProps) {
       </p>
       <Button
         type="button"
-        className={primaryButton}
+        className={signupButton}
         disabled={pending}
         onClick={async () => {
           setPending(true);

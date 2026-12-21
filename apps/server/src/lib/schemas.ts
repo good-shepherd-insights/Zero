@@ -195,6 +195,9 @@ export const defaultAiSettings: AiSettings = {
   memoryFacts: defaultMemoryFacts,
 };
 
+/** A colour as "#rrggbb", lowercase. */
+export const hexColour = z.string().regex(/^#[0-9a-f]{6}$/);
+
 export const userSettingsSchema = z.object({
   language: z.string(),
   timezone: z.string(),
@@ -204,6 +207,13 @@ export const userSettingsSchema = z.object({
   isOnboarded: z.boolean().optional(),
   trustedSenders: z.string().array().optional(),
   colorTheme: z.enum(['light', 'dark', 'system']).default('system'),
+  /** The colours the app wears: main, accent and paper; none is the neutral default. */
+  theme: z
+    .object({
+      id: z.string().regex(/^[a-z0-9-]{1,40}$/),
+      colours: z.tuple([hexColour, hexColour, hexColour]),
+    })
+    .optional(),
   zeroSignature: z.boolean().default(true),
   categories: categoriesSchema.optional(),
   defaultEmailAlias: z.string().optional(),
@@ -270,7 +280,7 @@ export const userSettingsSchema = z.object({
               }),
             )
             .max(5),
-          colours: z.array(z.string().regex(/^#[0-9a-f]{6}$/)).max(3),
+          colours: z.array(hexColour).max(3),
           logo: z.string().url().max(2000).optional(),
         })
         .optional(),

@@ -3,18 +3,21 @@ import { LoadingProvider } from '@/components/context/loading-context';
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v7';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { PostHogProvider } from '@/lib/posthog-provider';
+import { useMemo, type PropsWithChildren } from 'react';
 import { useSettings } from '@/hooks/use-settings';
 import { Provider as JotaiProvider } from 'jotai';
-import type { PropsWithChildren } from 'react';
 import Toaster from '@/components/ui/toast';
 import { MotionConfig } from 'motion/react';
 import { ThemeProvider } from 'next-themes';
+import { themeCss } from '@/lib/themes';
 
 export function ClientProviders({ children }: PropsWithChildren) {
   const { data } = useSettings();
   useKeyboardLayout();
 
   const theme = data?.settings.colorTheme || 'system';
+  const colours = data?.settings.theme;
+  const css = useMemo(() => colours && themeCss(colours), [colours?.id, colours?.colours.join()]);
 
   return (
     <NuqsAdapter>
@@ -25,6 +28,8 @@ export function ClientProviders({ children }: PropsWithChildren) {
           disableTransitionOnChange
           defaultTheme={theme}
         >
+          {/* The chosen theme's colours on the app's tokens; validated hex only (themeCss). */}
+          {css && <style>{css}</style>}
           <SidebarProvider>
             <PostHogProvider>
               <LoadingProvider>

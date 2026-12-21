@@ -1,5 +1,5 @@
 import { Textarea } from '@/components/ui/textarea';
-import { primaryButton } from '@/lib/row-styles';
+import { signupButton } from '@/lib/row-styles';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { m } from '@/paraglide/messages';
@@ -43,12 +43,12 @@ export function WebsiteStep({ state, config, nav, next }: StepProps) {
           autoFocus
           required
         />
-        <Button type="submit" className={primaryButton} disabled={!domain || pending}>
+        <Button type="submit" className={signupButton} disabled={!domain || pending}>
           {m['signup.continue']()}
         </Button>
         <button
           type="button"
-          className="text-sm text-[#B7B7B7] underline-offset-2 hover:text-white hover:underline"
+          className="text-muted-foreground hover:text-foreground text-sm underline-offset-2 hover:underline"
           onClick={() => next({ website: undefined, domain: undefined, found: undefined })}
         >
           {m['signup.website.none']()}
@@ -103,7 +103,7 @@ export function TellStep({ state, nav, next }: StepProps) {
             required
           />
         </Field>
-        <Button type="submit" className={primaryButton} disabled={!bare || !name.trim() || pending}>
+        <Button type="submit" className={signupButton} disabled={!bare || !name.trim() || pending}>
           {m['signup.continue']()}
         </Button>
       </form>

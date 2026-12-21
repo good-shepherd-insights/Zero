@@ -5,6 +5,7 @@ import {
   errorCodesOf,
   isReservedAddress,
   otherMailHost,
+  switchesMail,
 } from './domains';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -67,6 +68,23 @@ describe('ConnectDomainSetup', () => {
       ownerEmail: 'ann@example.com',
       businessName: 'Ann',
     });
+  });
+
+  it("passes the owner's consent to switch mail on to connect", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ id: 's1', url: 'https://connect.test/s/s1' }, { status: 201 }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    await new ConnectDomainSetup(fakeDb().db, env, []).begin(
+      { id: 'u1', email: 'ann@example.com' },
+      { switchMail: true },
+    );
+    expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toMatchObject({ switchMail: true });
+  });
+
+  it('cannot switch mail until connect takes a confirmed switch', () => {
+    expect(switchesMail(env)).toBe(false);
+    expect(switchesMail({})).toBe(false);
   });
 
   it('fails with the status and error codes, never the response text', async () => {

@@ -1,4 +1,4 @@
-import { primaryButton } from '@/lib/row-styles';
+import { signupButton } from '@/lib/row-styles';
 import { signatureLines } from '@/lib/signature';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
@@ -34,7 +34,7 @@ function Words({
       aria-label={label}
       contentEditable
       suppressContentEditableWarning
-      className="rounded-md bg-[#006FFE]/[0.06] px-1.5 text-[#8bb8ff] outline-none focus-visible:ring-1 focus-visible:ring-[#006FFE]"
+      className="bg-highlight/[0.06] text-highlight-text focus-visible:ring-highlight rounded-md px-1.5 outline-none focus-visible:ring-1"
       onInput={(event) => onChange(event.currentTarget.textContent ?? '')}
     >
       {first}
@@ -157,7 +157,7 @@ export function LearnedStep({ state, user, nav, next }: StepProps) {
             <span className="text-muted-foreground text-[13px] leading-snug">
               {m['signup.learned.signatureHint']()}
             </span>
-            <div className="rounded-xl border border-[#E7E7E7] bg-[#FAFAFA] p-4 text-[13px] leading-6 dark:border-[#252525] dark:bg-[#141414]">
+            <div className="border-panel-row-border bg-panel-row rounded-xl border p-4 text-[13px] leading-6">
               {lines.map((line, i) => (
                 <div
                   key={line}
@@ -184,7 +184,7 @@ export function LearnedStep({ state, user, nav, next }: StepProps) {
             )}
           </div>
         </div>
-        <Button type="submit" className={primaryButton} disabled={pending}>
+        <Button type="submit" className={signupButton} disabled={pending}>
           {m['signup.learned.confirm']()}
         </Button>
       </form>

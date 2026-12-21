@@ -40,6 +40,8 @@ const schema = z
     memoryFacts: text,
     /** The business facts read from a website at sign-up (lib/website). */
     readSite: text,
+    /** Practice mail written for a business from what its owner confirmed at sign-up (lib/practice). */
+    practiceMail: text,
     threadSummary: text,
     category: text,
     /** A Clef decision model: the request names it by the id's last part. */

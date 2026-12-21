@@ -35,6 +35,10 @@
     "model": "@cf/zai-org/glm-4.7-flash",
     "reasoningEffort": null
   },
+  "practiceMail": {
+    "model": "@cf/zai-org/glm-4.7-flash",
+    "reasoningEffort": null
+  },
   "readSite": {
     "model": "@cf/zai-org/glm-5.3",
     "reasoningEffort": "low"

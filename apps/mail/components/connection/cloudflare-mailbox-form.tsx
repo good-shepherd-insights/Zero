@@ -157,9 +157,10 @@ export function useDomainSetup() {
   const [url, setUrl] = useState<string | null>(null);
   // Stable, so the overlay's message listener is bound once per URL.
   const close = useCallback(() => setUrl(null), []);
-  const open = async () => {
+  /** `consent` passes on the owner's yes to taking the domain's mail from its server now. */
+  const open = async (consent?: { switchMail: true }) => {
     try {
-      const next = new URL((await connect.mutateAsync()).setupUrl);
+      const next = new URL((await connect.mutateAsync(consent)).setupUrl);
       // Only the configured setup site may be framed.
       if (next.protocol === 'https:' && next.origin === options?.domainSetupOrigin)
         setUrl(next.href);

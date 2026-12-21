@@ -91,6 +91,16 @@
   --subtleBlack: #1f1f1f;
   --skyBlue: #0066ff;
   --shinyGray: #a1a1a1;
+
+  /* Pickers, rows and highlights shared across flows */
+  --segment: var(--muted);
+  --segment-selected: hsl(0 0% 100%);
+  --highlight: var(--skyBlue);
+  --highlight-foreground: hsl(0 0% 100%);
+  --highlight-text: hsl(216 100% 39.2%);
+  --panel-row: hsl(0 0% 98%);
+  --panel-row-border: hsl(0 0% 90.6%);
+  --tile: hsl(0 0% 100%);
 }
 
 .dark {
@@ -129,6 +139,12 @@
   --sidebar-ring: hsl(217.2 91.2% 59.8%);
   --panel: hsl(240 3.7% 10.2%);
   --warning: hsl(30.7 97.2% 72.4%);
+  --segment: hsl(0 0% 12.5%);
+  --segment-selected: hsl(0 0% 19.2%);
+  --highlight-text: hsl(217 100% 77.3%);
+  --panel-row: hsl(0 0% 7.8%);
+  --panel-row-border: hsl(0 0% 14.5%);
+  --tile: hsl(0 0% 12.5%);
   /* The sign-in board's dark palette (approved 2026-12-20). */
   --auth-background: #0f0f0f;
   --auth-foreground: #ffffff;
@@ -199,6 +215,14 @@
   --color-subtleBlack: var(--subtleBlack);
   --color-skyBlue: var(--skyBlue);
   --color-shinyGray: var(--shinyGray);
+  --color-segment: var(--segment);
+  --color-segment-selected: var(--segment-selected);
+  --color-highlight: var(--highlight);
+  --color-highlight-foreground: var(--highlight-foreground);
+  --color-highlight-text: var(--highlight-text);
+  --color-panel-row: var(--panel-row);
+  --color-panel-row-border: var(--panel-row-border);
+  --color-tile: var(--tile);
 
   /* sidebar colors */
   --color-sidebar: var(--sidebar-background);
