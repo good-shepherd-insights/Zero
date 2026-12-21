@@ -28,11 +28,7 @@ export function MailboxSyncStatus() {
       aria-atomic="true"
       title={details}
     >
-      <div
-        className={isError || view?.attention ? 'text-amber-600 dark:text-amber-400' : undefined}
-      >
-        {heading}
-      </div>
+      <div className={isError || view?.attention ? 'text-warning' : undefined}>{heading}</div>
       <div className="mt-0.5 text-[10px] leading-relaxed">{details}</div>
     </div>
   );

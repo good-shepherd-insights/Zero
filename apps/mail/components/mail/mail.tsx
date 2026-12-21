@@ -20,9 +20,9 @@ import { useCommandPalette } from '../context/command-palette-context';
 import type { ImperativePanelHandle } from 'react-resizable-panels';
 
 import { MailboxNote } from '@/components/getting-started/mailbox-note';
-import { MailHome } from '@/components/mail/mail-home';
 import { ThreadDisplay } from '@/components/mail/thread-display';
 import { useActiveConnection } from '@/hooks/use-connections';
+import { MailHome } from '@/components/mail/mail-home';
 
 import { useMediaQuery } from '../../hooks/use-media-query';
 
@@ -143,7 +143,7 @@ export function MailLayout() {
   return (
     <TooltipProvider delayDuration={0}>
       <PricingDialog />
-      <div className="rounded-inherit relative z-5 flex p-0 md:mr-0.5">
+      <div className="rounded-inherit z-5 relative flex p-0 md:mr-0.5">
         <ResizablePanelGroup
           direction="horizontal"
           className={cn('rounded-inherit relative overflow-hidden', threadId && 'bg-sidebar')}
@@ -163,12 +163,12 @@ export function MailLayout() {
             <div className="flex h-full w-full flex-col">
               <div
                 className={cn(
-                  'sticky top-0 z-15 flex items-center justify-between gap-1.5 p-2 pb-0 transition-colors',
+                  'z-15 sticky top-0 flex items-center justify-between gap-1.5 p-2 pb-0 transition-colors',
                 )}
               >
                 <div className="w-full">
                   {!topBarNavigation && (
-                    <div className="@container -mx-2 -mt-2 mb-3.5 flex h-13 items-center gap-2.5 border-b px-4">
+                    <div className="@container h-13 -mx-2 -mt-2 mb-3.5 flex items-center gap-2.5 border-b px-4">
                       {/* A container, so Select all drops to its box before the title is ever cut. */}
                       {/* Phones have no sidebar column; this opens it as a sheet. */}
                       <SidebarToggle className="-ml-2 size-9 p-0 md:hidden" />
@@ -208,13 +208,13 @@ export function MailLayout() {
                           variant="outline"
                           className={cn(
                             // A container, so the shortcut hint leaves when the box, not the screen, is narrow.
-                            '@container text-muted-foreground relative flex w-full items-center justify-start overflow-hidden rounded-lg border bg-white pl-2 text-left text-sm font-normal shadow-none ring-0 select-none focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-none dark:bg-[#141414]',
+                            '@container text-muted-foreground bg-surface relative flex w-full select-none items-center justify-start overflow-hidden rounded-lg border pl-2 text-left text-sm font-normal shadow-none ring-0 focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-none',
                             topBarNavigation ? 'h-8' : 'h-9',
                           )}
                           data-tip="search"
                           onClick={() => setIsCommandPaletteOpen('true')}
                         >
-                          <Search className="fill-[#71717A] dark:fill-[#6F6F6F]" />
+                          <Search className="fill-muted-foreground" />
 
                           <span className={cn('hidden lg:inline-block', searchText)}>
                             {activeFilters.length > 0
@@ -246,16 +246,16 @@ export function MailLayout() {
                                 Clear
                               </Button>
                             )}
-                            <kbd className="bg-muted text-md pointer-events-none mr-0.5 hidden h-7 flex-row items-center gap-1 rounded-md border-none px-2 leading-[0]! font-medium opacity-100 select-none sm:@[11rem]:flex dark:bg-[#262626] dark:text-[#929292]">
+                            <kbd className="bg-muted text-md leading-[0]! sm:@[11rem]:flex dark:bg-raised dark:text-muted-foreground pointer-events-none mr-0.5 hidden h-7 select-none flex-row items-center gap-1 rounded-md border-none px-2 font-medium opacity-100">
                               <span
                                 className={cn(
-                                  'h-min leading-[0.2]!',
+                                  'leading-[0.2]! h-min',
                                   isMac ? 'mt-px text-lg' : 'text-sm',
                                 )}
                               >
                                 {isMac ? '⌘' : 'Ctrl'}{' '}
                               </span>
-                              <span className="h-min text-sm leading-[0.2]!"> K</span>
+                              <span className="leading-[0.2]! h-min text-sm"> K</span>
                             </kbd>
                           </span>
                         </Button>
@@ -269,9 +269,9 @@ export function MailLayout() {
                               onClick={() => {
                                 setMail({ ...mail, bulkSelected: [] });
                               }}
-                              className="flex h-6 items-center gap-1 rounded-md bg-[#313131] px-2 text-xs text-[#A0A0A0] hover:bg-[#252525]"
+                              className="bg-foreground text-muted-foreground hover:bg-foreground flex h-6 items-center gap-1 rounded-md px-2 text-xs"
                             >
-                              <X className="h-3 w-3 fill-[#A0A0A0]" />
+                              <X className="fill-muted-foreground h-3 w-3" />
                               <span>esc</span>
                             </button>
                           </TooltipTrigger>
@@ -287,7 +287,7 @@ export function MailLayout() {
               </div>
 
               <MailboxNote />
-              <div className="relative z-1 min-h-0 flex-1 overflow-hidden pt-0">
+              <div className="z-1 relative min-h-0 flex-1 overflow-hidden pt-0">
                 <MailList />
               </div>
             </div>
@@ -297,7 +297,7 @@ export function MailLayout() {
             <ResizableHandle
               title={m['layout.resizeHint']()}
               onDoubleClick={() => listPanel.current?.resize(LIST_SIZE)}
-              className="mr-0.5 hidden bg-transparent hover:bg-blue-500 data-[resize-handle-state=drag]:bg-blue-500 md:flex"
+              className="hover:bg-primary data-[resize-handle-state=drag]:bg-primary mr-0.5 hidden bg-transparent md:flex"
             />
           )}
 
@@ -355,11 +355,11 @@ function ZenCategories({
   const selectedIds = parseCategoryIds(category);
   const [, setSearchValue] = useSearchValue();
   const categoryColors: Record<string, string> = {
-    Important: 'bg-[#8B5CF6]',
-    Personal: 'bg-[#39ae4a]',
-    Promotions: 'bg-[#F43F5E]',
-    Updates: 'bg-[#F59E0D]',
-    Unread: 'bg-[#FF4800]',
+    Important: 'bg-ai text-ai-foreground [&_svg]:fill-ai-foreground',
+    Personal: 'bg-success text-success-foreground [&_svg]:fill-success-foreground',
+    Promotions: 'bg-destructive text-destructive-foreground [&_svg]:fill-destructive-foreground',
+    Updates: 'bg-warning text-warning-foreground [&_svg]:fill-warning-foreground',
+    Unread: 'bg-attention text-attention-foreground [&_svg]:fill-attention-foreground',
   };
 
   // Without the top bar, the bar spans the list: chosen categories grow and show their name.
@@ -471,15 +471,17 @@ function ZenCategories({
                   className={cn(
                     'flex items-center justify-center',
                     expand
-                      ? 'text-muted-foreground h-8.5 min-w-0 shrink-0 basis-9 rounded-lg transition-[flex-grow,background-color] duration-250 ease-out motion-reduce:transition-none'
+                      ? 'text-muted-foreground h-8.5 duration-250 min-w-0 shrink-0 basis-9 rounded-lg transition-[flex-grow,background-color] ease-out motion-reduce:transition-none'
                       : 'h-7 w-7 rounded-md',
                     // Unchosen icons stay muted in both themes, as in the design.
                     // A named pill starts at its whole name and shares what is left, so none is cut.
                     expand &&
                       (selected
-                        ? ['text-white', names ? 'grow basis-auto' : 'grow-0']
+                        ? [names ? 'grow basis-auto' : 'grow-0']
                         : 'bg-muted [&_svg]:fill-muted-foreground grow-0'),
-                    selected && [categoryColors[item.id] ?? 'bg-[#006FFE]', '[&_svg]:fill-white'],
+                    selected &&
+                      (categoryColors[item.id] ??
+                        'bg-primary text-primary-foreground [&_svg]:fill-primary-foreground'),
                   )}
                   onClick={() => toggle(item.id)}
                 >
@@ -488,7 +490,7 @@ function ZenCategories({
                     <span
                       aria-hidden
                       className={cn(
-                        'overflow-hidden text-sm whitespace-nowrap transition-[opacity,margin] duration-150 motion-reduce:transition-none',
+                        'overflow-hidden whitespace-nowrap text-sm transition-[opacity,margin] duration-150 motion-reduce:transition-none',
                         // No width cap on a shown name: names are free text, and a cap would cut one.
                         selected && names ? 'ml-1.5 opacity-100' : 'max-w-0 opacity-0',
                       )}
@@ -535,11 +537,7 @@ function ZenCategories({
 const LIST_SIZE = 32;
 
 export const useMailCategories = () => {
-  const defaultCategoryIdInner = useDefaultCategoryId();
   const categorySettings = useCategorySettings();
-  const [activeCategory] = useQueryState('category', {
-    defaultValue: defaultCategoryIdInner,
-  });
 
   const categories = categorySettings.map((cat) => {
     const base = {
@@ -554,20 +552,11 @@ export const useMailCategories = () => {
       searchValue: cat.searchValue,
     } as const;
 
-    // Helper to decide fill colour depending on selection
-    const isSelected = parseCategoryIds(activeCategory).includes(cat.id);
     if (cat.icon && cat.icon in CustomIcons) {
       const DynamicIcon = CustomIcons[cat.icon as keyof typeof CustomIcons];
       return {
         ...base,
-        icon: (
-          <DynamicIcon
-            className={cn(
-              'fill-muted-foreground h-4 w-4 dark:fill-white',
-              isSelected && 'fill-white',
-            )}
-          />
-        ),
+        icon: <DynamicIcon className={cn('fill-muted-foreground dark:fill-foreground h-4 w-4')} />,
       };
     }
 
@@ -575,61 +564,34 @@ export const useMailCategories = () => {
       case 'Important':
         return {
           ...base,
-          icon: (
-            <Lightning
-              className={cn('fill-muted-foreground dark:fill-white', isSelected && 'fill-white')}
-            />
-          ),
+          icon: <Lightning className={cn('fill-muted-foreground dark:fill-foreground')} />,
         };
       case 'All Mail':
         return {
           ...base,
-          icon: (
-            <Mail
-              className={cn('fill-muted-foreground dark:fill-white', isSelected && 'fill-white')}
-            />
-          ),
+          icon: <Mail className={cn('fill-muted-foreground dark:fill-foreground')} />,
           colors:
-            'border-0 bg-[#006FFE] text-white dark:bg-[#006FFE] dark:text-white dark:hover:bg-[#006FFE]/90',
+            'border-0 bg-primary text-primary-foreground dark:text-primary-foreground dark:hover:bg-primary/90',
         };
       case 'Personal':
         return {
           ...base,
-          icon: (
-            <User
-              className={cn('fill-muted-foreground dark:fill-white', isSelected && 'fill-white')}
-            />
-          ),
+          icon: <User className={cn('fill-muted-foreground dark:fill-foreground')} />,
         };
       case 'Promotions':
         return {
           ...base,
-          icon: (
-            <Tag
-              className={cn('fill-muted-foreground dark:fill-white', isSelected && 'fill-white')}
-            />
-          ),
+          icon: <Tag className={cn('fill-muted-foreground dark:fill-foreground')} />,
         };
       case 'Updates':
         return {
           ...base,
-          icon: (
-            <Bell
-              className={cn('fill-muted-foreground dark:fill-white', isSelected && 'fill-white')}
-            />
-          ),
+          icon: <Bell className={cn('fill-muted-foreground dark:fill-foreground')} />,
         };
       case 'Unread':
         return {
           ...base,
-          icon: (
-            <ScanEye
-              className={cn(
-                'fill-muted-foreground h-4 w-4 dark:fill-white',
-                isSelected && 'fill-white',
-              )}
-            />
-          ),
+          icon: <ScanEye className={cn('fill-muted-foreground dark:fill-foreground h-4 w-4')} />,
         };
       default:
         return { ...base, icon: null };

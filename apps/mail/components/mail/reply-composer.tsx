@@ -19,19 +19,19 @@ import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { EmailComposer } from '../create/email-composer';
 import { useHotkeysContext } from 'react-hotkeys-hook';
 import { useTRPC } from '@/providers/query-provider';
+import { sentViaSignature } from '@/lib/site-config';
 import { useEffect, useMemo, useState } from 'react';
 import { useSettings } from '@/hooks/use-settings';
 import { Button } from '@/components/ui/button';
 import { useThread } from '@/hooks/use-threads';
+import { signatureHtml } from '@/lib/signature';
 import { useSession } from '@/lib/auth-client';
+import { sendWithUndo } from '@/lib/undo-send';
 import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
 import type { ParsedMessage } from '@/types';
 import { useQueryState } from 'nuqs';
 import posthog from 'posthog-js';
-import { sendWithUndo } from '@/lib/undo-send';
-import { sentViaSignature } from '@/lib/site-config';
-import { signatureHtml } from '@/lib/signature';
 
 /** Don't hold the composer back forever if aliases are slow; fall back to the account address. */
 const ALIAS_WAIT_MS = 1500;
@@ -49,7 +49,6 @@ interface RestoreStash {
   removedForwardKeys: string[];
 }
 const restoreStash = new Map<string, RestoreStash>();
-
 
 const draftAttachmentsToFiles = (
   attachments: { filename: string; mimeType: string; body: string }[] | undefined,
@@ -143,7 +142,7 @@ export default function ReplyCompose({ messageId }: ReplyComposeProps) {
   if (draftId && draftQuery.isError && !shown) {
     return (
       <div className="flex items-center justify-between gap-3 rounded-2xl border px-3 py-2 text-sm">
-        <span className="text-[#8C8C8C]">Couldn&apos;t load this draft.</span>
+        <span className="text-muted-foreground">Couldn&apos;t load this draft.</span>
         <div className="flex gap-2">
           <Button size="xs" variant="secondary" onClick={() => void draftQuery.refetch()}>
             Retry
@@ -156,9 +155,7 @@ export default function ReplyCompose({ messageId }: ReplyComposeProps) {
     );
   }
   if (!ready && !shown) {
-    return (
-      <div className="h-[140px] w-full animate-pulse rounded-2xl bg-black/5 dark:bg-white/5" />
-    );
+    return <div className="bg-foreground/5 h-[140px] w-full animate-pulse rounded-2xl" />;
   }
 
   return (
@@ -357,9 +354,7 @@ function ReplyComposerBody({
       data.fromEmail || pickFromAddress(original, aliases) || activeConnection.email;
     const fromEmail = userName.trim() ? `${userName} <${fromAddress}>` : fromAddress;
 
-    const zeroSignature = settings?.settings.zeroSignature
-      ? sentViaSignature
-      : '';
+    const zeroSignature = settings?.settings.zeroSignature ? sentViaSignature : '';
     const originalDate = original.receivedOn
       ? new Date(original.receivedOn).toLocaleString(undefined, {
           dateStyle: 'medium',
@@ -460,7 +455,7 @@ function ReplyComposerBody({
   return (
     <EmailComposer
       editorClassName="min-h-[96px]"
-      className="min-h-0 w-full max-w-none! border shadow-none"
+      className="max-w-none! min-h-0 w-full border shadow-none"
       onSendEmail={handleSendEmail}
       onClose={close}
       initialMessage={initial.message}

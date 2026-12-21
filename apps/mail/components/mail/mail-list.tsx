@@ -118,7 +118,7 @@ const ThreadRowSkeleton = ({ isDesktop }: { isDesktop: boolean }) =>
       </div>
     </div>
   ) : (
-    <div className="border-b select-none" aria-hidden>
+    <div className="select-none border-b" aria-hidden>
       <div className="mx-1 flex items-center gap-4 px-4 py-2">
         <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
         <div className="flex-1">
@@ -151,7 +151,7 @@ const ThreadHoverActions = memo(function ThreadHoverActions({
   return (
     <div
       className={cn(
-        'dark:bg-panelDark absolute right-2 z-25 flex -translate-y-1/2 items-center gap-1 rounded-xl border bg-white p-1 opacity-0 shadow-sm group-hover:opacity-100',
+        'dark:bg-panelDark z-25 bg-surface absolute right-2 flex -translate-y-1/2 items-center gap-1 rounded-xl border p-1 opacity-0 shadow-sm group-hover:opacity-100',
         index === 0 ? 'top-4' : 'top-[-1]',
       )}
     >
@@ -167,13 +167,13 @@ const ThreadHoverActions = memo(function ThreadHoverActions({
               className={cn(
                 'h-4 w-4',
                 displayStarred
-                  ? 'fill-yellow-400 stroke-yellow-400'
-                  : 'fill-transparent stroke-[#9D9D9D] dark:stroke-[#9D9D9D]',
+                  ? 'fill-warning stroke-warning'
+                  : 'stroke-muted-foreground fill-transparent',
               )}
             />
           </Button>
         </TooltipTrigger>
-        <TooltipContent side={side} className="mb-1 bg-white dark:bg-[#1A1A1A]">
+        <TooltipContent side={side} className="bg-surface mb-1">
           {displayStarred ? m['common.threadDisplay.unstar']() : m['common.threadDisplay.star']()}
         </TooltipContent>
       </Tooltip>
@@ -184,16 +184,18 @@ const ThreadHoverActions = memo(function ThreadHoverActions({
             size="icon"
             className={cn(
               'h-6 w-6 [&_svg]:size-3.5',
-              displayImportant ? 'hover:bg-orange-200/70 dark:hover:bg-orange-800/40' : '',
+              displayImportant
+                ? 'hover:bg-attention-subtle/70 dark:hover:bg-attention-subtle/40'
+                : '',
             )}
             onClick={onToggleImportant}
           >
             <ExclamationCircle
-              className={cn(displayImportant ? 'fill-orange-400' : 'fill-[#9D9D9D]')}
+              className={cn(displayImportant ? 'fill-attention' : 'fill-muted-foreground')}
             />
           </Button>
         </TooltipTrigger>
-        <TooltipContent side={side} className="dark:bg-panelDark mb-1 bg-white">
+        <TooltipContent side={side} className="dark:bg-panelDark bg-surface mb-1">
           {m['common.mail.toggleImportant']()}
         </TooltipContent>
       </Tooltip>
@@ -208,10 +210,10 @@ const ThreadHoverActions = memo(function ThreadHoverActions({
               onMove('archive');
             }}
           >
-            <Archive2 className="fill-[#9D9D9D]" />
+            <Archive2 className="fill-muted-foreground" />
           </Button>
         </TooltipTrigger>
-        <TooltipContent side={side} className="dark:bg-panelDark mb-1 bg-white">
+        <TooltipContent side={side} className="dark:bg-panelDark bg-surface mb-1">
           {m['common.threadDisplay.archive']()}
         </TooltipContent>
       </Tooltip>
@@ -221,16 +223,16 @@ const ThreadHoverActions = memo(function ThreadHoverActions({
             <Button
               variant="ghost"
               size="icon"
-              className="h-6 w-6 hover:bg-[#FDE4E9] dark:hover:bg-[#411D23] [&_svg]:size-3.5"
+              className="hover:bg-raised dark:hover:bg-destructive-subtle h-6 w-6 [&_svg]:size-3.5"
               onClick={(e: React.MouseEvent) => {
                 e.stopPropagation();
                 onMove('bin');
               }}
             >
-              <Trash className="fill-[#F43F5E]" />
+              <Trash className="fill-destructive" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side={side} className="dark:bg-panelDark mb-1 bg-white">
+          <TooltipContent side={side} className="dark:bg-panelDark bg-surface mb-1">
             {m['common.actions.Bin']()}
           </TooltipContent>
         </Tooltip>
@@ -415,14 +417,12 @@ const Thread = memo(
               }}
             >
               {isMailBulkSelected ? (
-                <Check className="h-3.5 w-3.5 rounded bg-blue-500 text-white" />
+                <Check className="bg-primary text-primary-foreground h-3.5 w-3.5 rounded" />
               ) : (
                 <span
                   className={cn(
                     'size-2 rounded',
-                    displayUnread && !isFolderSent
-                      ? 'bg-[#006FFE]'
-                      : 'bg-black/30 dark:bg-[#2C2C2C]',
+                    displayUnread && !isFolderSent ? 'bg-primary' : 'bg-scrim/30 dark:bg-strong',
                   )}
                 />
               )}
@@ -458,7 +458,7 @@ const Thread = memo(
                 </span>
               )}
               {rowData.hasDraft && (
-                <PencilCompose aria-label="Draft" className="h-3 w-3 shrink-0 fill-blue-500" />
+                <PencilCompose aria-label="Draft" className="fill-primary h-3 w-3 shrink-0" />
               )}
               <MailLabels labels={optimisticLabels} />
             </div>
@@ -488,18 +488,18 @@ const Thread = memo(
             {isMailBulkSelected ? (
               <Avatar className={cn('h-8 w-8 rounded-full', avatarBorder)}>
                 <div
-                  className="flex h-full w-full items-center justify-center rounded-full bg-[#006FFE] p-2 dark:bg-[#006FFE]"
+                  className="bg-primary flex h-full w-full items-center justify-center rounded-full p-2"
                   onClick={(e: React.MouseEvent) => {
                     e.stopPropagation();
                     if (idToUse) actions.toggleBulkSelected(idToUse);
                   }}
                 >
-                  <Check className="h-4 w-4 text-white" />
+                  <Check className="text-primary-foreground h-4 w-4" />
                 </div>
               </Avatar>
             ) : rowData.isGroupThread ? (
               <Avatar className={cn('h-8 w-8 rounded-full', avatarBorder)}>
-                <div className="flex h-full w-full items-center justify-center rounded-full bg-[#FFFFFF] p-2 dark:bg-[#373737]">
+                <div className="bg-surface dark:bg-strong flex h-full w-full items-center justify-center rounded-full p-2">
                   <GroupPeople className="h-4 w-4" />
                 </div>
               </Avatar>
@@ -524,7 +524,7 @@ const Thread = memo(
                     )}
                   >
                     {isFolderSent ? (
-                      <span onMouseEnter={titleIfCut} className="truncate overflow-hidden text-sm">
+                      <span onMouseEnter={titleIfCut} className="overflow-hidden truncate text-sm">
                         {highlightText(latestMessage.subject, highlight)}
                       </span>
                     ) : (
@@ -537,7 +537,7 @@ const Thread = memo(
                           )}
                         </span>
                         {displayUnread && !isMailSelected ? (
-                          <span className="ml-0.5 size-2 shrink-0 rounded-full bg-[#006FFE]" />
+                          <span className="bg-primary ml-0.5 size-2 shrink-0 rounded-full" />
                         ) : null}
                       </div>
                     )}{' '}
@@ -552,10 +552,7 @@ const Thread = memo(
                   ) : null}
                   {rowData.hasDraft ? (
                     <span className="inline-flex items-center" title="Draft">
-                      <PencilCompose
-                        aria-label="Draft"
-                        className="h-3 w-3 fill-blue-500 dark:fill-blue-400"
-                      />
+                      <PencilCompose aria-label="Draft" className="fill-primary h-3 w-3" />
                     </span>
                   ) : null}
                   <MailLabels labels={optimisticLabels} />
@@ -563,7 +560,7 @@ const Thread = memo(
                 {date !== null ? (
                   <p
                     className={cn(
-                      'text-muted-foreground shrink-0 text-nowrap text-xs font-normal opacity-70 transition-opacity group-hover:opacity-100 dark:text-[#8C8C8C]',
+                      'text-muted-foreground shrink-0 text-nowrap text-xs font-normal opacity-70 transition-opacity group-hover:opacity-100',
                       isMailSelected && 'opacity-100',
                     )}
                   >
@@ -575,14 +572,14 @@ const Thread = memo(
                 {isFolderSent ? (
                   <p
                     onMouseEnter={titleIfCut}
-                    className="mt-1 min-w-0 truncate text-sm text-[#8C8C8C]"
+                    className="text-muted-foreground mt-1 min-w-0 truncate text-sm"
                   >
                     {latestMessage.to.map((e) => e.email).join(', ')}
                   </p>
                 ) : (
                   <p
                     onMouseEnter={titleIfCut}
-                    className="mt-1 line-clamp-2 w-[95%] min-w-0 overflow-hidden text-sm break-words text-[#8C8C8C]"
+                    className="text-muted-foreground mt-1 line-clamp-2 w-[95%] min-w-0 overflow-hidden break-words text-sm"
                   >
                     {highlightText(latestMessage.subject, highlight)}
                   </p>
@@ -687,7 +684,7 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
 
   if (!draft) {
     return (
-      <div className="py-1 select-none">
+      <div className="select-none py-1">
         <div
           key={message.id}
           className={cn(
@@ -719,7 +716,7 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
   }
 
   return (
-    <div className="py-1 select-none" onClick={handleMailClick}>
+    <div className="select-none py-1" onClick={handleMailClick}>
       <div
         key={message.id}
         className={cn(
@@ -750,7 +747,7 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
                 {draft.rawMessage?.internalDate && (
                   <p
                     className={cn(
-                      'text-muted-foreground shrink-0 text-nowrap text-xs font-normal opacity-70 transition-opacity group-hover:opacity-100 dark:text-[#8C8C8C]',
+                      'text-muted-foreground shrink-0 text-nowrap text-xs font-normal opacity-70 transition-opacity group-hover:opacity-100',
                     )}
                   >
                     {formatDate(Number(draft.rawMessage?.internalDate))}
@@ -760,7 +757,7 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
               <div className="flex justify-between">
                 <p
                   onMouseEnter={titleIfCut}
-                  className="mt-1 min-w-0 truncate text-sm text-[#8C8C8C]"
+                  className="text-muted-foreground mt-1 min-w-0 truncate text-sm"
                 >
                   {draft?.subject}
                 </p>
@@ -1149,14 +1146,16 @@ export const MailList = memo(
           <>
             {isLoading ? (
               <div className="flex h-32 w-full items-center justify-center">
-                <div className="h-4 w-4 animate-spin rounded-full border-2 border-neutral-900 border-t-transparent dark:border-white dark:border-t-transparent" />
+                <div className="border-foreground h-4 w-4 animate-spin rounded-full border-2 border-t-transparent" />
               </div>
             ) : threadsQuery.isError && items.length === 0 ? (
               <MailLoadError onRetry={() => void threadsQuery.refetch()} />
             ) : !items || items.length === 0 ? (
               <div className="flex w-full flex-col items-center gap-1 px-6 pt-24 text-center">
                 {activeFilters.length > 0 ? (
-                  <p className="text-muted-foreground text-sm">{m['common.mail.noSearchMatches']()}</p>
+                  <p className="text-muted-foreground text-sm">
+                    {m['common.mail.noSearchMatches']()}
+                  </p>
                 ) : (
                   <>
                     <p className="text-sm font-medium">
@@ -1165,7 +1164,9 @@ export const MailList = memo(
                         : m['common.mail.folderEmpty']()}
                     </p>
                     {folderFlags.isFolderInbox && (
-                      <p className="text-muted-foreground text-sm">{m['common.mail.waitingForMail']()}</p>
+                      <p className="text-muted-foreground text-sm">
+                        {m['common.mail.waitingForMail']()}
+                      </p>
                     )}
                   </>
                 )}
@@ -1199,7 +1200,7 @@ export const MailList = memo(
         <div className="w-full pt-2 text-center">
           {isFetching ? (
             <div className="text-center">
-              <div className="mx-auto h-4 w-4 animate-spin rounded-full border-2 border-neutral-900 border-t-transparent dark:border-white dark:border-t-transparent" />
+              <div className="border-foreground mx-auto h-4 w-4 animate-spin rounded-full border-2 border-t-transparent" />
             </div>
           ) : (
             <div className="h-2" />
@@ -1222,14 +1223,14 @@ export const MailLabels = memo(
     if (!visibleLabels.length) return null;
 
     return (
-      <div className={cn('flex items-center select-none')}>
+      <div className={cn('flex select-none items-center')}>
         {visibleLabels.map((label) => {
           const style = getDefaultBadgeStyle(label.name);
           if (label.name.toLowerCase() === 'notes') {
             return (
               <Tooltip key={label.id}>
                 <TooltipTrigger asChild>
-                  <Badge className="rounded-md bg-amber-100 p-1 text-amber-700 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-400">
+                  <Badge className="bg-warning-subtle text-warning hover:bg-warning-subtle dark:bg-warning-subtle/30 rounded-md p-1">
                     {getLabelIcon(label.name)}
                   </Badge>
                 </TooltipTrigger>
@@ -1266,7 +1267,7 @@ function getLabelIcon(label: string) {
 
   switch (normalizedLabel) {
     case 'starred':
-      return <Star className="h-[12px] w-[12px] fill-yellow-400 stroke-yellow-400" />;
+      return <Star className="fill-warning stroke-warning h-[12px] w-[12px]" />;
     default:
       return null;
   }

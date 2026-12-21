@@ -10,6 +10,7 @@ import { useLoading } from '@/components/context/loading-context';
 import { ThreadDisplay } from '@/components/mail/thread-display';
 import { PricingDialog } from '@/components/ui/pricing-dialog';
 import { useActiveConnection } from '@/hooks/use-connections';
+import { cn, formatListDate, titleIfCut } from '@/lib/utils';
 import { useUnifiedInbox } from '@/hooks/use-unified-inbox';
 import AIToggleButton from '@/components/ai-toggle-button';
 import { EmptyStateIcon } from '../icons/empty-state-svg';
@@ -22,7 +23,6 @@ import AISidebar from '@/components/ui/ai-sidebar';
 import { useSettings } from '@/hooks/use-settings';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { useNavigate, Link } from 'react-router';
-import { cn, formatListDate, titleIfCut } from '@/lib/utils';
 import { VList, type VListHandle } from 'virtua';
 import { useSession } from '@/lib/auth-client';
 import { BimiAvatar } from '../ui/bimi-avatar';
@@ -33,14 +33,14 @@ import { toast } from 'sonner';
 
 /** Distinguishes accounts at a glance; assigned by each account's position in the list. */
 const ACCOUNT_COLORS = [
-  'bg-[#006FFE]',
-  'bg-[#39ae4a]',
-  'bg-[#F59E0D]',
-  'bg-[#8B5CF6]',
-  'bg-[#F43F5E]',
-  'bg-[#14B8A6]',
-  'bg-[#EC4899]',
-  'bg-[#64748B]',
+  'bg-primary',
+  'bg-success',
+  'bg-warning',
+  'bg-ai',
+  'bg-destructive',
+  'bg-info',
+  'bg-destructive',
+  'bg-primary',
 ];
 
 const LOAD_MORE_THRESHOLD = 10;
@@ -82,7 +82,7 @@ export function UnifiedInboxLayout() {
   return (
     <TooltipProvider delayDuration={0}>
       <PricingDialog />
-      <div className="rounded-inherit relative z-5 flex p-0 md:mr-0.5">
+      <div className="rounded-inherit z-5 relative flex p-0 md:mr-0.5">
         <ResizablePanelGroup
           direction="horizontal"
           className={cn('rounded-inherit relative overflow-hidden', threadId && 'bg-sidebar')}
@@ -232,7 +232,7 @@ function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
 
   return (
     <div className="flex h-full w-full flex-col">
-      <div className="sticky top-0 z-15 flex items-center justify-between gap-1.5 p-2 pb-0">
+      <div className="z-15 sticky top-0 flex items-center justify-between gap-1.5 p-2 pb-0">
         <div className="w-full">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 md:grid md:grid-cols-[1fr_auto_1fr]">
             <ZenNavigation />
@@ -244,8 +244,8 @@ function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
             <AccountLegend accounts={[...accounts.values()]} failedIds={failedConnectionIds} />
           </div>
           {failedAccounts.length > 0 && (
-            <div className="mb-2 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
-              <ExclamationCircle className="h-3.5 w-3.5 shrink-0 fill-amber-500" />
+            <div className="border-warning/30 bg-warning/10 mb-2 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs">
+              <ExclamationCircle className="fill-warning h-3.5 w-3.5 shrink-0" />
               <span className="min-w-0 flex-1 truncate">
                 {m['common.unifiedInbox.accountsUnavailable']({
                   accounts: failedAccounts.map((a) => a.email).join(', '),
@@ -259,7 +259,7 @@ function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
         </div>
       </div>
 
-      <div className="relative z-1 flex min-h-0 flex-1 flex-col overflow-hidden pt-0">
+      <div className="z-1 relative flex min-h-0 flex-1 flex-col overflow-hidden pt-0">
         {isLoading ? (
           <div className="flex flex-col">
             {Array.from({ length: 8 }, (_, i) => (
@@ -432,7 +432,7 @@ const UnifiedThreadRow = memo(function UnifiedThreadRow({
             <span
               className={cn(
                 'size-2 shrink-0 rounded',
-                unread ? 'bg-[#006FFE]' : 'bg-black/30 dark:bg-[#2C2C2C]',
+                unread ? 'bg-primary' : 'bg-scrim/30 dark:bg-strong',
               )}
             />
             <span
@@ -458,7 +458,7 @@ const UnifiedThreadRow = memo(function UnifiedThreadRow({
                 </span>
               )}
               {summary.hasDraft && (
-                <PencilCompose aria-label="Draft" className="h-3 w-3 shrink-0 fill-blue-500" />
+                <PencilCompose aria-label="Draft" className="fill-primary h-3 w-3 shrink-0" />
               )}
             </div>
             <div className="bg-border hidden h-4 w-px shrink-0 lg:block" />
@@ -482,7 +482,7 @@ const UnifiedThreadRow = memo(function UnifiedThreadRow({
                   )}
                 >
                   <span className="truncate">{senderText}</span>
-                  {unread && <span className="size-2 shrink-0 rounded-full bg-[#006FFE]" />}
+                  {unread && <span className="bg-primary size-2 shrink-0 rounded-full" />}
                 </span>
                 {date !== null && (
                   <time className="text-muted-foreground shrink-0 text-xs opacity-70">{date}</time>

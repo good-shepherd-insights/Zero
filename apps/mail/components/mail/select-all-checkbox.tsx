@@ -127,12 +127,12 @@ export default function SelectAllCheckbox({ className }: { className?: string })
         >
           <Check
             className={cn('text-muted-foreground/30 h-2 w-2 transition-colors', {
-              'text-black': isAllLoadedSelected,
+              'text-foreground': isAllLoadedSelected,
             })}
           />
         </span>
         {/* Below 16rem of header the words go (still read out), so the folder title keeps room. */}
-        <span className="sr-only @[16rem]:not-sr-only">Select all</span>
+        <span className="@[16rem]:not-sr-only sr-only">Select all</span>
       </label>
     </div>
   );

@@ -8,9 +8,9 @@ import { DRAFT_STALE_MS } from '@/hooks/use-drafts';
 import { Button } from '@/components/ui/button';
 import { cn, formatDate } from '@/lib/utils';
 import type { ParsedMessage } from '@/types';
+import { brand } from '@zero/server/brand';
 import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
-import { brand } from '@zero/server/brand';
 
 /**
  * The reply composer chunk (tiptap etc.). Shared with thread-display's `lazy()` so warming it
@@ -179,7 +179,7 @@ export function ThreadDraftCard({
         variant="ghost"
         disabled={!canAct}
         onClick={handleDiscard}
-        className="text-[#8C8C8C] hover:text-[#E5484D]"
+        className="text-muted-foreground hover:text-attention"
       >
         {isSuggestion ? 'Dismiss' : 'Discard'}
       </Button>
@@ -193,10 +193,10 @@ export function ThreadDraftCard({
       onPointerDown={prefetch}
       onFocus={prefetch}
       className={cn(
-        'group relative mx-2 mt-3 mb-2 overflow-hidden rounded-xl border transition-colors md:mx-0',
+        'group relative mx-2 mb-2 mt-3 overflow-hidden rounded-xl border transition-colors md:mx-0',
         isSuggestion
-          ? 'border-[#8B5CF6]/25 bg-[#8B5CF6]/[0.05] hover:border-[#8B5CF6]/40 dark:bg-[#8B5CF6]/[0.07]'
-          : 'border-dashed border-black/[0.12] bg-black/[0.015] hover:border-black/20 hover:bg-black/[0.03] dark:border-white/[0.10] dark:bg-white/[0.015] dark:hover:border-white/[0.18] dark:hover:bg-white/[0.03]',
+          ? 'border-ai/25 bg-ai/[0.05] hover:border-ai/40 dark:bg-ai/[0.07]'
+          : 'border-foreground/[0.12] bg-foreground/[0.015] hover:border-foreground/20 hover:bg-foreground/[0.03] dark:border-foreground/[0.10] dark:hover:border-foreground/[0.18] border-dashed',
       )}
     >
       {/* Whole card opens the draft; action buttons sit above this layer. */}
@@ -204,18 +204,18 @@ export function ThreadDraftCard({
         type="button"
         onClick={() => void handleOpen()}
         aria-label={`${isSuggestion ? 'Review suggested reply' : 'Continue draft'}${recipientLabel ? ` to ${recipientLabel}` : ''}`}
-        className="absolute inset-0 rounded-xl focus-visible:ring-2 focus-visible:ring-[#8B5CF6]/60 focus-visible:outline-none"
+        className="focus-visible:ring-ai/60 absolute inset-0 rounded-xl focus-visible:outline-none focus-visible:ring-2"
       />
 
-      <div className="pointer-events-none px-4 pt-3 pb-3.5">
+      <div className="pointer-events-none px-4 pb-3.5 pt-3">
         {/* Header: status pill, recipient, timestamp / actions */}
         <div className="flex h-6 items-center gap-2">
           <span
             className={cn(
-              'inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold tracking-wide uppercase',
+              'inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide',
               isSuggestion
-                ? 'bg-[#8B5CF6]/15 text-[#7C3AED] dark:text-[#C4B5FD]'
-                : 'bg-[#E5484D]/10 text-[#E5484D] dark:bg-[#E5484D]/15 dark:text-[#FF6369]',
+                ? 'bg-ai/15 text-ai'
+                : 'bg-attention/10 text-attention dark:bg-attention/15',
             )}
           >
             {isSuggestion ? (
@@ -226,11 +226,11 @@ export function ThreadDraftCard({
             {label}
           </span>
 
-          <span className="min-w-0 truncate text-[13px] text-[#8C8C8C]">
+          <span className="text-muted-foreground min-w-0 truncate text-[13px]">
             {recipientLabel ? (
               <>
                 to{' '}
-                <span className="font-medium text-black/80 dark:text-white/85">
+                <span className="text-foreground/80 dark:text-foreground/85 font-medium">
                   {recipientLabel}
                 </span>
               </>
@@ -240,15 +240,15 @@ export function ThreadDraftCard({
           </span>
 
           {edited && !isSuggestion ? (
-            <span className="ml-auto shrink-0 pl-2 text-xs text-[#8C8C8C] tabular-nums transition-opacity md:group-focus-within:opacity-0 md:group-hover:opacity-0">
+            <span className="text-muted-foreground ml-auto shrink-0 pl-2 text-xs tabular-nums transition-opacity md:group-focus-within:opacity-0 md:group-hover:opacity-0">
               {edited}
             </span>
           ) : null}
         </div>
 
         {/* Preview */}
-        <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-[#525252] dark:text-[#B4B4B4]">
-          {preview || <span className="text-[#8C8C8C] italic">Empty draft</span>}
+        <p className="text-muted-foreground mt-2 line-clamp-2 text-sm leading-relaxed">
+          {preview || <span className="text-muted-foreground italic">Empty draft</span>}
         </p>
 
         {isSuggestion ? (
@@ -260,7 +260,7 @@ export function ThreadDraftCard({
 
       {!isSuggestion ? (
         // Desktop: shown on hover/focus in place of the timestamp. Touch: in a footer row.
-        <div className="relative z-10 flex items-center justify-end gap-1 border-t border-dashed border-black/[0.08] px-3 py-2 md:absolute md:top-2.5 md:right-3 md:border-0 md:p-0 md:opacity-0 md:transition-opacity md:group-focus-within:opacity-100 md:group-hover:opacity-100 dark:border-white/[0.08]">
+        <div className="border-foreground/[0.08] relative z-10 flex items-center justify-end gap-1 border-t border-dashed px-3 py-2 md:absolute md:right-3 md:top-2.5 md:border-0 md:p-0 md:opacity-0 md:transition-opacity md:group-focus-within:opacity-100 md:group-hover:opacity-100">
           {actions}
         </div>
       ) : null}

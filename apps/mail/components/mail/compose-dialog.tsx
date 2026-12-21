@@ -33,7 +33,7 @@ export function ComposeDialog() {
         setMode(null);
       }}
     >
-      <DialogContent className="h-screen w-screen max-w-none border-none bg-[#FAFAFA] p-0 shadow-none dark:bg-[#141414]">
+      <DialogContent className="bg-canvas dark:bg-surface h-screen w-screen max-w-none border-none p-0 shadow-none">
         <DialogTitle className="sr-only">
           {m['common.commandPalette.commands.newEmail']()}
         </DialogTitle>
