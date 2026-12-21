@@ -31,6 +31,7 @@ import type { DragEndEvent } from '@dnd-kit/core';
 import { useSortable } from '@dnd-kit/sortable';
 import { Badge } from '@/components/ui/badge';
 import { brand } from '@zero/server/brand';
+import { m } from '@/paraglide/messages';
 import { CSS } from '@dnd-kit/utilities';
 import {} from '@/components/ui/select';
 import React from 'react';
@@ -85,7 +86,7 @@ const SortableCategoryItem = React.memo(function SortableCategoryItem({
             {...attributes}
             {...listeners}
             className="hover:bg-muted/50 cursor-grab rounded p-1 transition-colors active:cursor-grabbing"
-            aria-label="Drag to reorder"
+            aria-label={m['pages.settings.categories.dragToReorder']()}
           >
             <GripVertical className="text-muted-foreground h-4 w-4" />
           </div>
@@ -93,7 +94,9 @@ const SortableCategoryItem = React.memo(function SortableCategoryItem({
             {cat.id}
           </Badge>
           {cat.isDefault && (
-            <Badge className="border-primary bg-primary/10 text-primary text-xs">Default</Badge>
+            <Badge className="border-primary bg-primary/10 text-primary text-xs">
+              {m['pages.settings.categories.default']()}
+            </Badge>
           )}
         </div>
         <div className="flex items-center gap-2">
@@ -103,14 +106,16 @@ const SortableCategoryItem = React.memo(function SortableCategoryItem({
             onCheckedChange={() => toggleDefault(cat.id)}
           />
           <Label htmlFor={`default-${cat.id}`} className="cursor-pointer text-xs font-normal">
-            Set as Default
+            {m['pages.settings.categories.setDefault']()}
           </Label>
         </div>
       </div>
 
       <div className="grid grid-cols-12 items-start gap-4">
         <div className="col-span-12 sm:col-span-6">
-          <Label className="mb-1.5 block text-xs">Display Name</Label>
+          <Label className="mb-1.5 block text-xs">
+            {m['pages.settings.categories.displayName']()}
+          </Label>
           <Input
             className="h-8 text-sm"
             value={cat.name}
@@ -119,7 +124,9 @@ const SortableCategoryItem = React.memo(function SortableCategoryItem({
         </div>
 
         <div className="col-span-12 sm:col-span-6">
-          <Label className="mb-1.5 block text-xs">Search Query</Label>
+          <Label className="mb-1.5 block text-xs">
+            {m['pages.settings.categories.searchQuery']()}
+          </Label>
           <div className="relative">
             <Input
               className="h-8 pr-8 font-mono text-sm"
@@ -141,7 +148,7 @@ const SortableCategoryItem = React.memo(function SortableCategoryItem({
                 <button
                   type="button"
                   className="bg-background hover:bg-secondary absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1"
-                  aria-label="Generate search query with AI"
+                  aria-label={m['pages.settings.categories.generateAria']()}
                 >
                   {isGeneratingQuery && isActiveAi ? (
                     <Loader className="h-3 w-3 animate-spin" />
@@ -152,10 +159,10 @@ const SortableCategoryItem = React.memo(function SortableCategoryItem({
               </PopoverTrigger>
               <PopoverContent className="w-80 space-y-3 p-3" sideOffset={4} align="end">
                 <div className="space-y-1">
-                  <Label className="text-xs">Natural Language Query</Label>
+                  <Label className="text-xs">{m['pages.settings.categories.naturalQuery']()}</Label>
                   <Input
                     className="h-8 text-sm"
-                    placeholder="Describe the emails to include…"
+                    placeholder={m['pages.settings.categories.describePlaceholder']()}
                     value={promptValue}
                     onChange={(e) => setPromptValue(e.target.value)}
                   />
@@ -173,11 +180,11 @@ const SortableCategoryItem = React.memo(function SortableCategoryItem({
                     try {
                       const res = await generateSearchQuery({ query: prompt });
                       handleFieldChange(cat.id, 'searchValue', res.query);
-                      toast.success('Search query generated');
+                      toast.success(m['pages.settings.categories.generated']());
                       setActiveAiCat(null);
                     } catch (err) {
                       console.error(err);
-                      toast.error('Failed to generate query');
+                      toast.error(m['pages.settings.categories.generateFailed']());
                     }
                   }}
                 >
@@ -186,7 +193,7 @@ const SortableCategoryItem = React.memo(function SortableCategoryItem({
                   ) : (
                     <Sparkles className="mr-1 h-3 w-3 fill-current" />
                   )}
-                  Generate Query
+                  {m['pages.settings.categories.generate']()}
                 </Button>
               </PopoverContent>
             </Popover>
@@ -275,7 +282,7 @@ export default function CategoriesSettingsPage() {
 
   const handleSave = async () => {
     if (categories.filter((c) => c.isDefault).length !== 1) {
-      toast.error('Please mark exactly one category as default');
+      toast.error(m['pages.settings.categories.oneDefault']());
       return;
     }
 
@@ -293,26 +300,26 @@ export default function CategoriesSettingsPage() {
         };
       });
       setCategories(sortedCategories);
-      toast.success('Categories saved');
+      toast.success(m['pages.settings.categories.saved']());
     } catch (e) {
       console.error(e);
-      toast.error('Failed to save');
+      toast.error(m['pages.settings.categories.saveFailed']());
     }
   };
 
   if (!categories.length) {
-    return <div className="text-muted-foreground p-6">Loading...</div>;
+    return <div className="text-muted-foreground p-6">{m['common.actions.loading']()}</div>;
   }
 
   return (
     <div className="mx-auto grid max-w-[900px] gap-6">
       <SettingsCard
-        title="Mail Categories"
-        description={`Customise how ${brand.name} shows the category tabs in your inbox. Drag and drop to reorder.`}
+        title={m['pages.settings.categories.title']()}
+        description={m['pages.settings.categories.description']({ brand: brand.name })}
         footer={
           <div className="px-6">
             <Button type="button" disabled={isPending} onClick={handleSave}>
-              {isPending ? 'Saving…' : 'Save Changes'}
+              {isPending ? m['common.actions.saving']() : m['common.actions.saveChanges']()}
             </Button>
           </div>
         }

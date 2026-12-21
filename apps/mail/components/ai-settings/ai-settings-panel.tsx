@@ -53,10 +53,10 @@ import { toast } from 'sonner';
 type AiLabel = NonNullable<AiSettings['labels']>[number];
 
 const SECTIONS = [
-  { value: 'features', label: () => 'Features', icon: Zap },
+  { value: 'features', label: m['pages.settings.ai.sections.features'], icon: Zap },
   { value: 'memory', label: m['aiMemory.title'], icon: Brain },
-  { value: 'labels', label: () => 'Auto labels', icon: Tags },
-  { value: 'prompts', label: () => 'Prompts', icon: FileText },
+  { value: 'labels', label: m['pages.settings.ai.sections.labels'], icon: Tags },
+  { value: 'prompts', label: m['pages.settings.ai.sections.prompts'], icon: FileText },
 ] as const;
 
 /**
@@ -144,15 +144,15 @@ function FeaturesPane() {
           <PlanStatus />
           <div className="space-y-3">
             <SectionHeader
-              title="Background AI"
-              description="Runs automatically on new mail as it arrives."
+              title={m['pages.settings.ai.background.title']()}
+              description={m['pages.settings.ai.background.description']()}
             />
             <FeatureToggles />
           </div>
           <AiSharingSettings />
           <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
             <ShieldCheck className="size-3.5 shrink-0" />
-            Mail you send, spam, promotions and social updates are never processed.
+            {m['pages.settings.ai.background.never']()}
           </p>
         </>
       )}
@@ -161,11 +161,11 @@ function FeaturesPane() {
 }
 
 const DISABLED_FEATURES = [
-  `${brand.name} chat and voice`,
-  'AI compose and subject lines',
-  'Smart search',
-  'Thread summaries and sender research',
-  'Auto labels and reply drafts on new mail',
+  () => m['pages.settings.ai.disabledList.chat']({ brand: brand.name }),
+  m['pages.settings.ai.disabledList.compose'],
+  m['pages.settings.ai.disabledList.search'],
+  m['pages.settings.ai.disabledList.summaries'],
+  m['pages.settings.ai.disabledList.background'],
 ];
 
 /** Master switch: turns off every AI feature in the app and on the server. */
@@ -182,15 +182,18 @@ function DisableAiCheckbox() {
       return;
     }
     if (!checked) {
-      toast.success('AI features turned back on');
+      toast.success(m['pages.settings.ai.toggle.on']());
     } else if (layout === 'dialog') {
       // The dialog lives in the AI sidebar, which disappears with AI off.
-      toast.success('AI features turned off', {
-        description: 'Turn them back on any time in Settings → AI.',
-        action: { label: 'Open settings', onClick: () => navigate('/settings/ai') },
+      toast.success(m['pages.settings.ai.toggle.off'](), {
+        description: m['pages.settings.ai.toggle.offHint'](),
+        action: {
+          label: m['pages.settings.ai.toggle.openSettings'](),
+          onClick: () => navigate('/settings/ai'),
+        },
       });
     } else {
-      toast.success('AI features turned off');
+      toast.success(m['pages.settings.ai.toggle.off']());
     }
   };
 
@@ -216,21 +219,21 @@ function DisableAiCheckbox() {
         />
         <div className="min-w-0 flex-1 space-y-0.5">
           <Label htmlFor="ai-disabled" className="cursor-pointer text-sm font-medium">
-            Disable AI
+            {m['pages.settings.ai.toggle.label']()}
           </Label>
           <p className="text-muted-foreground text-[13px] leading-snug">
             {disabled
-              ? `All AI features are off. ${brand.name} won’t send your mail to any AI model.`
-              : `Turn off every AI feature in ${brand.name}. Your AI settings are kept for when you turn it back on.`}
+              ? m['pages.settings.ai.toggle.offText']({ brand: brand.name })
+              : m['pages.settings.ai.toggle.onText']({ brand: brand.name })}
           </p>
         </div>
       </div>
       {disabled && (
         <ul className="text-muted-foreground mt-3 grid gap-1.5 pl-7 text-[13px] sm:grid-cols-2">
-          {DISABLED_FEATURES.map((feature) => (
-            <li key={feature} className="flex items-center gap-1.5">
+          {DISABLED_FEATURES.map((feature, i) => (
+            <li key={i} className="flex items-center gap-1.5">
               <Ban className="text-destructive/70 size-3 shrink-0" />
-              {feature}
+              {feature()}
             </li>
           ))}
         </ul>
@@ -254,12 +257,14 @@ function PlanStatus() {
         </div>
         <div className="min-w-0 flex-1 space-y-0.5">
           <p className="text-sm font-medium">
-            {exhausted ? 'You’re out of AI runs' : 'Background AI is a Pro feature'}
+            {exhausted
+              ? m['pages.settings.ai.plan.outTitle']()
+              : m['pages.settings.ai.plan.proTitle']()}
           </p>
           <p className="text-muted-foreground text-[13px] leading-snug">
             {exhausted
-              ? 'You have used all AI runs for this period.'
-              : 'Get summaries, auto labels and reply drafts on new mail.'}
+              ? m['pages.settings.ai.plan.outText']()
+              : m['pages.settings.ai.plan.proText']()}
           </p>
         </div>
         <Button
@@ -267,7 +272,7 @@ function PlanStatus() {
           className="bg-ai text-ai-foreground hover:bg-ai/90 h-8 shrink-0 rounded-lg px-3 text-[13px]"
           onClick={() => navigate('/pricing')}
         >
-          Upgrade
+          {m['pages.settings.ai.plan.upgrade']()}
         </Button>
       </div>
     );
@@ -281,12 +286,12 @@ function PlanStatus() {
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <BrainCircuit className="text-iconLight dark:text-iconDark size-4" />
-          <p className="text-sm font-medium">AI runs</p>
+          <p className="text-sm font-medium">{m['pages.settings.ai.plan.runs']()}</p>
         </div>
         <p className="text-muted-foreground text-[13px] tabular-nums">
           {unlimited ? (
             <span className="bg-ai/10 text-ai rounded-md px-1.5 py-0.5 text-xs font-medium">
-              Unlimited
+              {m['pages.settings.ai.plan.unlimited']()}
             </span>
           ) : (
             <>
@@ -312,26 +317,26 @@ function PlanStatus() {
 
 const FEATURES: {
   key: 'summaries' | 'autoLabels' | 'replyDrafts';
-  title: string;
-  body: string;
+  title: () => string;
+  body: () => string;
   icon: typeof Zap;
 }[] = [
   {
     key: 'summaries',
-    title: 'Thread summaries',
-    body: 'Summarize new mail, and threads you open that have no summary yet.',
+    title: m['pages.settings.ai.features.summaries'],
+    body: m['pages.settings.ai.features.summariesBody'],
     icon: ListChecks,
   },
   {
     key: 'autoLabels',
-    title: 'Auto labels',
-    body: 'Apply labels from your auto-label list to new mail.',
+    title: m['pages.settings.ai.sections.labels'],
+    body: m['pages.settings.ai.features.autoLabelsBody'],
     icon: Tag,
   },
   {
     key: 'replyDrafts',
-    title: 'Reply drafts',
-    body: 'Draft a reply to new mail that needs one. Drafts are saved, never sent.',
+    title: m['pages.settings.ai.features.replyDrafts'],
+    body: m['pages.settings.ai.features.replyDraftsBody'],
     icon: PenLine,
   },
 ];
@@ -347,9 +352,9 @@ function FeatureToggles() {
           </IconTile>
           <div className="min-w-0 flex-1 space-y-0.5">
             <Label htmlFor={`ai-${key}`} className="cursor-pointer text-sm font-medium">
-              {title}
+              {title()}
             </Label>
-            <p className="text-muted-foreground text-[13px] leading-snug">{body}</p>
+            <p className="text-muted-foreground text-[13px] leading-snug">{body()}</p>
           </div>
           <Switch
             id={`ai-${key}`}
@@ -370,13 +375,13 @@ function FeatureToggles() {
 const LABEL_MODES = [
   {
     value: 'learned',
-    title: 'Learned from your inbox',
-    body: `${brand.name} picks topics from your recent mail and creates matching labels.`,
+    title: m['pages.settings.ai.labels.learned'],
+    body: () => m['pages.settings.ai.labels.learnedBody']({ brand: brand.name }),
   },
   {
     value: 'custom',
-    title: 'My own list',
-    body: 'Only these labels are applied. Missing labels are created when first used.',
+    title: m['pages.settings.ai.labels.custom'],
+    body: m['pages.settings.ai.labels.customBody'],
   },
 ] as const;
 
@@ -422,7 +427,7 @@ function LabelListEditor() {
   const onSave = async () => {
     if (mode === 'learned') {
       await save({ labels: undefined }).catch(() => {});
-      toast.success('Auto labels will use topics learned from your inbox');
+      toast.success(m['pages.settings.ai.labels.learnedSaved']());
       return;
     }
     const cleaned = labels
@@ -432,13 +437,13 @@ function LabelListEditor() {
     if (!parsed.success || !cleaned.length) {
       toast.error(
         cleaned.length
-          ? (parsed.error?.issues[0]?.message ?? 'Invalid label list')
-          : 'Add at least one label',
+          ? (parsed.error?.issues[0]?.message ?? m['pages.settings.ai.labels.invalid']())
+          : m['pages.settings.ai.labels.addOne'](),
       );
       return;
     }
     await save({ labels: parsed.data }).catch(() => {});
-    toast.success('Auto-label list saved');
+    toast.success(m['pages.settings.ai.labels.saved']());
   };
 
   return (
@@ -446,20 +451,23 @@ function LabelListEditor() {
       {!settings.autoLabels && (
         <div className={cn(surface, 'flex items-center justify-between gap-3 px-4 py-3')}>
           <p className="text-muted-foreground text-[13px] leading-snug">
-            Auto labels are turned off. Your list is kept for when you turn them back on.
+            {m['pages.settings.ai.labels.off']()}
           </p>
           <Button
             variant="outline"
             className={cn(subtleButton, 'shrink-0')}
             onClick={() => save({ autoLabels: true }).catch(() => {})}
           >
-            Turn on
+            {m['pages.settings.ai.labels.turnOn']()}
           </Button>
         </div>
       )}
 
       <div className="space-y-3">
-        <SectionHeader title="Label source" description="Decide where auto labels come from." />
+        <SectionHeader
+          title={m['pages.settings.ai.labels.source']()}
+          description={m['pages.settings.ai.labels.sourceText']()}
+        />
         <RadioGroup
           value={mode}
           onValueChange={(value) => setMode(value as 'learned' | 'custom')}
@@ -482,9 +490,9 @@ function LabelListEditor() {
                 className="border-hairline text-primary data-[state=checked]:border-primary mt-0.5"
               />
               <span className="space-y-0.5">
-                <span className="block text-sm font-medium">{option.title}</span>
+                <span className="block text-sm font-medium">{option.title()}</span>
                 <span className="text-muted-foreground block text-[13px] leading-snug">
-                  {option.body}
+                  {option.body()}
                 </span>
               </span>
             </label>
@@ -495,8 +503,8 @@ function LabelListEditor() {
       {mode === 'custom' && (
         <div className="space-y-3">
           <SectionHeader
-            title="Labels"
-            description={`Describe when each label applies. ${brand.name} uses the description to decide.`}
+            title={m['pages.settings.labels.title']()}
+            description={m['pages.settings.ai.labels.listText']({ brand: brand.name })}
             action={
               <span className="text-muted-foreground text-xs tabular-nums">
                 {labels.length} / {MAX_AI_LABELS}
@@ -510,13 +518,13 @@ function LabelListEditor() {
                 hairline,
               )}
             >
-              <span>Name</span>
-              <span>When to apply</span>
-              <span className="sr-only">Actions</span>
+              <span>{m['pages.settings.ai.labels.name']()}</span>
+              <span>{m['pages.settings.ai.labels.when']()}</span>
+              <span className="sr-only">{m['pages.settings.ai.labels.actions']()}</span>
             </div>
             {labels.length === 0 ? (
               <p className="text-muted-foreground px-3 py-6 text-center text-[13px]">
-                No labels yet. Add one to get started.
+                {m['pages.settings.ai.labels.none']()}
               </p>
             ) : (
               <div className="divide-hairline divide-y">
@@ -526,16 +534,16 @@ function LabelListEditor() {
                     className="group grid grid-cols-[1fr_2rem] items-start gap-2 px-3 py-2 sm:grid-cols-[10rem_1fr_2rem]"
                   >
                     <Input
-                      aria-label="Label name"
-                      placeholder="Label"
+                      aria-label={m['pages.settings.ai.labels.nameAria']()}
+                      placeholder={m['pages.settings.ai.labels.namePlaceholder']()}
                       className={cn(field, 'h-8 px-2.5')}
                       maxLength={60}
                       value={label.name}
                       onChange={(event) => update(label.rowId, { name: event.target.value })}
                     />
                     <Textarea
-                      aria-label="When to apply"
-                      placeholder="When should this label be applied?"
+                      aria-label={m['pages.settings.ai.labels.when']()}
+                      placeholder={m['pages.settings.ai.labels.whenPlaceholder']()}
                       className={cn(
                         field,
                         'col-start-1 row-start-2 min-h-8 resize-none px-2.5 py-1.5 sm:col-start-auto sm:row-start-auto',
@@ -586,7 +594,7 @@ function LabelListEditor() {
         </div>
       )}
 
-      <PaneFooter hint={isDirty ? 'You have unsaved changes' : undefined}>
+      <PaneFooter hint={isDirty ? m['pages.settings.ai.unsaved']() : undefined}>
         {isDirty && (
           <Button
             variant="ghost"
@@ -594,11 +602,11 @@ function LabelListEditor() {
             onClick={resetToStored}
             disabled={isSaving}
           >
-            Discard
+            {m['pages.settings.ai.discard']()}
           </Button>
         )}
         <Button className={primaryButton} onClick={onSave} disabled={isSaving || !isDirty}>
-          {isSaving ? 'Saving…' : 'Save changes'}
+          {isSaving ? m['common.actions.saving']() : m['common.actions.saveChanges']()}
         </Button>
       </PaneFooter>
     </>

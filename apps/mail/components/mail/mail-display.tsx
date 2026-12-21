@@ -147,7 +147,7 @@ const StreamingText = ({ text }: { text: string }) => {
         )}
       >
         {isThinking ? (
-          <TextShimmer duration={1}>Thinking...</TextShimmer>
+          <TextShimmer duration={1}>{m['common.mailDisplay.thinking']()}</TextShimmer>
         ) : (
           <span>{displayText}</span>
         )}
@@ -354,7 +354,9 @@ const AiSummary = () => {
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex cursor-pointer items-center" onClick={handleToggle}>
-        <TextShimmer className="text-muted-foreground text-xs font-medium">Summary</TextShimmer>
+        <TextShimmer className="text-muted-foreground text-xs font-medium">
+          {m['common.mailDisplay.summary']()}
+        </TextShimmer>
 
         {!isLoading && (
           <ChevronDown
@@ -431,7 +433,7 @@ const downloadAttachment = async (attachment: {
     window.URL.revokeObjectURL(url);
   } catch (error) {
     console.error('Error downloading attachment:', error);
-    toast.error('Failed to download attachment');
+    toast.error(m['common.mailDisplay.downloadFailed']());
   }
 };
 
@@ -529,7 +531,7 @@ const openAttachment = async (attachment: {
     }
   } catch (error) {
     console.error('Error opening attachment:', error);
-    toast.error('Failed to open attachment');
+    toast.error(m['common.mailDisplay.openFailed']());
   }
 };
 
@@ -663,7 +665,7 @@ const MoreAboutQuery = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent showOverlay>
         <DialogHeader>
-          <DialogTitle>Search Results</DialogTitle>
+          <DialogTitle>{m['common.mailDisplay.searchResults']()}</DialogTitle>
         </DialogHeader>
         <div className="mt-4 flex justify-center">
           {isPending ? (
@@ -827,7 +829,7 @@ const MailDisplay = ({
     if (!personEmail) return;
 
     await navigator.clipboard.writeText(personEmail || '');
-    toast.success('Email copied to clipboard');
+    toast.success(m['common.mailDisplay.copied']());
   }, []);
 
   // email printing
@@ -946,7 +948,7 @@ const MailDisplay = ({
             <!-- Email Body -->
             <div class="email-body">
               <div class="email-content">
-                ${escapeHtml(emailData?.decodedBody || '') || '<p><em>No email content available</em></p>'}
+                ${escapeHtml(emailData?.decodedBody || '') || `<p><em>${escapeHtml(m['common.mailDisplay.printNoContent']())}</em></p>`}
               </div>
             </div>
 
@@ -1012,7 +1014,7 @@ const MailDisplay = ({
       }
     } catch (error) {
       console.error('Error printing email:', error);
-      toast.error('Failed to print email. Please try again.');
+      toast.error(m['common.mailDisplay.printFailed']());
     }
   };
 
@@ -1042,9 +1044,9 @@ const MailDisplay = ({
               className="h-12 w-12"
             />
             <div>
-              <p className="font-medium">{person.name || 'Unknown'}</p>
+              <p className="font-medium">{person.name || m['common.mailDisplay.unknown']()}</p>
               <div className="group flex items-center gap-2">
-                <p>{person.email || 'No email'}</p>
+                <p>{person.email || m['common.mailDisplay.noEmail']()}</p>
                 <span className="opacity-0 transition-opacity duration-150 group-hover:opacity-100">
                   <CopyIcon
                     size={14}
@@ -1406,7 +1408,7 @@ const MailDisplay = ({
                                   }}
                                 >
                                   <HardDriveDownload className="fill-iconLight dark:text-iconDark mr-2 h-4 w-4" />
-                                  Download All Attachments
+                                  {m['common.mailDisplay.downloadAll']()}
                                 </DropdownMenuItem>
                               )}
                             </DropdownMenuContent>
@@ -1426,7 +1428,7 @@ const MailDisplay = ({
 
                               // If you're the only recipient
                               if (allRecipients.length === 1 && folder !== 'sent') {
-                                return <span key="you">You</span>;
+                                return <span key="you">{m['common.mailDisplay.you']()}</span>;
                               }
 
                               // Show first 3 recipients + count of others

@@ -1,8 +1,9 @@
 import { Tooltip, TooltipTrigger, TooltipContent } from './ui/tooltip';
 import { useAiEnabled } from '@/hooks/use-ai-enabled';
-import { useAISidebar } from './ui/ai-sidebar';
-import { Button } from './ui/button';
 import { BrandLogo } from '@/components/brand-logo';
+import { useAISidebar } from './ui/ai-sidebar';
+import { m } from '@/paraglide/messages';
+import { Button } from './ui/button';
 
 // AI Toggle Button Component
 const AIToggleButton = () => {
@@ -12,7 +13,7 @@ const AIToggleButton = () => {
   return (
     aiEnabled &&
     !isSidebarOpen && (
-      <div className="fixed right-4 bottom-4 z-50">
+      <div className="fixed bottom-4 right-4 z-50">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -27,11 +28,11 @@ const AIToggleButton = () => {
               }}
             >
               <div className="flex items-center justify-center">
-                <BrandLogo size={22} alt="AI Assistant" className="block" />
+                <BrandLogo size={22} alt={m['common.aiToggle.label']()} className="block" />
               </div>
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Toggle AI Assistant</TooltipContent>
+          <TooltipContent>{m['common.aiToggle.toggle']()}</TooltipContent>
         </Tooltip>
       </div>
     )

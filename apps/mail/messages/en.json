@@ -293,7 +293,19 @@
       "cancel": "Cancel",
       "goToWebsite": "Go to website",
       "failedToUnsubscribe": "Failed to unsubscribe from mailing list",
-      "print": "Print"
+      "print": "Print",
+      "thinking": "Thinking...",
+      "summary": "Summary",
+      "downloadFailed": "Failed to download attachment",
+      "openFailed": "Failed to open attachment",
+      "searchResults": "Search Results",
+      "copied": "Email copied to clipboard",
+      "printNoContent": "No email content available",
+      "printFailed": "Failed to print email. Please try again.",
+      "unknown": "Unknown",
+      "noEmail": "No email",
+      "downloadAll": "Download All Attachments",
+      "you": "You"
     },
     "threadDisplay": {
       "exitFullscreen": "Exit fullscreen",
@@ -566,6 +578,10 @@
       },
       "reject": "Reject",
       "accept": "Accept"
+    },
+    "aiToggle": {
+      "label": "AI Assistant",
+      "toggle": "Toggle AI Assistant"
     }
   },
   "navigation": {
@@ -837,7 +853,73 @@
       },
       "ai": {
         "title": "AI",
-        "description": "Choose what {brand} does with new mail, which labels it applies, and how it writes."
+        "description": "Choose what {brand} does with new mail, which labels it applies, and how it writes.",
+        "sections": {
+          "features": "Features",
+          "labels": "Auto labels",
+          "prompts": "Prompts"
+        },
+        "background": {
+          "title": "Background AI",
+          "description": "Runs automatically on new mail as it arrives.",
+          "never": "Mail you send, spam, promotions and social updates are never processed."
+        },
+        "disabledList": {
+          "chat": "{brand} chat and voice",
+          "compose": "AI compose and subject lines",
+          "search": "Smart search",
+          "summaries": "Thread summaries and sender research",
+          "background": "Auto labels and reply drafts on new mail"
+        },
+        "toggle": {
+          "on": "AI features turned back on",
+          "off": "AI features turned off",
+          "offHint": "Turn them back on any time in Settings → AI.",
+          "openSettings": "Open settings",
+          "label": "Disable AI",
+          "offText": "All AI features are off. {brand} won’t send your mail to any AI model.",
+          "onText": "Turn off every AI feature in {brand}. Your AI settings are kept for when you turn it back on."
+        },
+        "plan": {
+          "outTitle": "You’re out of AI runs",
+          "proTitle": "Background AI is a Pro feature",
+          "outText": "You have used all AI runs for this period.",
+          "proText": "Get summaries, auto labels and reply drafts on new mail.",
+          "upgrade": "Upgrade",
+          "runs": "AI runs",
+          "unlimited": "Unlimited"
+        },
+        "features": {
+          "summaries": "Thread summaries",
+          "summariesBody": "Summarize new mail, and threads you open that have no summary yet.",
+          "autoLabelsBody": "Apply labels from your auto-label list to new mail.",
+          "replyDrafts": "Reply drafts",
+          "replyDraftsBody": "Draft a reply to new mail that needs one. Drafts are saved, never sent."
+        },
+        "labels": {
+          "learned": "Learned from your inbox",
+          "learnedBody": "{brand} picks topics from your recent mail and creates matching labels.",
+          "custom": "My own list",
+          "customBody": "Only these labels are applied. Missing labels are created when first used.",
+          "learnedSaved": "Auto labels will use topics learned from your inbox",
+          "invalid": "Invalid label list",
+          "addOne": "Add at least one label",
+          "saved": "Auto-label list saved",
+          "off": "Auto labels are turned off. Your list is kept for when you turn them back on.",
+          "turnOn": "Turn on",
+          "source": "Label source",
+          "sourceText": "Decide where auto labels come from.",
+          "listText": "Describe when each label applies. {brand} uses the description to decide.",
+          "name": "Name",
+          "when": "When to apply",
+          "actions": "Actions",
+          "none": "No labels yet. Add one to get started.",
+          "nameAria": "Label name",
+          "namePlaceholder": "Label",
+          "whenPlaceholder": "When should this label be applied?"
+        },
+        "unsaved": "You have unsaved changes",
+        "discard": "Discard"
       },
       "usage": {
         "title": "Usage",
@@ -931,6 +1013,24 @@
         "heldRemoved": "{name} was removed on {date}. The mail is yours to read in your mailboxes.",
         "releaseAddress": "Release address",
         "heldNote": "Releasing frees the address for a new invite. The removed person can no longer sign in with it. Mail stays with the mailbox."
+      },
+      "categories": {
+        "dragToReorder": "Drag to reorder",
+        "default": "Default",
+        "setDefault": "Set as Default",
+        "displayName": "Display Name",
+        "searchQuery": "Search Query",
+        "generateAria": "Generate search query with AI",
+        "naturalQuery": "Natural Language Query",
+        "describePlaceholder": "Describe the emails to include…",
+        "generated": "Search query generated",
+        "generateFailed": "Failed to generate query",
+        "generate": "Generate Query",
+        "oneDefault": "Please mark exactly one category as default",
+        "saved": "Categories saved",
+        "saveFailed": "Failed to save",
+        "title": "Mail Categories",
+        "description": "Customise how {brand} shows the category tabs in your inbox. Drag and drop to reorder."
       }
     },
     "createEmail": {
