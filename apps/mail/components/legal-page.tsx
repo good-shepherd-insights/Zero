@@ -1,15 +1,19 @@
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { ArrowLeft, Link2 } from 'lucide-react';
 import { createSectionId } from '@/lib/utils';
 import { brand } from '@zero/server/brand';
-import { ArrowLeft, Link2 } from 'lucide-react';
 import { m } from '@/paraglide/messages';
 import legal from '@/lib/legal.json';
 
-/** {name}, {product} and {url} in the legal text are the brand's (brand.json). */
-const fill = (text: string) =>
-  text.replace(/\{(name|product|url)\}/g, (_, key: 'name' | 'product' | 'url') => brand[key]);
+/** What {placeholders} in the legal text stand for: the brand's names, then legal.json's facts. */
+const values: Record<string, string> = {
+  name: brand.name,
+  product: brand.product,
+  ...legal.facts,
+};
+const fill = (text: string) => text.replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match);
 
 /** One legal document from lib/legal.json, named and dated per the brand. */
 export function LegalPage({ document }: { document: keyof typeof legal.documents }) {
@@ -19,7 +23,7 @@ export function LegalPage({ document }: { document: keyof typeof legal.documents
 
   return (
     <div className="bg-background relative flex min-h-screen w-full flex-col overflow-auto">
-      <div className="absolute top-6 right-4 md:top-8 md:right-auto md:left-8">
+      <div className="absolute right-4 top-6 md:left-8 md:right-auto md:top-8">
         <a href="/">
           <Button variant="ghost" size="sm" className="text-muted-foreground gap-2">
             <ArrowLeft className="h-4 w-4" />
@@ -57,7 +61,9 @@ export function LegalPage({ document }: { document: keyof typeof legal.documents
                       className="text-muted-foreground hover:text-foreground transition-colors"
                       aria-label={section.title}
                     >
-                      <Link2 className={copiedValue === id ? 'text-foreground h-4 w-4' : 'h-4 w-4'} />
+                      <Link2
+                        className={copiedValue === id ? 'text-foreground h-4 w-4' : 'h-4 w-4'}
+                      />
                     </button>
                   </div>
                   <div className="text-muted-foreground space-y-4 text-sm leading-relaxed">

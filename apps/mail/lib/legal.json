@@ -1,4 +1,15 @@
 {
+  "facts": {
+    "entity": "[legal entity name]",
+    "address": "555 Quince Orchard Rd, Gaithersburg, MD 20878",
+    "email": "support@marylandinsights.com",
+    "phone": "+1 (240) 441-5259",
+    "state": "Maryland",
+    "deletionTime": "[number of days]",
+    "backupTime": "[number of days]",
+    "logTime": "[number of days]",
+    "aiLogTime": "[number of days]"
+  },
   "documents": {
     "privacy": {
       "title": "Privacy Policy",
@@ -7,57 +18,113 @@
         {
           "title": "Who we are",
           "paragraphs": [
-            "{product} is an email service run by {name}. This policy says what we keep about you and your mail, why, and what you can do about it. It covers the {product} app and the mail we host for you."
+            "{product} is an email service run by {name} ({entity}), {address}. This policy covers the {product} app and the mail we host. It says what we collect, why, who receives it, how long we keep it and what you can ask us to do.",
+            "For your account, billing and use of the service, we decide how your information is used. For the mail in a business's mailboxes, we act for that business and follow its instructions. If you wrote to a business that uses {product} and want your information changed or deleted, please ask that business first. We will help it answer you."
           ]
         },
         {
-          "title": "What we store",
+          "title": "What we collect",
           "paragraphs": [
-            "Your account: your name, email address and sign-in details, and the business and team you belong to.",
-            "Your mail: when we host your business address, we receive, store and send its email for you. That includes messages, attachments, drafts, labels and contacts. We keep them so you can read, search and reply from any device.",
-            "Other mailboxes you connect: if you connect an existing Gmail, Outlook or other mailbox, we read and change its mail only through the access you grant, to show and manage it in {product}. You can disconnect it at any time.",
-            "Usage: how much mail your business sends each day and month, so we can apply your plan's limits.",
-            "Settings you choose, such as your theme, signature and AI preferences."
-          ]
-        },
-        {
-          "title": "AI features",
-          "paragraphs": [
-            "AI features are optional and can be turned off in Settings. When they are on, the text needed for a task, such as a thread you ask to summarise or reply to, is sent to the AI providers we use to process it.",
-            "If you turn on AI memory, we keep facts drawn from your mail for that mailbox only. You choose whether its AI may read your other mailboxes or what it shares with your business. You can download or erase that memory in Settings at any time."
+            "Account details: your name, email address, sign-in identifiers, business, role and team, and any website you give us at sign-up. We read that website to fill in your business details.",
+            "Mail: the messages, attachments, drafts, labels, notes and contacts in your mailboxes, with details such as sender, recipients, subject and time. Mail can contain sensitive information. We use it only to run the service for you.",
+            "Connected accounts: when you connect Gmail, Outlook or another mailbox, we keep the access tokens or the encrypted password needed to reach it, and copies of its mail so the app can show and search it.",
+            "Billing: your plan, subscription status and usage. Our payment providers collect your card details. We do not receive your full card number.",
+            "Usage and delivery: how many messages each mailbox sends, how much AI it uses, and bounces and spam complaints.",
+            "Technical information: IP address, browser details, request times, and error reports with the page and app version.",
+            "We get this information from you, your business's admins, people who email you, the mailboxes and websites you connect, and our service providers."
           ]
         },
         {
           "title": "How we use it",
           "paragraphs": [
-            "We use your information only to provide {product}: delivering and storing mail, keeping your account secure, applying plan limits, stopping abuse such as spam, and supporting you when you ask.",
-            "We do not sell your information or use your mail for advertising."
+            "We use this information to receive, send, store, search and show your mail; sign you in and keep accounts secure; provide the AI features described below; bill you and apply plan limits; stop spam, fraud and abuse; fix problems and answer support requests; and meet legal duties.",
+            "We do not sell your information, share it for targeted advertising, or use your mail for ads. We do not use your mail to train AI models.",
+            "Our staff do not read your mail unless you agree to it for specific messages, it is needed for security, such as investigating abuse or a bug, or the law requires it."
           ]
         },
         {
-          "title": "Who we share it with",
+          "title": "AI features",
           "paragraphs": [
-            "Service providers that run parts of {product} for us, such as hosting, mail delivery, sign-in, payments and AI processing, under agreements that limit them to that work.",
-            "Your business: admins of your business can see its mailboxes, members and usage. A mailbox held by the business stays with the business when a member leaves.",
-            "Anyone else only when the law requires it."
+            "AI features are on when you start, and you can turn them all off in Settings. When you use one, we send the text it needs to AI models run by Cloudflare. That can be a thread, a draft, an attachment or a question. On plans that include it, AI also summarizes and labels new mail automatically. You can turn those features off separately.",
+            "Cloudflare says it does not use this content to train AI models. Requests pass through our AI gateway, which keeps a log of the text sent and the reply so we can fix problems and stop abuse. We keep those logs for {aiLogTime}.",
+            "AI memory helps {name}'s own AI recall your mail. It includes a search index of message meaning and facts drawn from your threads. Facts are saved when you ask, or automatically only if you choose that setting. Memory belongs to one mailbox unless you let its AI read your other mailboxes or share items with your business. You can download it or erase it in Settings.",
+            "Only {name}'s own AI can use AI memory. An outside AI app never gets it. If you connect an outside app, the mail you let it reach is handled under that app's own policy.",
+            "AI can be wrong. We do not use it to make decisions about you that have legal or similarly significant effects."
+          ]
+        },
+        {
+          "title": "Google and Microsoft accounts",
+          "paragraphs": [
+            "If you connect Gmail, we ask Google for your name, email address, profile picture and permission to read, write, send, label and delete messages in that mailbox. We use this access to show and search your mail, to send, organize and delete it when you ask, and to provide the AI features you have on. Outlook access is used in the same way.",
+            "{name}'s use of information received from Google Workspace scopes will adhere to the Google User Data Policy, including the Limited Use requirements: https://developers.google.com/terms/api-services-user-data-policy",
+            "We do not use Google data for advertising, sell it, use it to judge credit, or use it to create, train or improve AI models. We pass it only to the providers needed for features you use, for security, when the law requires it, or in a sale of our business with your prior consent.",
+            "You can disconnect an account in Settings, and remove our access in your Google or Microsoft account."
+          ]
+        },
+        {
+          "title": "Who receives it",
+          "paragraphs": [
+            "Your business: its admins can see its members, mailboxes and usage. When an admin removes a member, the member's business mailboxes and the mail in them pass to that admin, who can give them to someone else.",
+            "People you write to, and the mail services that deliver your messages.",
+            "Cloudflare: hosting, mail delivery, mail and file storage, search, AI and logs. It handles account details, mail and technical information.",
+            "Neon: our database. It handles account details, settings, connection details, AI summaries and memory facts.",
+            "AI Inbx: outreach mail, including any Gmail or Outlook account you link for outreach. It handles message content, recipients, delivery events and opt-outs. AI Inbx is based in Germany and uses its own providers.",
+            "Autumn and Stripe: subscriptions and payments. They handle business, contact, plan, usage and payment details.",
+            "Resend: account emails, such as confirming that you want to delete your account. It handles your email address and that message.",
+            "Sentry: error reports where we have turned it on. This can include performance data and recordings of some sessions with text and media masked.",
+            "Google and Microsoft, when you connect their accounts. Sign-in runs on our own Zitadel service.",
+            "We may also give information to authorities when the law requires it, to protect people or our rights, or to a buyer if our business is sold. We will tell you about a sale before your information is covered by a different policy."
           ]
         },
         {
           "title": "Keeping and deleting",
           "paragraphs": [
-            "We keep your mail and account while your account is open. You can delete mailboxes and your account in Settings; we then delete the data they hold, apart from what we must keep by law."
+            "We keep your account and mail while your account is open. A message you delete from the bin of a mailbox we host is removed from our mail storage. Mail in a connected account also follows that provider's own rules.",
+            "Deleting a mailbox closes it and erases its AI memory. Deleting your account removes your profile, settings and connections. Neither step removes every stored copy of the mail or its search index. To have those deleted, email {email}, and we will delete them within {deletionTime}. Backup copies expire within a further {backupTime}.",
+            "Mailboxes held by a business stay with it when an admin removes a member. The member's AI chats on that mailbox are moved to an archive the next holder cannot open. We keep it until the former member asks us to delete it.",
+            "We keep daily send counts for about 62 days, records used to count bounces and complaints for about 14 days, and technical logs for {logTime}. Opt-outs from outreach mail are kept so they stay honored. We keep billing records for as long as tax and accounting law requires."
           ]
         },
         {
-          "title": "Your choices",
+          "title": "Your rights",
           "paragraphs": [
-            "You can see, change, download or delete your information through Settings, or ask us to do it for you. Depending on where you live you may have further rights, such as to object to processing or to complain to a data protection authority."
+            "Wherever you live, you can ask us to confirm what we hold about you, give you a copy, correct it or delete it. You can also object to a use, withdraw consent, or ask for a list of the third parties that received your information. We will not treat you differently for asking.",
+            "Email {email} from the address on your account. We will confirm it is you, and may ask for more if we cannot. Someone you authorize can ask for you with your signed permission. We answer within 45 days, or tell you within that time if the law allows us longer and we need it.",
+            "If we refuse, reply to that email to appeal. We will answer the appeal in writing within 60 days. You can also complain to your state's attorney general. In Maryland, that is the Consumer Protection Division of the Office of the Attorney General: https://oag.maryland.gov",
+            "California: in the last 12 months we have collected identifiers, customer records, commercial information, internet activity, professional information, the contents of mail, and account sign-in details, for the purposes and from the sources above. We have disclosed them for those purposes to the providers above. We have not sold or shared them, including for anyone we know is under 16, and we use sensitive information only to provide and secure the service."
+          ]
+        },
+        {
+          "title": "Europe and the UK",
+          "paragraphs": [
+            "{product} is meant for businesses in the United States, and information is processed there and in other countries where our providers work. If European or UK data protection law applies to you, we rely on our contract with you to provide the service, on our legitimate interests in securing and improving it, on your consent where we ask for it, and on legal duties.",
+            "You then also have the right to restrict or object to processing, to receive your information in a portable form, and to complain to your local data protection authority. We answer those requests within one month. Contact us before using {product} for mail covered by those laws, so the right data processing and transfer terms can be put in place."
+          ]
+        },
+        {
+          "title": "Cookies and your browser",
+          "paragraphs": [
+            "We use cookies to keep you signed in and to remember choices such as your layout. Your browser also stores a short-lived copy of recent mail lists so the app opens quickly. We do not use advertising cookies.",
+            "Images in a message can load from the sender's servers, which can tell the sender that you opened it and show them your IP address. You can turn off outside images in Settings."
+          ]
+        },
+        {
+          "title": "Security",
+          "paragraphs": [
+            "The app uses encrypted connections, passwords for connected mailboxes are encrypted before we store them, and sign-ins expire. No service is completely secure. If a breach affects your information, we will tell you as the law requires. Report a security concern to {email}."
+          ]
+        },
+        {
+          "title": "Children",
+          "paragraphs": [
+            "{product} is for business use by adults. It is not directed to children under 13, and we do not knowingly collect their information as account holders. If you think a child has an account, email {email} and we will delete it."
           ]
         },
         {
           "title": "Changes and contact",
           "paragraphs": [
-            "We will update this page when our practices change and note the date above. For questions about privacy, contact {name} through {url}."
+            "We will update this page and its date when our practices change. We will tell you by email or in the app before a significant change takes effect, and ask for your consent where the law or Google's rules require it.",
+            "Privacy questions and requests: {email}, {phone}, or {name}, {address}."
           ]
         }
       ]
@@ -69,58 +136,107 @@
         {
           "title": "Agreement",
           "paragraphs": [
-            "These terms are an agreement between you and {name} for the use of {product}. By creating an account or using {product}, you accept them. If you use it for a business, you accept them for that business too."
+            "These terms are an agreement between you and {name} ({entity}) for the use of {product}. By creating an account or using {product}, you accept them. If you use {product} for a business, you confirm you can accept these terms for it, and \"you\" includes that business.",
+            "You must be at least 18 and able to enter a contract. Our Privacy Policy explains how we handle information."
           ]
         },
         {
           "title": "The service",
           "paragraphs": [
-            "{product} gives your business an email address on its own domain, an app to read and send mail, and optional AI features. Some features, higher sending limits and extra mailbox types depend on your plan."
+            "{product} lets your business send, receive and manage email on its own domain, connect other mailboxes, and use optional AI features. Features, sending limits and mailbox types depend on your plan.",
+            "We may change or stop a feature. If a change significantly reduces a paid plan, we will tell you beforehand, and you can cancel and receive a refund for the unused part of the period you paid for."
           ]
         },
         {
-          "title": "Your account",
+          "title": "Accounts and business mailboxes",
           "paragraphs": [
-            "Keep your sign-in secure and your details accurate. You are responsible for what happens in your account and for the members you invite to your business.",
-            "You must have the right to use any domain you connect to {product}."
+            "Keep your sign-in secure and your details accurate, and tell us quickly if you think someone else has used your account. You are responsible for activity in your account and for the members you invite.",
+            "You must have the right to use any domain or mailbox you connect, and you let us make the domain and mail settings needed to run it.",
+            "A mailbox on a business's domain is controlled by that business. Its admins can remove a member and take over the mailbox and the mail in it. The business is responsible for telling its members this and for having the right to do it. Do not use a business mailbox for mail you want to keep private from the business."
           ]
         },
         {
           "title": "Acceptable use",
           "paragraphs": [
-            "Do not use {product} to send spam or mail people did not ask for, to send malware or phishing, to break the law, or to harm our service or other users.",
-            "Business mail is for one-to-one messages. Marketing and outreach mail must use an outreach mailbox and include an unsubscribe link.",
-            "We apply daily and monthly sending limits, track bounces and complaints, and may pause sending from a mailbox or suspend an account that breaks these rules."
+            "Do not use {product} to break the law; send spam, malware, phishing or fraud; pretend to be someone else; harass anyone; infringe others' rights; get around limits or suspensions; reach data that is not yours; or disrupt the service.",
+            "Business mailboxes are for one-to-one mail, such as replies, quotes, invoices and reminders. Send newsletters, marketing and outreach only from an outreach mailbox."
+          ]
+        },
+        {
+          "title": "Marketing and outreach mail",
+          "paragraphs": [
+            "You are the sender of your marketing and outreach mail and are responsible for following the CAN-SPAM Act and every other law that applies, including the laws where your recipients live. Some places require consent before you write.",
+            "Every such message must have accurate sender details and routing information, an honest subject line, a clear statement that it is an advertisement where the law requires one, your valid physical postal address, and a clear way to opt out.",
+            "Outreach mailboxes add an unsubscribe link and one-click unsubscribe to each message. Do not remove, hide or work around them. Honor every opt-out, however it reaches you, within 10 business days at the latest. Do not charge for it or ask for more than an email address, and do not sell or pass on the address.",
+            "Do not use harvested, guessed, bought or rented address lists, and do not write again to anyone who opted out. Through a linked Gmail or Google Workspace account, send commercial mail only to people who agreed to receive it, and follow Google's rules. Microsoft's rules apply to linked Outlook accounts."
+          ]
+        },
+        {
+          "title": "Limits and suspension",
+          "paragraphs": [
+            "We apply sending and AI limits and count bounces and spam complaints. We may hold mail, pause a mailbox or suspend an account to stop harm, protect delivery for others, follow the law, or respond to a breach of these terms or an unpaid bill. We will tell you why when we reasonably can. Email {email} if you think we got it wrong."
+          ]
+        },
+        {
+          "title": "AI features",
+          "paragraphs": [
+            "AI can make mistakes. Check summaries, labels, drafts and answers before you rely on them or send them. You are responsible for what you send. AI output is not legal, financial, medical or other professional advice."
           ]
         },
         {
           "title": "Plans and payment",
           "paragraphs": [
-            "Paid plans are billed through our payment provider. Prices and limits are shown before you buy, and you can cancel at any time."
+            "We show the price, billing period and limits before you buy. Paid plans renew automatically at the end of each period, and you authorize our payment provider to charge your payment method each time, plus any tax due, until you cancel.",
+            "You can cancel online at any time. Cancellation takes effect at the end of the period you paid for. Payments already made are not refunded unless these terms or the law say otherwise. We will tell you before a price increase takes effect, so you can cancel first."
           ]
         },
         {
           "title": "Your content",
           "paragraphs": [
-            "Your mail and files stay yours. You give us permission to store, process and send them only as needed to provide {product}, as described in our Privacy Policy."
+            "Your mail and files stay yours. You give us permission to store, copy, process and send them only as needed to provide, secure and support {product}, as our Privacy Policy describes. You confirm you have the right to give us that content.",
+            "Tell us before using {product} for information that needs a special agreement, such as health information covered by HIPAA. Do not use it for that information until we have signed one.",
+            "{product} and its design, name and software belong to {name} or its licensors. Open-source parts are covered by their own licenses. If you send us suggestions, we may use them without owing you anything."
+          ]
+        },
+        {
+          "title": "Other companies' services",
+          "paragraphs": [
+            "{product} works with services run by others, such as Google, Microsoft, domain registrars and outside apps you connect. Their own terms apply, and we are not responsible for them."
           ]
         },
         {
           "title": "Ending",
           "paragraphs": [
-            "You can stop using {product} and delete your account at any time. We may end or suspend access for a breach of these terms, with notice where we reasonably can."
+            "You can stop using {product} and delete your account in Settings at any time. Save any mail you need first. Cancel a paid plan before you delete your account.",
+            "We may end your access for a serious or repeated breach, or if we stop offering {product}. Unless the law or the risk of harm prevents it, we will give you notice and a reasonable chance to get a copy of your mail. The Privacy Policy explains what happens to stored information. Terms that by their nature should continue, such as those on payment, content and liability, still apply afterward."
           ]
         },
         {
-          "title": "Disclaimers and liability",
+          "title": "Disclaimers",
           "paragraphs": [
-            "We work to keep {product} available and your mail safe, but provide it as is, without guarantees that it will be uninterrupted or error-free. To the extent the law allows, {name} is not liable for indirect or consequential losses."
+            "TO THE EXTENT THE LAW ALLOWS, {product} IS PROVIDED \"AS IS\" AND \"AS AVAILABLE\", WITHOUT WARRANTIES OF ANY KIND, INCLUDING IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. We do not promise that the service will be uninterrupted or error-free, or that every message will be delivered or reach the inbox. Keep copies of anything important."
+          ]
+        },
+        {
+          "title": "Liability",
+          "paragraphs": [
+            "TO THE EXTENT THE LAW ALLOWS, {name} IS NOT LIABLE FOR INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL OR PUNITIVE DAMAGES, OR FOR LOST PROFITS, REVENUE, DATA OR GOODWILL. OUR TOTAL LIABILITY FOR ALL CLAIMS ABOUT {product} IS LIMITED TO THE GREATER OF WHAT YOU PAID US FOR IT IN THE 12 MONTHS BEFORE THE CLAIM AROSE AND US $100.",
+            "These limits do not apply to liability that the law does not let us limit. Some places do not allow some limits, so parts of this section may not apply to you.",
+            "If you use {product} for a business, that business will cover our reasonable losses and legal costs from a third party's claim caused by its mail, its content or its breach of these terms."
+          ]
+        },
+        {
+          "title": "Law and disputes",
+          "paragraphs": [
+            "Please email {email} first so we can try to settle a problem. {state} law governs these terms, without regard to its conflict-of-law rules, and disputes go to the state or federal courts in {state}. If you are a consumer, this does not take away rights or courts the law where you live gives you."
           ]
         },
         {
           "title": "Changes and contact",
           "paragraphs": [
-            "We may update these terms and will note the date above; using {product} after a change means you accept it. For questions, contact {name} through {url}."
+            "We may update these terms and will change the date above. We will tell you by email or in the app before a significant change takes effect. If you do not agree, stop using {product} before then. Using it afterward means you accept the change.",
+            "These terms and any plan you buy are the whole agreement about {product}. If one part cannot be enforced, the rest still applies. If we do not enforce a term right away, we can still do so later. You may not transfer this agreement without our permission. We may transfer it with our business.",
+            "Contact: {email}, {phone}, or {name}, {address}."
           ]
         }
       ]
