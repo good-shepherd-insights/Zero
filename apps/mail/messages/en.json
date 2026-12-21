@@ -1454,5 +1454,54 @@
     "openSetup": "Open the setup",
     "whenLive": "When it’s live",
     "whenLiveHint": "We’ll email {email} and show it here. If nothing changes for 2 hours after your web person says it’s done, we’ll tell you that too."
+  },
+  "aiMemory": {
+    "remember": "Remember",
+    "remembering": "Remembering…",
+    "remembered": "Remembered {count}",
+    "tryAgain": "Try again",
+    "reading": "Reading {count} messages in this thread. You can keep working.",
+    "couldNot": "Couldn’t remember this thread. Nothing was saved.",
+    "nothing": "Nothing lasting to remember in this thread.",
+    "count": "{count} facts remembered.",
+    "show": "Show",
+    "hide": "Hide",
+    "fromThread": "Remembered from this thread",
+    "onlyYours": "Only your assistant uses these, when it writes or answers for {mailbox}.",
+    "settingsPath": "Settings › AI › Memory",
+    "toast": "Remembered {count} facts",
+    "undo": "Undo",
+    "done": "Done",
+    "from": "From {sender}, {date}",
+    "savedOn": "Saved {date}",
+    "openThread": "Open thread",
+    "edit": "Edit fact",
+    "forget": "Forget fact",
+    "failed": "Couldn’t change your memory. Try again.",
+    "title": "Memory",
+    "body": "{brand} AI remembers facts about your customers and work, so it can write and answer like you.",
+    "question": "When should your assistant remember?",
+    "modes": {
+      "off": {
+        "title": "Off",
+        "body": "Your assistant remembers nothing from your mail. The Remember button is hidden."
+      },
+      "button": {
+        "title": "Only when I press Remember",
+        "body": "Nothing is read until you press Remember on a thread. Recommended."
+      },
+      "proactive": {
+        "title": "Always",
+        "body": "Your assistant remembers facts from new mail as it arrives. You can forget any of them."
+      }
+    },
+    "note": "Memory works with {brand} AI only. This choice is yours alone and doesn’t change anyone else’s mailbox.",
+    "appOnly": "Memory works with {brand} AI only.",
+    "facts": "Remembered facts",
+    "search": "Search facts",
+    "empty": "Nothing remembered yet.",
+    "showAll": "Show all {count}",
+    "forgetAll": "Forget everything",
+    "forgetAllConfirm": "Forget everything your assistant remembers from this mailbox? Your mail stays."
   }
 }

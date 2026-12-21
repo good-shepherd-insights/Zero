@@ -13,6 +13,7 @@ import {
 } from './ui';
 import {
   Ban,
+  Brain,
   BrainCircuit,
   FileText,
   ListChecks,
@@ -29,30 +30,33 @@ import {
 import { MAX_AI_LABELS, aiSettingsSchema, type AiSettings } from '@zero/server/schemas';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { useNavigate, useSearchParams } from 'react-router';
 import { defaultLabels } from '../../../server/src/types';
 import { useAiSettings } from '@/hooks/use-ai-settings';
 import { Textarea } from '@/components/ui/textarea';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Checkbox } from '@/components/ui/checkbox';
-import { useBilling } from '@/hooks/use-billing';
 import { AiSharingSettings } from '../ai-sharing';
+import { useBilling } from '@/hooks/use-billing';
 import { PromptsEditor } from './prompts-editor';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
+import { MemorySettings } from '../ai-memory';
 import { useEffect, useState } from 'react';
 import { brand } from '@zero/server/brand';
-import { useNavigate } from 'react-router';
+import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
 type AiLabel = NonNullable<AiSettings['labels']>[number];
 
 const SECTIONS = [
-  { value: 'features', label: 'Features', icon: Zap },
-  { value: 'labels', label: 'Auto labels', icon: Tags },
-  { value: 'prompts', label: 'Prompts', icon: FileText },
+  { value: 'features', label: () => 'Features', icon: Zap },
+  { value: 'memory', label: m['aiMemory.title'], icon: Brain },
+  { value: 'labels', label: () => 'Auto labels', icon: Tags },
+  { value: 'prompts', label: () => 'Prompts', icon: FileText },
 ] as const;
 
 /**
@@ -62,7 +66,9 @@ const SECTIONS = [
 export function AiSettingsPanel({ layout = 'page' }: { layout?: AiSettingsLayout }) {
   const isDialog = layout === 'dialog';
   const { settings } = useAiSettings();
-  const [tab, setTab] = useState<string>('features');
+  // A link may open a section, e.g. Settings › AI › Memory from a thread.
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(params.get('tab') ?? 'features');
   // With AI off only the master switch matters, so the other sections lock.
   const activeTab = settings.disabled ? 'features' : tab;
 
@@ -97,7 +103,7 @@ export function AiSettingsPanel({ layout = 'page' }: { layout?: AiSettingsLayout
               )}
             >
               <Icon className="size-4" />
-              {label}
+              {label()}
             </TabsTrigger>
           ))}
         </TabsList>
@@ -105,6 +111,9 @@ export function AiSettingsPanel({ layout = 'page' }: { layout?: AiSettingsLayout
         <div className={cn(isDialog && 'min-h-0 flex-1 overflow-y-auto')}>
           <TabsContent value="features" className={paneClass(isDialog)}>
             <FeaturesPane />
+          </TabsContent>
+          <TabsContent value="memory" className={paneClass(isDialog)}>
+            <MemorySettings />
           </TabsContent>
           <TabsContent value="labels" className={paneClass(isDialog)}>
             <LabelListEditor />

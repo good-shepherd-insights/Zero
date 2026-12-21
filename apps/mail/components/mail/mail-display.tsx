@@ -1,4 +1,3 @@
-import { AttachmentText } from '@/components/outreach/attachment-text';
 import {
   Bell,
   Docx,
@@ -34,8 +33,10 @@ import {
 import { cn, formatDate, formatTime, shouldShowSeparateTime } from '@/lib/utils';
 import { Dialog, DialogTitle, DialogHeader, DialogContent } from '../ui/dialog';
 import { memo, useEffect, useMemo, useState, useRef, useCallback } from 'react';
+import { PracticeChip } from '@/components/getting-started/mailbox-note';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
+import { AttachmentText } from '@/components/outreach/attachment-text';
 import { useOptimisticThreadState } from './optimistic-thread-state';
 import type { Sender, ParsedMessage, Attachment } from '@/types';
 import { useActiveConnection } from '@/hooks/use-connections';
@@ -46,7 +47,6 @@ import { useThreadLabels } from '@/hooks/use-labels';
 import { useMutation } from '@tanstack/react-query';
 import { Markdown } from '@react-email/components';
 import { AttachmentName } from './attachment-name';
-import { PracticeChip } from '@/components/getting-started/mailbox-note';
 import { useSummary } from '@/hooks/use-summary';
 import { TextShimmer } from '../ui/text-shimmer';
 import { useThread } from '@/hooks/use-threads';
@@ -54,6 +54,7 @@ import { BimiAvatar } from '../ui/bimi-avatar';
 import { RenderLabels } from './render-labels';
 import { errorText } from '@/lib/error-text';
 import { MailContent } from './mail-content';
+import { ThreadMemory } from '../ai-memory';
 import { m } from '@/paraglide/messages';
 import { useParams } from 'react-router';
 import { FileText } from 'lucide-react';
@@ -140,7 +141,7 @@ const StreamingText = ({ text }: { text: string }) => {
     <div className="flex items-center gap-2">
       <div
         className={cn(
-          'bg-linear-to-r from-neutral-500 via-neutral-300 to-neutral-500 bg-size-[200%_100%] bg-clip-text text-sm leading-relaxed text-transparent',
+          'bg-linear-to-r bg-size-[200%_100%] from-neutral-500 via-neutral-300 to-neutral-500 bg-clip-text text-sm leading-relaxed text-transparent',
           isComplete ? 'animate-shine-slow' : '',
         )}
       >
@@ -381,14 +382,14 @@ const ActionButton = ({ onClick, icon, text, shortcut }: ActionButtonProps) => {
       className="inline-flex h-7 items-center justify-center gap-1 overflow-hidden rounded-md border bg-white px-1.5 dark:border-none dark:bg-[#313131]"
     >
       {icon}
-      <div className="flex items-center justify-center gap-2.5 pr-1 pl-0.5">
+      <div className="flex items-center justify-center gap-2.5 pl-0.5 pr-1">
         <div className="justify-start text-sm leading-none text-black dark:text-white">{text}</div>
       </div>
       {shortcut && (
         <kbd
           className={cn(
             'border-muted-foreground/10 bg-accent h-6 rounded-[6px] border px-1.5 font-mono text-xs leading-6',
-            'ms-auto -me-1 hidden max-h-full items-center md:inline-flex',
+            '-me-1 ms-auto hidden max-h-full items-center md:inline-flex',
           )}
         >
           {shortcut}
@@ -1221,7 +1222,7 @@ const MailDisplay = ({
               name={person.name || person.email}
               className="h-5 w-5"
             />
-            <div className="text-panelDark justify-start text-sm leading-none font-medium dark:text-white">
+            <div className="text-panelDark justify-start text-sm font-medium leading-none dark:text-white">
               {person.name || person.email}
             </div>
           </div>
@@ -1365,6 +1366,9 @@ const MailDisplay = ({
                     })()}
                   </div>
                 </div>
+                {emailData.threadId && (
+                  <ThreadMemory threadId={emailData.threadId} messages={totalEmails ?? 1} />
+                )}
                 <AiSummary />
                 {threadAttachments && threadAttachments.length > 0 && (
                   <ThreadAttachments attachments={threadAttachments} />
@@ -1406,7 +1410,7 @@ const MailDisplay = ({
                               });
                             }}
                             className={cn(
-                              'max-w-36 truncate font-semibold whitespace-nowrap md:max-w-none',
+                              'max-w-36 truncate whitespace-nowrap font-semibold md:max-w-none',
                               aiEnabled && 'hover:bg-muted',
                             )}
                           >
@@ -1444,7 +1448,7 @@ const MailDisplay = ({
                                     {m['common.mailDisplay.from']()}:
                                   </span>
                                   <div className="ml-3">
-                                    <span className="text-muted-foreground pr-1 font-bold text-nowrap">
+                                    <span className="text-muted-foreground text-nowrap pr-1 font-bold">
                                       {cleanNameDisplay(emailData?.sender?.name)}
                                     </span>
                                     {emailData?.sender?.name !== emailData?.sender?.email && (
@@ -1455,7 +1459,7 @@ const MailDisplay = ({
                                   </div>
                                 </div>
                                 <div className="flex">
-                                  <span className="w-24 text-end text-nowrap text-gray-500">
+                                  <span className="w-24 text-nowrap text-end text-gray-500">
                                     {m['common.mailDisplay.to']()}:
                                   </span>
                                   <span className="text-muted-foreground ml-3 text-nowrap">
@@ -1466,7 +1470,7 @@ const MailDisplay = ({
                                 </div>
                                 {emailData?.replyTo && emailData.replyTo.length > 0 && (
                                   <div className="flex">
-                                    <span className="w-24 text-end text-nowrap text-gray-500">
+                                    <span className="w-24 text-nowrap text-end text-gray-500">
                                       {m['common.mailDisplay.replyTo']()}:
                                     </span>
                                     <span className="text-muted-foreground ml-3 text-nowrap">
@@ -1542,12 +1546,12 @@ const MailDisplay = ({
                         </div>
 
                         <div className="flex items-center justify-center">
-                          <div className="text-muted-foreground mr-2 flex flex-col flex-nowrap! items-end text-sm font-medium dark:text-[#8C8C8C]">
+                          <div className="text-muted-foreground flex-nowrap! mr-2 flex flex-col items-end text-sm font-medium dark:text-[#8C8C8C]">
                             <time className="whitespace-nowrap">
                               {emailData?.receivedOn ? formatDate(emailData.receivedOn) : ''}
                             </time>
                             {shouldShowSeparateTime(emailData?.receivedOn) && (
-                              <time className="text-xs whitespace-nowrap opacity-75">
+                              <time className="whitespace-nowrap text-xs opacity-75">
                                 {emailData?.receivedOn && formatTime(emailData.receivedOn)}
                               </time>
                             )}
@@ -1561,7 +1565,7 @@ const MailDisplay = ({
                                   e.stopPropagation();
                                   e.preventDefault();
                                 }}
-                                className="inline-flex h-7 w-7 items-center justify-center gap-1 overflow-hidden rounded-md bg-white focus:ring-0 focus:outline-none dark:bg-[#313131]"
+                                className="inline-flex h-7 w-7 items-center justify-center gap-1 overflow-hidden rounded-md bg-white focus:outline-none focus:ring-0 dark:bg-[#313131]"
                               >
                                 <ThreeDots className="fill-iconLight dark:fill-iconDark" />
                               </button>
@@ -1746,7 +1750,7 @@ const MailDisplay = ({
                             filename={attachment.filename}
                             className="max-w-[200px] text-sm text-black dark:text-white"
                           />{' '}
-                          <span className="text-muted-foreground text-sm whitespace-nowrap dark:text-[#929292]">
+                          <span className="text-muted-foreground whitespace-nowrap text-sm dark:text-[#929292]">
                             {formatFileSize(attachment.size)}
                           </span>
                         </button>

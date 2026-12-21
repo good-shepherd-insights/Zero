@@ -22,8 +22,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { EmptyStateIcon } from '../icons/empty-state-svg';
 
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { focusedIndexAtom, mailNavigationCommandAtom } from '@/hooks/use-mail-navigation';
 import { useOptimisticThreadState } from '@/components/mail/optimistic-thread-state';
 import { useOptimisticActions } from '@/hooks/use-optimistic-actions';
@@ -53,14 +53,15 @@ import MailDisplay from './mail-display';
 
 import { ensureThreadOpenStarted, markThreadDataReady } from '@/lib/perf';
 import { ThreadShareChip, ThreadShareItem } from '../ai-sharing';
-import { Inbox } from 'lucide-react';
 import { useAnimations } from '@/hooks/use-animations';
 import { AnimatePresence, motion } from 'motion/react';
+import { RememberButton } from '../ai-memory';
+import { brand } from '@zero/server/brand';
+import { Inbox } from 'lucide-react';
 import { useQueryState } from 'nuqs';
 import { format } from 'date-fns';
 import { useAtom } from 'jotai';
 import { toast } from 'sonner';
-import { brand } from '@zero/server/brand';
 
 // Reply composer pulls in the full email composer (tiptap); load it only when replying.
 const LazyReplyCompose = lazy(loadReplyComposer);
@@ -862,7 +863,7 @@ export function ThreadDisplay() {
               <ThreadBarButton
                 label={m['common.actions.close']()}
                 onClick={handleClose}
-                className="absolute top-2 left-2 z-20"
+                className="absolute left-2 top-2 z-20"
               >
                 <X className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
               </ThreadBarButton>
@@ -876,7 +877,7 @@ export function ThreadDisplay() {
               <ThreadBarButton
                 label={m['common.actions.close']()}
                 onClick={handleClose}
-                className="absolute top-2 left-2 z-20"
+                className="absolute left-2 top-2 z-20"
               >
                 <X className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
               </ThreadBarButton>
@@ -890,7 +891,7 @@ export function ThreadDisplay() {
             <>
               <div
                 className={cn(
-                  'flex h-13 shrink-0 items-center gap-2 border-b px-4',
+                  'h-13 flex shrink-0 items-center gap-2 border-b px-4',
                   isMobile && 'bg-panelLight dark:bg-panelDark sticky top-0 z-10',
                 )}
               >
@@ -908,6 +909,7 @@ export function ThreadDisplay() {
                   <ChevronRight className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
                 </ThreadBarButton>
                 <div className="flex-1" />
+                {id && <RememberButton threadId={id} />}
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
@@ -916,10 +918,10 @@ export function ThreadDisplay() {
                   }}
                   aria-label={m['common.threadDisplay.replyAll']()}
                   data-tip="draft"
-                  className="bg-muted inline-flex h-7.5 items-center justify-center gap-1 overflow-hidden rounded-lg px-2.5"
+                  className="bg-muted h-7.5 inline-flex items-center justify-center gap-1 overflow-hidden rounded-lg px-2.5"
                 >
                   <Reply className="fill-muted-foreground dark:fill-[#9B9B9B]" />
-                  <span className="hidden text-sm leading-none whitespace-nowrap sm:inline">
+                  <span className="hidden whitespace-nowrap text-sm leading-none sm:inline">
                     {m['common.threadDisplay.replyAll']()}
                   </span>
                 </button>
@@ -954,7 +956,7 @@ export function ThreadDisplay() {
                   <DropdownMenuTrigger asChild>
                     <button
                       aria-label="More actions"
-                      className="bg-muted inline-flex size-7.5 items-center justify-center overflow-hidden rounded-lg focus:ring-0 focus:outline-none"
+                      className="bg-muted size-7.5 inline-flex items-center justify-center overflow-hidden rounded-lg focus:outline-none focus:ring-0"
                     >
                       <ThreeDots className="fill-iconLight dark:fill-iconDark" />
                     </button>
@@ -1019,7 +1021,7 @@ export function ThreadDisplay() {
               </div>
               <div
                 className={cn(
-                  'flex min-h-0 flex-1 flex-col md:px-7 md:pt-5.5',
+                  'md:pt-5.5 flex min-h-0 flex-1 flex-col md:px-7',
                   isMobile && 'h-full',
                 )}
               >
@@ -1088,7 +1090,7 @@ export function ThreadDisplay() {
                   activeReplyId &&
                   activeReplyId === emailData.messages[emailData.messages.length - 1]?.id && (
                     <div
-                      className="flex max-h-[60%] min-h-0 shrink-0 flex-col px-2 pt-2 pb-3 md:px-0"
+                      className="flex max-h-[60%] min-h-0 shrink-0 flex-col px-2 pb-3 pt-2 md:px-0"
                       id={`reply-composer-${activeReplyId}`}
                     >
                       <ReplyCompose messageId={activeReplyId} />
