@@ -24,12 +24,12 @@ const reasons: Record<string, () => string> = {
 const reasonOf = (code: string) =>
   (Object.hasOwn(reasons, code) && reasons[code]?.()) || m['auth.refused.signInAgain']();
 
-const pitch = () => [
-  m['auth.pitch.domain'](),
-  m['auth.pitch.team'](),
-  m['auth.pitch.connect'](),
-  m['auth.pitch.limits'](),
-  m['auth.pitch.ai'](),
+const pitch = [
+  { id: 'domain', text: m['auth.pitch.domain'] },
+  { id: 'team', text: m['auth.pitch.team'] },
+  { id: 'connect', text: m['auth.pitch.connect'] },
+  { id: 'limits', text: m['auth.pitch.limits'] },
+  { id: 'ai', text: m['auth.pitch.ai'] },
 ];
 
 /** /login: sign-in happens at Zitadel; this page only shows when Zitadel's sign-in was refused. */
@@ -87,9 +87,9 @@ export default function LoginPage() {
               {m['auth.pitch.title']()}
             </p>
             <ul className="max-w-[520px] border-b">
-              {pitch().map((row) => (
-                <li key={row} className="border-t py-3.5 text-base">
-                  {row}
+              {pitch.map(({ id, text }) => (
+                <li key={id} className="border-t py-3.5 text-base">
+                  {text()}
                 </li>
               ))}
             </ul>

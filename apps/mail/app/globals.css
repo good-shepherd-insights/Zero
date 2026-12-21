@@ -61,12 +61,13 @@
   --sidebar-border: hsl(220 13% 91%);
   --sidebar-ring: hsl(217.2 91.2% 59.8%);
   --panel: hsl(0 0% 100%);
-  --warning: #c2410c;
+  --warning: hsl(17.5 88.3% 40.4%);
   --auth-background: var(--background);
   --auth-foreground: var(--foreground);
   --auth-panel: var(--muted);
   --auth-muted-foreground: var(--muted-foreground);
   --auth-border: var(--border);
+  --auth-input: var(--input);
   --auth-button: var(--primary);
   --auth-button-foreground: var(--primary-foreground);
   --auth-error: var(--destructive);
@@ -127,13 +128,14 @@
   --sidebar-border: hsl(240 3.7% 15.9%);
   --sidebar-ring: hsl(217.2 91.2% 59.8%);
   --panel: hsl(240 3.7% 10.2%);
-  --warning: #fdba74;
+  --warning: hsl(30.7 97.2% 72.4%);
   /* The sign-in board's dark palette (approved 2026-12-20). */
   --auth-background: #0f0f0f;
   --auth-foreground: #ffffff;
   --auth-panel: #1e1e1e;
   --auth-muted-foreground: #b7b7b7;
   --auth-border: #2a2a2a;
+  --auth-input: #2a2a2a;
   --auth-button: #ffffff;
   --auth-button-foreground: #000000;
   --auth-error: #f87171;
@@ -146,7 +148,7 @@
   --muted: var(--auth-panel);
   --muted-foreground: var(--auth-muted-foreground);
   --border: var(--auth-border);
-  --input: var(--auth-border);
+  --input: var(--auth-input);
   --primary: var(--auth-button);
   --primary-foreground: var(--auth-button-foreground);
   --destructive: var(--auth-error);
