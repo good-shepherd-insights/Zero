@@ -16,7 +16,6 @@ import { sentViaSignature } from '@/lib/site-config';
 import { signatureHtml } from '@/lib/signature';
 import { sendWithUndo } from '@/lib/undo-send';
 import type { Attachment } from '@/types';
-import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
 import { X } from '../icons/icons';
 import posthog from 'posthog-js';

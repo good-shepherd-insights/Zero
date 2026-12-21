@@ -21,6 +21,12 @@ export const NEUTRAL = {
   side: 'var(--muted)',
 };
 const NEUTRAL_SWATCHES = ['var(--background)', 'var(--muted)', 'var(--skyBlue)'];
+/** A theme's colours in order (schemas.ts theme.colours); also the swatch keys. */
+const SWATCH_ROLES = ['main', 'accent', 'paper'] as const;
+const THUMB_PANES = [
+  { pane: 'list', rows: 4 },
+  { pane: 'message', rows: 3 },
+];
 
 /** What `choice` paints in this mode. */
 export const lookOf = (choice: ThemeChoice, dark: boolean) =>
@@ -51,11 +57,11 @@ export function ModeSwitch({ value, onChange }: { value: Mode; onChange: (mode: 
 export function Swatches({ choice, className }: { choice: ThemeChoice; className?: string }) {
   return (
     <span className="flex gap-1">
-      {(choice.theme?.colours ?? NEUTRAL_SWATCHES).map((colour, i) => (
+      {SWATCH_ROLES.map((role, i) => (
         <span
-          key={i}
+          key={role}
           className={cn('border-border h-5 w-3 rounded-sm border', className)}
-          style={{ background: colour }}
+          style={{ background: (choice.theme?.colours ?? NEUTRAL_SWATCHES)[i] }}
         />
       ))}
     </span>
@@ -78,7 +84,7 @@ export function ThemeThumb({ choice, dark }: { choice: ThemeChoice; dark: boolea
         <span className={cn(bar, 'w-2/3')} />
         <span className={cn(bar, 'w-1/2')} />
       </div>
-      {[4, 3].map((rows, pane) => (
+      {THUMB_PANES.map(({ pane, rows }) => (
         <div key={pane} className="bg-foreground/5 flex flex-col gap-2 rounded-md p-1.5">
           {Array.from({ length: rows }, (_, i) => (
             <span key={i} className={cn(bar, i % 2 ? 'w-1/2' : 'w-4/5')} />

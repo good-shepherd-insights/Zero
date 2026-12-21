@@ -58,7 +58,7 @@ export function ReadingStep({ state, nav, next }: StepProps) {
     [
       m['signup.reading.look'](),
       home && (
-        <span className="flex items-center gap-2">
+        <span key="look" className="flex items-center gap-2">
           {home.logo && <img src={home.logo} alt="" className="h-[18px] max-w-16 object-contain" />}
           <span className="flex gap-[3px]">
             {home.colours.map((colour) => (
