@@ -2,6 +2,7 @@ import { Plus, PurpleThickCheck, ThickCheck } from '../icons/icons';
 import { useSession, signIn } from '@/lib/auth-client';
 import { useBilling } from '@/hooks/use-billing';
 import { useNavigate } from 'react-router';
+import { m } from '@/paraglide/messages';
 import { toast } from 'sonner';
 
 export default function Comparision() {
@@ -43,7 +44,7 @@ export default function Comparision() {
                 Compare Features
               </div>
             </div>
-            <p className="text-foreground/70 text-sm">Checkout what you get in each of our plans</p>
+            <p className="text-foreground/70 text-sm">{m['pages.pricing.compareIntro']()}</p>
           </div>
           <div className="flex flex-col items-start justify-start self-stretch pb-6">
             <div className="inline-flex h-16 items-center justify-start gap-[5px] self-stretch px-8">

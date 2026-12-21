@@ -1,4 +1,5 @@
 import { Construction } from 'lucide-react';
+import { m } from '@/paraglide/messages';
 import BackButton from './back-button';
 import { use } from 'react';
 
@@ -22,7 +23,7 @@ export default function UnderConstruction({ params }: UnderConstructionProps) {
             <h2 className="text-2xl font-semibold">Under Construction</h2>
             <p className="text-muted-foreground">
               <span className="block">The {decodedPath} page is currently under construction.</span>
-              <span className="block">Check back soon!</span>
+              <span className="block">{m['common.mail.checkBackSoon']()}</span>
             </p>
           </div>
           <div className="mt-2 flex gap-2">

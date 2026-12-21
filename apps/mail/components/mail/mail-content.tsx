@@ -67,7 +67,7 @@ export function MailContent({ id, html, senderEmail, threadId }: MailContentProp
       refetch();
     },
     onError: () => {
-      toast.error('Failed to trust sender');
+      toast.error(m['common.mail.trustFailed']());
     },
   });
 

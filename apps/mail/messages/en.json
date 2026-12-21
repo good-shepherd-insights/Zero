@@ -495,7 +495,14 @@
       "folderEmpty": "Nothing here yet",
       "waitingForMail": "Waiting for new mail.",
       "draftMark": "Draft",
-      "selectAll": "Select all"
+      "selectAll": "Select all",
+      "folderNotFound": "Folder not found",
+      "checkBackSoon": "Check back soon!",
+      "snoozeFuture": "Please choose a future date and time.",
+      "copyData": "Copy email data",
+      "markReadFailed": "Failed to mark as read",
+      "trustFailed": "Failed to trust sender",
+      "noPreview": "Preview not available"
     },
     "units": {
       "mb": "{amount} MB"
@@ -515,7 +522,8 @@
       "editLabel": "Edit Label",
       "savingLabel": "Saving label...",
       "failedToSavingLabel": "Failed to save label",
-      "saveLabelSuccess": "Label saved successfully"
+      "saveLabelSuccess": "Label saved successfully",
+      "namePlaceholder": "Enter label name"
     },
     "composer": {
       "compressionFailed": "Image compression failed, using original files",
@@ -596,7 +604,10 @@
         "send": "Send Anyway"
       },
       "reject": "Reject",
-      "accept": "Accept"
+      "accept": "Accept",
+      "loadDraftFailed": "Failed to load draft",
+      "bold": "Bold",
+      "dialogDescription": "Compose a new email"
     },
     "aiToggle": {
       "label": "AI Assistant",
@@ -632,7 +643,12 @@
         "queueTitle": "Send after this reply",
         "queue": "Queue",
         "go": "Go"
-      }
+      },
+      "endVoice": "End voice conversation",
+      "copy": "Copy to clipboard"
+    },
+    "theme": {
+      "selectTheme": "Select theme"
     }
   },
   "navigation": {
@@ -1155,6 +1171,9 @@
           "description": "No compression, original quality"
         }
       }
+    },
+    "pricing": {
+      "compareIntro": "Checkout what you get in each of our plans"
     }
   },
   "errorMessages": {

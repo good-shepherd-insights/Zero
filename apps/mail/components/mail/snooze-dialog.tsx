@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { m } from '@/paraglide/messages';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
@@ -64,7 +65,7 @@ export function SnoozeDialog({
     }
 
     if (wakeDate.getTime() <= Date.now()) {
-      toast.error('Please choose a future date and time.');
+      toast.error(m['common.mail.snoozeFuture']());
       return;
     }
 

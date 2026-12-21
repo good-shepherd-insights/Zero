@@ -111,7 +111,7 @@ export const Toolbar = ({ editor }: { editor: Editor | null }) => {
                 <TooltipContent>H3</TooltipContent>
               </Tooltip>
             </div>
-            <Separator orientation="vertical" className="relative top-0.5 right-1 h-6" />
+            <Separator orientation="vertical" className="relative right-1 top-0.5 h-6" />
             <div className="mr-2 flex items-center gap-1">
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -123,7 +123,7 @@ export const Toolbar = ({ editor }: { editor: Editor | null }) => {
                     onClick={() => editor.chain().focus().toggleBold().run()}
                     disabled={!editor.can().chain().focus().toggleBold().run()}
                     className={`h-auto w-auto rounded p-1.5 ${editor.isActive('bold') ? 'bg-muted font-medium' : 'bg-background'}`}
-                    title="Bold"
+                    title={m['common.composer.bold']()}
                   >
                     <Bold className="h-4 w-4" />
                   </Button>
@@ -181,7 +181,7 @@ export const Toolbar = ({ editor }: { editor: Editor | null }) => {
               </Tooltip>
             </div>
 
-            <Separator orientation="vertical" className="relative top-0.5 right-1 h-6" />
+            <Separator orientation="vertical" className="relative right-1 top-0.5 h-6" />
 
             <div className="flex items-center gap-1">
               <Tooltip>

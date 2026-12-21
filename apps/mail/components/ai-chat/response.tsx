@@ -1,5 +1,6 @@
 import { memo, useState, type ComponentProps, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { m } from '@/paraglide/messages';
 import { Streamdown } from 'streamdown';
 import { cn } from '@/lib/utils';
 
@@ -31,7 +32,7 @@ const TableCell = ({
             type="button"
             onClick={handleCopy}
             className="text-neutral-subtle hover:text-neutral hover:bg-surface-subtle cursor-pointer rounded-md p-1 opacity-0 transition-opacity group-hover/cell:opacity-100"
-            title="Copy to clipboard"
+            title={m['common.aiChat.copy']()}
           >
             {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
           </button>
@@ -54,7 +55,7 @@ const defaultComponents: ResponseProps['components'] = {
     />
   ),
   th: ({ node: _node, ...props }: ElementProps<'th'>) => (
-    <th className="px-3 py-2 text-left font-medium whitespace-nowrap" {...props} />
+    <th className="whitespace-nowrap px-3 py-2 text-left font-medium" {...props} />
   ),
   tr: ({ node: _node, ...props }: ElementProps<'tr'>) => (
     <tr

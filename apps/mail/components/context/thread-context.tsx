@@ -347,7 +347,7 @@ function ThreadContextMenuItems({
     } else if (!newReadState) {
       optimisticMarkAsUnread(targets);
     } else {
-      toast.error('Failed to mark as read');
+      toast.error(m['common.mail.markReadFailed']());
     }
 
     // Clear bulk selection after action

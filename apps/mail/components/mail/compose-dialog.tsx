@@ -37,7 +37,9 @@ export function ComposeDialog() {
         <DialogTitle className="sr-only">
           {m['common.commandPalette.commands.newEmail']()}
         </DialogTitle>
-        <DialogDescription className="sr-only">Compose a new email</DialogDescription>
+        <DialogDescription className="sr-only">
+          {m['common.composer.dialogDescription']()}
+        </DialogDescription>
         {dialogOpen ? (
           <Suspense fallback={null}>
             <CreateEmail />

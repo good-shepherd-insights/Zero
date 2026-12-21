@@ -117,7 +117,11 @@ export function LabelDialog({
                   <FormItem>
                     <FormLabel>{m['common.labels.labelName']()}</FormLabel>
                     <FormControl>
-                      <Input placeholder="Enter label name" {...field} autoFocus />
+                      <Input
+                        placeholder={m['common.labels.namePlaceholder']()}
+                        {...field}
+                        autoFocus
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

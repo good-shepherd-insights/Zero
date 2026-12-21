@@ -1,5 +1,6 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Download, ExternalLink } from 'lucide-react';
+import { m } from '@/paraglide/messages';
 import { Button } from '../ui/button';
 
 type Props = {
@@ -67,7 +68,7 @@ const AttachmentDialog = ({ selectedAttachment, setSelectedAttachment }: Props) 
                   !['pdf', 'excel', 'word', 'image'].includes(selectedAttachment.type) &&
                   '📎'}
               </div>
-              <p className="text-muted-foreground">Preview not available</p>
+              <p className="text-muted-foreground">{m['common.mail.noPreview']()}</p>
             </div>
           )}
         </div>

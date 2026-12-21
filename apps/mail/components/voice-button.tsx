@@ -3,6 +3,7 @@ import { ComposerIconButton } from './ai-chat/chat-composer';
 import { useVoice } from '@/providers/voice-provider';
 import { useSession } from '@/lib/auth-client';
 import { brand } from '@zero/server/brand';
+import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
 
 export function VoiceButton() {
@@ -26,7 +27,7 @@ export function VoiceButton() {
   }
 
   return (
-    <ComposerIconButton title="End voice conversation" onClick={endConversation} pressed>
+    <ComposerIconButton title={m['common.aiChat.endVoice']()} onClick={endConversation} pressed>
       {isInitializing ? (
         <Loader2 className="size-4 animate-spin" />
       ) : isSpeaking ? (

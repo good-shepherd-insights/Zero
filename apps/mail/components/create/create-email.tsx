@@ -2,6 +2,7 @@ import { useActiveConnection, useConnections } from '@/hooks/use-connections';
 import { Dialog, DialogClose } from '@/components/ui/dialog';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { cleanEmailAddresses } from '@/lib/email-utils';
+import { m } from '@/paraglide/messages';
 
 import { useTRPC } from '@/providers/query-provider';
 import { useMutation } from '@tanstack/react-query';
@@ -87,7 +88,7 @@ export function CreateEmail({
     if (draftError) {
       console.error('Error loading draft:', draftError);
       setIsDraftFailed(true);
-      toast.error('Failed to load draft');
+      toast.error(m['common.composer.loadDraftFailed']());
     }
   }, [draftError]);
 

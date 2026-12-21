@@ -52,7 +52,7 @@ export function AiSettingsDialog() {
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Close"
+                aria-label={m['common.actions.close']()}
                 className="text-iconLight dark:text-iconDark -mr-2 -mt-1 size-7 rounded-md"
               >
                 <X className="size-4" />

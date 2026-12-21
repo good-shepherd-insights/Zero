@@ -458,7 +458,10 @@ const UnifiedThreadRow = memo(function UnifiedThreadRow({
                 </span>
               )}
               {summary.hasDraft && (
-                <PencilCompose aria-label="Draft" className="fill-primary h-3 w-3 shrink-0" />
+                <PencilCompose
+                  aria-label={m['common.mail.draftMark']()}
+                  className="fill-primary h-3 w-3 shrink-0"
+                />
               )}
             </div>
             <div className="bg-border hidden h-4 w-px shrink-0 lg:block" />

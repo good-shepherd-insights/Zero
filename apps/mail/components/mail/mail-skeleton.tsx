@@ -1,6 +1,7 @@
 import { Archive, Copy, Maximize2, Minimize2, X, Reply, MoreVertical } from 'lucide-react';
 import { Separator } from '../ui/separator';
 import { Skeleton } from '../ui/skeleton';
+import { m } from '@/paraglide/messages';
 import { Button } from '../ui/button';
 import { cn } from '@/lib/utils';
 
@@ -151,7 +152,7 @@ export const MailHeaderSkeleton = ({ isFullscreen }: { isFullscreen?: boolean })
 
         <Button variant="ghost" className="md:h-fit md:px-2" disabled={true}>
           <Copy className="h-4 w-4" />
-          <span className="sr-only">Copy email data</span>
+          <span className="sr-only">{m['common.mail.copyData']()}</span>
         </Button>
         <Button variant="ghost" className="md:h-fit md:px-2" disabled={true}>
           <Archive className="h-4 w-4" />
