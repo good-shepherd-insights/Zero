@@ -15,6 +15,7 @@ import { useBilling } from '@/hooks/use-billing';
 import { Button } from '@/components/ui/button';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useLabels } from '@/hooks/use-labels';
+import { m } from '@/paraglide/messages';
 
 import { useAgentChat } from '@cloudflare/ai-chat/react';
 import { X, Expand, Plus } from 'lucide-react';
@@ -68,10 +69,10 @@ function ChatHeader({
           <TooltipTrigger asChild>
             <Button onClick={onClose} variant="ghost" className="md:h-fit md:px-2">
               <X className="dark:text-iconDark text-iconLight" />
-              <span className="sr-only">Close chat</span>
+              <span className="sr-only">{m['common.aiSidebar.close']()}</span>
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Close chat</TooltipContent>
+          <TooltipContent>{m['common.aiSidebar.close']()}</TooltipContent>
         </Tooltip>
       </TooltipProvider>
 
@@ -86,10 +87,10 @@ function ChatHeader({
                   className="hidden md:flex md:h-fit md:px-2"
                 >
                   <ArrowsPointingIn className="dark:fill-iconDark fill-iconLight" />
-                  <span className="sr-only">Toggle view mode</span>
+                  <span className="sr-only">{m['common.aiSidebar.toggleView']()}</span>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Remove full screen</TooltipContent>
+              <TooltipContent>{m['common.aiSidebar.exitFullScreen']()}</TooltipContent>
             </Tooltip>
           </TooltipProvider>
         ) : (
@@ -103,10 +104,10 @@ function ChatHeader({
                     className="hidden md:flex md:h-fit md:px-2"
                   >
                     <Expand className="dark:text-iconDark text-iconLight" />
-                    <span className="sr-only">Toggle view mode</span>
+                    <span className="sr-only">{m['common.aiSidebar.toggleView']()}</span>
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Go to full screen</TooltipContent>
+                <TooltipContent>{m['common.aiSidebar.fullScreen']()}</TooltipContent>
               </Tooltip>
             </TooltipProvider>
 
@@ -148,10 +149,12 @@ function ChatHeader({
                 </TooltipTrigger>
                 <TooltipContent>
                   <p>
-                    You&apos;ve used {chatMessages.usage} out of {chatMessages.included_usage} chat
-                    messages.
+                    {m['common.aiSidebar.usage']({
+                      used: chatMessages.usage,
+                      included: chatMessages.included_usage,
+                    })}
                   </p>
-                  <p className="mb-2">Upgrade for unlimited messages!</p>
+                  <p className="mb-2">{m['common.aiSidebar.upgrade']()}</p>
                   <Button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -176,10 +179,10 @@ function ChatHeader({
             <TooltipTrigger asChild>
               <Button onClick={onNewChat} variant="ghost" className="md:h-fit md:px-2">
                 <Plus className="dark:text-iconDark text-iconLight" />
-                <span className="sr-only">New chat</span>
+                <span className="sr-only">{m['common.aiSidebar.newChat']()}</span>
               </Button>
             </TooltipTrigger>
-            <TooltipContent>New chat</TooltipContent>
+            <TooltipContent>{m['common.aiSidebar.newChat']()}</TooltipContent>
           </Tooltip>
         </TooltipProvider>
       </div>

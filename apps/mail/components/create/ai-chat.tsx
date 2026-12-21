@@ -16,6 +16,7 @@ import { TextShimmer } from '../ui/text-shimmer';
 import { VoiceButton } from '../voice-button';
 import { EditorContent } from '@tiptap/react';
 import { brand } from '@zero/server/brand';
+import { m } from '@/paraglide/messages';
 import { motion } from 'motion/react';
 import { Button } from '../ui/button';
 import { useQueryState } from 'nuqs';
@@ -170,7 +171,7 @@ export function AIChat({
             {showError && !isLoading && (
               <div className="-mt-4 mb-4 flex items-center gap-2 px-2 py-1">
                 <div className="bg-danger size-1.5 shrink-0 rounded-full" />
-                <span className="text-copy text-neutral-subtle">Something went wrong.</span>
+                <span className="text-copy text-neutral-subtle">{m['common.aiChat.error']()}</span>
                 <button
                   type="button"
                   onClick={() => regenerate()}
@@ -237,8 +238,8 @@ function EmptyState({ onQueryClick }: { onQueryClick: (query: string) => void })
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, ease: 'easeOut', delay: 0.1 }}
         >
-          <span className="text-neutral-subtle">Ask anything about </span>
-          <span className="text-neutral font-medium">your emails</span>
+          <span className="text-neutral-subtle">{m['common.aiChat.askAbout']()} </span>
+          <span className="text-neutral font-medium">{m['common.aiChat.yourEmails']()}</span>
         </motion.h2>
         <motion.div
           className="bg-surface-subtle mt-5 flex w-full flex-col gap-0.5 overflow-hidden rounded-xl p-0.5"

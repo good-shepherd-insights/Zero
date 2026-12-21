@@ -87,7 +87,7 @@ export default function SelectAllCheckbox({ className }: { className?: string })
             } catch (err) {
               console.error(err);
               setIsFetchingIds(false);
-              toast.error('Failed to select all conversations');
+              toast.error(m['common.mail.selectAllFailed']());
             }
           },
         },
@@ -132,7 +132,7 @@ export default function SelectAllCheckbox({ className }: { className?: string })
           />
         </span>
         {/* Below 16rem of header the words go (still read out), so the folder title keeps room. */}
-        <span className="@[16rem]:not-sr-only sr-only">Select all</span>
+        <span className="@[16rem]:not-sr-only sr-only">{m['common.mail.selectAll']()}</span>
       </label>
     </div>
   );

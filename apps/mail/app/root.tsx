@@ -171,8 +171,10 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
       <div className="dark:text-foreground flex-col items-center justify-center md:flex">
         {/* Message */}
         <div className="space-y-2">
-          <h2 className="text-2xl font-semibold tracking-tight">Something went wrong!</h2>
-          <p className="text-muted-foreground">See the console for more information.</p>
+          <h2 className="text-2xl font-semibold tracking-tight">
+            {m['errorMessages.boundaryTitle']()}
+          </h2>
+          <p className="text-muted-foreground">{m['errorMessages.boundaryHint']()}</p>
           <pre className="text-muted-foreground whitespace-pre-wrap">
             {error instanceof Error ? details : JSON.stringify(error, null, 2)}
           </pre>

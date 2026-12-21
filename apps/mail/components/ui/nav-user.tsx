@@ -75,12 +75,12 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
   const handleClearCache = useCallback(async () => {
     queryClient.clear();
     await idbClear();
-    toast.success('Cache cleared successfully');
+    toast.success(m['common.navUser.cacheCleared']());
   }, []);
 
   const handleCopyConnectionId = useCallback(async () => {
     await navigator.clipboard.writeText(activeConnection?.id || '');
-    toast.success('Connection ID copied to clipboard');
+    toast.success(m['common.navUser.connectionIdCopied']());
   }, [activeConnection]);
 
   const { data: activeAccount } = useActiveConnection();
@@ -666,7 +666,9 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                 className="flex h-5 items-center gap-1 rounded-full border px-1 pr-1.5 hover:bg-transparent"
               >
                 <BadgeCheck className="fill-primary text-primary-foreground h-4 w-4" />
-                <span className="text-muted-foreground text-[10px] uppercase">Get verified</span>
+                <span className="text-muted-foreground text-[10px] uppercase">
+                  {m['common.navUser.getVerified']()}
+                </span>
               </button>
             )}
           </div>

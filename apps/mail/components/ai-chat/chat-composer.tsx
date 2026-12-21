@@ -2,6 +2,7 @@ import { ComposerAttachments, FileDropOverlay } from './attachments';
 import type { PendingAttachment } from './use-chat-attachments';
 import { useRef, useState, type ReactNode } from 'react';
 import { Clock, Paperclip, Square } from 'lucide-react';
+import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 
 const hasFiles = (event: React.DragEvent) => event.dataTransfer.types.includes('Files');
@@ -80,7 +81,7 @@ export function ChatComposer({
       {isDragActive && <FileDropOverlay />}
       <div className="bg-surface border-neutral-subtle shadow-chat rounded-xl border">
         <ComposerAttachments items={attachments} onRemove={onRemoveAttachment} />
-        <div className="px-3 pt-2.5 pb-2">{input}</div>
+        <div className="px-3 pb-2 pt-2.5">{input}</div>
       </div>
       <input
         ref={fileInputRef}
@@ -94,25 +95,30 @@ export function ChatComposer({
       />
       <div className="flex items-center justify-between p-1.5">
         <div className="flex items-center gap-1">
-          <ComposerIconButton title="Attach files" onClick={() => fileInputRef.current?.click()}>
+          <ComposerIconButton
+            title={m['common.composer.attachFiles']()}
+            onClick={() => fileInputRef.current?.click()}
+          >
             <Paperclip className="size-4" />
           </ComposerIconButton>
           {leading}
         </div>
         {showStop ? (
-          <ComposerButton onClick={onStop} title="Stop generating">
+          <ComposerButton onClick={onStop} title={m['common.aiChat.composer.stopTitle']()}>
             <Square className="size-3 fill-current" />
-            Stop
+            {m['common.aiChat.composer.stop']()}
           </ComposerButton>
         ) : (
           <ComposerButton
             onClick={onSubmit}
             disabled={submitDisabled}
-            title={showQueue ? 'Send after this reply' : 'Send'}
+            title={
+              showQueue ? m['common.aiChat.composer.queueTitle']() : m['common.replyCompose.send']()
+            }
           >
             {showQueue && <Clock className="size-3.5" />}
-            {showQueue ? 'Queue' : 'Go'}
-            <span className="bg-surface-weak border-neutral text-neutral-weak text-copy-sm flex h-4 items-center rounded border px-1 shadow-xs">
+            {showQueue ? m['common.aiChat.composer.queue']() : m['common.aiChat.composer.go']()}
+            <span className="bg-surface-weak border-neutral text-neutral-weak text-copy-sm shadow-xs flex h-4 items-center rounded border px-1">
               ↵
             </span>
           </ComposerButton>
@@ -140,7 +146,7 @@ function ComposerButton({
       disabled={disabled}
       title={title}
       className={cn(
-        'text-copy text-neutral bg-surface border-neutral flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2 shadow-xs transition-colors select-none',
+        'text-copy text-neutral bg-surface border-neutral shadow-xs flex h-7 cursor-pointer select-none items-center gap-1.5 rounded-lg border px-2 transition-colors',
         'hover:bg-surface-weak disabled:hover:bg-surface active:shadow-none disabled:cursor-default disabled:opacity-50',
       )}
     >

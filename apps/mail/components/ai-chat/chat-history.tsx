@@ -5,11 +5,12 @@ import {
 } from './use-conversations';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { formatDistanceToNowStrict } from 'date-fns';
+import { BrandLogo } from '@/components/brand-logo';
 import { Button } from '@/components/ui/button';
 import { History, Trash2 } from 'lucide-react';
+import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
-import { BrandLogo } from '@/components/brand-logo';
 
 /** Header button that lists past chats so they can be reopened or deleted. */
 export function ChatHistoryButton({
@@ -32,18 +33,20 @@ export function ChatHistoryButton({
         <Button
           variant="ghost"
           className="md:h-fit md:px-2"
-          title="Chat history"
+          title={m['common.chatHistory.title']()}
           disabled={!connectionId}
         >
           <History className="dark:text-iconDark text-iconLight" />
-          <span className="sr-only">Chat history</span>
+          <span className="sr-only">{m['common.chatHistory.title']()}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent
         align="end"
         className="bg-surface border-neutral-subtle w-80 rounded-xl p-1 shadow-lg"
       >
-        <div className="text-copy-sm text-neutral-subtle px-2.5 pt-1.5 pb-1 font-medium">Chats</div>
+        <div className="text-copy-sm text-neutral-subtle px-2.5 pb-1 pt-1.5 font-medium">
+          {m['common.chatHistory.chats']()}
+        </div>
         {list.isLoading ? (
           <div className="flex justify-center py-6">
             <BrandLogo alt="" className="text-neutral-subtle size-3.5 animate-spin" />
@@ -51,7 +54,9 @@ export function ChatHistoryButton({
         ) : list.isError ? (
           <p className="text-copy text-neutral-subtle px-2.5 py-4">{"Couldn't load your chats."}</p>
         ) : conversations.length === 0 ? (
-          <p className="text-copy text-neutral-subtle px-2.5 py-4">No chats yet.</p>
+          <p className="text-copy text-neutral-subtle px-2.5 py-4">
+            {m['common.chatHistory.none']()}
+          </p>
         ) : (
           <div className="no-scrollbar flex max-h-80 flex-col gap-0.5 overflow-y-auto">
             {conversations.map((conversation) => (
@@ -92,7 +97,7 @@ function ConversationRow({
   return (
     <div
       className={cn(
-        'group hover:bg-surface-subtle flex items-center gap-1 rounded-lg pr-1 transition-colors',
+        'hover:bg-surface-subtle group flex items-center gap-1 rounded-lg pr-1 transition-colors',
         isCurrent && 'bg-surface-subtle',
         isDeleting && 'opacity-50',
       )}
@@ -110,8 +115,8 @@ function ConversationRow({
       </button>
       <button
         type="button"
-        aria-label={`Delete chat "${conversation.title}"`}
-        title="Delete chat"
+        aria-label={m['common.chatHistory.deleteNamed']({ title: conversation.title })}
+        title={m['common.chatHistory.delete']()}
         onClick={onDelete}
         disabled={isDeleting}
         className="text-neutral-subtle hover:text-neutral hover:bg-surface-strong grid size-7 shrink-0 cursor-pointer place-items-center rounded-md opacity-0 transition-[colors,opacity] group-focus-within:opacity-100 group-hover:opacity-100"

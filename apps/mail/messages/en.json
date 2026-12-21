@@ -219,7 +219,10 @@
       "otherAccounts": "Other Accounts",
       "switchingAccounts": "Switching accounts...",
       "accountSwitched": "Account switched successfully",
-      "failedToSwitchAccount": "Failed to switch accounts. Please try again."
+      "failedToSwitchAccount": "Failed to switch accounts. Please try again.",
+      "cacheCleared": "Cache cleared successfully",
+      "connectionIdCopied": "Connection ID copied to clipboard",
+      "getVerified": "Get verified"
     },
     "unifiedInbox": {
       "empty": "No emails in any of your inboxes",
@@ -325,7 +328,14 @@
       "enableImages": "Show Images",
       "star": "Star",
       "unstar": "Unstar",
-      "printThread": "Print thread"
+      "printThread": "Print thread",
+      "unsubscribed": "Unsubscribed successfully!",
+      "unsubscribeFailed": "Failed to unsubscribe",
+      "printFailed": "Failed to print thread. Please try again.",
+      "importantFailed": "Failed to mark as important",
+      "chooseEmail": "Choose an email to view details",
+      "sendEmail": "Send email",
+      "moreActions": "More actions"
     },
     "notes": {
       "title": "Notes",
@@ -407,7 +417,14 @@
     },
     "templates": {
       "saveFailed": "Failed to save template",
-      "deleteFailed": "Failed to delete template"
+      "deleteFailed": "Failed to delete template",
+      "nameRequired": "Please provide a name",
+      "saved": "Template saved",
+      "deleted": "Template deleted",
+      "title": "Templates",
+      "none": "No templates",
+      "saveAs": "Save as Template",
+      "namePlaceholder": "Template name"
     },
     "mail": {
       "selectAllFailed": "Failed to select all emails",
@@ -476,7 +493,9 @@
       "noSearchMatches": "No mail matches your search.",
       "inboxEmpty": "Your inbox is empty",
       "folderEmpty": "Nothing here yet",
-      "waitingForMail": "Waiting for new mail."
+      "waitingForMail": "Waiting for new mail.",
+      "draftMark": "Draft",
+      "selectAll": "Select all"
     },
     "units": {
       "mb": "{amount} MB"
@@ -582,6 +601,38 @@
     "aiToggle": {
       "label": "AI Assistant",
       "toggle": "Toggle AI Assistant"
+    },
+    "aiSidebar": {
+      "close": "Close chat",
+      "toggleView": "Toggle view mode",
+      "exitFullScreen": "Remove full screen",
+      "fullScreen": "Go to full screen",
+      "usage": "You've used {used} out of {included} chat messages.",
+      "upgrade": "Upgrade for unlimited messages!",
+      "newChat": "New chat"
+    },
+    "chatHistory": {
+      "title": "Chat history",
+      "chats": "Chats",
+      "none": "No chats yet.",
+      "deleteNamed": "Delete chat \"{title}\"",
+      "delete": "Delete chat"
+    },
+    "draftCard": {
+      "noRecipients": "No recipients",
+      "empty": "Empty draft"
+    },
+    "aiChat": {
+      "error": "Something went wrong.",
+      "askAbout": "Ask anything about",
+      "yourEmails": "your emails",
+      "composer": {
+        "stopTitle": "Stop generating",
+        "stop": "Stop",
+        "queueTitle": "Send after this reply",
+        "queue": "Queue",
+        "go": "Go"
+      }
     }
   },
   "navigation": {
@@ -919,7 +970,20 @@
           "whenPlaceholder": "When should this label be applied?"
         },
         "unsaved": "You have unsaved changes",
-        "discard": "Discard"
+        "discard": "Discard",
+        "prompts": {
+          "compose": "Compose",
+          "composeText": "Used to compose emails that sound like you.",
+          "summarize": "Summarize thread",
+          "summarizeText": "Takes the entire thread and its key information and summarizes it.",
+          "resummarize": "Re-summarize thread",
+          "resummarizeText": "Used when a thread’s messages change and a fresh summary is needed.",
+          "updated": "Prompt updated",
+          "title": "System prompts",
+          "description": "We believe in open source, so our AI system prompts are open too.",
+          "tablist": "Prompt",
+          "editorAria": "{name} prompt"
+        }
       },
       "usage": {
         "title": "Usage",
@@ -1031,6 +1095,11 @@
         "saveFailed": "Failed to save",
         "title": "Mail Categories",
         "description": "Customise how {brand} shows the category tabs in your inbox. Drag and drop to reorder."
+      },
+      "notifications": {
+        "title": "Notifications",
+        "description": "Choose what notifications you want to receive.",
+        "levelPlaceholder": "Select notification level"
       }
     },
     "createEmail": {
@@ -1091,7 +1160,9 @@
   "errorMessages": {
     "required_scopes_missing": "We're missing the permissions needed to craft your full experience. Please sign in again and allow the requested access.",
     "early_access_required": "Early access is required to log in",
-    "unauthorized": "{brand} could not load your data from the 3rd party provider. Please try again."
+    "unauthorized": "{brand} could not load your data from the 3rd party provider. Please try again.",
+    "boundaryTitle": "Something went wrong!",
+    "boundaryHint": "See the console for more information."
   },
   "sending": {
     "title": "Sending",

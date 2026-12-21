@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { errorText } from '@/lib/error-text';
 import { useForm } from 'react-hook-form';
 import { useMemo, useState } from 'react';
+import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -16,24 +17,29 @@ const initialValues = Object.fromEntries(Object.values(EPrompts).map((key) => [k
   string
 >;
 
-const PROMPTS: { key: EPrompts; label: string; icon: typeof SendIcon; description: string }[] = [
+const PROMPTS: {
+  key: EPrompts;
+  label: () => string;
+  icon: typeof SendIcon;
+  description: () => string;
+}[] = [
   {
     key: EPrompts.Compose,
-    label: 'Compose',
+    label: m['pages.settings.ai.prompts.compose'],
     icon: SendIcon,
-    description: 'Used to compose emails that sound like you.',
+    description: m['pages.settings.ai.prompts.composeText'],
   },
   {
     key: EPrompts.SummarizeThread,
-    label: 'Summarize thread',
+    label: m['pages.settings.ai.prompts.summarize'],
     icon: BookDashedIcon,
-    description: 'Takes the entire thread and its key information and summarizes it.',
+    description: m['pages.settings.ai.prompts.summarizeText'],
   },
   {
     key: EPrompts.ReSummarizeThread,
-    label: 'Re-summarize thread',
+    label: m['pages.settings.ai.prompts.resummarize'],
     icon: RefreshCcwDotIcon,
-    description: 'Used when a thread’s messages change and a fresh summary is needed.',
+    description: m['pages.settings.ai.prompts.resummarizeText'],
   },
 ];
 
@@ -47,7 +53,7 @@ export function PromptsEditor() {
   const { mutateAsync: updatePrompt, isPending: isSavingPrompt } = useMutation(
     trpc.brain.updatePrompt.mutationOptions({
       onSuccess: () => {
-        toast.success('Prompt updated');
+        toast.success(m['pages.settings.ai.prompts.updated']());
         queryClient.invalidateQueries({ queryKey: trpc.brain.getPrompts.queryKey() });
       },
       onError: (error) => {
@@ -93,11 +99,15 @@ export function PromptsEditor() {
   return (
     <>
       <SectionHeader
-        title="System prompts"
-        description="We believe in open source, so our AI system prompts are open too."
+        title={m['pages.settings.ai.prompts.title']()}
+        description={m['pages.settings.ai.prompts.description']()}
       />
 
-      <div role="tablist" aria-label="Prompt" className="flex flex-wrap gap-1.5">
+      <div
+        role="tablist"
+        aria-label={m['pages.settings.ai.prompts.tablist']()}
+        className="flex flex-wrap gap-1.5"
+      >
         {PROMPTS.map(({ key, label, icon: Icon }) => {
           const selected = key === active;
           return (
@@ -119,7 +129,7 @@ export function PromptsEditor() {
               )}
             >
               <Icon className="size-3.5" />
-              {label}
+              {label()}
               {(formState.dirtyFields[key] || isCustomized(key)) && (
                 <span
                   aria-label={formState.dirtyFields[key] ? 'Unsaved' : 'Customized'}
@@ -138,7 +148,7 @@ export function PromptsEditor() {
         <div
           className={cn('flex items-center justify-between gap-3 border-b px-3.5 py-2.5', hairline)}
         >
-          <p className="text-muted-foreground text-[13px] leading-snug">{current.description}</p>
+          <p className="text-muted-foreground text-[13px] leading-snug">{current.description()}</p>
           <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
             {value.length.toLocaleString()} chars
           </span>
@@ -146,7 +156,7 @@ export function PromptsEditor() {
         {prompts ? (
           <textarea
             key={active}
-            aria-label={`${current.label} prompt`}
+            aria-label={m['pages.settings.ai.prompts.editorAria']({ name: current.label() })}
             spellCheck={false}
             className="text-foreground bg-surface block min-h-[300px] w-full resize-y px-3.5 py-3 font-mono text-[12.5px] leading-relaxed focus:outline-none"
             {...register(active)}

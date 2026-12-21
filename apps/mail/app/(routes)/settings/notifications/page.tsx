@@ -27,6 +27,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { useForm } from 'react-hook-form';
+import { m } from '@/paraglide/messages';
 import { Bell } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
@@ -57,8 +58,8 @@ export default function NotificationsPage() {
 
   return (
     <SettingsCard
-      title="Notifications"
-      description="Choose what notifications you want to receive."
+      title={m['pages.settings.notifications.title']()}
+      description={m['pages.settings.notifications.description']()}
       footer={
         <div className="flex w-full justify-between gap-2">
           <Button
@@ -101,7 +102,9 @@ export default function NotificationsPage() {
                       <SelectTrigger className={selectTrigger}>
                         <div className="flex min-w-0 items-center gap-2 truncate">
                           <Bell className="text-iconLight dark:text-iconDark shrink-0" />
-                          <SelectValue placeholder="Select notification level" />
+                          <SelectValue
+                            placeholder={m['pages.settings.notifications.levelPlaceholder']()}
+                          />
                         </div>
                       </SelectTrigger>
                     </FormControl>

@@ -84,7 +84,7 @@ const TemplateButtonComponent: React.FC<TemplateButtonProps> = ({
   const handleSaveTemplate = async () => {
     if (!editor) return;
     if (!templateName.trim()) {
-      toast.error('Please provide a name');
+      toast.error(m['common.templates.nameRequired']());
       return;
     }
 
@@ -104,7 +104,7 @@ const TemplateButtonComponent: React.FC<TemplateButtonProps> = ({
           templates: [newTemplate.template, ...old.templates],
         };
       });
-      toast.success('Template saved');
+      toast.success(m['common.templates.saved']());
       setTemplateName('');
       setSaveDialogOpen(false);
     } catch (error) {
@@ -135,7 +135,7 @@ const TemplateButtonComponent: React.FC<TemplateButtonProps> = ({
         await queryClient.invalidateQueries({
           queryKey: trpc.templates.list.queryKey(),
         });
-        toast.success('Template deleted');
+        toast.success(m['common.templates.deleted']());
       } catch (err) {
         toast.error(errorText(err, m['common.templates.deleteFailed']()));
       }
@@ -148,7 +148,7 @@ const TemplateButtonComponent: React.FC<TemplateButtonProps> = ({
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
           <Button size={'xs'} variant={'secondary'} disabled={isSaving}>
-            Templates
+            {m['common.templates.title']()}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="z-99999 w-60" align="start" sideOffset={6}>
@@ -169,7 +169,7 @@ const TemplateButtonComponent: React.FC<TemplateButtonProps> = ({
               <DropdownMenuSubContent className="z-99999 w-60">
                 <div className="border-border bg-background sticky top-0 border-b p-2">
                   <Input
-                    placeholder="Search..."
+                    placeholder={m['common.commandPalette.searchPlaceholder']()}
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     className="h-8 text-sm"
@@ -192,7 +192,7 @@ const TemplateButtonComponent: React.FC<TemplateButtonProps> = ({
                           toast(`Delete template "${t.name}"?`, {
                             duration: 10000,
                             action: {
-                              label: 'Delete',
+                              label: m['common.notes.delete'](),
                               onClick: () => handleDeleteTemplate(t.id),
                             },
                             className: 'pointer-events-auto',
@@ -207,7 +207,9 @@ const TemplateButtonComponent: React.FC<TemplateButtonProps> = ({
                     </DropdownMenuItem>
                   ))}
                   {filteredTemplates.length === 0 && (
-                    <div className="text-muted-foreground p-2 text-xs">No templates</div>
+                    <div className="text-muted-foreground p-2 text-xs">
+                      {m['common.templates.none']()}
+                    </div>
                   )}
                 </div>
               </DropdownMenuSubContent>
@@ -219,11 +221,11 @@ const TemplateButtonComponent: React.FC<TemplateButtonProps> = ({
       <Dialog open={saveDialogOpen} onOpenChange={setSaveDialogOpen}>
         <DialogContent showOverlay>
           <DialogHeader>
-            <DialogTitle>Save as Template</DialogTitle>
+            <DialogTitle>{m['common.templates.saveAs']()}</DialogTitle>
           </DialogHeader>
           <div className="space-y-2 py-4">
             <Input
-              placeholder="Template name"
+              placeholder={m['common.templates.namePlaceholder']()}
               value={templateName}
               onChange={(e) => setTemplateName(e.target.value)}
               autoFocus
@@ -231,10 +233,10 @@ const TemplateButtonComponent: React.FC<TemplateButtonProps> = ({
           </div>
           <DialogFooter className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => setSaveDialogOpen(false)}>
-              Cancel
+              {m['common.actions.cancel']()}
             </Button>
             <Button size="sm" onClick={handleSaveTemplate} disabled={isSaving}>
-              Save
+              {m['common.actions.save']()}
             </Button>
           </DialogFooter>
         </DialogContent>

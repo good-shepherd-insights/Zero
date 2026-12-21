@@ -458,7 +458,10 @@ const Thread = memo(
                 </span>
               )}
               {rowData.hasDraft && (
-                <PencilCompose aria-label="Draft" className="fill-primary h-3 w-3 shrink-0" />
+                <PencilCompose
+                  aria-label={m['common.mail.draftMark']()}
+                  className="fill-primary h-3 w-3 shrink-0"
+                />
               )}
               <MailLabels labels={optimisticLabels} />
             </div>
@@ -551,8 +554,11 @@ const Thread = memo(
                     </span>
                   ) : null}
                   {rowData.hasDraft ? (
-                    <span className="inline-flex items-center" title="Draft">
-                      <PencilCompose aria-label="Draft" className="fill-primary h-3 w-3" />
+                    <span className="inline-flex items-center" title={m['common.mail.draftMark']()}>
+                      <PencilCompose
+                        aria-label={m['common.mail.draftMark']()}
+                        className="fill-primary h-3 w-3"
+                      />
                     </span>
                   ) : null}
                   <MailLabels labels={optimisticLabels} />

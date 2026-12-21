@@ -315,8 +315,8 @@ export function ThreadDisplay() {
   const handleUnsubscribeProcess = () => {
     if (!emailData?.latest) return;
     toast.promise(handleUnsubscribe({ emailData: emailData.latest }), {
-      success: 'Unsubscribed successfully!',
-      error: 'Failed to unsubscribe',
+      success: m['common.threadDisplay.unsubscribed'](),
+      error: m['common.threadDisplay.unsubscribeFailed'](),
     });
   };
 
@@ -497,7 +497,7 @@ export function ThreadDisplay() {
 
               <div class="email-body">
                 <div class="email-content">
-                  ${cleanHtml(message.decodedBody ?? '<p><em>No email content available</em></p>')}
+                  ${cleanHtml(message.decodedBody ?? `<p><em>${m['common.mailDisplay.printNoContent']()}</em></p>`)}
                 </div>
               </div>
 
@@ -564,7 +564,7 @@ export function ThreadDisplay() {
       };
     } catch (error) {
       console.error('Error printing thread:', error);
-      toast.error('Failed to print thread. Please try again.');
+      toast.error(m['common.threadDisplay.printFailed']());
     }
   };
 
@@ -575,7 +575,7 @@ export function ThreadDisplay() {
     if (isImportant) {
       toast.success(m['common.mail.markedAsImportant']());
     } else {
-      toast.error('Failed to mark as important');
+      toast.error(m['common.threadDisplay.importantFailed']());
     }
   }, [emailData, id]);
 
@@ -636,7 +636,9 @@ export function ThreadDisplay() {
                 <EmptyStateIcon width={200} height={200} />
                 <div className="mt-4">
                   <p className="text-lg">It&apos;s empty here</p>
-                  <p className="text-md text-muted-foreground">Choose an email to view details</p>
+                  <p className="text-md text-muted-foreground">
+                    {m['common.threadDisplay.chooseEmail']()}
+                  </p>
                   <div className={cn('mt-4 grid grid-cols-1 gap-2', aiEnabled && 'xl:grid-cols-2')}>
                     {aiEnabled && (
                       <button
@@ -658,7 +660,7 @@ export function ThreadDisplay() {
                       <Mail className="fill-muted-foreground mr-1 h-3.5 w-3.5" />
                       <div className="flex items-center justify-center gap-2.5 px-0.5">
                         <div className="dark:text-base-gray-950 justify-start text-sm leading-none">
-                          Send email
+                          {m['common.threadDisplay.sendEmail']()}
                         </div>
                       </div>
                     </button>
@@ -763,7 +765,7 @@ export function ThreadDisplay() {
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button
-                      aria-label="More actions"
+                      aria-label={m['common.threadDisplay.moreActions']()}
                       className="bg-muted size-7.5 inline-flex items-center justify-center overflow-hidden rounded-lg focus:outline-none focus:ring-0"
                     >
                       <ThreeDots className="fill-iconLight dark:fill-iconDark" />

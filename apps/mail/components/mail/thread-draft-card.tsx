@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { cn, formatDate } from '@/lib/utils';
 import type { ParsedMessage } from '@/types';
 import { brand } from '@zero/server/brand';
+import { m } from '@/paraglide/messages';
 import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 
@@ -235,7 +236,7 @@ export function ThreadDraftCard({
                 </span>
               </>
             ) : (
-              <span className="italic">No recipients</span>
+              <span className="italic">{m['common.draftCard.noRecipients']()}</span>
             )}
           </span>
 
@@ -248,7 +249,9 @@ export function ThreadDraftCard({
 
         {/* Preview */}
         <p className="text-muted-foreground mt-2 line-clamp-2 text-sm leading-relaxed">
-          {preview || <span className="text-muted-foreground italic">Empty draft</span>}
+          {preview || (
+            <span className="text-muted-foreground italic">{m['common.draftCard.empty']()}</span>
+          )}
         </p>
 
         {isSuggestion ? (
