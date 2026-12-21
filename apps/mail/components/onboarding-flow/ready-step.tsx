@@ -76,7 +76,7 @@ export function ReadyStep({ state, settings, user, nav: { current, total }, fini
             ) : (
               <span
                 aria-hidden="true"
-                className="bg-highlight flex size-[18px] items-center justify-center rounded-full text-white"
+                className="bg-highlight text-highlight-foreground flex size-[18px] items-center justify-center rounded-full"
               >
                 <Check className="size-3" />
               </span>

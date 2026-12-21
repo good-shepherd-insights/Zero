@@ -96,6 +96,7 @@
   --segment: var(--muted);
   --segment-selected: hsl(0 0% 100%);
   --highlight: var(--skyBlue);
+  --highlight-foreground: hsl(0 0% 100%);
   --highlight-text: hsl(216 100% 39.2%);
   --panel-row: hsl(0 0% 98%);
   --panel-row-border: hsl(0 0% 90.6%);
@@ -215,6 +216,7 @@
   --color-segment: var(--segment);
   --color-segment-selected: var(--segment-selected);
   --color-highlight: var(--highlight);
+  --color-highlight-foreground: var(--highlight-foreground);
   --color-highlight-text: var(--highlight-text);
   --color-panel-row: var(--panel-row);
   --color-panel-row-border: var(--panel-row-border);
