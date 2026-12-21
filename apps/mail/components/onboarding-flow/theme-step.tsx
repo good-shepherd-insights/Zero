@@ -35,8 +35,7 @@ function Preview({
   business: string;
 }) {
   const look = choice.theme ? themeColours(choice.theme, dark) : NEUTRAL;
-  const initials = business
-    .split(/\s+/)
+  const initials = (business.match(/\p{L}+/gu) ?? [])
     .map((word) => word[0])
     .join('')
     .slice(0, 2)
@@ -49,7 +48,7 @@ function Preview({
   return (
     <div
       aria-hidden="true"
-      className="border-border grid min-h-[300px] grid-cols-[minmax(120px,200px)_1fr] overflow-hidden rounded-xl border text-[13px]"
+      className="border-border grid min-h-[300px] grid-cols-[minmax(120px,200px)_minmax(0,1fr)] overflow-hidden rounded-xl border text-[13px]"
       style={{ background: look.page }}
     >
       <div className="flex flex-col gap-2 p-3" style={{ background: look.side }}>
@@ -122,7 +121,7 @@ export function ThemeStep({ state, settings, nav, next }: StepProps) {
           : m['signup.theme.description']()
       }
     >
-      <div className="grid gap-4 md:grid-cols-[1fr_320px]">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex flex-col gap-2">
           <Preview choice={picked} dark={resolvedTheme === 'dark'} business={business} />
           <p className="text-muted-foreground m-0 text-[13px]">

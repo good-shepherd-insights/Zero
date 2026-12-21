@@ -34,7 +34,13 @@ export const onboardingConfig = z
       }),
     ),
     aiApps: z.array(
-      z.object({ id: z.string(), name: z.string(), logo: z.string().startsWith('/') }),
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        logo: z.string().startsWith('/'),
+        // A one-colour mark, drawn in the text colour so it shows in light and dark.
+        mono: z.boolean().optional(),
+      }),
     ),
   })
   .parse(config);

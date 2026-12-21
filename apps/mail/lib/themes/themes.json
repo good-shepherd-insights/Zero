@@ -1,4 +1,5 @@
 {
+  "dark": { "base": "#0a0a0a", "page": 60, "side": 44 },
   "presets": [
     { "id": "harbor", "colours": ["#1e3a5f", "#6b9bf2", "#f3f6fb"] },
     { "id": "sage", "colours": ["#2f4a3a", "#86bb96", "#f2f6f3"] },
