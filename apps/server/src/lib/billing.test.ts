@@ -28,10 +28,14 @@ describe('billingManagementProvider', () => {
     const { env, calls } = binding({ status: 200, body: pro });
     const provider = billingManagementProvider(env);
     expect((await provider.planOf(db, 'business:b1')).name).toBe('Pro');
-    await provider.sent(db, 'business:b1', 3, 'msg-1');
+    await provider.used(db, 'business:b1', 'sends', 3, 'msg-1');
     expect(calls.at(-1)).toMatchObject({
       path: '/v1/usage',
       body: { events: [{ org: 'org1', feature: 'mail-sends', amount: 3 }] },
+    });
+    await provider.used(db, 'business:b1', 'aiRuns', 1, 'run-1');
+    expect(calls.at(-1)?.body).toMatchObject({
+      events: [{ feature: 'brain-activity', amount: 1 }],
     });
   });
 
@@ -40,7 +44,7 @@ describe('billingManagementProvider', () => {
     const provider = billingManagementProvider(env);
     expect(await provider.planOf(db, 'business:b1')).toBe(planCatalog.defaultPlan());
     expect(await provider.planOf(db, 'user:u1')).toBe(planCatalog.defaultPlan());
-    await provider.sent(db, 'business:b1', 3, 'msg-1');
+    await provider.used(db, 'business:b1', 'aiRuns', 1, 'run-1');
     expect(calls.some((c) => c.path === '/v1/usage')).toBe(false);
   });
 

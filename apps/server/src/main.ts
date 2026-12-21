@@ -48,7 +48,6 @@ export { RateLimiter } from './routes/rate-limiter';
 import { chatAttachmentsRouter } from './routes/chat-attachments';
 import { clientErrorsOf } from './lib/client-error';
 import { imapOAuthApi } from './routes/imap-oauth';
-import { autumnApi } from './routes/autumn';
 import { logError } from './lib/log-error';
 import { env, type ZeroEnv } from './env';
 import { Hono, type Context } from 'hono';
@@ -714,7 +713,7 @@ const api = new Hono<HonoContext>()
       }
     }
 
-    // Billing is optional: without Autumn every billing call is skipped or reports 503.
+    // Only account deletion (lib/auth.ts) still reads Autumn; billing goes through billing-management.
     if (env.AUTUMN_SECRET_KEY) c.set('autumn', new Autumn({ secretKey: env.AUTUMN_SECRET_KEY }));
 
     await next();
@@ -723,7 +722,6 @@ const api = new Hono<HonoContext>()
   })
   .route('/ai', aiRouter)
   .route('/chat-attachments', chatAttachmentsRouter)
-  .route('/autumn', autumnApi)
   .route('/imap-oauth', imapOAuthApi)
   .route('/public', publicRouter)
   .on(['GET', 'POST', 'OPTIONS'], '/auth/*', (c) => {

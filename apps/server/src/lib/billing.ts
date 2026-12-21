@@ -4,7 +4,7 @@
  * saved card across every product it uses.
  */
 import { planCatalog, type Plan } from './usage/plans';
-import type { BillingProvider } from './usage';
+import type { BillingProvider, Usage } from './usage';
 import { zitadelOrgOf } from './zitadel';
 import type { DB } from '../db';
 
@@ -97,13 +97,13 @@ export const billing = (env: BillingEnv) => ({
     call(env, urlSchema, '/v1/portal', { token: idToken, returnUrl }),
 });
 
-/** The sent-mail feature billed by volume (billing-management plans/mail.json). */
-export const SENDS_FEATURE = 'mail-sends';
+/** billing-management's feature for each kind of usage (its plans/mail.json). */
+const FEATURES: Record<Usage, string> = { sends: 'mail-sends', aiRuns: 'brain-activity' };
 
 /**
  * Plans come from billing-management: a business is on the catalog plan whose id matches a plan
- * its company holds (send-plans.json keys = billing plan ids), else the default. Sends of a
- * business on a priced plan are recorded as usage. People outside a business are never billed.
+ * its company holds (send-plans.json keys = billing plan ids), else the default. Usage of a
+ * business on a priced plan is recorded. People outside a business are never billed.
  */
 export const billingManagementProvider = (env: BillingEnv): BillingProvider => {
   const orgOf = (db: Db, holder: string) =>
@@ -126,10 +126,10 @@ export const billingManagementProvider = (env: BillingEnv): BillingProvider => {
   };
   return {
     planOf,
-    sent: async (db, holder, recipients, key) => {
+    used: async (db, holder, usage, amount, key) => {
       const org = await orgOf(db, holder);
       if (!org || !(await planOf(db, holder)).price.amount) return;
-      const [result] = (await billing(env).use(org, SENDS_FEATURE, recipients, key)).results;
+      const [result] = (await billing(env).use(org, FEATURES[usage], amount, key)).results;
       // 'pending' or 'uncertain' are a repeat or a provider timeout billing logs; a refusal is lost usage.
       if (!result || result.state === 'rejected')
         throw new Error(`usage ${result?.state ?? 'missing'}`);

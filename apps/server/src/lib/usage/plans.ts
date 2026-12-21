@@ -30,6 +30,8 @@ const planSchema = z.object({
    * https://developers.cloudflare.com/ai-gateway/reference/limits/).
    */
   aiPerMinute: z.number().int().min(1),
+  /** Whether the AI mail workflows (auto drafts, summaries, labels) run for the holder's new mail. */
+  aiWorkflows: z.boolean(),
   /** Mailboxes it may hold per provider; a provider left out may hold none. */
   mailboxes: z.partialRecord(z.enum(MAIL_PROVIDER_IDS), z.union([count, z.literal(UNLIMITED)])),
 });

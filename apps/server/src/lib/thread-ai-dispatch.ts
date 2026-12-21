@@ -1,8 +1,4 @@
 import type { gmail_v1 } from '@googleapis/gmail';
-import { Autumn } from 'autumn-js';
-
-/** Autumn feature that gates the AI thread workflow (Pro: auto labeling, summaries). */
-export const BRAIN_FEATURE_ID = 'brain-activity';
 
 /**
  * A single history delta adding more threads than this is treated as a backfill
@@ -80,75 +76,4 @@ export function selectAiThreads(
     }
   }
   return threads.size > limit ? [] : [...threads];
-}
-
-type AutumnResult<T> = { data?: T | null; error?: { message?: string } | null };
-
-export interface BrainBilling {
-  check(params: {
-    customer_id: string;
-    feature_id: string;
-  }): Promise<AutumnResult<{ allowed: boolean }>>;
-  track(params: {
-    customer_id: string;
-    feature_id: string;
-    value: number;
-    idempotency_key: string;
-  }): Promise<AutumnResult<unknown>>;
-}
-
-/** No billing: every user is treated as paid and usage is not recorded. */
-export const noBilling: BrainBilling = {
-  check: async () => ({ data: { allowed: true }, error: null }),
-  track: async () => ({ data: null, error: null }),
-};
-
-/** Autumn where its key is set; otherwise (local dev, or no billing provider) billing blocks nothing. */
-export const brainBilling = (env: {
-  NODE_ENV?: string;
-  AUTUMN_SECRET_KEY?: string;
-}): BrainBilling =>
-  env.NODE_ENV !== 'local' && env.AUTUMN_SECRET_KEY
-    ? new Autumn({ secretKey: env.AUTUMN_SECRET_KEY })
-    : noBilling;
-
-/** Fails closed: no billing answer means no AI run. */
-export async function hasBrainEntitlement(billing: BrainBilling, userId: string) {
-  try {
-    const result = await billing.check({ customer_id: userId, feature_id: BRAIN_FEATURE_ID });
-    if (result.error) {
-      console.warn('[brain-entitlement] check failed', { userId, error: result.error.message });
-      return false;
-    }
-    return Boolean(result.data?.allowed);
-  } catch (error) {
-    console.warn('[brain-entitlement] check threw', {
-      userId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return false;
-  }
-}
-
-/** Records one AI workflow run. Usage tracking must never fail the workflow. */
-export async function trackBrainActivity(
-  billing: BrainBilling,
-  userId: string,
-  idempotencyKey: string,
-) {
-  try {
-    const result = await billing.track({
-      customer_id: userId,
-      feature_id: BRAIN_FEATURE_ID,
-      value: 1,
-      idempotency_key: idempotencyKey,
-    });
-    if (result.error)
-      console.warn('[brain-entitlement] track failed', { userId, error: result.error.message });
-  } catch (error) {
-    console.warn('[brain-entitlement] track threw', {
-      userId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
 }

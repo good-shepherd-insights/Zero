@@ -10,7 +10,6 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   connectionUnavailable: m['errors.connectionUnavailable'],
   connectionExpired: m['errors.connectionExpired'],
   scopesMissing: m['errors.scopesMissing'],
-  connectionLimit: m['errors.connectionLimit'],
   aiDisabled: m['errors.aiDisabled'],
   aiFailed: m['errors.aiFailed'],
   webSearchOff: m['errors.webSearchOff'],

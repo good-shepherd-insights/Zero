@@ -13,7 +13,6 @@ export const ERROR_REASONS = {
   connectionUnavailable: 'BAD_REQUEST',
   connectionExpired: 'UNAUTHORIZED',
   scopesMissing: 'BAD_REQUEST',
-  connectionLimit: 'FORBIDDEN',
   aiDisabled: 'FORBIDDEN',
   aiFailed: 'SERVICE_UNAVAILABLE',
   webSearchOff: 'PRECONDITION_FAILED',

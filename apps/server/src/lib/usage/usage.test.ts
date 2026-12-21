@@ -1,4 +1,5 @@
 import {
+  aiWorkflowsOf,
   assertMailboxAllowance,
   MailboxLimitError,
   planCatalog,
@@ -29,6 +30,7 @@ const free: Plan = {
   monthly: 100,
   attachmentPages: 0,
   aiPerMinute: 1,
+  aiWorkflows: false,
   mailboxes: { cloudflare: UNLIMITED },
 };
 
@@ -374,6 +376,10 @@ describe('assertMailboxAllowance', () => {
       create(db, 'over', 'solo', 'over@solo.test', billedOutreach),
     ).rejects.toBeInstanceOf(MailboxLimitError);
     await pg.close();
+  });
+
+  it('runs the AI mail workflows for anyone with no billing provider', async () => {
+    expect(await aiWorkflowsOf({} as DB, 'business:biz')).toBe(true);
   });
 
   it('refuses nothing with no billing provider, though the free plan allows no AI Inbx', async () => {

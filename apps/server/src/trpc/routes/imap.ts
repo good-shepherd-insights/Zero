@@ -127,19 +127,6 @@ export const imapConnectionsRouter = router({
       if (existing && existing.providerId !== 'imap')
         throw new ReasonError('addressOnOtherProvider');
 
-      if (!existing) {
-        try {
-          const check = await ctx.c.var.autumn?.check({
-            customer_id: sessionUser.id,
-            feature_id: 'connections',
-          });
-          if (check?.data && check.data.allowed === false) throw new ReasonError('connectionLimit');
-        } catch (error) {
-          if (error instanceof TRPCError) throw error;
-          // Billing unavailable: the client enforces the limit too.
-        }
-      }
-
       const capabilities = await testOrThrow(input);
       const id = existing?.id ?? crypto.randomUUID();
       const secret = await cipher().encrypt(input.password, id);

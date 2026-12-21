@@ -1112,7 +1112,6 @@
     "connectionUnavailable": "This mailbox could not be opened",
     "connectionExpired": "Connection expired. Please reconnect.",
     "scopesMissing": "Required permissions are missing",
-    "connectionLimit": "Connection limit reached",
     "aiDisabled": "AI features are turned off in your settings.",
     "aiFailed": "The AI couldn't finish that. Try again in a moment.",
     "webSearchOff": "Web search is not turned on for this workspace.",

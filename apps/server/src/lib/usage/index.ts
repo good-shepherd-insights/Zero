@@ -36,14 +36,23 @@ export interface SendPool {
 /** Who holds a plan: a business, or a user outside any business (for all their mailboxes). */
 export type PlanHolder = `business:${string}` | `user:${string}`;
 
+/** What billing is told about: recipients sent, and AI workflow runs. */
+export type Usage = 'sends' | 'aiRuns';
+
 /**
  * Decides which plan a holder is on; its plan's mailbox allowances are then enforced. Adding one
  * is an entry in `billingProviders`, picked by `BILLING_PROVIDER`.
  */
 export interface BillingProvider {
   planOf(db: Pick<DB, 'select'>, holder: PlanHolder): Promise<Plan>;
-  /** Records `recipients` sent by the holder; `key` names the send, so a repeat counts once. */
-  sent(db: Pick<DB, 'select'>, holder: PlanHolder, recipients: number, key: string): Promise<void>;
+  /** Records `amount` of `usage` by the holder; `key` names it, so a repeat counts once. */
+  used(
+    db: Pick<DB, 'select'>,
+    holder: PlanHolder,
+    usage: Usage,
+    amount: number,
+    key: string,
+  ): Promise<void>;
 }
 
 const billingProviders: Record<string, BillingProvider> = {
@@ -107,29 +116,45 @@ const unbilledPlanOf: PlanOf = async (db, holder) => {
 const planOf: PlanOf = (db, holder) => billing?.planOf(db, holder) ?? unbilledPlanOf(db, holder);
 
 /** How much AI work a minute `holder`'s plan allows. */
-export const aiPerMinuteOf = async (db: Pick<DB, 'select' | 'selectDistinct'>, holder: PlanHolder) =>
-  (await planOf(db, holder)).aiPerMinute;
+export const aiPerMinuteOf = async (
+  db: Pick<DB, 'select' | 'selectDistinct'>,
+  holder: PlanHolder,
+) => (await planOf(db, holder)).aiPerMinute;
+
+/** Whether `holder`'s plan runs the AI mail workflows; with no billing provider nothing is refused. */
+export const aiWorkflowsOf = async (db: Pick<DB, 'select'>, holder: PlanHolder) =>
+  !billing || (await billing.planOf(db, holder)).aiWorkflows;
 
 type WithDb = <T>(run: (db: DB) => Promise<T>) => Promise<T>;
 
-/** Tells billing what `mailbox` sent; never fails the send, which already left. */
-export const recordSent = async (
+/** Tells billing about usage that already happened; never fails the work it describes. */
+export const recordUsage = async (
   withDb: WithDb,
-  mailbox: PoolMailbox,
-  recipients: number,
+  holderOf: (db: DB) => PlanHolder | Promise<PlanHolder>,
+  usage: Usage,
+  amount: number,
   key: string,
 ) => {
-  if (!billing || !recipients) return;
+  if (!billing || !amount) return;
   try {
-    await withDb(async (db) => {
-      const [business] = await memberBusiness(db, mailbox);
-      const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;
-      await billing.sent(db, holder, recipients, key);
-    });
+    await withDb(async (db) => billing.used(db, await holderOf(db), usage, amount, key));
   } catch (error) {
     logError('usage billing record', error, undefined, { level: 'warn' });
   }
 };
+
+/** Tells billing what `mailbox` sent. */
+export const recordSent = (withDb: WithDb, mailbox: PoolMailbox, recipients: number, key: string) =>
+  recordUsage(
+    withDb,
+    async (db) => {
+      const [business] = await memberBusiness(db, mailbox);
+      return business ? `business:${business.id}` : `user:${mailbox.userId}`;
+    },
+    'sends',
+    recipients,
+    key,
+  );
 
 /** A pool's id: `business:<organization id>` or `mailbox:<connection id>`. */
 export type PoolId = `${'business' | 'mailbox'}:${string}`;

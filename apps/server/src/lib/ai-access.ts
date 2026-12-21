@@ -1,15 +1,15 @@
-import { isAiEnabled, resolveAiSettings } from './ai-settings';
-import type { AiSettings } from './schemas';
-import { durableObjectStore, limitWithin } from './rate-limit-store';
-import { RATE_LIMIT_TIMEOUT_MS } from './rate-limits';
-import { aiPerMinuteOf, type PlanHolder } from './usage';
 import { AiScopeError, mailboxScope, ownerAiScope, type AiScope, type Mailbox } from './ai/scope';
-import type { DB } from '../db';
+import { aiPerMinuteOf, aiWorkflowsOf, recordUsage, type PlanHolder } from './usage';
+import { durableObjectStore, limitWithin } from './rate-limit-store';
+import { isAiEnabled, resolveAiSettings } from './ai-settings';
+import { RATE_LIMIT_TIMEOUT_MS } from './rate-limits';
 import { getZeroDB, withDb } from './server-utils';
-import type { TRPCError } from '@trpc/server';
 import { ReasonError } from './error-reasons';
+import type { TRPCError } from '@trpc/server';
+import type { AiSettings } from './schemas';
 import { ourAi } from './ai/memory-gate';
 import { logError } from './log-error';
+import type { DB } from '../db';
 
 /**
  * Server-side lookups for the per-user AI settings, used to enforce the
@@ -35,13 +35,22 @@ export type AiWork = { scope: AiScope; perMinute: number };
 const holderOf = (scope: AiScope): PlanHolder =>
   scope.orgId ? `business:${scope.orgId}` : `user:${scope.userId}`;
 
+/** Whether `scope`'s holder's plan runs the AI mail workflows. */
+export const aiWorkflowsAllowed = (scope: AiScope) =>
+  withDb((db) => aiWorkflowsOf(db, holderOf(scope)));
+
+/** Tells billing one AI workflow run of `scope`'s holder happened; `key` names the run. */
+export const recordAiRun = (scope: AiScope, key: string) =>
+  recordUsage(withDb, () => holderOf(scope), 'aiRuns', 1, key);
+
 const workOf = async (db: DB, scope: AiScope): Promise<AiWork> => ({
   scope,
   perMinute: await aiPerMinuteOf(db, holderOf(scope)),
 });
 
 /** The AI work of a mailbox row its user already loaded, on the caller's connection. */
-export const aiWorkOf = async (db: DB, mailbox: Mailbox) => workOf(db, await mailboxScope(db, mailbox));
+export const aiWorkOf = async (db: DB, mailbox: Mailbox) =>
+  workOf(db, await mailboxScope(db, mailbox));
 
 /** aiWorkOf on a connection of its own. */
 export const mailboxWork = (mailbox: Mailbox) => withDb((db) => aiWorkOf(db, mailbox));

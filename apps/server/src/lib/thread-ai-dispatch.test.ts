@@ -1,15 +1,5 @@
-import {
-  BRAIN_FEATURE_ID,
-  RunCoalescer,
-  hasBrainEntitlement,
-  liveRunStatus,
-  brainBilling,
-  selectAiThreads,
-  trackBrainActivity,
-  type BrainBilling,
-} from './thread-ai-dispatch';
-import { describe, expect, it, vi } from 'vitest';
-import { Autumn } from 'autumn-js';
+import { RunCoalescer, liveRunStatus, selectAiThreads } from './thread-ai-dispatch';
+import { describe, expect, it } from 'vitest';
 
 const added = (threadId: string, labelIds: string[] = ['INBOX', 'UNREAD']) => ({
   messagesAdded: [{ message: { threadId, labelIds } }],
@@ -43,76 +33,6 @@ describe('selectAiThreads', () => {
     const history = Array.from({ length: 4 }, (_, i) => added(`t${i}`));
     expect(selectAiThreads(history, 4)).toHaveLength(4);
     expect(selectAiThreads(history, 3)).toEqual([]);
-  });
-});
-
-function billing(overrides: Partial<BrainBilling> = {}): BrainBilling {
-  return {
-    check: vi.fn(async () => ({ data: { allowed: true }, error: null })),
-    track: vi.fn(async () => ({ data: {}, error: null })),
-    ...overrides,
-  };
-}
-
-describe('brain entitlement', () => {
-  it('blocks nothing without a billing key, as in local dev', async () => {
-    expect(await hasBrainEntitlement(brainBilling({ NODE_ENV: 'development' }), 'u1')).toBe(true);
-    expect(
-      await hasBrainEntitlement(brainBilling({ NODE_ENV: 'local', AUTUMN_SECRET_KEY: 'k' }), 'u1'),
-    ).toBe(true);
-    expect(brainBilling({ NODE_ENV: 'development', AUTUMN_SECRET_KEY: 'k' })).toBeInstanceOf(
-      Autumn,
-    );
-  });
-
-  it('asks Autumn about the brain-activity feature for the user', async () => {
-    const b = billing();
-    expect(await hasBrainEntitlement(b, 'u1')).toBe(true);
-    expect(b.check).toHaveBeenCalledWith({ customer_id: 'u1', feature_id: BRAIN_FEATURE_ID });
-  });
-
-  it('fails closed when not allowed, on API errors, and on exceptions', async () => {
-    expect(
-      await hasBrainEntitlement(
-        billing({ check: async () => ({ data: { allowed: false }, error: null }) }),
-        'u',
-      ),
-    ).toBe(false);
-    expect(
-      await hasBrainEntitlement(billing({ check: async () => ({ error: { message: 'x' } }) }), 'u'),
-    ).toBe(false);
-    expect(
-      await hasBrainEntitlement(
-        billing({
-          check: async () => {
-            throw new Error('network');
-          },
-        }),
-        'u',
-      ),
-    ).toBe(false);
-  });
-
-  it('tracks one idempotent unit per run and never throws', async () => {
-    const b = billing();
-    await trackBrainActivity(b, 'u1', 'conn:t:v1');
-    expect(b.track).toHaveBeenCalledWith({
-      customer_id: 'u1',
-      feature_id: BRAIN_FEATURE_ID,
-      value: 1,
-      idempotency_key: 'conn:t:v1',
-    });
-    await expect(
-      trackBrainActivity(
-        billing({
-          track: async () => {
-            throw new Error('down');
-          },
-        }),
-        'u',
-        'k',
-      ),
-    ).resolves.toBeUndefined();
   });
 });
 
