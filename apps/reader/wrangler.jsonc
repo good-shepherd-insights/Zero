@@ -11,5 +11,13 @@
       "name": "zero-reader-dev",
       "browser": { "binding": "BROWSER" },
     },
+    "staging": {
+      "name": "zero-reader-staging",
+      "browser": { "binding": "BROWSER" },
+    },
+    "production": {
+      "name": "zero-reader-production",
+      "browser": { "binding": "BROWSER" },
+    },
   },
 }

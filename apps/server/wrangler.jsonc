@@ -90,11 +90,9 @@
         "VITE_PUBLIC_APP_URL": "https://dev-mail.marylandinsights.com",
         "AI_GATEWAY_ID": "0mail-dev",
         "CONNECT_URL": "https://connect.marylandinsights.com",
-        "DISABLE_CALLS": "true",
         "DROP_AGENT_TABLES": "false",
         "THREAD_SYNC_MAX_COUNT": "10",
         "THREAD_SYNC_LOOP": "false",
-        "DISABLE_WORKFLOWS": "false",
         "GOOGLE_S_ACCOUNT": "{}",
         // Sign-in (lib/zitadel.ts); ZITADEL_CLIENT_SECRET is a secret.
         "ZITADEL_ISSUER": "https://login.marylandinsights.com",
@@ -232,12 +230,10 @@
         "AI_GATEWAY_ID": "0mail-local",
         "JWT_SECRET": "secret",
         "ELEVENLABS_API_KEY": "1234567890",
-        "DISABLE_CALLS": "true",
         "GOOGLE_S_ACCOUNT": "{}",
         "DROP_AGENT_TABLES": "false",
         "THREAD_SYNC_MAX_COUNT": "5",
         "THREAD_SYNC_LOOP": "false",
-        "DISABLE_WORKFLOWS": "false",
         "AUTORAG_ID": "",
         "CLOUDFLARE_ACCOUNT_ID": "",
         "CLOUDFLARE_API_TOKEN": "",
@@ -257,290 +253,188 @@
         },
       ],
     },
+    // Same bindings and vars as dev (wrangler-config.test.ts checks it); wrangler has no shared block.
+    // CREATE-BEFORE-DEPLOY marks a resource not made yet: scripts/check-placeholders.mjs fails the deploy.
     "staging": {
+      "name": "zero-server-staging",
       "routes": [{ "pattern": "api.staging-mail.marylandinsights.com", "custom_domain": true }],
-      "triggers": {
-        "crons": ["*/1 * * * *", "0 4 * * *"],
-      },
-      "ai": {
-        "binding": "AI",
-      },
+      "triggers": { "crons": ["*/1 * * * *", "0 4 * * *"] },
+      "ai": { "binding": "AI" },
       "vectorize": [
-        {
-          "binding": "VECTORIZE",
-          "index_name": "threads-vector-staging",
-        },
-        {
-          "binding": "VECTORIZE_MESSAGE",
-          "index_name": "messages-vector-staging",
-        },
+        { "binding": "VECTORIZE", "index_name": "zero-mail-threads-staging" },
+        { "binding": "VECTORIZE_MESSAGE", "index_name": "zero-mail-messages-staging" },
       ],
-      "limits": {
-        "cpu_ms": 300000,
-      },
+      "r2_buckets": [{ "binding": "THREADS_BUCKET", "bucket_name": "zero-mail-staging" }],
+      "send_email": [{ "name": "SEND_EMAIL" }],
       "durable_objects": {
         "bindings": [
-          {
-            "name": "ZERO_AGENT",
-            "class_name": "ZeroAgent",
-          },
-          {
-            "name": "ZERO_DB",
-            "class_name": "ZeroDB",
-          },
-          {
-            "name": "ZERO_DRIVER",
-            "class_name": "ZeroDriver",
-          },
-          {
-            "name": "WORKFLOW_RUNNER",
-            "class_name": "WorkflowRunner",
-          },
+          { "name": "ZERO_AGENT", "class_name": "ZeroAgent" },
+          { "name": "ZERO_DB", "class_name": "ZeroDB" },
+          { "name": "ZERO_DRIVER", "class_name": "ZeroDriver" },
+          { "name": "WORKFLOW_RUNNER", "class_name": "WorkflowRunner" },
           { "name": "GMAIL_QUOTA", "class_name": "GmailQuota" },
           { "name": "RATE_LIMITER", "class_name": "RateLimiter" },
         ],
       },
-      "r2_buckets": [
-        {
-          "binding": "THREADS_BUCKET",
-          "bucket_name": "threads-staging",
-        },
-      ],
       "queues": {
         "producers": [
-          {
-            "queue": "thread-queue-staging",
-            "binding": "thread_queue",
-          },
-          {
-            "queue": "subscribe-queue-staging",
-            "binding": "subscribe_queue",
-          },
+          { "queue": "zero-mail-thread-queue-staging", "binding": "thread_queue" },
+          { "queue": "zero-mail-subscribe-queue-staging", "binding": "subscribe_queue" },
         ],
         "consumers": [
-          {
-            "queue": "subscribe-queue-staging",
-          },
-          {
-            "queue": "thread-queue-staging",
-          },
+          { "queue": "zero-mail-subscribe-queue-staging" },
+          { "queue": "zero-mail-thread-queue-staging" },
+          { "queue": "zero-mail-sending-events-staging" },
         ],
       },
       "migrations": [
         {
           "tag": "v1",
-          "new_classes": ["DurableMailbox"],
+          "new_sqlite_classes": [
+            "ZeroDB",
+            "ZeroAgent",
+            "ZeroMCP",
+            "ZeroDriver",
+            "ThinkingMCP",
+            "WorkflowRunner",
+            "GmailQuota",
+          ],
         },
-        {
-          "tag": "v2",
-          "new_sqlite_classes": ["ZeroAgent", "ZeroMCP"],
-        },
-        {
-          "tag": "v3",
-          "new_classes": ["ZeroDB"],
-        },
-        {
-          "tag": "v4",
-          // ZeroAgent is already declared in v2. Preserve the historical tag;
-          // production is at v8, so only the new v9 migration will be applied.
-        },
-        {
-          "tag": "v5",
-          "deleted_classes": ["DurableMailbox"],
-        },
-        {
-          "tag": "v6",
-          "new_sqlite_classes": ["ZeroDriver"],
-        },
-        {
-          "tag": "v7",
-          "new_sqlite_classes": ["ThinkingMCP"],
-        },
-        {
-          "tag": "v8",
-          "new_sqlite_classes": ["WorkflowRunner"],
-        },
-        { "tag": "v9", "new_sqlite_classes": ["GmailQuota"] },
-        { "tag": "v10", "new_sqlite_classes": ["RateLimiter"] },
+        { "tag": "v2", "new_sqlite_classes": ["RateLimiter"] },
       ],
-      "observability": {
-        "enabled": true,
-      },
-      "hyperdrive": [
+      "observability": { "enabled": true },
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "CREATE-BEFORE-DEPLOY-hyperdrive" }],
+      "vpc_services": [
         {
-          "binding": "HYPERDRIVE",
-          "id": "57834ddb6716440496c8836f6d99bc9a",
-          "localConnectionString": "postgresql://postgres:postgres@localhost:5432/zerodotemail",
+          "binding": "ZITADEL_PRIVATE",
+          "service_id": "CREATE-BEFORE-DEPLOY-zitadel-vpc-service",
+          "remote": true,
         },
+      ],
+      "services": [
+        { "binding": "READER", "service": "zero-reader-staging", "entrypoint": "Reader" },
+        { "binding": "BILLING", "service": "billing-management", "entrypoint": "Api" },
       ],
       "vars": {
-        // The cron trigger below that runs the daily send-usage sweep (lib/usage).
+        "BILLING_PROVIDER": "billing-management",
         "USAGE_SWEEP_CRON": "0 4 * * *",
         "NODE_ENV": "development",
         "COOKIE_DOMAIN": "staging-mail.marylandinsights.com",
+        "HOSTED_FULL_TEXT_MAX_CHARS": "20000",
+        "CLOUDFLARE_SENDING_EVENTS_QUEUE": "zero-mail-sending-events-staging",
         "VITE_PUBLIC_BACKEND_URL": "https://api.staging-mail.marylandinsights.com",
         "VITE_PUBLIC_APP_URL": "https://staging-mail.marylandinsights.com",
         "AI_GATEWAY_ID": "0mail-staging",
-        "DISABLE_CALLS": "",
+        "CONNECT_URL": "https://connect.marylandinsights.com",
         "DROP_AGENT_TABLES": "false",
-        "THREAD_SYNC_MAX_COUNT": "20",
-        "THREAD_SYNC_LOOP": "true",
-        "DISABLE_WORKFLOWS": "true",
+        "THREAD_SYNC_MAX_COUNT": "10",
+        "THREAD_SYNC_LOOP": "false",
+        "GOOGLE_S_ACCOUNT": "{}",
+        "ZITADEL_ISSUER": "https://login.marylandinsights.com",
+        "ZITADEL_CLIENT_ID": "CREATE-BEFORE-DEPLOY-zitadel-app",
+        "ZITADEL_PROJECT_ID": "CREATE-BEFORE-DEPLOY-zitadel-project",
+        "ZITADEL_CLOCK_SKEW_SECONDS": "5",
+        "ZITADEL_SESSION_SECONDS": "43200",
+        "CLOUDFLARE_MAIL_SHARED_DOMAINS": "staging-mail.marylandinsights.com",
+        "CLOUDFLARE_MAIL_WORKER": "zero-server-staging",
+        "CLOUDFLARE_MAIL_WELCOME_FROM": "welcome@staging-mail.marylandinsights.com",
       },
       "kv_namespaces": [
-        {
-          "binding": "prompts_storage",
-          "id": "620e710aaea744e59df4788f9ec18ff9",
-        },
-        {
-          "binding": "gmail_sub_age",
-          "id": "c55e692bb71d4e5bae23dded092b09d5",
-        },
-        {
-          "binding": "snoozed_emails",
-          "id": "f3a30ed7198542d890db172536bade33",
-        },
+        { "binding": "prompts_storage", "id": "CREATE-BEFORE-DEPLOY-kv-prompts" },
+        { "binding": "gmail_sub_age", "id": "CREATE-BEFORE-DEPLOY-kv-gmail-sub-age" },
+        { "binding": "snoozed_emails", "id": "CREATE-BEFORE-DEPLOY-kv-snoozed" },
       ],
     },
+    // Same bindings and vars as dev (wrangler-config.test.ts checks it); wrangler has no shared block.
+    // CREATE-BEFORE-DEPLOY marks a resource not made yet: scripts/check-placeholders.mjs fails the deploy.
     "production": {
+      "name": "zero-server-production",
       "routes": [{ "pattern": "api.inbox.marylandinsights.com", "custom_domain": true }],
-      "triggers": {
-        "crons": ["*/1 * * * *", "0 4 * * *"],
-      },
-      "r2_buckets": [
-        {
-          "binding": "THREADS_BUCKET",
-          "bucket_name": "threads",
-        },
-      ],
-      "ai": {
-        "binding": "AI",
-      },
+      "triggers": { "crons": ["*/1 * * * *", "0 4 * * *"] },
+      "ai": { "binding": "AI" },
       "vectorize": [
-        {
-          "binding": "VECTORIZE",
-          "index_name": "threads-vector",
-        },
-        {
-          "binding": "VECTORIZE_MESSAGE",
-          "index_name": "messages-vector",
-        },
+        { "binding": "VECTORIZE", "index_name": "zero-mail-threads-production" },
+        { "binding": "VECTORIZE_MESSAGE", "index_name": "zero-mail-messages-production" },
       ],
-      "observability": {
-        "enabled": true,
-      },
-      "hyperdrive": [
-        {
-          "binding": "HYPERDRIVE",
-          "id": "243d8c0576a3483eb9b66549210ddd6c",
-          "localConnectionString": "postgresql://postgres:postgres@localhost:5432/zerodotemail",
-        },
-      ],
+      "r2_buckets": [{ "binding": "THREADS_BUCKET", "bucket_name": "zero-mail-production" }],
+      "send_email": [{ "name": "SEND_EMAIL" }],
       "durable_objects": {
         "bindings": [
-          {
-            "name": "ZERO_AGENT",
-            "class_name": "ZeroAgent",
-          },
-          {
-            "name": "ZERO_DB",
-            "class_name": "ZeroDB",
-          },
-          {
-            "name": "ZERO_DRIVER",
-            "class_name": "ZeroDriver",
-          },
-          {
-            "name": "WORKFLOW_RUNNER",
-            "class_name": "WorkflowRunner",
-          },
+          { "name": "ZERO_AGENT", "class_name": "ZeroAgent" },
+          { "name": "ZERO_DB", "class_name": "ZeroDB" },
+          { "name": "ZERO_DRIVER", "class_name": "ZeroDriver" },
+          { "name": "WORKFLOW_RUNNER", "class_name": "WorkflowRunner" },
           { "name": "GMAIL_QUOTA", "class_name": "GmailQuota" },
           { "name": "RATE_LIMITER", "class_name": "RateLimiter" },
         ],
       },
       "queues": {
         "producers": [
-          {
-            "queue": "thread-queue-prod",
-            "binding": "thread_queue",
-          },
-          {
-            "queue": "subscribe-queue-prod",
-            "binding": "subscribe_queue",
-          },
+          { "queue": "zero-mail-thread-queue-production", "binding": "thread_queue" },
+          { "queue": "zero-mail-subscribe-queue-production", "binding": "subscribe_queue" },
         ],
         "consumers": [
-          {
-            "queue": "subscribe-queue-prod",
-          },
-          {
-            "queue": "thread-queue-prod",
-          },
+          { "queue": "zero-mail-subscribe-queue-production" },
+          { "queue": "zero-mail-thread-queue-production" },
+          { "queue": "zero-mail-sending-events-production" },
         ],
       },
       "migrations": [
         {
           "tag": "v1",
-          "new_classes": ["DurableMailbox"],
+          "new_sqlite_classes": [
+            "ZeroDB",
+            "ZeroAgent",
+            "ZeroMCP",
+            "ZeroDriver",
+            "ThinkingMCP",
+            "WorkflowRunner",
+            "GmailQuota",
+          ],
         },
+        { "tag": "v2", "new_sqlite_classes": ["RateLimiter"] },
+      ],
+      "observability": { "enabled": true },
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "CREATE-BEFORE-DEPLOY-hyperdrive" }],
+      "vpc_services": [
         {
-          "tag": "v2",
-          "new_sqlite_classes": ["ZeroAgent", "ZeroMCP"],
+          "binding": "ZITADEL_PRIVATE",
+          "service_id": "CREATE-BEFORE-DEPLOY-zitadel-vpc-service",
+          "remote": true,
         },
-        {
-          "tag": "v3",
-          "new_classes": ["ZeroDB"],
-        },
-        {
-          "tag": "v4",
-          // Preserve the deployed tag without declaring ZeroAgent twice.
-        },
-        {
-          "tag": "v5",
-          "deleted_classes": ["DurableMailbox"],
-        },
-        {
-          "tag": "v6",
-          "new_sqlite_classes": ["ZeroDriver"],
-        },
-        {
-          "tag": "v7",
-          "new_sqlite_classes": ["ThinkingMCP"],
-        },
-        {
-          "tag": "v8",
-          "new_sqlite_classes": ["WorkflowRunner"],
-        },
-        { "tag": "v9", "new_sqlite_classes": ["GmailQuota"] },
-        { "tag": "v10", "new_sqlite_classes": ["RateLimiter"] },
+      ],
+      "services": [
+        { "binding": "READER", "service": "zero-reader-production", "entrypoint": "Reader" },
+        { "binding": "BILLING", "service": "billing-management", "entrypoint": "Api" },
       ],
       "vars": {
-        // The cron trigger below that runs the daily send-usage sweep (lib/usage).
+        "BILLING_PROVIDER": "billing-management",
         "USAGE_SWEEP_CRON": "0 4 * * *",
         "NODE_ENV": "production",
         "COOKIE_DOMAIN": "inbox.marylandinsights.com",
+        "HOSTED_FULL_TEXT_MAX_CHARS": "20000",
+        "CLOUDFLARE_SENDING_EVENTS_QUEUE": "zero-mail-sending-events-production",
         "VITE_PUBLIC_BACKEND_URL": "https://api.inbox.marylandinsights.com",
         "VITE_PUBLIC_APP_URL": "https://inbox.marylandinsights.com",
         "AI_GATEWAY_ID": "0mail-production",
-        "DISABLE_CALLS": "true",
+        "CONNECT_URL": "https://connect.marylandinsights.com",
         "DROP_AGENT_TABLES": "false",
         "THREAD_SYNC_MAX_COUNT": "10",
-        "THREAD_SYNC_LOOP": "true",
-        "DISABLE_WORKFLOWS": "true",
+        "THREAD_SYNC_LOOP": "false",
+        "GOOGLE_S_ACCOUNT": "{}",
+        "ZITADEL_ISSUER": "https://login.marylandinsights.com",
+        "ZITADEL_CLIENT_ID": "CREATE-BEFORE-DEPLOY-zitadel-app",
+        "ZITADEL_PROJECT_ID": "CREATE-BEFORE-DEPLOY-zitadel-project",
+        "ZITADEL_CLOCK_SKEW_SECONDS": "5",
+        "ZITADEL_SESSION_SECONDS": "43200",
+        "CLOUDFLARE_MAIL_SHARED_DOMAINS": "inbox.marylandinsights.com",
+        "CLOUDFLARE_MAIL_WORKER": "zero-server-production",
+        "CLOUDFLARE_MAIL_WELCOME_FROM": "welcome@inbox.marylandinsights.com",
       },
       "kv_namespaces": [
-        {
-          "binding": "prompts_storage",
-          "id": "2a4ebda553f3456085cfcf92cc0f570f",
-        },
-        {
-          "binding": "gmail_sub_age",
-          "id": "0591e91fffcc4675aaf00f909bee77d2",
-        },
-        {
-          "binding": "snoozed_emails",
-          "id": "f0952e9c3b024cb499c4b9dfe8bb603e",
-        },
+        { "binding": "prompts_storage", "id": "CREATE-BEFORE-DEPLOY-kv-prompts" },
+        { "binding": "gmail_sub_age", "id": "CREATE-BEFORE-DEPLOY-kv-gmail-sub-age" },
+        { "binding": "snoozed_emails", "id": "CREATE-BEFORE-DEPLOY-kv-snoozed" },
       ],
     },
   },

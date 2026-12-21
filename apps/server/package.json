@@ -4,9 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "wrangler dev --show-interactive-dev-session=false --env local",
-    "deploy": "node ../../scripts/deploy-branch.mjs production && export STARTUP_ENV=production && node scripts/check-startup.mjs && wrangler deploy --env production | node scripts/check-startup.mjs --deployed",
-    "deploy:staging": "node ../../scripts/deploy-branch.mjs staging && export STARTUP_ENV=staging && node scripts/check-startup.mjs && wrangler deploy --env staging | node scripts/check-startup.mjs --deployed",
-    "deploy:dev": "node ../../scripts/deploy-branch.mjs dev && export STARTUP_ENV=dev && node scripts/check-startup.mjs && wrangler deploy --env dev | node scripts/check-startup.mjs --deployed && node ../../packages/testing/smoke.mjs dev",
+    "deploy": "node ../../scripts/deploy-branch.mjs production && node scripts/check-placeholders.mjs production && export STARTUP_ENV=production && node scripts/check-startup.mjs && wrangler deploy --env production | node scripts/check-startup.mjs --deployed",
+    "deploy:staging": "node ../../scripts/deploy-branch.mjs staging && node scripts/check-placeholders.mjs staging && export STARTUP_ENV=staging && node scripts/check-startup.mjs && wrangler deploy --env staging | node scripts/check-startup.mjs --deployed",
+    "deploy:dev": "node ../../scripts/deploy-branch.mjs dev && node scripts/check-placeholders.mjs dev && export STARTUP_ENV=dev && node scripts/check-startup.mjs && wrangler deploy --env dev | node scripts/check-startup.mjs --deployed && node ../../packages/testing/smoke.mjs dev",
     "check:startup": "node scripts/check-startup.mjs",
     "types": "wrangler types --env local",
     "lint": "eslint .",

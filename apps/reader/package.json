@@ -4,6 +4,8 @@
   "type": "module",
   "exports": { ".": { "types": "./src/index.ts" } },
   "scripts": {
+    "deploy": "wrangler deploy --env production",
+    "deploy:staging": "wrangler deploy --env staging",
     "deploy:dev": "wrangler deploy --env dev",
     "check-types": "tsc --noEmit",
     "test": "vitest run"

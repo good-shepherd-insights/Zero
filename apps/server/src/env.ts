@@ -37,11 +37,13 @@ export type ZeroEnv = ProviderEnv &
     NODE_ENV: 'local' | 'development' | 'production';
     JWT_SECRET: 'secret';
     ELEVENLABS_API_KEY: '1234567890';
-    DISABLE_CALLS: 'true' | '';
+    /** 'true' shuts the voice service's calls (routes/ai.ts); unset, they still need VOICE_SECRET. */
+    DISABLE_CALLS?: string;
     DROP_AGENT_TABLES: 'false';
     THREAD_SYNC_MAX_COUNT: '5' | '20' | '10';
     THREAD_SYNC_LOOP: 'false' | 'true';
-    DISABLE_WORKFLOWS: 'true' | 'false';
+    /** 'true' is the kill switch for every AI thread workflow (pipelines.ts); unset runs them. */
+    DISABLE_WORKFLOWS?: string;
     AUTORAG_ID: '';
     CLOUDFLARE_ACCOUNT_ID: '';
     CLOUDFLARE_API_TOKEN: '';
@@ -90,6 +92,8 @@ export type ZeroEnv = ProviderEnv &
     GOOGLE_S_ACCOUNT: string;
     GOOGLE_SERVICE_ACCOUNT?: string;
     GMAIL_PUSH_URL?: string;
+    /** The Sentry project client crash reports go on to; unset, they are only logged here. */
+    SENTRY_DSN?: string;
     AXIOM_API_TOKEN: string;
     AXIOM_DATASET: string;
     /**
