@@ -480,49 +480,49 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
   const quickFilterOptions = useMemo(
     () => [
       {
-        title: 'Unread Emails',
+        title: m['common.commandPalette.quick.unread'](),
         icon: Mail,
         onClick: () => {
           const filter: ActiveFilter = {
             id: 'quick-unread',
             type: 'status',
             value: 'is:unread',
-            display: 'Unread',
+            display: m['common.commandPalette.quick.unreadChip'](),
           };
           addFilter(filter);
           executeSearch('is:unread');
         },
       },
       {
-        title: 'Starred Emails',
+        title: m['common.commandPalette.quick.starred'](),
         icon: Star,
         onClick: () => {
           const filter: ActiveFilter = {
             id: 'quick-starred',
             type: 'status',
             value: 'is:starred',
-            display: 'Starred',
+            display: m['common.commandPalette.quick.starredChip'](),
           };
           addFilter(filter);
           executeSearch('is:starred');
         },
       },
       {
-        title: 'With Attachments',
+        title: m['common.commandPalette.quick.attachments'](),
         icon: Paperclip,
         onClick: () => {
           const filter: ActiveFilter = {
             id: 'quick-attachment',
             type: 'attachment',
             value: 'has:attachment',
-            display: 'Has Attachment',
+            display: m['common.commandPalette.quick.attachmentsChip'](),
           };
           addFilter(filter);
           executeSearch('has:attachment');
         },
       },
       {
-        title: 'Last 7 Days',
+        title: m['common.commandPalette.quick.lastWeek'](),
         icon: Clock,
         onClick: () => {
           const date = format(subDays(new Date(), 7), 'yyyy/MM/dd');
@@ -530,7 +530,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
             id: 'quick-recent',
             type: 'date',
             value: `after:${date}`,
-            display: 'Last 7 days',
+            display: m['common.commandPalette.quick.lastWeekChip'](),
           };
           addFilter(filter);
           executeSearch(`after:${date}`);
@@ -611,7 +611,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
         setOpen(null);
       } catch (error) {
         console.error('Search error:', error);
-        toast.error('Failed to process search');
+        toast.error(m['common.commandPalette.searchFailed']());
       } finally {
         setIsProcessing(false);
       }
@@ -668,7 +668,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
     const otherCommands: Record<string, CommandItem[]> = {};
 
     mailCommands.push({
-      title: 'Compose Email',
+      title: m['common.commandPalette.commands.composeEmail'](),
       icon: Pencil2,
       shortcut: 'c',
       onClick: () => {
@@ -677,7 +677,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
     });
 
     searchCommands.push({
-      title: 'Search Emails',
+      title: m['common.commandPalette.commands.searchEmails'](),
       icon: Search,
       shortcut: 's',
       onClick: () => {
@@ -687,7 +687,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
     });
 
     searchCommands.push({
-      title: 'Filter Emails',
+      title: m['common.commandPalette.commands.filterEmails'](),
       icon: Filter,
       shortcut: 'f',
       onClick: () => {
@@ -807,14 +807,16 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
       {activeFilters.length > 0 && (
         <div className="border-b px-3 py-2">
           <div className="mb-1 flex items-center justify-between">
-            <span className="text-muted-foreground text-xs">Active Filters</span>
+            <span className="text-muted-foreground text-xs">
+              {m['common.commandPalette.activeFilters']()}
+            </span>
             <Button
               variant="ghost"
               size="sm"
               className="text-muted-foreground hover:text-foreground h-6 px-2 text-xs"
               onClick={clearAllFilters}
             >
-              Clear All
+              {m['common.commandPalette.clearAll']()}
             </Button>
           </div>
           <div className="flex flex-wrap gap-1">
@@ -835,7 +837,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
 
       <CommandInput
         autoFocus
-        placeholder="Type a command or search..."
+        placeholder={m['common.commandPalette.placeholder']()}
         value={commandInputValue}
         onValueChange={setCommandInputValue}
         onKeyDown={(e) => {
@@ -852,8 +854,8 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
             <Loader2 className="m-auto h-4 w-4 animate-spin" />
           ) : (
             <>
-              No results found, press <span className="font-bold">ENTER</span> to search for emails
-              in this folder
+              {m['common.commandPalette.noResultsPress']()} <span className="font-bold">ENTER</span>{' '}
+              {m['common.commandPalette.noResultsSearchFolder']()}
             </>
           )}
         </CommandEmpty>
@@ -922,7 +924,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
         <CommandGroup heading="Help">
           <CommandItem onSelect={() => setCurrentView('help')}>
             <Info className="h-4 w-4 opacity-60" />
-            <span className="ml-2">Filter Syntax Help</span>
+            <span className="ml-2">{m['common.commandPalette.help.title']()}</span>
             {/* <CommandShortcut>?</CommandShortcut> */}
           </CommandItem>
         </CommandGroup>
@@ -945,7 +947,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
             autoFocus
             value={searchQuery}
             onValueChange={setSearchQuery}
-            placeholder="Search your emails..."
+            placeholder={m['common.commandPalette.searchYourEmails']()}
             className="w-full border-none"
             disabled={isProcessing}
             onKeyDown={(e) => {
@@ -962,7 +964,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
           )}
         </div>
         <CommandList>
-          <CommandEmpty>Type to search your emails...</CommandEmpty>
+          <CommandEmpty>{m['common.commandPalette.typeToSearch']()}</CommandEmpty>
 
           {recentSearches.length > 0 && !searchQuery && (
             <CommandGroup heading="Recent Searches">
@@ -992,7 +994,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                         }
                       } catch (error) {
                         console.error('Error navigating to thread:', error);
-                        toast.error('Failed to open email');
+                        toast.error(m['common.commandPalette.openEmailFailed']());
                       }
                     });
                   }}
@@ -1002,8 +1004,10 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                   <div className="ml-2 flex flex-1 flex-col overflow-hidden">
                     <span className="truncate font-medium">{thread.subject || 'No Subject'}</span>
                     <span className="text-muted-foreground truncate text-xs">
-                      {thread.from?.name || thread.from?.email || 'Unknown sender'} -{' '}
-                      {thread.snippet || ''}
+                      {thread.from?.name ||
+                        thread.from?.email ||
+                        m['common.commandPalette.unknownSender']()}{' '}
+                      - {thread.snippet || ''}
                     </span>
                   </div>
                 </CommandItem>
@@ -1015,10 +1019,12 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
             <CommandGroup heading="Search Suggestions">
               <CommandItem onSelect={() => handleSearch(searchQuery, true)} disabled={isProcessing}>
                 <Search className="h-4 w-4 opacity-60" />
-                <span className="ml-2">Search for &quot;{searchQuery}&quot;</span>
+                <span className="ml-2">
+                  {m['common.commandPalette.searchFor']({ query: searchQuery })}
+                </span>
                 {aiEnabled && (
                   <Badge variant="secondary" className="ml-auto text-xs">
-                    Smart Search
+                    {m['common.commandPalette.smartSearch']()}
                   </Badge>
                 )}
               </CommandItem>
@@ -1093,7 +1099,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
               disabled={isProcessing}
             >
               <Filter className="h-4 w-4 opacity-60" />
-              <span className="ml-2">Add Filters</span>
+              <span className="ml-2">{m['common.commandPalette.addFilters']()}</span>
             </CommandItem>
 
             <CommandItem
@@ -1103,7 +1109,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
               disabled={isProcessing}
             >
               <Save className="h-4 w-4 opacity-60" />
-              <span className="ml-2">Save this search</span>
+              <span className="ml-2">{m['common.commandPalette.saveThisSearch']()}</span>
             </CommandItem>
           </CommandGroup> */}
         </CommandList>
@@ -1133,7 +1139,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
             autoFocus
             value={searchQuery}
             onValueChange={setSearchQuery}
-            placeholder="Type to filter..."
+            placeholder={m['common.commandPalette.typeToFilter']()}
             className="border-0"
           />
         </div>
@@ -1146,7 +1152,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                 option.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
                 option.keywords.some((kw) => kw.toLowerCase().includes(searchQuery.toLowerCase())),
             ).length === 0 ? (
-              <CommandEmpty>No filters found</CommandEmpty>
+              <CommandEmpty>{m['common.commandPalette.noFilters']()}</CommandEmpty>
             ) : null}
 
             {!searchQuery ? (
@@ -1312,7 +1318,9 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
         ) : selectedDateFilter === 'between' ? (
           <div className="px-4 py-4">
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-sm font-medium">Select date range</h3>
+              <h3 className="text-sm font-medium">
+                {m['common.commandPalette.date.selectRange']()}
+              </h3>
               <button
                 onClick={() => {
                   setSelectedDateFilter(null);
@@ -1326,7 +1334,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
             </div>
             <div className="space-y-4">
               <div>
-                <Label className="text-xs">Start Date</Label>
+                <Label className="text-xs">{m['common.commandPalette.date.start']()}</Label>
                 <Calendar
                   mode="single"
                   selected={dateRangeStart}
@@ -1351,7 +1359,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                 />
               </div>
               <div>
-                <Label className="text-xs">End Date</Label>
+                <Label className="text-xs">{m['common.commandPalette.date.end']()}</Label>
                 <Calendar
                   mode="single"
                   selected={dateRangeEnd}
@@ -1381,7 +1389,9 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
           <div className="px-4 py-4">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-sm font-medium">
-                {selectedDateFilter === 'after' ? 'Select date (after)' : 'Select date (before)'}
+                {selectedDateFilter === 'after'
+                  ? m['common.commandPalette.date.selectAfter']()
+                  : m['common.commandPalette.date.selectBefore']()}
               </h3>
               <button
                 onClick={() => setSelectedDateFilter(null)}
@@ -1432,7 +1442,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
           autoFocus
           value={searchQuery}
           onValueChange={setSearchQuery}
-          placeholder="Search labels..."
+          placeholder={m['common.commandPalette.searchLabels']()}
           className="border-0"
         />
       </div>
@@ -1440,7 +1450,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
         <div className="p-4">
           {userLabels.length === 0 ? (
             <p className="text-muted-foreground text-center text-sm">
-              No labels found. Create labels in Gmail to use them here.
+              {m['common.commandPalette.noLabels']()}
             </p>
           ) : (
             <div className="space-y-2">
@@ -1496,14 +1506,14 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
         >
           ←
         </button>
-        <h3 className="font-medium">Saved Searches</h3>
+        <h3 className="font-medium">{m['common.commandPalette.saved.title']()}</h3>
       </div>
 
       {searchValue.value && (
         <div className="border-b p-3">
           <div className="flex items-center gap-2">
             <Input
-              placeholder="Name this search..."
+              placeholder={m['common.commandPalette.saved.namePlaceholder']()}
               value={saveSearchName}
               onChange={(e) => setSaveSearchName(e.target.value)}
               className="h-8"
@@ -1525,7 +1535,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
               }}
               disabled={!saveSearchName.trim()}
             >
-              Save Current
+              {m['common.commandPalette.saved.saveCurrent']()}
             </Button>
           </div>
         </div>
@@ -1534,7 +1544,9 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
       <ScrollArea className="h-[400px]">
         <div className="p-4">
           {savedSearches.length === 0 ? (
-            <p className="text-muted-foreground text-center text-sm">No saved searches yet</p>
+            <p className="text-muted-foreground text-center text-sm">
+              {m['common.commandPalette.saved.none']()}
+            </p>
           ) : (
             <div className="space-y-2">
               {savedSearches.map((search) => (
@@ -1576,7 +1588,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
         >
           ←
         </button>
-        <h3 className="font-medium">Filter Builder</h3>
+        <h3 className="font-medium">{m['common.commandPalette.builder.title']()}</h3>
       </div>
 
       <ScrollArea className="h-[400px]">
@@ -1607,7 +1619,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
             <Separator />
 
             <div className="space-y-2">
-              <Label className="text-sm">Options</Label>
+              <Label className="text-sm">{m['common.commandPalette.builder.options']()}</Label>
               {['has:attachment', 'is:starred', 'is:unread'].map((filterId) => {
                 const filter = filterOptions.find((f) => f.id === filterId);
                 if (!filter) return null;
@@ -1634,10 +1646,10 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
             <Separator />
 
             <div>
-              <Label className="text-sm">Date Range</Label>
+              <Label className="text-sm">{m['common.commandPalette.builder.dateRange']()}</Label>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <div>
-                  <Label className="text-xs">After</Label>
+                  <Label className="text-xs">{m['common.commandPalette.builder.after']()}</Label>
                   <Input
                     type="date"
                     value={filterBuilderState.afterDate || ''}
@@ -1651,7 +1663,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                   />
                 </div>
                 <div>
-                  <Label className="text-xs">Before</Label>
+                  <Label className="text-xs">{m['common.commandPalette.builder.before']()}</Label>
                   <Input
                     type="date"
                     value={filterBuilderState.beforeDate || ''}
@@ -1721,7 +1733,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
               }}
               disabled={Object.values(filterBuilderState).every((v) => !v)}
             >
-              Apply Filters
+              {m['common.commandPalette.builder.apply']()}
             </Button>
           </div>
         </div>
@@ -1738,27 +1750,33 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
         >
           ←
         </button>
-        <h3 className="font-medium">Filter Syntax Help</h3>
+        <h3 className="font-medium">{m['common.commandPalette.help.title']()}</h3>
       </div>
 
       <ScrollArea className="h-[400px]">
         <div className="space-y-4 p-4">
           <div>
-            <h4 className="mb-2 font-medium">Basic Filters</h4>
+            <h4 className="mb-2 font-medium">{m['common.commandPalette.help.basic']()}</h4>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <code className="bg-muted rounded px-2 py-1">from:email@example.com</code>
-                <span className="text-muted-foreground">Emails from specific sender</span>
+                <span className="text-muted-foreground">
+                  {m['common.commandPalette.help.from']()}
+                </span>
               </div>
               <div className="flex justify-between">
                 <code className="bg-muted rounded px-2 py-1">to:email@example.com</code>
-                <span className="text-muted-foreground">Emails to specific recipient</span>
+                <span className="text-muted-foreground">
+                  {m['common.commandPalette.help.to']()}
+                </span>
               </div>
               <div className="flex justify-between">
                 <code className="bg-muted rounded px-2 py-1">
                   subject:&quot;meeting notes&quot;
                 </code>
-                <span className="text-muted-foreground">Emails with specific subject</span>
+                <span className="text-muted-foreground">
+                  {m['common.commandPalette.help.subject']()}
+                </span>
               </div>
             </div>
           </div>
@@ -1766,19 +1784,25 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
           <Separator />
 
           <div>
-            <h4 className="mb-2 font-medium">Status Filters</h4>
+            <h4 className="mb-2 font-medium">{m['common.commandPalette.help.status']()}</h4>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <code className="bg-muted rounded px-2 py-1">is:unread</code>
-                <span className="text-muted-foreground">Unread emails</span>
+                <span className="text-muted-foreground">
+                  {m['common.commandPalette.help.unread']()}
+                </span>
               </div>
               <div className="flex justify-between">
                 <code className="bg-muted rounded px-2 py-1">is:starred</code>
-                <span className="text-muted-foreground">Starred emails</span>
+                <span className="text-muted-foreground">
+                  {m['common.commandPalette.help.starred']()}
+                </span>
               </div>
               <div className="flex justify-between">
                 <code className="bg-muted rounded px-2 py-1">has:attachment</code>
-                <span className="text-muted-foreground">Emails with attachments</span>
+                <span className="text-muted-foreground">
+                  {m['common.commandPalette.help.attachment']()}
+                </span>
               </div>
             </div>
           </div>
@@ -1786,19 +1810,25 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
           <Separator />
 
           <div>
-            <h4 className="mb-2 font-medium">Date Filters</h4>
+            <h4 className="mb-2 font-medium">{m['common.commandPalette.help.dates']()}</h4>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <code className="bg-muted rounded px-2 py-1">after:2024/01/01</code>
-                <span className="text-muted-foreground">Emails after date</span>
+                <span className="text-muted-foreground">
+                  {m['common.commandPalette.help.after']()}
+                </span>
               </div>
               <div className="flex justify-between">
                 <code className="bg-muted rounded px-2 py-1">before:2024/12/31</code>
-                <span className="text-muted-foreground">Emails before date</span>
+                <span className="text-muted-foreground">
+                  {m['common.commandPalette.help.before']()}
+                </span>
               </div>
               <div className="flex justify-between">
                 <code className="bg-muted rounded px-2 py-1">older_than:1d</code>
-                <span className="text-muted-foreground">Emails older than 1 day</span>
+                <span className="text-muted-foreground">
+                  {m['common.commandPalette.help.olderThan']()}
+                </span>
               </div>
             </div>
           </div>
@@ -1806,11 +1836,10 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
           <Separator />
 
           <div>
-            <h4 className="mb-2 font-medium">Combining Filters</h4>
+            <h4 className="mb-2 font-medium">{m['common.commandPalette.help.combining']()}</h4>
             <div className="space-y-2 text-sm">
               <p className="text-muted-foreground">
-                You can combine multiple filters with spaces. All filters are applied with AND
-                logic.
+                {m['common.commandPalette.help.combiningText']()}
               </p>
               <code className="bg-muted block rounded px-2 py-1">
                 from:boss@company.com is:unread has:attachment
@@ -1821,17 +1850,15 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
           <Separator />
 
           <div>
-            <h4 className="mb-2 font-medium">Natural Language</h4>
+            <h4 className="mb-2 font-medium">{m['common.commandPalette.help.natural']()}</h4>
             <div className="space-y-2 text-sm">
               <p className="text-muted-foreground">
-                You can also use natural language queries which will be converted to filters:
+                {m['common.commandPalette.help.naturalText']()}
               </p>
               <div className="space-y-1">
-                <p className="italic">&quot;emails from john about the project&quot;</p>
-                <p className="italic">
-                  &quot;unread messages with attachments from last week&quot;
-                </p>
-                <p className="italic">&quot;starred emails from my boss&quot;</p>
+                <p className="italic">{m['common.commandPalette.help.example1']()}</p>
+                <p className="italic">{m['common.commandPalette.help.example2']()}</p>
+                <p className="italic">{m['common.commandPalette.help.example3']()}</p>
               </div>
             </div>
           </div>
@@ -1839,27 +1866,37 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
           <Separator />
 
           <div>
-            <h4 className="mb-2 font-medium">Keyboard Shortcuts</h4>
+            <h4 className="mb-2 font-medium">{m['common.commandPalette.help.shortcuts']()}</h4>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <kbd className="bg-muted rounded px-2 py-1">⌘K</kbd>
-                <span className="text-muted-foreground">Open command palette</span>
+                <span className="text-muted-foreground">
+                  {m['common.commandPalette.help.openPalette']()}
+                </span>
               </div>
               <div className="flex justify-between">
                 <kbd className="bg-muted rounded px-2 py-1">⌘F</kbd>
-                <span className="text-muted-foreground">Open filters (when palette is open)</span>
+                <span className="text-muted-foreground">
+                  {m['common.commandPalette.help.openFilters']()}
+                </span>
               </div>
               <div className="flex justify-between">
                 <kbd className="bg-muted rounded px-2 py-1">⌘S</kbd>
-                <span className="text-muted-foreground">Open search (when palette is open)</span>
+                <span className="text-muted-foreground">
+                  {m['common.commandPalette.help.openSearch']()}
+                </span>
               </div>
               <div className="flex justify-between">
                 <kbd className="bg-muted rounded px-2 py-1">⌘L</kbd>
-                <span className="text-muted-foreground">Open labels (when palette is open)</span>
+                <span className="text-muted-foreground">
+                  {m['common.commandPalette.help.openLabels']()}
+                </span>
               </div>
               <div className="flex justify-between">
                 <kbd className="bg-muted rounded px-2 py-1">ESC</kbd>
-                <span className="text-muted-foreground">Go back / Close</span>
+                <span className="text-muted-foreground">
+                  {m['common.commandPalette.help.back']()}
+                </span>
               </div>
             </div>
           </div>
