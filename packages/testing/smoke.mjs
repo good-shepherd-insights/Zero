@@ -58,15 +58,15 @@ const envFile =(path) => parseEnv(readFileSync(path, 'utf8'));
 /** Signs the smoke user in through Zitadel (login from smoke.env), ending on the app's mail page. */
 export async function signIn(page, appUrl, env) {
   await page.goto(`${appUrl}/login`);
-  // The app sends the browser on to Zitadel; wait for its form to be live.
-  await page.waitForURL((u) => !u.href.startsWith(appUrl));
+  // The app sends the browser on to the sign-in form (Zitadel, on its own or the app's domain).
+  await page.waitForURL((u) => !u.pathname.startsWith('/login'));
   await page.waitForLoadState('networkidle');
   await page.locator('input').first().fill(env.SMOKE_EMAIL);
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.locator('input[type=password]').fill(env.SMOKE_PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL((u) => u.href.startsWith(appUrl) || /\/mfa/.test(u.pathname));
-  if (!page.url().startsWith(appUrl) && env.SMOKE_TOTP_SECRET) {
+  await page.waitForURL((u) => u.href.startsWith(`${appUrl}/mail`) || /\/mfa/.test(u.pathname));
+  if (/\/mfa/.test(new URL(page.url()).pathname) && env.SMOKE_TOTP_SECRET) {
     await page.getByText('Authenticator App', { exact: true }).click();
     await page.locator('input').first().fill(totp(env.SMOKE_TOTP_SECRET));
     await page.getByRole('button', { name: /Continue|Verify|Submit/ }).first().click();
