@@ -35,9 +35,9 @@ import { withServerTiming } from './lib/server-timing';
 import { ZeroAgent, ZeroDriver } from './routes/agent';
 import { contextStorage } from 'hono/context-storage';
 import { defaultUserSettings } from './lib/schemas';
-import { createLocalJWKSet, jwtVerify } from 'jose';
 import { provisionMailboxPush } from './lib/brain';
 import { getNotificationsUrl } from './lib/utils';
+import { bearerUserId } from './lib/bearer-user';
 import { trpcServer } from '@hono/trpc-server';
 import { agentsMiddleware } from 'hono-agents';
 import { publicRouter } from './routes/auth';
@@ -697,12 +697,8 @@ const api = new Hono<HonoContext>()
       const token = c.req.header('Authorization')?.split(' ')[1];
 
       if (token) {
-        const localJwks = await auth.api.getJwks();
-        const jwks = createLocalJWKSet(localJwks);
-
-        const { payload } = await jwtVerify(token, jwks);
-        const userId = payload.sub;
-
+        // A bad token leaves no user, so the route answers 401 rather than 500.
+        const userId = await bearerUserId(token, await auth.api.getJwks());
         if (userId) {
           const db = await getZeroDB(userId);
           c.set('sessionUser', await db.findUser());
