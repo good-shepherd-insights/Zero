@@ -421,6 +421,13 @@
       "when": 1797899201358,
       "tag": "0058_drop_dynamic_content",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797902259109,
+      "tag": "0059_user_settings_no_brand_signature",
+      "breakpoints": true
     }
   ]
 }

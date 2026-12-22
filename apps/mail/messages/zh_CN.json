@@ -442,8 +442,6 @@
         "customPromptPlaceholder": "输入您的自定义AI提示...",
         "customPromptDescription": "自定义AI如何撰写您的邮件回复。这将添加到基础提示中。",
         "noResultsFound": "未找到结果",
-        "zeroSignature": "{brand} 签名",
-        "zeroSignatureDescription": "在您的邮件中添加 {brand} 签名。",
         "defaultEmailAlias": "默认邮箱别名",
         "selectDefaultEmail": "选择默认邮箱",
         "defaultEmailDescription": "此邮箱将作为撰写新邮件时的默认\"发件人\"地址",

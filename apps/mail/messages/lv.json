@@ -442,8 +442,6 @@
         "customPromptPlaceholder": "Ievadi savu pielāgoto norādījumu AI...",
         "customPromptDescription": "Pielāgot, kā AI raksta jūsu e-pasta atbildes. Jūsu norādījumi tiks pievienoti AI noklusējuma instrukcijām.",
         "noResultsFound": "Netika atrasts neviens rezultāts",
-        "zeroSignature": "{brand} paraksts",
-        "zeroSignatureDescription": "Pievienot {brand} parakstu saviem e-pastiem.",
         "defaultEmailAlias": "Noklusējuma e-pasta aizstājvārds",
         "selectDefaultEmail": "Izvēlieties noklusējuma e-pastu",
         "defaultEmailDescription": "Šis e-pasts tiks izmantots kā noklusējuma 'No' adrese, rakstot jaunus e-pastus",

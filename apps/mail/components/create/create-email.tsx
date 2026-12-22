@@ -13,7 +13,6 @@ import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
 import { useEffect, useState } from 'react';
 
-import { sentViaSignature } from '@/lib/site-config';
 import { signatureHtml } from '@/lib/signature';
 import { sendWithUndo } from '@/lib/undo-send';
 import type { Attachment } from '@/types';
@@ -109,14 +108,12 @@ export function CreateEmail({
     const sendFrom = connections?.connections.find((c) => c.email === fromEmail);
     const fromName = sendFrom?.name ?? userName;
 
-    const zeroSignature = settings?.settings.zeroSignature ? sentViaSignature : '';
-
     const payload = {
       to: data.to.map((email) => ({ email, name: email?.split('@')[0] || email })),
       cc: data.cc?.map((email) => ({ email, name: email?.split('@')[0] || email })),
       bcc: data.bcc?.map((email) => ({ email, name: email?.split('@')[0] || email })),
       subject: data.subject,
-      message: data.message + signatureHtml(settings?.settings.signature) + zeroSignature,
+      message: data.message + signatureHtml(settings?.settings.signature),
       attachments: await serializeFiles(data.attachments),
       fromEmail: fromName.trim() ? `${fromName.replace(/[<>]/g, '')} <${fromEmail}>` : fromEmail,
       connectionId: sendFrom?.id,

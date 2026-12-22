@@ -19,7 +19,6 @@ import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { EmailComposer } from '../create/email-composer';
 import { useHotkeysContext } from 'react-hotkeys-hook';
 import { useTRPC } from '@/providers/query-provider';
-import { sentViaSignature } from '@/lib/site-config';
 import { useEffect, useMemo, useState } from 'react';
 import { useSettings } from '@/hooks/use-settings';
 import { Button } from '@/components/ui/button';
@@ -354,7 +353,6 @@ function ReplyComposerBody({
       data.fromEmail || pickFromAddress(original, aliases) || activeConnection.email;
     const fromEmail = userName.trim() ? `${userName} <${fromAddress}>` : fromAddress;
 
-    const zeroSignature = settings?.settings.zeroSignature ? sentViaSignature : '';
     const originalDate = original.receivedOn
       ? new Date(original.receivedOn).toLocaleString(undefined, {
           dateStyle: 'medium',
@@ -401,7 +399,7 @@ function ReplyComposerBody({
       cc: data.cc?.map((email) => toSender(email, names)),
       bcc: data.bcc?.map((email) => toSender(email, names)),
       subject: data.subject,
-      message: data.message + signatureHtml(settings?.settings.signature) + zeroSignature,
+      message: data.message + signatureHtml(settings?.settings.signature),
       attachments: await serializeFiles(data.attachments),
       fromEmail,
       draftId: data.draftId ?? undefined,

@@ -42,7 +42,6 @@ import { useSettings } from '@/hooks/use-settings';
 import { locales as localesData } from '@/locales';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
-import { brand } from '@zero/server/brand';
 // import { useRevalidator } from 'react-router';
 import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
@@ -170,7 +169,6 @@ export default function GeneralPage() {
       language: locale,
       timezone: getBrowserTimezone(),
       customPrompt: '',
-      zeroSignature: true,
       defaultEmailAlias: '',
       animations: false,
       mailLayout: DEFAULT_MAIL_LAYOUT,
@@ -320,20 +318,6 @@ export default function GeneralPage() {
           </SettingsGroup>
 
           <SettingsGroup>
-            <FormField
-              control={form.control}
-              name="zeroSignature"
-              render={({ field }) => (
-                <SwitchRow
-                  title={m['pages.settings.general.zeroSignature']({ brand: brand.name })}
-                  description={m['pages.settings.general.zeroSignatureDescription']({
-                    brand: brand.name,
-                  })}
-                  checked={field.value}
-                  onCheckedChange={field.onChange}
-                />
-              )}
-            />
             <FormField
               control={form.control}
               name="autoRead"

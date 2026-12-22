@@ -5,6 +5,4 @@
 export const EMAIL_COLOURS = {
   /** Gmail's own quote rule, so replies thread the same way in every client. */
   quoteBorder: 'rgb(204,204,204)',
-  signature: '#666',
-  signatureLink: '#0066cc',
 };

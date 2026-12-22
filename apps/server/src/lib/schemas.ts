@@ -222,7 +222,6 @@ export const userSettingsSchema = z.object({
   theme: themeSchema
     // null clears a saved theme back to the neutral default (save merges, so undefined keeps it).
     .nullish(),
-  zeroSignature: z.boolean().default(true),
   categories: categoriesSchema.optional(),
   defaultEmailAlias: z.string().optional(),
   imageCompression: z.enum(['low', 'medium', 'original']).default('medium'),
@@ -317,7 +316,6 @@ export const defaultUserSettings: UserSettings = {
   trustedSenders: [],
   isOnboarded: false,
   colorTheme: 'system',
-  zeroSignature: true,
   autoRead: true,
   defaultEmailAlias: '',
   categories: defaultMailCategories,

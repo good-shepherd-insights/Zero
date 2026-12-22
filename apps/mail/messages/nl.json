@@ -442,8 +442,6 @@
         "customPromptPlaceholder": "Voer je aangepaste prompt in voor de AI...",
         "customPromptDescription": "Pas aan hoe de AI je e-mailantwoorden schrijft. Dit wordt toegevoegd aan de basisprompt.",
         "noResultsFound": "Geen resultaten gevonden",
-        "zeroSignature": "{brand}-handtekening",
-        "zeroSignatureDescription": "Voeg een {brand}-handtekening toe aan je e-mails.",
         "defaultEmailAlias": "Standaard e-mailalias",
         "selectDefaultEmail": "Selecteer standaard e-mail",
         "defaultEmailDescription": "Dit e-mailadres wordt gebruikt als standaard 'Van'-adres bij het opstellen van nieuwe e-mails",

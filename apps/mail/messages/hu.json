@@ -442,8 +442,6 @@
         "customPromptPlaceholder": "Írd be az egyéni utasításodat az AI számára...",
         "customPromptDescription": "Szabd testre, hogyan írja az AI az e-mail válaszaidat. Ez hozzáadódik az alap utasításhoz.",
         "noResultsFound": "Nincs találat",
-        "zeroSignature": "{brand} aláírás",
-        "zeroSignatureDescription": "{brand} aláírás hozzáadása az e-mailjeihez.",
         "defaultEmailAlias": "Alapértelmezett e-mail álnév",
         "selectDefaultEmail": "Alapértelmezett e-mail kiválasztása",
         "defaultEmailDescription": "Ez az e-mail lesz az alapértelmezett 'Feladó' cím új e-mailek írásakor",

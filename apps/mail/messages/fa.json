@@ -442,8 +442,6 @@
         "customPromptPlaceholder": "پرامپت سفارشی خود را برای هوش مصنوعی وارد کنید...",
         "customPromptDescription": "نحوه نگارش پاسخ‌های ایمیل توسط هوش مصنوعی را سفارشی کنید. این به پرامپت پایه اضافه خواهد شد.",
         "noResultsFound": "نتیجه‌ای یافت نشد",
-        "zeroSignature": "امضای {brand}",
-        "zeroSignatureDescription": "افزودن امضای {brand} به ایمیل‌های شما.",
         "defaultEmailAlias": "نام مستعار ایمیل پیش‌فرض",
         "selectDefaultEmail": "انتخاب ایمیل پیش‌فرض",
         "defaultEmailDescription": "این ایمیل به عنوان آدرس پیش‌فرض 'از طرف' هنگام نوشتن ایمیل‌های جدید استفاده خواهد شد",

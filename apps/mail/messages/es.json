@@ -442,8 +442,6 @@
         "customPromptPlaceholder": "Introduzca su prompt personalizado para la IA...",
         "customPromptDescription": "Personaliza cómo la IA escribe tus respuestas de correo electrónico. Esto se añadirá al prompt base.",
         "noResultsFound": "No se han encontrado resultados",
-        "zeroSignature": "Firma {brand}",
-        "zeroSignatureDescription": "Añade una firma {brand} a tus correos.",
         "defaultEmailAlias": "Alias de correo electrónico predeterminado",
         "selectDefaultEmail": "Seleccionar correo predeterminado",
         "defaultEmailDescription": "Este correo electrónico se utilizará como dirección predeterminada 'De' al redactar nuevos correos",

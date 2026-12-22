@@ -442,8 +442,6 @@
         "customPromptPlaceholder": "Yapay zeka için özel yönergenizi girin...",
         "customPromptDescription": "Yapay zekanın e-posta yanıtlarınızı nasıl yazacağını özelleştirin. Bu, temel yönergeye eklenecektir.",
         "noResultsFound": "Sonuç bulunamadı",
-        "zeroSignature": "{brand} İmzası",
-        "zeroSignatureDescription": "E-postalarınıza {brand} imzası ekleyin.",
         "defaultEmailAlias": "Varsayılan E-posta Adresi",
         "selectDefaultEmail": "Varsayılan e-postayı seç",
         "defaultEmailDescription": "Bu e-posta, yeni e-postalar oluştururken varsayılan 'Kimden' adresi olarak kullanılacaktır",
