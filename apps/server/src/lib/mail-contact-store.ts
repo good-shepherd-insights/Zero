@@ -352,19 +352,23 @@ export class MailContactStore {
     };
   }
 
-  /** Adds someone, or renames them; someone deleted comes back, someone hidden stays hidden. */
-  save({ email, name }: MailContact) {
+  /**
+   * Adds someone, or renames them; someone deleted or hidden comes back. Without `name` they keep
+   * the one they have; an empty one leaves the name from mail.
+   */
+  save({ email, name }: { email: string; name?: string }) {
     this.storage.exec(
       `INSERT INTO mail_known_contacts (email, name, typed_name, added_at)
        VALUES (?1, '', nullif(?2, ''), ?3)
        ON CONFLICT(email) DO UPDATE SET
-         typed_name = ifnull(excluded.typed_name, typed_name),
+         typed_name = CASE WHEN ?4 THEN excluded.typed_name ELSE typed_name END,
          added_at = CASE WHEN ${KNOWN} AND (deleted_at IS NULL OR ifnull(wrote_at, 0) > deleted_at)
            THEN added_at ELSE excluded.added_at END,
-         deleted_at = NULL`,
+         deleted_at = NULL, hidden = 0`,
       email,
-      name,
+      name ?? '',
       Date.now(),
+      Number(name !== undefined),
     );
     this.refold('email = ?', email);
   }

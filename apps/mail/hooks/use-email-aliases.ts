@@ -5,7 +5,7 @@ export function useEmailAliases() {
   const trpc = useTRPC();
   const emailAliasesQuery = useQuery(
     trpc.mail.getEmailAliases.queryOptions(void 0, {
-      initialData: [] as { email: string; name: string; primary?: boolean }[],
+      initialData: [] as { email: string; name: string; primary?: boolean; isDefault?: boolean }[],
     }),
   );
   return emailAliasesQuery;

@@ -18,7 +18,7 @@ export function prefetchComposer() {
 export function ComposeDialog() {
   const [dialogOpen, setDialogOpen] = useQueryState('isComposeOpen');
   const [, setDraftId] = useQueryState('draftId');
-  const [, setTo] = useQueryState('to');
+  const [to, setTo] = useQueryState('to');
   const [, setActiveReplyId] = useQueryState('activeReplyId');
   const [, setMode] = useQueryState('mode');
 
@@ -42,7 +42,7 @@ export function ComposeDialog() {
         </DialogDescription>
         {dialogOpen ? (
           <Suspense fallback={null}>
-            <CreateEmail />
+            <CreateEmail initialTo={to ?? ''} />
           </Suspense>
         ) : null}
       </DialogContent>

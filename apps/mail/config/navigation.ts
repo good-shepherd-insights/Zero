@@ -18,7 +18,7 @@ import {
   LockIcon,
   Clock,
 } from '@/components/icons/icons';
-import { ChartColumn, ListChecks, Send, Signature } from 'lucide-react';
+import { ChartColumn, ListChecks, Send, Signature, UsersRound } from 'lucide-react';
 import { m } from '@/paraglide/messages';
 
 export interface NavItem {
@@ -80,6 +80,12 @@ export const navigationConfig: Record<string, NavConfig> = {
             url: '/mail/sent',
             icon: Plane2,
             shortcut: 'g + t',
+          },
+          {
+            id: 'contacts',
+            title: m['navigation.sidebar.contacts'](),
+            url: '/mail/contacts',
+            icon: UsersRound,
           },
         ],
       },

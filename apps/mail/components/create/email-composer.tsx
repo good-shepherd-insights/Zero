@@ -10,6 +10,7 @@ import {
   Select,
   SelectContent,
   SelectItem,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
@@ -24,8 +25,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ChevronDown, Forward, Reply, ReplyAll, Trash2, TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
 import { Check, Command, Loader, Paperclip, Type, X as XIcon } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -43,7 +52,6 @@ import { gitHubEmojis } from '@tiptap/extension-emoji';
 import { AnimatePresence, motion } from 'motion/react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAiEnabled } from '@/hooks/use-ai-enabled';
-import { Avatar, AvatarFallback } from '../ui/avatar';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
 
@@ -75,6 +83,8 @@ const getAttachmentKey = (file: File) => {
   return key;
 };
 import { TemplateButton } from './template-button';
+import { RecipientField } from './recipient-field';
+import { emailProviders } from '@/lib/constants';
 
 type ThreadContent = {
   from: string;
@@ -152,16 +162,6 @@ export interface ReplyContext {
   onModeChange: (mode: ReplyMode) => void;
 }
 
-const isValidEmail = (email: string): boolean => {
-  // for format like test@example.com
-  const simpleEmailRegex = /^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-
-  // for format like name <test@example.com>
-  const displayNameEmailRegex = /^.+\s*<\s*[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\s*>$/;
-
-  return simpleEmailRegex.test(email) || displayNameEmailRegex.test(email);
-};
-
 const schema = z.object({
   to: z.array(z.string().email()).min(1),
   subject: z.string().min(1),
@@ -213,12 +213,16 @@ export function EmailComposer({
             .filter(
               (c) => c.id !== activeConnection?.id && !connections?.disconnectedIds.includes(c.id),
             )
-            .map((c) => ({ email: c.email, name: c.name ?? '', primary: false }))
+            .map((c) => ({
+              email: c.email,
+              name: emailProviders.find((p) => p.providerId === c.providerId)?.name ?? c.name ?? '',
+            }))
         : []),
     ],
     [aliases, connections, activeConnection?.id, otherMailboxes],
   );
   const { data: settings } = useSettings();
+  const [pickedNames, setPickedNames] = useState(new Map<string, string>());
   const [showCc, setShowCc] = useState(initialCc.length > 0);
   const [showBcc, setShowBcc] = useState(initialBcc.length > 0);
   const [isLoading, setIsLoading] = useState(false);
@@ -227,8 +231,6 @@ export function EmailComposer({
   const [messageLength, setMessageLength] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toInputRef = useRef<HTMLInputElement>(null);
-  const ccInputRef = useRef<HTMLInputElement>(null);
-  const bccInputRef = useRef<HTMLInputElement>(null);
   const [threadId] = useQueryState('threadId');
   const [isComposeOpen, setIsComposeOpen] = useQueryState('isComposeOpen');
   const { data: emailData } = useThread(threadId ?? null);
@@ -237,12 +239,6 @@ export function EmailComposer({
   const [aiIsLoading, setAiIsLoading] = useState(false);
   const aiEnabled = useAiEnabled();
   const [isGeneratingSubject, setIsGeneratingSubject] = useState(false);
-  const [isAddingRecipients, setIsAddingRecipients] = useState(false);
-  const [isAddingCcRecipients, setIsAddingCcRecipients] = useState(false);
-  const [isAddingBccRecipients, setIsAddingBccRecipients] = useState(false);
-  const toWrapperRef = useRef<HTMLDivElement>(null);
-  const ccWrapperRef = useRef<HTMLDivElement>(null);
-  const bccWrapperRef = useRef<HTMLDivElement>(null);
   const [showLeaveConfirmation, setShowLeaveConfirmation] = useState(false);
   const [showAttachmentWarning, setShowAttachmentWarning] = useState(false);
   const [originalAttachments, setOriginalAttachments] = useState<File[]>(initialAttachments);
@@ -357,28 +353,6 @@ export function EmailComposer({
     [setValue],
   );
 
-  // Add this function to handle clicks outside the input fields
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (toWrapperRef.current && !toWrapperRef.current.contains(event.target as Node)) {
-        setIsAddingRecipients(false);
-      }
-      if (ccWrapperRef.current && !ccWrapperRef.current.contains(event.target as Node)) {
-        setIsAddingCcRecipients(false);
-      }
-      if (bccWrapperRef.current && !bccWrapperRef.current.contains(event.target as Node)) {
-        setIsAddingBccRecipients(false);
-      }
-    }
-
-    // Add event listener
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => {
-      // Remove event listener on cleanup
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, []);
-
   const attachmentKeywords = [
     'attachment',
     'attached',
@@ -422,9 +396,10 @@ export function EmailComposer({
   // (replies pick the alias the original was addressed to) or the user already picked one.
   useEffect(() => {
     if (initialFromEmail) return;
-    // Like Gmail, the default is per mailbox: the saved one counts only if it is this mailbox's
-    // own alias ('' until set). Other mailboxes in From are a choice, never the default.
+    // The default is per mailbox: its own choice, where it keeps one. The setting counts only if
+    // it is this mailbox's own alias ('' until set). Other mailboxes in From are a choice, never the default.
     const preferred = [
+      aliases?.find((a) => a.isDefault)?.email,
       settings?.settings?.defaultEmailAlias,
       aliases?.find((a) => a.primary)?.email,
       aliases?.[0]?.email,
@@ -443,6 +418,7 @@ export function EmailComposer({
   const subjectInput = watch('subject');
   const attachments = watch('attachments');
   const fromEmail = watch('fromEmail');
+  const sendFrom = connections?.connections.find((c) => c.email === fromEmail) ?? activeConnection;
 
   // Shown as they will go out; the server adds them when the email is sent.
   const { data: organizations } = useQuery(trpc.team.signatures.queryOptions());
@@ -978,7 +954,22 @@ export function EmailComposer({
   };
 
   const labelFor = (email: string) =>
-    email.match(/^"?(.*?)"?\s*<[^>]+>$/)?.[1] || displayNames?.get(email.toLowerCase()) || email;
+    email.match(/^"?(.*?)"?\s*<[^>]+>$/)?.[1] ||
+    displayNames?.get(email.toLowerCase()) ||
+    pickedNames.get(email) ||
+    email;
+  const recipients = (field: 'to' | 'cc' | 'bcc') => ({
+    label: m[`common.mailDisplay.${field}`](),
+    emails: getValues(field) ?? [],
+    onChange: (emails: string[]) => {
+      setValue(field, emails);
+      setHasUnsavedChanges(true);
+    },
+    connectionId: sendFrom?.id,
+    labelFor,
+    onNamed: (email: string, name: string) =>
+      setPickedNames((names) => new Map(names).set(email, name)),
+  });
   const noReplyRecipients = (toEmails ?? []).filter((email) => isLikelyNoReply(email));
   const ModeIcon =
     replyContext?.mode === 'forward'
@@ -1060,523 +1051,36 @@ export function EmailComposer({
         ) : null}
         {/* To, Cc, Bcc */}
         <div className="border-hairline shrink-0 overflow-y-auto border-b pb-2">
-          <div className="flex justify-between px-3 pt-3">
-            <div
-              onClick={() => {
-                setIsAddingRecipients(true);
-                setTimeout(() => {
-                  if (toInputRef.current) {
-                    toInputRef.current.focus();
-                  }
-                }, 0);
-              }}
-              className="flex w-full items-center gap-2"
-            >
-              <p className="text-muted-foreground text-sm font-medium">To:</p>
-              {isAddingRecipients || toEmails.length === 0 ? (
-                <div ref={toWrapperRef} className="flex flex-wrap items-center gap-2">
-                  {toEmails.map((email, index) => (
-                    <div
-                      key={email}
-                      title={email}
-                      className="flex items-center gap-1 rounded-full border px-1 py-0.5 pr-2"
-                    >
-                      <span className="text-foreground flex gap-1 py-0.5 text-sm">
-                        <Avatar className="h-5 w-5">
-                          <AvatarFallback className="bg-offsetLight text-muted-foreground dark:bg-muted rounded-full text-xs font-bold">
-                            {labelFor(email).charAt(0).toUpperCase()}
-                          </AvatarFallback>
-                        </Avatar>
-                        <span className="max-w-[50vw] overflow-hidden text-ellipsis whitespace-nowrap md:max-w-[30vw]">
-                          {labelFor(email)}
-                        </span>
-                      </span>
-                      <button
-                        onClick={() => {
-                          setValue(
-                            'to',
-                            toEmails.filter((_, i) => i !== index),
-                          );
-                          setHasUnsavedChanges(true);
-                        }}
-                        className="text-muted-foreground hover:text-foreground"
-                      >
-                        <X className="fill-foreground dark:fill-muted-foreground mt-0.5 h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                  <input
-                    ref={toInputRef}
-                    className="text-foreground placeholder:text-muted-foreground h-6 flex-1 bg-transparent text-sm font-normal leading-normal focus:outline-none"
-                    placeholder={m['common.composer.enterEmail']()}
-                    onPaste={(e) => {
-                      e.preventDefault();
-                      const pastedText = e.clipboardData.getData('text');
-                      const emails = pastedText
-                        .split(/[,;\s]+/)
-                        .map((email) => email.trim())
-                        .filter((email) => email.length > 0);
-
-                      const validEmails: string[] = [];
-                      const invalidEmails: string[] = [];
-
-                      emails.forEach((email) => {
-                        if (isValidEmail(email)) {
-                          const emailLower = email.toLowerCase();
-                          if (!toEmails.some((e) => e.toLowerCase() === emailLower)) {
-                            validEmails.push(email);
-                          }
-                        } else {
-                          invalidEmails.push(email);
-                        }
-                      });
-
-                      if (validEmails.length > 0) {
-                        setValue('to', [...toEmails, ...validEmails]);
-                        setHasUnsavedChanges(true);
-                        if (validEmails.length === 1) {
-                          toast.success(m['common.composer.addressAdded']());
-                        } else {
-                          toast.success(
-                            m['common.composer.addressesAdded']({ count: validEmails.length }),
-                          );
-                        }
-                      }
-
-                      if (invalidEmails.length > 0) {
-                        toast.error(
-                          `Invalid email ${invalidEmails.length === 1 ? 'address' : 'addresses'}: ${invalidEmails.join(', ')}`,
-                        );
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && e.currentTarget.value.trim()) {
-                        e.preventDefault();
-                        if (isValidEmail(e.currentTarget.value.trim())) {
-                          if (toEmails.includes(e.currentTarget.value.trim())) {
-                            toast.error(m['common.composer.duplicateAddress']());
-                          } else {
-                            setValue('to', [...toEmails, e.currentTarget.value.trim()]);
-                            e.currentTarget.value = '';
-                            setHasUnsavedChanges(true);
-                          }
-                        } else {
-                          toast.error(m['common.composer.invalidAddress']());
-                        }
-                      } else if (
-                        (e.key === ' ' && e.currentTarget.value.trim()) ||
-                        (e.key === 'Tab' && e.currentTarget.value.trim())
-                      ) {
-                        e.preventDefault();
-                        if (isValidEmail(e.currentTarget.value.trim())) {
-                          if (toEmails.includes(e.currentTarget.value.trim())) {
-                            toast.error(m['common.composer.duplicateAddress']());
-                          } else {
-                            setValue('to', [...toEmails, e.currentTarget.value.trim()]);
-                            e.currentTarget.value = '';
-                            setHasUnsavedChanges(true);
-                          }
-                        } else {
-                          toast.error(m['common.composer.invalidAddress']());
-                        }
-                      } else if (
-                        e.key === 'Backspace' &&
-                        !e.currentTarget.value &&
-                        toEmails.length > 0
-                      ) {
-                        setValue('to', toEmails.slice(0, -1));
-                        setHasUnsavedChanges(true);
-                      }
-                    }}
-                    onFocus={() => {
-                      setIsAddingRecipients(true);
-                    }}
-                    onBlur={(e) => {
-                      if (e.currentTarget.value.trim()) {
-                        if (isValidEmail(e.currentTarget.value.trim())) {
-                          if (toEmails.includes(e.currentTarget.value.trim())) {
-                            toast.error(m['common.composer.duplicateAddress']());
-                          } else {
-                            setValue('to', [...toEmails, e.currentTarget.value.trim()]);
-                            e.currentTarget.value = '';
-                            setHasUnsavedChanges(true);
-                          }
-                        } else {
-                          toast.error(m['common.composer.invalidAddress']());
-                        }
-                      }
-                    }}
-                  />
-                </div>
-              ) : (
-                <div className="text-foreground flex min-h-6 flex-1 cursor-pointer items-center text-sm">
-                  {toEmails.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1">
-                      {toEmails.slice(0, 3).map((email, index) => (
-                        <div
-                          key={email}
-                          title={email}
-                          className="flex items-center gap-1 rounded-full border px-1 py-0.5 pr-2"
-                        >
-                          <span className="text-foreground flex gap-1 py-0.5 text-sm">
-                            <Avatar className="h-5 w-5">
-                              <AvatarFallback className="bg-offsetLight text-muted-foreground dark:bg-strong rounded-full text-xs font-bold">
-                                {labelFor(email).charAt(0).toUpperCase()}
-                              </AvatarFallback>
-                            </Avatar>
-                            <span className="max-w-[50vw] overflow-hidden text-ellipsis whitespace-nowrap md:max-w-[30vw]">
-                              {/* for email format: "Display Name" <email@example.com> */}
-                              {labelFor(email)}
-                            </span>
-                          </span>
-                          <button
-                            onClick={() => {
-                              setValue(
-                                'to',
-                                toEmails.filter((_, i) => i !== index),
-                              );
-                              setHasUnsavedChanges(true);
-                            }}
-                            className="text-muted-foreground hover:text-foreground"
-                          >
-                            <X className="fill-foreground dark:fill-muted-foreground mt-0.5 h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                      {toEmails.length > 3 && (
-                        <span className="text-muted-foreground ml-1 text-center">
-                          +{toEmails.length - 3} more
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="flex gap-2">
-              <button
-                tabIndex={-1}
-                className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
-                onClick={() => setShowCc(!showCc)}
-              >
-                <span>{m['common.mailDisplay.cc']()}</span>
-              </button>
-              <button
-                tabIndex={-1}
-                className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
-                onClick={() => setShowBcc(!showBcc)}
-              >
-                <span>{m['common.mailDisplay.bcc']()}</span>
-              </button>
-              {onClose && !replyContext && (
+          <div className="flex flex-col gap-2 pt-3">
+            <RecipientField {...recipients('to')} inputRef={toInputRef}>
+              <div className="flex gap-2">
                 <button
                   tabIndex={-1}
                   className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
-                  onClick={handleClose}
+                  onClick={() => setShowCc(!showCc)}
                 >
-                  <X className="fill-muted-foreground h-3.5 w-3.5" />
+                  <span>{m['common.mailDisplay.cc']()}</span>
                 </button>
-              )}
-            </div>
-          </div>
-
-          <div className={`flex flex-col gap-2 ${showCc || showBcc ? 'pt-2' : ''}`}>
-            {/* CC Section */}
-            {showCc && (
-              <div
-                onClick={() => {
-                  setIsAddingCcRecipients(true);
-                  setTimeout(() => {
-                    if (ccInputRef.current) {
-                      ccInputRef.current.focus();
-                    }
-                  }, 0);
-                }}
-                className="flex items-center gap-2 px-3"
-              >
-                <p className="text-muted-foreground text-sm font-medium">Cc:</p>
-                {isAddingCcRecipients || (ccEmails && ccEmails.length === 0) ? (
-                  <div ref={ccWrapperRef} className="flex flex-1 flex-wrap items-center gap-2">
-                    {ccEmails?.map((email, index) => (
-                      <div
-                        key={email}
-                        title={email}
-                        className="flex items-center gap-1 rounded-full border px-2 py-0.5"
-                      >
-                        <span className="text-foreground flex gap-1 py-0.5 text-sm">
-                          <Avatar className="h-5 w-5">
-                            <AvatarFallback className="bg-offsetLight text-muted-foreground dark:bg-strong rounded-full text-xs font-bold">
-                              {labelFor(email).charAt(0).toUpperCase()}
-                            </AvatarFallback>
-                          </Avatar>
-                          {labelFor(email)}
-                        </span>
-                        <button
-                          onClick={() => {
-                            setValue(
-                              'cc',
-                              ccEmails.filter((_, i) => i !== index),
-                            );
-                            setHasUnsavedChanges(true);
-                          }}
-                          className="text-muted-foreground hover:text-foreground"
-                        >
-                          <X className="fill-foreground dark:fill-muted-foreground mt-0.5 h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                    <input
-                      ref={ccInputRef}
-                      className="text-foreground placeholder:text-muted-foreground h-6 flex-1 bg-transparent text-sm font-normal leading-normal focus:outline-none"
-                      placeholder={m['common.composer.enterEmail']()}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && e.currentTarget.value.trim()) {
-                          e.preventDefault();
-                          if (isValidEmail(e.currentTarget.value.trim())) {
-                            if (ccEmails?.includes(e.currentTarget.value.trim())) {
-                              toast.error(m['common.composer.duplicateAddress']());
-                            } else {
-                              setValue('cc', [...(ccEmails || []), e.currentTarget.value.trim()]);
-                              e.currentTarget.value = '';
-                              setHasUnsavedChanges(true);
-                            }
-                          } else {
-                            toast.error(m['common.composer.invalidAddress']());
-                          }
-                        } else if (e.key === ' ' && e.currentTarget.value.trim()) {
-                          e.preventDefault();
-                          if (isValidEmail(e.currentTarget.value.trim())) {
-                            if (ccEmails?.includes(e.currentTarget.value.trim())) {
-                              toast.error(m['common.composer.duplicateAddress']());
-                            } else {
-                              setValue('cc', [...(ccEmails || []), e.currentTarget.value.trim()]);
-                              e.currentTarget.value = '';
-                              setHasUnsavedChanges(true);
-                            }
-                          } else {
-                            toast.error(m['common.composer.invalidAddress']());
-                          }
-                        } else if (
-                          e.key === 'Backspace' &&
-                          !e.currentTarget.value &&
-                          ccEmails?.length
-                        ) {
-                          setValue('cc', ccEmails.slice(0, -1));
-                          setHasUnsavedChanges(true);
-                        }
-                      }}
-                      onFocus={() => {
-                        setIsAddingCcRecipients(true);
-                      }}
-                      onBlur={(e) => {
-                        if (e.currentTarget.value.trim()) {
-                          if (isValidEmail(e.currentTarget.value.trim())) {
-                            if (ccEmails?.includes(e.currentTarget.value.trim())) {
-                              toast.error(m['common.composer.duplicateAddress']());
-                            } else {
-                              setValue('cc', [...(ccEmails || []), e.currentTarget.value.trim()]);
-                              e.currentTarget.value = '';
-                              setHasUnsavedChanges(true);
-                            }
-                          } else {
-                            toast.error(m['common.composer.invalidAddress']());
-                          }
-                        }
-                      }}
-                    />
-                  </div>
-                ) : (
-                  <div className="text-foreground flex min-h-6 flex-1 cursor-pointer items-center text-sm">
-                    {ccEmails && ccEmails.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1">
-                        {ccEmails.slice(0, 3).map((email, index) => (
-                          <div
-                            key={email}
-                            title={email}
-                            className="flex items-center gap-1 rounded-full border px-1 py-0.5 pr-2"
-                          >
-                            <span className="text-foreground flex gap-1 py-0.5 text-sm">
-                              <Avatar className="h-5 w-5">
-                                <AvatarFallback className="bg-offsetLight text-muted-foreground dark:bg-strong rounded-full text-xs font-bold">
-                                  {labelFor(email).charAt(0).toUpperCase()}
-                                </AvatarFallback>
-                              </Avatar>
-                              {labelFor(email)}
-                            </span>
-                            <button
-                              onClick={() => {
-                                setValue(
-                                  'cc',
-                                  ccEmails.filter((_, i) => i !== index),
-                                );
-                                setHasUnsavedChanges(true);
-                              }}
-                              className="text-muted-foreground hover:text-foreground"
-                            >
-                              <X className="fill-foreground dark:fill-muted-foreground mt-0.5 h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        ))}
-                        {ccEmails.length > 3 && (
-                          <span className="text-muted-foreground ml-1 text-center">
-                            +{ccEmails.length - 3} more
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                <button
+                  tabIndex={-1}
+                  className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
+                  onClick={() => setShowBcc(!showBcc)}
+                >
+                  <span>{m['common.mailDisplay.bcc']()}</span>
+                </button>
+                {onClose && !replyContext && (
+                  <button
+                    tabIndex={-1}
+                    className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
+                    onClick={handleClose}
+                  >
+                    <X className="fill-muted-foreground h-3.5 w-3.5" />
+                  </button>
                 )}
               </div>
-            )}
-
-            {/* BCC Section */}
-            {showBcc && (
-              <div
-                onClick={() => {
-                  setIsAddingBccRecipients(true);
-                  setTimeout(() => {
-                    if (bccInputRef.current) {
-                      bccInputRef.current.focus();
-                    }
-                  }, 0);
-                }}
-                className="flex items-center gap-2 px-3"
-              >
-                <p className="text-muted-foreground text-sm font-medium">Bcc:</p>
-                {isAddingBccRecipients || (bccEmails && bccEmails.length === 0) ? (
-                  <div ref={bccWrapperRef} className="flex flex-1 flex-wrap items-center gap-2">
-                    {bccEmails?.map((email, index) => (
-                      <div
-                        key={email}
-                        title={email}
-                        className="flex items-center gap-1 rounded-full border px-2 py-0.5"
-                      >
-                        <span className="text-foreground flex gap-1 py-0.5 text-sm">
-                          <Avatar className="h-5 w-5">
-                            <AvatarFallback className="bg-offsetLight text-muted-foreground dark:bg-strong rounded-full text-xs font-bold">
-                              {labelFor(email).charAt(0).toUpperCase()}
-                            </AvatarFallback>
-                          </Avatar>
-                          {labelFor(email)}
-                        </span>
-                        <button
-                          onClick={() => {
-                            setValue(
-                              'bcc',
-                              bccEmails.filter((_, i) => i !== index),
-                            );
-                            setHasUnsavedChanges(true);
-                          }}
-                          className="text-muted-foreground hover:text-foreground"
-                        >
-                          <X className="fill-foreground dark:fill-muted-foreground mt-0.5 h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                    <input
-                      ref={bccInputRef}
-                      className="text-foreground placeholder:text-muted-foreground h-6 flex-1 bg-transparent text-sm font-normal leading-normal focus:outline-none"
-                      placeholder={m['common.composer.enterEmail']()}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && e.currentTarget.value.trim()) {
-                          e.preventDefault();
-                          if (isValidEmail(e.currentTarget.value.trim())) {
-                            if (bccEmails?.includes(e.currentTarget.value.trim())) {
-                              toast.error(m['common.composer.duplicateAddress']());
-                            } else {
-                              setValue('bcc', [...(bccEmails || []), e.currentTarget.value.trim()]);
-                              e.currentTarget.value = '';
-                              setHasUnsavedChanges(true);
-                            }
-                          } else {
-                            toast.error(m['common.composer.invalidAddress']());
-                          }
-                        } else if (e.key === ' ' && e.currentTarget.value.trim()) {
-                          e.preventDefault();
-                          if (isValidEmail(e.currentTarget.value.trim())) {
-                            if (bccEmails?.includes(e.currentTarget.value.trim())) {
-                              toast.error(m['common.composer.duplicateAddress']());
-                            } else {
-                              setValue('bcc', [...(bccEmails || []), e.currentTarget.value.trim()]);
-                              e.currentTarget.value = '';
-                              setHasUnsavedChanges(true);
-                            }
-                          } else {
-                            toast.error(m['common.composer.invalidAddress']());
-                          }
-                        } else if (
-                          e.key === 'Backspace' &&
-                          !e.currentTarget.value &&
-                          bccEmails?.length
-                        ) {
-                          setValue('bcc', bccEmails.slice(0, -1));
-                          setHasUnsavedChanges(true);
-                        }
-                      }}
-                      onFocus={() => {
-                        setIsAddingBccRecipients(true);
-                      }}
-                      onBlur={(e) => {
-                        if (e.currentTarget.value.trim()) {
-                          if (isValidEmail(e.currentTarget.value.trim())) {
-                            if (bccEmails?.includes(e.currentTarget.value.trim())) {
-                              toast.error(m['common.composer.duplicateAddress']());
-                            } else {
-                              setValue('bcc', [...(bccEmails || []), e.currentTarget.value.trim()]);
-                              e.currentTarget.value = '';
-                              setHasUnsavedChanges(true);
-                            }
-                          } else {
-                            toast.error(m['common.composer.invalidAddress']());
-                          }
-                        }
-                      }}
-                    />
-                  </div>
-                ) : (
-                  <div className="text-foreground flex min-h-6 flex-1 cursor-pointer items-center text-sm">
-                    {bccEmails && bccEmails.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1">
-                        {bccEmails.slice(0, 3).map((email, index) => (
-                          <div
-                            key={email}
-                            title={email}
-                            className="flex items-center gap-1 rounded-full border px-1 py-0.5 pr-2"
-                          >
-                            <span className="text-foreground flex gap-1 py-0.5 text-sm">
-                              <Avatar className="h-5 w-5">
-                                <AvatarFallback className="bg-offsetLight text-muted-foreground dark:bg-strong rounded-full text-xs font-bold">
-                                  {labelFor(email).charAt(0).toUpperCase()}
-                                </AvatarFallback>
-                              </Avatar>
-                              {labelFor(email)}
-                            </span>
-                            <button
-                              onClick={() => {
-                                setValue(
-                                  'bcc',
-                                  bccEmails.filter((_, i) => i !== index),
-                                );
-                                setHasUnsavedChanges(true);
-                              }}
-                              className="text-muted-foreground hover:text-foreground"
-                            >
-                              <X className="fill-foreground dark:fill-muted-foreground mt-0.5 h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        ))}
-                        {bccEmails.length > 3 && (
-                          <span className="text-muted-foreground ml-1 text-center">
-                            +{bccEmails.length - 3} more
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+            </RecipientField>
+            {showCc && <RecipientField {...recipients('cc')} />}
+            {showBcc && <RecipientField {...recipients('bcc')} />}
           </div>
         </div>
 
@@ -1635,23 +1139,26 @@ export function EmailComposer({
                 setHasUnsavedChanges(true);
               }}
             >
-              <SelectTrigger className="text-foreground placeholder:text-muted-foreground dark:text-foreground/90 h-6 flex-1 border-0 bg-transparent p-0 text-sm font-normal focus:outline-none focus:ring-0">
-                <SelectValue placeholder={m['common.composer.selectFrom']()} />
+              <SelectTrigger className="text-foreground placeholder:text-muted-foreground dark:text-foreground/90 h-auto min-h-6 min-w-0 flex-1 whitespace-normal border-0 bg-transparent p-0 text-left text-sm font-normal shadow-none focus:outline-none focus:ring-0 [&>span]:line-clamp-none [&>span]:[overflow-wrap:anywhere]">
+                <SelectValue placeholder={m['common.composer.selectFrom']()}>
+                  {fromEmail}
+                </SelectValue>
+                <ChevronDown className="text-muted-foreground size-4 shrink-0" />
               </SelectTrigger>
-              <SelectContent className="z-99999">
-                {fromOptions.map((alias) => (
-                  <SelectItem key={alias.email} value={alias.email}>
-                    <div className="flex flex-row items-center gap-1">
-                      <span className="text-sm">
-                        {alias.name ? `${alias.name} <${alias.email}>` : alias.email}
-                      </span>
-                      {alias.primary && (
-                        <span className="text-muted-foreground text-xs">
-                          {m['common.mailCategories.primary']()}
+              <SelectContent className="z-99999 max-w-[calc(100vw-24px)]">
+                {fromOptions.map((alias, index) => (
+                  <Fragment key={alias.email}>
+                    {/* The user's other mailboxes, after this one's addresses. */}
+                    {index > 0 && index === aliases?.length && <SelectSeparator />}
+                    <SelectItem value={alias.email}>
+                      <span className="block text-sm [overflow-wrap:anywhere]">{alias.email}</span>
+                      {alias.name && (
+                        <span className="text-muted-foreground block text-xs [overflow-wrap:anywhere]">
+                          {alias.name}
                         </span>
                       )}
-                    </div>
-                  </SelectItem>
+                    </SelectItem>
+                  </Fragment>
                 ))}
               </SelectContent>
             </Select>

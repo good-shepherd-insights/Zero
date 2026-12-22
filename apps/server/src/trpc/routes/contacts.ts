@@ -81,7 +81,7 @@ export const contactsRouter = router({
       return { people: answer, reading };
     }),
   save: entryProcedure
-    .input(z.object({ name: senderNameOrNone }))
+    .input(z.object({ name: senderNameOrNone.optional() }))
     .mutation(
       async ({ ctx, input: { email, name } }) => void (await ctx.contacts('save', { email, name })),
     ),

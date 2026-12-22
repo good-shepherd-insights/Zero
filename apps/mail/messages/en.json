@@ -557,7 +557,7 @@
       "addressesAdded": "{count} email addresses added",
       "duplicateAddress": "This email is already in the list",
       "invalidAddress": "Please enter a valid email address",
-      "subjectPlaceholder": "Re: Design review feedback",
+      "subjectPlaceholder": "Add a subject",
       "selectFrom": "Select an email address",
       "attachFiles": "Attach files",
       "attach": "Attach",
@@ -607,7 +607,11 @@
       "accept": "Accept",
       "loadDraftFailed": "Failed to load draft",
       "bold": "Bold",
-      "dialogDescription": "Compose a new email"
+      "dialogDescription": "Compose a new email",
+      "invalidAddresses": "Not an email address: {addresses}",
+      "removeRecipient": "Remove {name}",
+      "moreRecipients": "+{count} more",
+      "suggestions": "Suggestions"
     },
     "aiToggle": {
       "label": "AI Assistant",
@@ -668,7 +672,8 @@
       "feedback": "Feedback",
       "settings": "Settings",
       "voice": "Voice Assistant",
-      "snoozed": "Snoozed"
+      "snoozed": "Snoozed",
+      "contacts": "Contacts"
     },
     "settings": {
       "general": "General",
@@ -1999,5 +2004,36 @@
     "saveFailed": "Couldn't save every change. Try again.",
     "open": "Name, photo and addresses",
     "addressesFailed": "Couldn't load this mailbox's addresses."
+  },
+  "contacts": {
+    "add": "Add",
+    "addContact": "Add contact",
+    "edit": "Edit contact",
+    "hide": "Hide contact",
+    "delete": "Delete contact",
+    "save": "Save",
+    "cancel": "Cancel",
+    "back": "Back to contacts",
+    "search": "Search contacts",
+    "people": "People you email",
+    "business": "Your business",
+    "more": "Show more",
+    "noMatch": "Nobody found",
+    "hidden": "Hidden contacts",
+    "hiddenHint": "Hidden people aren't suggested when you write. Unhide brings back their suggestions.",
+    "unhide": "Unhide",
+    "unhideNamed": "Unhide {name}",
+    "name": "Name",
+    "email": "Email",
+    "fullAddress": "Enter a full email address, like name@example.com.",
+    "none": "No contacts yet",
+    "noneHint": "People you email are added here for you.",
+    "reading": "Looking through your mail for people you email.",
+    "deleted": "{name} deleted",
+    "undo": "Undo",
+    "recent": "Recent emails",
+    "noSubject": "(no subject)",
+    "loadFailed": "Couldn't load your contacts.",
+    "recentFailed": "Couldn't load recent emails."
   }
 }

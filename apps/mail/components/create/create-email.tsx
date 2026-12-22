@@ -4,8 +4,8 @@ import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { cleanEmailAddresses } from '@/lib/email-utils';
 import { m } from '@/paraglide/messages';
 
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
-import { useMutation } from '@tanstack/react-query';
 import { useSettings } from '@/hooks/use-settings';
 import { EmailComposer } from './email-composer';
 import { useSession } from '@/lib/auth-client';
@@ -82,6 +82,13 @@ export function CreateEmail({
   const [, setActiveReplyId] = useQueryState('activeReplyId');
   const { data: activeConnection } = useActiveConnection();
   const { data: connections } = useConnections();
+  // From this mailbox's contacts: the address may come from a link, which could claim any name.
+  const { data: known } = useQuery(
+    trpc.contacts.suggest.queryOptions(
+      { connectionId: activeConnection?.id ?? '', query: initialTo },
+      { enabled: !!activeConnection && !!initialTo },
+    ),
+  );
   const { isLoading: settingsLoading } = useSettings();
   // If there was an error loading the draft, set the failed state
   useEffect(() => {
@@ -219,6 +226,7 @@ export function CreateEmail({
               className="mb-12 rounded-2xl border"
               onSendEmail={handleSendEmail}
               otherMailboxes
+              displayNames={new Map(known?.people.map(({ email, name }) => [email, name]))}
               initialMessage={restored?.message ?? (typedDraft?.content || initialBody)}
               initialTo={
                 restored?.to ??

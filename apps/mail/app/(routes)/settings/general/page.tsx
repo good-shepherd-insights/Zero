@@ -266,7 +266,8 @@ export default function GeneralPage() {
                 </FormItem>
               )}
             />
-            {aliases && aliases.length > 0 && (
+            {/* Where the mailbox keeps its own default, that is on its page under Connections. */}
+            {aliases.length > 0 && !aliases.some((alias) => alias.isDefault !== undefined) && (
               <FormField
                 control={form.control}
                 name="defaultEmailAlias"

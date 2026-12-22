@@ -152,6 +152,10 @@ describe('a mailbox keeps contacts', () => {
     store.save({ email: dana, name: 'Dee' });
     store.observe([to(8, person('Dana C', dana))], me);
     expect(name(dana)).toBe('Dee');
+    store.save({ email: dana });
+    expect(name(dana)).toBe('Dee');
+    store.save({ email: dana, name: '' });
+    expect(name(dana)).toBe('Dana C');
   });
 
   it('believes the provider about what was sent, not the sender', () => {
@@ -264,10 +268,10 @@ describe('a mailbox keeps contacts', () => {
     expect(store.list({ hidden: true }, circle(dana)).people).toEqual([rick, dana]);
     store.setHidden(rick, false);
     expect(emails(store.suggest('rick', nobody))).toEqual(['rick']);
-    // Renamed, she is still hidden.
+    // Added by hand, she is wanted again.
     store.save({ ...dana, name: 'Dee' });
-    expect(store.list({}, nobody).people).toEqual([rick]);
-    expect(store.list({ hidden: true }, nobody).people).toEqual([{ ...dana, name: 'Dee' }]);
+    expect(store.list({}, nobody).people).toEqual([{ ...dana, name: 'Dee' }, rick]);
+    expect(store.list({}, nobody).hiddenCount).toBe(0);
   });
 
   it('reads stored mail in batches, once more for a list from before these columns', () => {
