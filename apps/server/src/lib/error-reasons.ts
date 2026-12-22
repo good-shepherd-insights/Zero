@@ -29,6 +29,7 @@ export const ERROR_REASONS = {
   outboxTooLarge: 'FORBIDDEN',
   emailWaiting: 'CONFLICT',
   emailInDrafts: 'CONFLICT',
+  draftGone: 'CONFLICT',
   heldEmailNotFound: 'NOT_FOUND',
   dayLimit: 'FORBIDDEN',
   monthLimit: 'FORBIDDEN',

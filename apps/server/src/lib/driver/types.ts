@@ -131,8 +131,11 @@ export interface MailManager {
   getDraft(id: string, options?: { includeInline?: boolean }): Promise<ParsedDraft>;
   deleteDraft(id: string): Promise<void>;
   /** Drafts that belong to a thread, mapping provider draft id -> the draft's message id. */
-  /** Drivers whose `sendDraft` would send a draft deleted elsewhere: whether it can be seen. */
-  hasDraft?(id: string): boolean;
+  /**
+   * Drivers whose `sendDraft` would send a draft deleted elsewhere: whether it is there, or null when
+   * not seeing it proves nothing (the mail lives on a server this copy may be behind).
+   */
+  hasDraft?(id: string): boolean | null;
   listThreadDrafts(threadId: string): Promise<{ draftId: string; messageId: string }[]>;
   listDrafts(params: { q?: string; maxResults?: number; pageToken?: string }): Promise<{
     threads: { id: string; historyId: string | null; $raw: unknown }[];

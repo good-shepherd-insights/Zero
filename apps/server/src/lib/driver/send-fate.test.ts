@@ -18,7 +18,7 @@ vi.mock('cloudflare:email', () => ({
     ) {}
   },
 }));
-vi.mock('./utils', async () => ({ ...(await import('./errors')), FatalErrors: [] }));
+vi.mock('./utils', async () => ({ ...(await import('./errors')), FatalErrors: ['invalid_grant'] }));
 vi.mock('../../env', () => ({ env: {} }));
 
 const status = (code: number) => Object.assign(new Error('no'), { code, statusCode: code });
@@ -37,6 +37,12 @@ describe('what a failed send did with the email', () => {
       { is: 'retryAt', at: 5 },
     ],
     ['Outlook refuses', graphFate, status(403), { is: 'notSent' }],
+    [
+      'Outlook wants a new login',
+      graphFate,
+      new Error('token: invalid_grant'),
+      { is: 'notSent', reason: 'reconnect' },
+    ],
     ['Outlook loses the message', graphFate, status(404), { is: 'maybeSent' }],
     ['Outlook times out', graphFate, status(504), { is: 'maybeSent' }],
     ['SMTP refuses', smtpFate, smtp(554), { is: 'notSent' }],

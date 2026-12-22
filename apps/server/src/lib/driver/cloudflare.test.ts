@@ -421,6 +421,22 @@ describe('CloudflareMailManager', () => {
     expect((await driver.listDrafts({})).threads).toHaveLength(0);
   });
 
+  it('still has a draft while a new version of it is being saved', async () => {
+    const { driver, blobs } = setup();
+    const draft = { to: 'friend@else.test', subject: 'Draft', message: '<p>v1</p>' };
+    const { id } = await driver.createDraft(draft as never);
+    const during: boolean[] = [];
+    const set = vi.spyOn(blobs, 'set').mockImplementation((...args) => {
+      during.push(driver.hasDraft(id!));
+      return Map.prototype.set.apply(blobs, args) as typeof blobs;
+    });
+    await driver.createDraft({ ...draft, id: id! } as never);
+    expect(during).toEqual([true]);
+    set.mockRestore();
+    await driver.deleteDraft(id!);
+    expect(driver.hasDraft(id!)).toBe(false);
+  });
+
   it('files delivered mail with the tag labels it arrives with', async () => {
     const { driver } = setup();
     await driver.createLabel({ name: 'Practice' });

@@ -49,8 +49,8 @@ export const getZeroAgent = async (
   connectionId: string,
   options: { initializeAuth?: boolean } = {},
 ) => {
-  // initializeAuth:false is only for cached reads after the caller has verified
-  // the user's active connection. Provider operations retain the default setup.
+  // initializeAuth:false is for what the mailbox answers from its own store (cached reads, its
+  // outbox), once the caller has checked whose mailbox it is. Provider operations keep the default.
   const client = scopedRpc<DriverRpcDO>(async () => {
     const stub = env.ZERO_DRIVER.get(env.ZERO_DRIVER.idFromName(connectionId));
     const target = await stub.setMetaData(connectionId, options.initializeAuth !== false);

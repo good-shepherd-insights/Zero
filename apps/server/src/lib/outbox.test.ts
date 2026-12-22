@@ -28,7 +28,7 @@ const setup = () => {
     storage: {
       exec: (query, ...args) => {
         const statement = db.prepare(query);
-        return /^\s*SELECT/i.test(query)
+        return /^\s*(SELECT|PRAGMA)/i.test(query)
           ? (statement.all(...args) as Record<string, string | number | null>[])
           : (statement.run(...args), []);
       },
@@ -43,7 +43,9 @@ const setup = () => {
     owner: vi.fn(async () => ({ userId: 'ann', undoSeconds: 5, connected: true })),
     open: vi.fn(async () => {}),
     send: vi.fn(async () => ({ threadId: 'sent-thread' })),
-    hasDraft: vi.fn(async () => true),
+    hasDraft: vi.fn(async (): Promise<boolean | null> => true),
+    keepClaim: vi.fn(async () => true),
+    releaseClaim: vi.fn(async () => {}),
     draftMessage: vi.fn(async () => 'draft-message'),
     saveDraft: vi.fn(
       async (draft: CreateDraftData): Promise<string | null> => draft.id ?? 'new-draft',
@@ -60,6 +62,8 @@ const setup = () => {
   const outbox = new Outbox(host);
   return { host, blobs, outbox, hold };
 };
+/** A draft of another mailbox, claimed there. */
+const elsewhere = () => ({ mailboxId: 'home', draftId: 'd1', send: 'send-1' });
 const pass = (seconds: number) => vi.advanceTimersByTime(seconds * 1000);
 
 beforeEach(() => vi.useFakeTimers({ now: Date.UTC(2026, 11, 22, 12) }));
@@ -179,7 +183,7 @@ describe('an email that was not sent', () => {
       { id, state: 'failed', reason: 'dayLimit', draftId: 'new-draft' },
     ]);
     expect(await outbox.scheduled()).toEqual([]);
-    expect(outbox.draftsHeld()).toEqual(new Set());
+    expect(outbox.draftRefusal('d1')).toBeNull();
     // The draft is the email now, and may be edited: this copy is not sent any more.
     expect(await outbox.reschedule(id)).toBe('emailInDrafts');
     await outbox.cancel(id);
@@ -190,7 +194,7 @@ describe('an email that was not sent', () => {
     const { host, outbox, hold } = setup();
     host.send.mockRejectedValueOnce(overLimit);
     const id = await hold({ at: Date.now() + 60_000, draftId: 'd1' });
-    expect(outbox.draftsHeld()).toEqual(new Set(['d1']));
+    expect(outbox.draftRefusal('d1')).toEqual({ refused: 'emailWaiting' });
     pass(60);
     await outbox.run();
     pass(86_400);
@@ -201,7 +205,7 @@ describe('an email that was not sent', () => {
     pass(60);
     await outbox.run();
     expect(host.send).toHaveBeenCalledTimes(2);
-    expect(outbox.draftsHeld()).toEqual(new Set());
+    expect(outbox.draftRefusal('d1')).toEqual({ refused: 'draftGone' });
   });
 
   it('is tried again when its send could not start, then given up', async () => {
@@ -343,7 +347,8 @@ describe('a draft on its way out', () => {
     expect(both.filter((held) => 'refused' in held)).toEqual([{ refused: 'emailWaiting' }]);
     expect(blobs.size).toBe(1);
     await hold({ draftId: 'd2' });
-    expect(outbox.draftsHeld()).toEqual(new Set(['d1', 'd2']));
+    for (const id of ['d1', 'd2'])
+      expect(outbox.draftRefusal(id)).toEqual({ refused: 'emailWaiting' });
     expect(outbox.draftMessagesHeld()).toEqual(new Set(['draft-message']));
   });
 
@@ -356,15 +361,23 @@ describe('a draft on its way out', () => {
     expect(blobs.size).toBe(1);
     pass(5);
     await outbox.run();
-    expect(await outbox.hold(press)).toEqual(first);
+    // The same email, as it is now.
+    expect(await outbox.hold(press)).toEqual({ ...first, state: 'sent' });
     pass(60);
     await outbox.run();
     expect(host.send).toHaveBeenCalledTimes(1);
   });
 
+  it('says the email was undone when an undone press of Send is asked again', async () => {
+    const { outbox, hold } = setup();
+    const id = await hold({ sendId: 'press-1' });
+    await outbox.cancel(id);
+    expect(await outbox.hold({ mail, sendId: 'press-1' })).toMatchObject({ id, state: 'failed' });
+  });
+
   it("goes out once from another mailbox's draft, also when asked again after it went", async () => {
     const { host, outbox, hold } = setup();
-    const source = 'other-box:d1';
+    const source = elsewhere();
     const undone = await hold({ source });
     expect(await outbox.hold({ mail, source })).toEqual({ refused: 'emailWaiting' });
     await outbox.cancel(undone);
@@ -379,11 +392,127 @@ describe('a draft on its way out', () => {
 
   it('is sent when it was never seen in Drafts: that is no proof it was deleted', async () => {
     const { host, outbox, hold } = setup();
-    host.hasDraft.mockResolvedValue(false);
+    host.hasDraft.mockResolvedValue(null);
     await hold({ draftId: 'd1' });
     pass(5);
     await outbox.run();
     expect(host.send).toHaveBeenCalledExactlyOnceWith(mail, 'd1');
+  });
+
+  it('is not held when the mailbox knows it is gone', async () => {
+    const { host, blobs, outbox, hold } = setup();
+    host.hasDraft.mockResolvedValueOnce(false);
+    expect(await outbox.hold({ mail, draftId: 'd1' })).toEqual({ refused: 'draftGone' });
+    expect(blobs.size).toBe(0);
+    // Seen while it was held, and no longer: gone, even from a copy that can be behind.
+    await hold({ draftId: 'd1' });
+    host.hasDraft.mockResolvedValue(null);
+    pass(5);
+    await outbox.run();
+    expect(host.send).not.toHaveBeenCalled();
+  });
+
+  it('is claimed by one send from another mailbox, until that lets go or never says it went', async () => {
+    const { host, outbox, hold } = setup();
+    const both = await Promise.all([outbox.claimDraft('d1', 'a'), outbox.claimDraft('d1', 'b')]);
+    expect(both).toEqual([null, { refused: 'emailWaiting' }]);
+    expect(await outbox.hold({ mail, draftId: 'd1' })).toEqual({ refused: 'emailWaiting' });
+    expect(await outbox.sendDraft('d1', vi.fn())).toEqual({ refused: 'emailWaiting' });
+    // The same press of Send, asked again: also once the draft was deleted.
+    host.hasDraft.mockResolvedValueOnce(false);
+    expect(await outbox.claimDraft('d1', 'a')).toBeNull();
+
+    // It ran out and another send took the draft: the first can neither keep nor free it.
+    pass(outboxConfig.claimMinutes * 60);
+    expect(outbox.draftRefusal('d1')).toBeNull();
+    expect(await outbox.claimDraft('d1', 'b')).toBeNull();
+    expect(outbox.keepClaim('d1', 'a')).toBe(false);
+    outbox.releaseDraft('d1', 'a');
+    expect(outbox.keepClaim('d1', 'b')).toBe(true);
+
+    pass(400 * 86_400);
+    expect(await new Outbox(host).claimDraft('d1', 'c')).toEqual({ refused: 'draftGone' });
+    // Asked again after it went, the claim stays kept.
+    expect(await outbox.claimDraft('d1', 'b')).toBeNull();
+    expect(outbox.draftRefusal('d1')).toEqual({ refused: 'draftGone' });
+    outbox.releaseDraft('d1', 'b');
+    host.hasDraft.mockResolvedValueOnce(false);
+    expect(await outbox.claimDraft('d1', 'c')).toEqual({ refused: 'draftGone' });
+    await hold({ draftId: 'd1' });
+    expect(await outbox.claimDraft('d1', 'c')).toEqual({ refused: 'emailWaiting' });
+  });
+
+  it('is taken for an email whose claim is gone, unless its own mailbox has or had it', async () => {
+    const { host, outbox, hold } = setup();
+    // Its mailbox was removed, or the claim ran out: nobody has it.
+    expect(outbox.keepClaim('d1', 'a')).toBe(true);
+    await outbox.claimDraft('d2', 'a');
+    pass(outboxConfig.claimMinutes * 60);
+    expect(outbox.keepClaim('d2', 'a')).toBe(true);
+    for (const id of ['d1', 'd2'])
+      expect(outbox.draftRefusal(id)).toEqual({ refused: 'draftGone' });
+
+    // It ran out, and the draft waits, is being sent, or was sent here.
+    for (const id of ['held', 'going', 'sent']) await outbox.claimDraft(id, 'a');
+    pass(outboxConfig.claimMinutes * 60);
+    await hold({ draftId: 'held', at: Date.now() + 3_600_000 });
+    expect(outbox.keepClaim('held', 'a')).toBe(false);
+    await outbox.sendDraft('going', async () => expect(outbox.keepClaim('going', 'a')).toBe(false));
+    await outbox.sendDraft('sent', async () => {});
+    expect(outbox.keepClaim('sent', 'a')).toBe(false);
+    expect(host.send).not.toHaveBeenCalled();
+  });
+
+  it('is used once it was sent from its own mailbox, at once or after its undo time', async () => {
+    const { host, outbox, hold } = setup();
+    // A copy of a server's mail can still show it.
+    host.hasDraft.mockResolvedValue(null);
+    await outbox.sendDraft('d1', async () => 'sent');
+    await hold({ draftId: 'd2' });
+    pass(5);
+    await outbox.run();
+    for (const id of ['d1', 'd2']) {
+      expect(await outbox.sendDraft(id, vi.fn())).toEqual({ refused: 'draftGone' });
+      expect(await outbox.claimDraft(id, 'a')).toEqual({ refused: 'draftGone' });
+    }
+    // One that failed can be sent again.
+    await expect(
+      outbox.sendDraft('d3', () => Promise.reject(new Error('offline'))),
+    ).rejects.toThrow('offline');
+    expect(await outbox.sendDraft('d3', async () => 'sent')).toBe('sent');
+  });
+
+  it('is freed in its own mailbox once its email is a draft here instead', async () => {
+    const { host, outbox, hold } = setup();
+    const source = elsewhere();
+    await outbox.cancel(await hold({ source }));
+    expect(host.releaseClaim).toHaveBeenLastCalledWith(source);
+    host.send.mockRejectedValueOnce(overLimit);
+    await hold({ source });
+    pass(5);
+    await outbox.run();
+    expect(host.releaseClaim).toHaveBeenCalledTimes(2);
+    await hold({ source });
+    host.owner.mockResolvedValue({ userId: 'next', undoSeconds: 5, connected: true });
+    await outbox.recent();
+    expect(host.releaseClaim).toHaveBeenCalledTimes(3);
+    // A draft of this mailbox was never claimed, whatever its id looks like.
+    await outbox.cancel(await hold({ draftId: 'other:stranger:d2' }));
+    expect(host.releaseClaim).toHaveBeenCalledTimes(3);
+  });
+
+  it('is not sent from here once another send took it: the person decides', async () => {
+    const { host, outbox, hold } = setup();
+    const source = elsewhere();
+    host.keepClaim.mockResolvedValueOnce(false);
+    const id = await hold({ source });
+    pass(5);
+    await outbox.run();
+    expect(host.keepClaim).toHaveBeenCalledExactlyOnceWith(source);
+    expect(host.send).not.toHaveBeenCalled();
+    expect(await outbox.status(id)).toMatchObject({ state: 'failed', reason: 'draftGone' });
+    await outbox.reschedule(id);
+    expect(host.send).toHaveBeenCalledOnce();
   });
 
   it('can be sent again once it failed and is back in Drafts', async () => {
@@ -436,6 +565,14 @@ it('says when a stored email is gone, until the person dismisses it', async () =
   expect(await outbox.scheduled()).toEqual([]);
 });
 
+it('forgets an undone email after a day too, with nothing else to wake it', async () => {
+  const { host, outbox, hold } = setup();
+  await outbox.cancel(await hold());
+  expect(host.wake).toHaveBeenLastCalledWith(
+    Date.now() + outboxConfig.keepSettledHours * 3_600_000,
+  );
+});
+
 it('forgets settled emails after a day, and stored ones no row knows', async () => {
   const { host, blobs, outbox, hold } = setup();
   const day = outboxConfig.keepSettledHours * 3600;
@@ -454,6 +591,18 @@ it('forgets settled emails after a day, and stored ones no row knows', async () 
   await outbox.run();
   expect(await outbox.status(id)).toBeNull();
   expect([...blobs.keys()].sort()).toEqual([waiting, 'new'].sort());
+});
+
+it('adds what it needs to the outbox of a mailbox that already had one', async () => {
+  const { host, hold, outbox } = setup();
+  for (const column of ['source_mailbox', 'source_send'])
+    host.storage.exec(`ALTER TABLE mail_outbox DROP COLUMN ${column}`);
+  const updated = new Outbox(host);
+  const held = await updated.hold({ mail, source: elsewhere() });
+  if ('refused' in held) throw new Error(held.refused);
+  await updated.cancel(held.id);
+  expect(host.releaseClaim).toHaveBeenCalledWith(elsewhere());
+  expect(await outbox.status(await hold())).toMatchObject({ state: 'held' });
 });
 
 describe('a mailbox that changes hands', () => {

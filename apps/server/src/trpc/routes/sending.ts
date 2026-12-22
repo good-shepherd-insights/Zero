@@ -8,10 +8,10 @@ import {
   type Connection,
   type SendingCapabilities,
 } from '../../lib/mail-providers/types';
+import { notHeld, type DraftSource, type HeldEmail } from '../../lib/outbox';
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
 import { findMailProvider } from '../../lib/mail-providers';
 import type { ScheduledSend } from '../../lib/driver/types';
-import { isDraftHeld, notHeld } from '../../lib/outbox';
 import { hostedMailbox, member } from '../../db/schema';
 import { activeDriverProcedure, router } from '../trpc';
 import { outboxConfig } from '../../lib/outbox-config';
@@ -116,7 +116,7 @@ export const checkSendTime = (providerId: string, at: string) => {
 export const holdMail = async (
   agent: Mailbox,
   mail: IOutgoingMessage,
-  from: { draftId?: string; source?: string; sendId?: string },
+  from: { draftId?: string; source?: DraftSource; sendId?: string },
 ) => {
   const held = await agent.outbox('hold', {
     mail,
@@ -131,21 +131,42 @@ export const holdMail = async (
 };
 
 /**
- * Deletes the draft an email was sent from out of another mailbox. The email is on its way, so a
- * failure only leaves the draft; except when that mailbox began sending the same draft meanwhile:
- * then the held copy is taken back, so it goes out once.
+ * Sends an email from `agent`, written as a draft in the person's mailbox `home`. The draft is
+ * claimed there first, so it goes out once, and deleted once the email is on its way. One that
+ * reached nobody frees the draft; when that isn't known the claim stays until it runs out.
  */
-export const dropSource = async (
-  source: { agent: Mailbox; draftId: string },
-  held: { agent: Mailbox; id: string } | null,
+export const sendFromElsewhere = async (
+  agent: Mailbox,
+  home: { mailboxId: string; draftId: string },
+  sendId: string | undefined,
+  send: (source: DraftSource) => Promise<HeldEmail | { notSent: unknown } | null>,
 ) => {
-  const answer = await source.agent
-    .deleteDraft(source.draftId)
-    .catch((error: unknown) => logError('sent draft cleanup', error, undefined, { level: 'warn' }));
-  if (held && isDraftHeld(answer)) {
-    await held.agent.outbox('cancel', held.id);
-    notHeld(answer);
+  const source = { ...home, send: sendId ?? crypto.randomUUID() };
+  const { draftId } = source;
+  const mailbox = await getZeroAgent(source.mailboxId);
+  let held = sendId ? await agent.outbox('asked', sendId) : null;
+  if (!held) {
+    notHeld(await mailbox.outbox('claimDraft', draftId, source.send));
+    const answer = await send(source).catch((error: unknown) => {
+      // A reason is a refusal: nothing was taken.
+      if (error instanceof ReasonError) return { notSent: error };
+      throw error;
+    });
+    if (answer && 'notSent' in answer) {
+      // If this fails too, the claim runs out.
+      await mailbox.outbox('releaseDraft', draftId, source.send).catch(() => {});
+      throw answer.notSent;
+    }
+    held = answer;
   }
+  // One undone meanwhile freed its draft itself.
+  if (held?.state !== 'failed' && held?.state !== 'drafting')
+    await mailbox
+      .deleteDraft(draftId, source.send)
+      .catch((error: unknown) =>
+        logError('sent draft cleanup', error, undefined, { level: 'warn' }),
+      );
+  return held;
 };
 
 const scheduledFull = () =>
@@ -165,6 +186,8 @@ export const checkHolds = (providerId: string, kind: 'undo' | 'later') => {
 
 const agentOf = (ctx: { activeConnection: { id: string } }) =>
   getZeroAgent(ctx.activeConnection.id);
+/** For its outbox, which signs in only when it must: mail waits in a disconnected mailbox too. */
+const outboxOf = (mailbox: { id: string }) => getZeroAgent(mailbox.id, { initializeAuth: false });
 
 /**
  * Owners and admins of the business change its business-wide rules: the one that owns the
@@ -202,7 +225,7 @@ export const sendingRouter = router({
     ),
   /** Mail set for later: what the provider schedules, and what the mailbox's outbox holds. */
   scheduled: activeDriverProcedure.query(async ({ ctx }): Promise<ScheduledSend[]> => {
-    const agent = await agentOf(ctx);
+    const agent = await outboxOf(ctx.activeConnection);
     const [held, provider] = await Promise.all([
       agent.outbox('scheduled'),
       schedules(ctx) ? agent.outreach('scheduled').catch(refusal) : [],
@@ -210,17 +233,15 @@ export const sendingRouter = router({
     return [...held, ...provider];
   }),
   /** Sends an email of the outbox now: before its time, or again after it failed. */
-  sendScheduled: activeDriverProcedure
-    .input(z.object({ id: z.string() }))
-    .mutation(async ({ ctx, input }) => {
-      const agent = await agentOf(ctx);
-      await resend(agent, input.id);
-      return agent.outbox('status', input.id);
-    }),
+  sendScheduled: activeDriverProcedure.input(heldEmail).mutation(async ({ ctx, input }) => {
+    const agent = await outboxOf(await ownMailbox(ctx, input.connectionId));
+    await resend(agent, input.id);
+    return agent.outbox('status', input.id);
+  }),
   reschedule: activeDriverProcedure
     .input(z.object({ id: z.string(), at: z.string().datetime({ offset: true }) }))
     .mutation(async ({ ctx, input }) => {
-      const agent = await agentOf(ctx);
+      const agent = await outboxOf(ctx.activeConnection);
       if (schedules(ctx) && !(await agent.outbox('has', input.id)))
         return agent.outreach('reschedule', input.id, input.at).catch(refusal);
       checkHolds(ctx.activeConnection.providerId, 'later');
@@ -232,7 +253,7 @@ export const sendingRouter = router({
     .input(heldEmail)
     .mutation(async ({ ctx, input }): Promise<{ stopped: boolean; draftId: string | null }> => {
       const mailbox = await ownMailbox(ctx, input.connectionId);
-      const agent = await getZeroAgent(mailbox.id);
+      const agent = await outboxOf(mailbox);
       if (!schedules({ activeConnection: mailbox }) || (await agent.outbox('has', input.id))) {
         const canceled = await agent.outbox('cancel', input.id);
         if (!canceled) throw new ReasonError('heldEmailNotFound');
@@ -242,11 +263,15 @@ export const sendingRouter = router({
       return { stopped: true, draftId: null };
     }),
   /** Sends still in their undo time, and all that need the person, for an app opened again. */
-  recent: activeDriverProcedure.query(async ({ ctx }) => (await agentOf(ctx)).outbox('recent')),
+  recent: activeDriverProcedure
+    .input(heldEmail.pick({ connectionId: true }).optional())
+    .query(async ({ ctx, input }) =>
+      (await outboxOf(await ownMailbox(ctx, input?.connectionId))).outbox('recent'),
+    ),
   /** What became of one email of the outbox. */
   outcome: activeDriverProcedure.input(heldEmail).query(async ({ ctx, input }) => {
     const mailbox = await ownMailbox(ctx, input.connectionId);
-    return (await getZeroAgent(mailbox.id)).outbox('status', input.id);
+    return (await outboxOf(mailbox)).outbox('status', input.id);
   }),
   rules: capable((s) => s.sendingHours || s.rateLimits).query(async ({ ctx }) =>
     (await agentOf(ctx)).outreach('rules').catch(refusal),

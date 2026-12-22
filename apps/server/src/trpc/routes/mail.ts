@@ -3,7 +3,7 @@ import {
   IGetThreadsResponseSchema,
   type IGetThreadsResponse,
 } from '../../lib/driver/types';
-import { checkHolds, checkSendTime, dropSource, holdMail, ownMailbox } from './sending';
+import { checkHolds, checkSendTime, holdMail, ownMailbox, sendFromElsewhere } from './sending';
 import { activeDriverProcedure, router, privateProcedure } from '../trpc';
 import { learnWritingStyle } from '../../services/writing-style-service';
 import { pickForwardedAttachments } from '../../lib/forward-attachments';
@@ -11,6 +11,7 @@ import { withThreadListSummaries } from '../../lib/thread-list-page';
 import { isConnectionActive } from '../../lib/connection-status';
 import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
 import { processEmailHtml } from '../../lib/email-processor';
+import { notHeld, type DraftSource } from '../../lib/outbox';
 import { withServerTiming } from '../../lib/server-timing';
 import { defaultPageSize, FOLDERS } from '../../lib/utils';
 import { serializedFileSchema } from '../../lib/schemas';
@@ -18,7 +19,6 @@ import type { DeleteAllSpamResponse } from '../../types';
 import { mailProvider } from '../../lib/mail-providers';
 import { ReasonError } from '../../lib/error-reasons';
 import { logError } from '../../lib/log-error';
-import { notHeld } from '../../lib/outbox';
 import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -547,22 +547,23 @@ export const mailRouter = router({
 
       // A draft lives in the active mailbox; sending it from another one sends a copy.
       const ownDraft = sendFrom === ctx.activeConnection ? draftId : undefined;
-      const source =
+      const deliver = async (source?: DraftSource) => {
+        if (holds) return holdMail(agent, mail, { draftId: ownDraft, source, sendId });
+        if (source) return agent.createOrSay(mail);
+        if (ownDraft) notHeld(await agent.sendDraft(ownDraft, mail));
+        else await agent.create(mail);
+        return null;
+      };
+      // Only a held email can be asked for again: any other try is a send of its own.
+      const held =
         draftId && !ownDraft
-          ? { agent: await getZeroAgent(ctx.activeConnection.id), draftId }
-          : null;
-      if (source && (await source.agent.outbox('holdsDraft', source.draftId)))
-        throw new ReasonError('emailWaiting');
-      let held: { id: string; dueAt: string } | null = null;
-      if (holds)
-        held = await holdMail(agent, mail, {
-          draftId: ownDraft,
-          source: source ? `${ctx.activeConnection.id}:${source.draftId}` : undefined,
-          sendId,
-        });
-      else if (ownDraft) notHeld(await agent.sendDraft(ownDraft, mail));
-      else await agent.create(mail);
-      if (source) await dropSource(source, held && { agent, id: held.id });
+          ? await sendFromElsewhere(
+              agent,
+              { mailboxId: ctx.activeConnection.id, draftId },
+              holds ? sendId : undefined,
+              deliver,
+            )
+          : await deliver();
 
       // Held mail is learned from once it went (the mailbox's outbox).
       if (!held) ctx.c.executionCtx.waitUntil(learnWritingStyle(sendFrom, mail.message));

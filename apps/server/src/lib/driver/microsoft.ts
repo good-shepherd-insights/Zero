@@ -31,6 +31,7 @@ const ONCE = [new RetryHandlerOptions(undefined, 0)];
 
 /** A 404 may be about the message it just sent and moved. */
 export const graphFate = (error: unknown): SendFate => {
+  if (isRefused(Object(error))) return { is: 'notSent', reason: 'reconnect' };
   const { statusCode } = Object(error) as { statusCode?: number };
   return statusCode === 404 ? { is: 'maybeSent' } : httpFate(Number(statusCode));
 };

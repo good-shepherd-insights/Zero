@@ -41,12 +41,16 @@ vi.mock('../../services/writing-style-service', () => ({ learnWritingStyle }));
 const query = { from: () => query, leftJoin: () => query, where: async () => [row] };
 const run = (work: (db: unknown) => unknown) =>
   work({ select: () => query, query: { connection: { findFirst: async () => row.mailbox } } });
+const otherBox = { outbox: vi.fn() };
+const getZeroAgent = vi.fn(async (_id: string, _options: object) => otherBox);
 vi.mock('../../lib/server-utils', () => ({
+  getZeroAgent,
   getZeroSocketAgent: vi.fn(),
   withDb: run,
   withFreshDb: run,
 }));
 const { ZeroDriver } = await import('.');
+const { MailSendError, NOT_SENT, TRY_AGAIN } = await import('../../lib/driver/types');
 
 const mail = {
   to: [{ email: 'bo@x.test' }],
@@ -145,4 +149,71 @@ it('ends on the newest sender name when two renames cross', async () => {
   await Promise.all([first, box.readSenderName()]);
   expect(setSenderName).toHaveBeenCalledTimes(2);
   expect(setSenderName).toHaveBeenLastCalledWith('Ann Lee');
+});
+
+it('sends a draft once when Send is pressed twice at once, and not one that is gone', async () => {
+  const { box, driver } = mailbox();
+  const answers = await Promise.all([box.sendDraft('d1', mail), box.sendDraft('d1', mail)]);
+  expect(answers).toEqual([{ threadId: 't1' }, { refused: 'emailWaiting' }]);
+  Object.assign(driver, { hasDraft: () => false });
+  expect(await box.sendDraft('d3', mail)).toEqual({ refused: 'draftGone' });
+  // A copy of a server's mail can be behind: not seeing the draft proves nothing.
+  Object.assign(driver, { hasDraft: () => null });
+  expect(await box.sendDraft('d2', mail)).toEqual({ threadId: 't1' });
+  expect(driver.sendDraft).toHaveBeenCalledTimes(2);
+});
+
+it('lets only the send that claimed a draft delete it', async () => {
+  const { box, driver } = mailbox();
+  await box.outbox('claimDraft', 'd1', 'send-1');
+  expect(await box.sendDraft('d1', mail)).toEqual({ refused: 'emailWaiting' });
+  expect(await box.deleteDraft('d1')).toEqual({ refused: 'emailWaiting' });
+  expect(await box.deleteDraft('d1', 'send-2')).toEqual({ refused: 'emailWaiting' });
+  expect((await box.listDrafts({})).threads.map(({ id }) => id)).toEqual(['d2']);
+  await box.deleteDraft('d1', 'send-1');
+  expect(driver.deleteDraft).toHaveBeenCalledExactlyOnceWith('d1');
+  expect(await box.createDraft({ id: 'd1' } as never)).toEqual({ refused: 'draftGone' });
+  expect(driver.sendDraft).not.toHaveBeenCalled();
+});
+
+it('answers with the error of a send that reached nobody, and throws an unclear one', async () => {
+  const { box } = mailbox();
+  const create = vi.fn(async () => {});
+  Object.assign(box, { driver: { create } });
+  expect(await box.createOrSay(mail)).toBeNull();
+  for (const fate of [NOT_SENT, TRY_AGAIN]) {
+    const notSent = new MailSendError('Daily sending limit reached', 'E_LIMIT', fate);
+    // Drivers may wrap it.
+    for (const error of [notSent, Object.assign(new Error('x'), { originalError: notSent })]) {
+      create.mockRejectedValueOnce(error);
+      expect(await box.createOrSay(mail)).toEqual({ notSent: error });
+    }
+  }
+  const partly = new MailSendError('Sent to 1 of 2', 'E_DELIVERY_FAILED', {
+    is: 'partly',
+    reached: ['bo@x.test'],
+    rest: 'notSent',
+  });
+  for (const error of [partly, new Error('offline')]) {
+    create.mockRejectedValueOnce(error);
+    await expect(box.createOrSay(mail)).rejects.toBe(error);
+  }
+});
+
+it('keeps or frees the draft in the other mailbox, without signing in there', async () => {
+  const { box, background } = mailbox();
+  Object.assign(box, { driver: { create: async () => ({ threadId: 't1' }) } });
+  otherBox.outbox.mockResolvedValue(true);
+  const source = { mailboxId: 'home', draftId: 'r:1', send: 'send-1' };
+  await box.outbox('hold', { mail, source });
+  await vi.advanceTimersByTimeAsync(10_000);
+  await Promise.all(background);
+  expect(otherBox.outbox).toHaveBeenCalledExactlyOnceWith('keepClaim', 'r:1', 'send-1');
+  const { box: second } = mailbox();
+  const held = await second.outbox('hold', { mail, source });
+  if ('refused' in held) throw new Error(held.refused);
+  await second.outbox('cancel', held.id);
+  expect(otherBox.outbox).toHaveBeenLastCalledWith('releaseDraft', 'r:1', 'send-1');
+  for (const call of getZeroAgent.mock.calls)
+    expect(call).toEqual(['home', { initializeAuth: false }]);
 });

@@ -144,8 +144,8 @@ export class DriverRpcDO extends RpcTarget {
     return await this.mainDo.listThreadDrafts(threadId);
   }
 
-  async deleteDraft(id: string) {
-    return await this.mainDo.deleteDraft(id);
+  async deleteDraft(id: string, send?: string) {
+    return await this.mainDo.deleteDraft(id, send);
   }
 
   async listDrafts(params: { q?: string; maxResults?: number; pageToken?: string }) {
@@ -259,6 +259,10 @@ export class DriverRpcDO extends RpcTarget {
 
   async create(data: IOutgoingMessage) {
     return await this.mainDo.create(data);
+  }
+
+  async createOrSay(data: IOutgoingMessage) {
+    return await this.mainDo.createOrSay(data);
   }
 
   async modifyThreadLabelsByName(

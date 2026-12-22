@@ -7,5 +7,6 @@
   "maxHeldMB": 200,
   "retrySeconds": 60,
   "retries": 5,
-  "keepSettledHours": 24
+  "keepSettledHours": 24,
+  "claimMinutes": 5
 }

@@ -19,6 +19,8 @@ export const outboxConfig = z
     retries: count,
     /** How long what became of an email can still be asked for. */
     keepSettledHours: count,
+    /** How long a draft stays claimed by a send from another mailbox that never said it went. */
+    claimMinutes: count,
   })
   .strict()
   .refine((c) => c.undoSeconds.includes(c.defaultUndoSeconds), 'The default must be a choice')

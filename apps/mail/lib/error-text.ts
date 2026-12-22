@@ -26,6 +26,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   outboxTooLarge: m['errors.outboxTooLarge'],
   emailWaiting: m['errors.emailWaiting'],
   emailInDrafts: m['errors.emailInDrafts'],
+  draftGone: m['errors.draftGone'],
   heldEmailNotFound: m['errors.heldEmailNotFound'],
   dayLimit: m['errors.dayLimit'],
   monthLimit: m['errors.monthLimit'],

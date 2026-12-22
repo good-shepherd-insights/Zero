@@ -3,15 +3,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mailbox = () => ({
   outbox: vi.fn(
     async (method: string, ..._args: unknown[]): Promise<unknown> =>
-      method === 'hold' ? { id: 'held-1', dueAt: 'soon' } : method === 'cancel' ? null : false,
+      method === 'hold'
+        ? { id: 'held-1', dueAt: 'soon', state: 'held' }
+        : ['claimDraft', 'asked', 'cancel'].includes(method)
+          ? null
+          : false,
   ),
   outreach: vi.fn(async () => {}),
   deleteDraft: vi.fn(async (): Promise<unknown> => undefined),
   createDraft: vi.fn(async (): Promise<unknown> => undefined),
   create: vi.fn(async () => {}),
+  createOrSay: vi.fn(async (): Promise<{ notSent: unknown } | null> => null),
   sendDraft: vi.fn(async (): Promise<unknown> => undefined),
 });
 const refuse = (answer: unknown) => vi.fn(async () => answer);
+const getZeroAgent = vi.fn(async (id: 'active' | 'other', _options?: object) => boxes[id]);
 let boxes = { active: mailbox(), other: mailbox() };
 const learnWritingStyle = vi.fn();
 let providerId = 'google';
@@ -31,7 +37,7 @@ vi.mock('../../lib/server-timing', () => ({
 vi.mock('../../services/writing-style-service', () => ({ learnWritingStyle }));
 vi.mock('../../lib/server-utils', () => ({
   getActiveConnection: async () => row('active'),
-  getZeroAgent: async (id: 'active' | 'other') => boxes[id],
+  getZeroAgent,
   getZeroDB: async () => ({ findUserConnection: async (id: string) => row(id) }),
   withDb: vi.fn(),
 }));
@@ -118,40 +124,102 @@ it('says an email is unknown, not that it already left', async () => {
   });
 });
 
+it('reaches mail waiting in any mailbox of the person, also a disconnected one', async () => {
+  const caller = sendingRouter.createCaller(ctx);
+  const at = { id: 'held-1', connectionId: 'other' };
+  boxes.other.outbox.mockResolvedValue({ stopped: true, draftId: null });
+  await caller.cancel(at);
+  await caller.recent({ connectionId: 'other' });
+  await caller.outcome(at);
+  boxes.other.outbox.mockResolvedValue(null);
+  await caller.sendScheduled(at);
+  await caller.recent();
+  expect(boxes.active.outbox.mock.calls).toEqual([['recent']]);
+  // Signing in would fail for one waiting to be reconnected.
+  for (const [, options] of getZeroAgent.mock.calls)
+    expect(options).toEqual({ initializeAuth: false });
+});
+
 describe('sending a draft from another mailbox', () => {
   const sendId = '5f0c1f0e-6a4b-4d53-9d0c-0d6a1c2b3e4f';
 
   it('names the draft it came from, then deletes it', async () => {
     expect(await send({ connectionId: 'other', sendId })).toEqual({
       success: true,
-      held: { id: 'held-1', dueAt: 'soon' },
+      held: { id: 'held-1', dueAt: 'soon', state: 'held' },
     });
+    const source = { mailboxId: 'active', draftId: 'd1', send: sendId };
     expect(boxes.other.outbox).toHaveBeenCalledWith(
       'hold',
-      expect.objectContaining({ draftId: undefined, source: 'active:d1', sendId }),
+      expect.objectContaining({ draftId: undefined, source, sendId }),
     );
-    expect(boxes.active.deleteDraft).toHaveBeenCalledWith('d1');
+    expect(boxes.active.outbox.mock.calls).toEqual([['claimDraft', 'd1', sendId]]);
+    expect(boxes.active.deleteDraft).toHaveBeenCalledWith('d1', sendId);
     // Learned from once it went, not while it can be undone.
     expect(learnWritingStyle).not.toHaveBeenCalled();
   });
 
   it('is refused while its own mailbox is sending the draft', async () => {
-    boxes.active.outbox.mockResolvedValueOnce(true);
-    await expect(send({ connectionId: 'other' })).rejects.toMatchObject({ reason: 'emailWaiting' });
-    expect(boxes.other.outbox).not.toHaveBeenCalled();
+    for (const reason of ['emailWaiting', 'draftGone']) {
+      boxes.active.outbox.mockResolvedValueOnce({ refused: reason });
+      await expect(send({ connectionId: 'other', undo: false })).rejects.toMatchObject({ reason });
+    }
+    expect(boxes.other.createOrSay).not.toHaveBeenCalled();
+    expect(boxes.active.outbox).toHaveBeenCalledTimes(2);
   });
 
   it('still offers Undo when the draft could not be deleted', async () => {
     const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
     boxes.active.deleteDraft.mockRejectedValueOnce(new Error('offline'));
-    expect((await send({ connectionId: 'other' })).held).toEqual({ id: 'held-1', dueAt: 'soon' });
+    expect((await send({ connectionId: 'other' })).held).toMatchObject({ id: 'held-1' });
     log.mockRestore();
   });
 
-  it('is taken back when its own mailbox began sending the draft meanwhile', async () => {
-    boxes.active.deleteDraft.mockResolvedValueOnce({ refused: 'emailWaiting' });
-    await expect(send({ connectionId: 'other' })).rejects.toMatchObject({ reason: 'emailWaiting' });
-    expect(boxes.other.outbox).toHaveBeenLastCalledWith('cancel', 'held-1');
+  it('lets go of the draft when the email was refused, also when that fails', async () => {
+    boxes.other.outbox.mockResolvedValueOnce(null).mockResolvedValueOnce({ refused: 'tooLarge' });
+    boxes.active.outbox.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('offline'));
+    await expect(send({ connectionId: 'other', sendId })).rejects.toMatchObject({
+      reason: 'outboxTooLarge',
+    });
+    expect(boxes.active.outbox).toHaveBeenLastCalledWith('releaseDraft', 'd1', sendId);
+    expect(boxes.active.deleteDraft).not.toHaveBeenCalled();
+  });
+
+  it('lets go of the draft when the email reached nobody, and says why', async () => {
+    const notSent = new Error('Daily sending limit reached');
+    boxes.other.createOrSay.mockResolvedValueOnce({ notSent });
+    await expect(send({ connectionId: 'other', undo: false })).rejects.toMatchObject({
+      message: 'Daily sending limit reached',
+      cause: notSent,
+    });
+    const [[, , token], released] = boxes.active.outbox.mock.calls;
+    expect(released).toEqual(['releaseDraft', 'd1', token]);
+    expect(boxes.active.deleteDraft).not.toHaveBeenCalled();
+  });
+
+  it('keeps the draft claimed when the answer was lost: the email may have gone', async () => {
+    boxes.other.createOrSay.mockRejectedValueOnce(new Error('offline'));
+    await expect(send({ connectionId: 'other', undo: false })).rejects.toThrow('offline');
+    expect(boxes.active.outbox).toHaveBeenCalledExactlyOnceWith(
+      'claimDraft',
+      'd1',
+      expect.any(String),
+    );
+  });
+
+  it('answers a retry with the email of the first try, without the draft', async () => {
+    for (const state of ['failed', 'held']) {
+      const first = { id: 'held-1', dueAt: 'soon', state };
+      boxes.other.outbox.mockResolvedValueOnce(first);
+      expect((await send({ connectionId: 'other', sendId })).held).toEqual(first);
+    }
+    expect(boxes.other.outbox.mock.calls).toEqual([
+      ['asked', sendId],
+      ['asked', sendId],
+    ]);
+    expect(boxes.active.outbox).not.toHaveBeenCalled();
+    // Undone, the draft is an ordinary one again; still waiting, the first try may not have got to it.
+    expect(boxes.active.deleteDraft).toHaveBeenCalledExactlyOnceWith('d1', sendId);
   });
 
   it('learns at once from mail that went at once', async () => {

@@ -889,7 +889,7 @@ export class ImapMailManager implements MailManager {
 
   hasDraft(id: string) {
     const drafts = this.folderFor('DRAFT')?.path;
-    return !!this.store.message(id)?.locations.some((location) => location.folder === drafts);
+    return this.store.message(id)?.locations.some((location) => location.folder === drafts) || null;
   }
 
   private async removeDraftLocations(id: string) {

@@ -960,8 +960,11 @@ export class CloudflareMailManager implements MailManager {
     );
   }
 
+  /** Drafts being saved this moment, once per save: in between, the store has none of them. */
+  private rewriting: string[] = [];
+
   hasDraft(id: string) {
-    return this.draftLocations(id).length > 0;
+    return this.rewriting.includes(id) || this.draftLocations(id).length > 0;
   }
 
   private deleteDraftLocations(id: string) {
@@ -990,8 +993,13 @@ export class CloudflareMailManager implements MailManager {
         const key = stableId('m', messageId.slice(1, -1));
         // Same Message-ID, same key: dropping its only location frees the key for the new bytes.
         const old = this.draftLocations(key).map((location) => location.uid);
-        if (old.length) this.store.removeLocations(FOLDERS.DRAFT, old);
-        await this.file(raw, FOLDERS.DRAFT, ['\\Draft', '\\Seen']);
+        this.rewriting.push(key);
+        try {
+          if (old.length) this.store.removeLocations(FOLDERS.DRAFT, old);
+          await this.file(raw, FOLDERS.DRAFT, ['\\Draft', '\\Seen']);
+        } finally {
+          this.rewriting.splice(this.rewriting.indexOf(key), 1);
+        }
         return { id: key, success: true };
       },
       { draftId: data.id },

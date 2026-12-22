@@ -79,19 +79,19 @@ import {
   type RecallInput,
   type Within,
 } from '../../lib/memory/recall';
+import { getZeroAgent, getZeroSocketAgent, withDb, withFreshDb } from '../../lib/server-utils';
 import { findMailProvider, mailProvider, type RoutedMailbox } from '../../lib/mail-providers';
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
 import { htmlToText, threadToXML } from '../../thread-workflow-utils/workflow-utils';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
-import { getZeroSocketAgent, withDb, withFreshDb } from '../../lib/server-utils';
 import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
 import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
 import { userSettingsSchema, type CreateDraftData } from '../../lib/schemas';
 import { connection, connectionImap, userSettings } from '../../db/schema';
 import { learnWritingStyle } from '../../services/writing-style-service';
+import { Outbox, wentNowhere, type OutboxCalls } from '../../lib/outbox';
 import { gmailDeliveryFailure } from '../../lib/gmail-delivery-failure';
-import { DRAFT_HELD, Outbox, type OutboxCalls } from '../../lib/outbox';
 import { drainFacts, rememberThreadNow } from '../../lib/memory/facts';
 import { compileLabelMatcher } from '../../lib/mail-search-overlay';
 import { aiErrorReason, startMailboxAi } from '../../lib/ai-access';
@@ -1397,13 +1397,25 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   async sendDraft(id: string, data: IOutgoingMessage) {
-    // Mail on its way out owns its draft: a second send, or an edit, would be lost or doubled.
-    if (this.outboxStore.holdsDraft(id)) return DRAFT_HELD;
-    return this.sendNow(data, id);
+    return this.outboxStore.sendDraft(id, () => this.sendNow(data, id));
   }
 
   async create(data: IOutgoingMessage) {
     return this.sendNow(data, null);
+  }
+
+  /**
+   * As `create`, but the error of a send that reached nobody is the answer: thrown to another
+   * Worker it would lose what it says about that.
+   */
+  async createOrSay(data: IOutgoingMessage): Promise<{ notSent: unknown } | null> {
+    try {
+      await this.create(data);
+      return null;
+    } catch (error) {
+      if (!wentNowhere(error)) throw error;
+      return { notSent: error };
+    }
   }
 
   /** Hands an email to the provider, from its draft when it has one. */
@@ -1468,7 +1480,21 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         if (!this.driver) throw new Error('No driver available');
       },
       send: (mail, draftId) => this.sendNow(mail, draftId),
-      hasDraft: async (id) => this.driver?.hasDraft?.(id) ?? true,
+      // A driver without `hasDraft` refuses to send a missing draft itself. Not signed in: unknown.
+      hasDraft: async (id) =>
+        this.driver ? (this.driver.hasDraft ? this.driver.hasDraft(id) : true) : null,
+      keepClaim: async ({ mailboxId, draftId, send }) =>
+        (await getZeroAgent(mailboxId, { initializeAuth: false })).outbox(
+          'keepClaim',
+          draftId,
+          send,
+        ),
+      releaseClaim: async ({ mailboxId, draftId, send }) =>
+        (await getZeroAgent(mailboxId, { initializeAuth: false })).outbox(
+          'releaseDraft',
+          draftId,
+          send,
+        ),
       draftMessage: async (id, threadId) =>
         (await this.driver?.listThreadDrafts(threadId))?.find((d) => d.draftId === id)?.messageId ??
         null,
@@ -1500,7 +1526,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   private async learnFromSent({ message }: IOutgoingMessage) {
-    const mailbox = await withDb((db) =>
+    const mailbox = await withFreshDb((db) =>
       db.query.connection.findFirst({ where: eq(connection.id, this.name) }),
     ).catch(() => undefined);
     if (mailbox) await learnWritingStyle(mailbox, message);
@@ -2733,8 +2759,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   async createDraft(draftData: CreateDraftData) {
-    if (draftData.id && this.outboxStore.holdsDraft(draftData.id)) return DRAFT_HELD;
-    return this.saveDraft(draftData);
+    // Mail on its way out owns its draft: an edit would be lost.
+    return (
+      (draftData.id && this.outboxStore.draftRefusal(draftData.id)) || this.saveDraft(draftData)
+    );
   }
 
   private async saveDraft(draftData: CreateDraftData) {
@@ -2752,14 +2780,16 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     if (!this.driver) {
       throw new Error('No driver available');
     }
-    const held = this.outboxStore.draftsHeld();
     return (await this.driver.listThreadDrafts(threadId)).filter(
-      ({ draftId }) => !held.has(draftId),
+      ({ draftId }) => !this.outboxStore.draftRefusal(draftId),
     );
   }
 
-  async deleteDraft(id: string) {
-    if (this.outboxStore.holdsDraft(id)) return DRAFT_HELD;
+  /** `send`: its email is on its way from another mailbox, which claimed the draft under it. */
+  async deleteDraft(id: string, send?: string) {
+    const claimed = send !== undefined && this.outboxStore.keepClaim(id, send);
+    const refused = claimed ? null : this.outboxStore.draftRefusal(id);
+    if (refused) return refused;
     if (!this.driver) {
       throw new Error('No driver available');
     }
@@ -2789,8 +2819,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
           this.driver!.listDrafts(drafts),
         )
       : this.driver.listDrafts(params));
-    const held = this.outboxStore.draftsHeld();
-    return { ...page, threads: page.threads.filter(({ id }) => !held.has(id)) };
+    return {
+      ...page,
+      threads: page.threads.filter(({ id }) => !this.outboxStore.draftRefusal(id)),
+    };
   }
 
   async sendingStatus() {
