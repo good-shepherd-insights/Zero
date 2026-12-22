@@ -222,7 +222,7 @@ export function CreateEmail({
             <div className="flex h-[600px] w-full max-w-[750px] items-center justify-center rounded-2xl border">
               <div className="text-center">
                 <div className="border-hairline border-t-primary mx-auto mb-4 h-6 w-6 animate-spin rounded-full border-2"></div>
-                <p>Loading draft...</p>
+                <p>{m['common.composer.loadingDraft']()}</p>
               </div>
             </div>
           ) : (

@@ -159,12 +159,12 @@ const TemplateButtonComponent: React.FC<TemplateButtonProps> = ({
             }}
             disabled={isSaving}
           >
-            <Save className="mr-2 h-3.5 w-3.5" /> Save current as template
+            <Save className="mr-2 h-3.5 w-3.5" /> {m['common.templates.saveCurrent']()}
           </DropdownMenuItem>
           {templates.length > 0 ? (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
-                <FileText className="mr-2 h-3.5 w-3.5" /> Use template
+                <FileText className="mr-2 h-3.5 w-3.5" /> {m['common.templates.use']()}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="z-99999 w-60">
                 <div className="border-border bg-background sticky top-0 border-b p-2">
@@ -189,7 +189,7 @@ const TemplateButtonComponent: React.FC<TemplateButtonProps> = ({
                         onClick={(e) => {
                           e.stopPropagation();
                           setMenuOpen(false);
-                          toast(`Delete template "${t.name}"?`, {
+                          toast(m['common.templates.confirmDelete']({ name: t.name }), {
                             duration: 10000,
                             action: {
                               label: m['common.notes.delete'](),

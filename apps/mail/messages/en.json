@@ -443,7 +443,10 @@
       "title": "Templates",
       "none": "No templates",
       "saveAs": "Save as Template",
-      "namePlaceholder": "Template name"
+      "namePlaceholder": "Template name",
+      "saveCurrent": "Save current as template",
+      "use": "Use template",
+      "confirmDelete": "Delete template \"{name}\"?"
     },
     "mail": {
       "selectAllFailed": "Failed to select all emails",
@@ -657,7 +660,28 @@
       "invalidAddresses": "Not an email address: {addresses}",
       "removeRecipient": "Remove {name}",
       "moreRecipients": "+{count} more",
-      "suggestions": "Suggestions"
+      "suggestions": "Suggestions",
+      "loadingDraft": "Loading draft...",
+      "deleteDraftFailed": "Couldn't delete the saved draft",
+      "changeReplyType": "{mode}. Change reply type",
+      "messageFrom": "message from",
+      "replyingTo": "to",
+      "closeHint": "Close · draft is kept (Esc)",
+      "automatedRecipients": [
+        {
+          "declarations": ["input count", "input address", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "{address} looks like an automated address and may not read replies.",
+            "countPlural=other": "{count} recipients look like automated addresses and may not read replies."
+          }
+        }
+      ],
+      "subjectLabel": "Subject:",
+      "fromLabel": "From:",
+      "forwarding": "Forwarding:",
+      "dontForward": "Don't forward {name}",
+      "removeAttachment": "Remove {name}"
     },
     "aiToggle": {
       "label": "AI Assistant",
@@ -707,7 +731,18 @@
         "go": "Go"
       },
       "endVoice": "End voice conversation",
-      "copy": "Copy to clipboard"
+      "copy": "Copy to clipboard",
+      "placeholder": "Ask {brand} to do anything...",
+      "upgrade": "Upgrade to {brand} Pro for unlimited AI chat",
+      "startTrial": "Start 7 day free trial",
+      "suggested": "Suggested",
+      "suggestions": {
+        "stripeInvoice": "Find invoice from Stripe",
+        "unpaidInvoices": "Show unpaid invoices",
+        "workFeedback": "Show recent work feedback",
+        "workMeetings": "Find all work meetings",
+        "upcomingProjects": "What projects do I have coming up"
+      }
     },
     "theme": {
       "selectTheme": "Select theme"
@@ -1213,7 +1248,10 @@
           "bulletList": "Bullet List",
           "orderedList": "Ordered List",
           "viewAttachments": "View Attachments",
-          "attachFiles": "Attach Files"
+          "attachFiles": "Attach Files",
+          "undo": "Undo",
+          "redo": "Redo",
+          "blockQuote": "Block Quote"
         }
       },
       "imageCompression": {

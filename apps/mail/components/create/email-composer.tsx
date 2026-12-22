@@ -903,7 +903,7 @@ export function EmailComposer({
         }
       } catch (error) {
         console.error('Failed to delete draft:', error);
-        toast.error("Couldn't delete the saved draft");
+        toast.error(m['common.composer.deleteDraftFailed']());
       }
     }
     if (mountedRef.current) void setDraftId(null);
@@ -1076,7 +1076,7 @@ export function EmailComposer({
                 <button
                   type="button"
                   className="text-foreground hover:bg-foreground/5 dark:hover:bg-foreground/10 flex items-center gap-1 rounded-md px-1 py-0.5 font-medium"
-                  aria-label={`${modeLabel}. Change reply type`}
+                  aria-label={m['common.composer.changeReplyType']({ mode: modeLabel })}
                 >
                   <ModeIcon className="h-3.5 w-3.5" />
                   <span>{modeLabel}</span>
@@ -1085,21 +1085,23 @@ export function EmailComposer({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="z-99999">
                 <DropdownMenuItem onClick={() => replyContext.onModeChange('reply')}>
-                  <Reply className="mr-2 h-4 w-4" /> Reply
+                  <Reply className="mr-2 h-4 w-4" /> {m['common.composer.reply']()}
                 </DropdownMenuItem>
                 {replyContext.canReplyAll ? (
                   <DropdownMenuItem onClick={() => replyContext.onModeChange('replyAll')}>
-                    <ReplyAll className="mr-2 h-4 w-4" /> Reply all
+                    <ReplyAll className="mr-2 h-4 w-4" /> {m['common.threadDisplay.replyAll']()}
                   </DropdownMenuItem>
                 ) : null}
                 <DropdownMenuItem onClick={() => replyContext.onModeChange('forward')}>
-                  <Forward className="mr-2 h-4 w-4" /> Forward
+                  <Forward className="mr-2 h-4 w-4" /> {m['common.composer.forward']()}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
             {replyContext.senderName || replyContext.senderEmail ? (
               <span className="min-w-0 truncate" title={replyContext.senderEmail}>
-                {replyContext.mode === 'forward' ? 'message from ' : 'to '}
+                {replyContext.mode === 'forward'
+                  ? m['common.composer.messageFrom']()
+                  : m['common.composer.replyingTo']()}{' '}
                 <span className="text-foreground dark:text-foreground/90">
                   {replyContext.senderName || replyContext.senderEmail}
                 </span>
@@ -1119,7 +1121,7 @@ export function EmailComposer({
                       <X className="fill-muted-foreground h-3.5 w-3.5" />
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent>Close · draft is kept (Esc)</TooltipContent>
+                  <TooltipContent>{m['common.composer.closeHint']()}</TooltipContent>
                 </Tooltip>
               </TooltipProvider>
             ) : null}
@@ -1182,9 +1184,10 @@ export function EmailComposer({
             <div className="border-hairline bg-warning/10 text-warning flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs">
               <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
               <span className="min-w-0 truncate">
-                {noReplyRecipients.length === 1
-                  ? `${noReplyRecipients[0]} looks like an automated address and may not read replies.`
-                  : `${noReplyRecipients.length} recipients look like automated addresses and may not read replies.`}
+                {m['common.composer.automatedRecipients']({
+                  count: noReplyRecipients.length,
+                  address: noReplyRecipients[0] ?? '',
+                })}
               </span>
             </div>
           ) : null}
@@ -1192,7 +1195,9 @@ export function EmailComposer({
           {/* Subject */}
           {!activeReplyId || replyContext?.mode === 'forward' ? (
             <div className="flex items-center gap-2 border-b p-3">
-              <p className="text-muted-foreground text-sm font-medium">Subject:</p>
+              <p className="text-muted-foreground text-sm font-medium">
+                {m['common.composer.subjectLabel']()}
+              </p>
               <input
                 className="text-foreground placeholder:text-muted-foreground dark:text-foreground/90 h-4 w-full bg-transparent text-sm font-normal leading-normal focus:outline-none"
                 placeholder={m['common.composer.subjectPlaceholder']()}
@@ -1225,7 +1230,9 @@ export function EmailComposer({
           {/* From */}
           {fromOptions.length > 0 ? (
             <div className="flex items-center gap-2 border-b p-3">
-              <p className="text-muted-foreground text-sm font-medium">From:</p>
+              <p className="text-muted-foreground text-sm font-medium">
+                {m['common.composer.fromLabel']()}
+              </p>
               <Select
                 value={fromEmail || ''}
                 onValueChange={(value) => {
@@ -1280,7 +1287,9 @@ export function EmailComposer({
 
           {forwardedAttachments?.length ? (
             <div className="bg-surface dark:bg-raised flex shrink-0 flex-wrap items-center gap-1.5 px-3 pb-2">
-              <span className="text-muted-foreground text-xs">Forwarding:</span>
+              <span className="text-muted-foreground text-xs">
+                {m['common.composer.forwarding']()}
+              </span>
               {forwardedAttachments.map((file) => (
                 <span
                   key={file.key}
@@ -1294,7 +1303,7 @@ export function EmailComposer({
                       type="button"
                       onClick={() => onRemoveForwardedAttachment(file.key)}
                       className="text-muted-foreground hover:text-foreground ml-0.5 shrink-0 rounded-sm"
-                      aria-label={`Don't forward ${file.filename}`}
+                      aria-label={m['common.composer.dontForward']({ name: file.filename })}
                     >
                       <XIcon className="h-3 w-3" />
                     </button>
@@ -1454,7 +1463,9 @@ export function EmailComposer({
                                 }
                               }}
                               className="focus-visible:ring-ring hover:bg-foreground/5 ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-transparent focus-visible:outline-none focus-visible:ring-2"
-                              aria-label={`Remove ${file.name}`}
+                              aria-label={m['common.composer.removeAttachment']({
+                                name: file.name,
+                              })}
                             >
                               <XIcon className="text-muted-foreground hover:text-foreground h-3.5 w-3.5" />
                             </button>

@@ -26,11 +26,11 @@ type QueuedPayload = { text: string; attachments: ChatAttachment[] };
 type ComposerState = { text: string; attachments: AttachmentSnapshot };
 
 const SUGGESTED_QUERIES = [
-  'Find invoice from Stripe',
-  'Show unpaid invoices',
-  'Show recent work feedback',
-  'Find all work meetings',
-  'What projects do I have coming up',
+  m['common.aiChat.suggestions.stripeInvoice'],
+  m['common.aiChat.suggestions.unpaidInvoices'],
+  m['common.aiChat.suggestions.workFeedback'],
+  m['common.aiChat.suggestions.workMeetings'],
+  m['common.aiChat.suggestions.upcomingProjects'],
 ];
 
 export function AIChat({
@@ -68,7 +68,7 @@ export function AIChat({
     chatMessages.enabled && hasContent && !files.isUploading && !(isLoading && queue.isFull);
 
   const editor = useComposeEditor({
-    placeholder: `Ask ${brand.name} to do anything...`,
+    placeholder: m['common.aiChat.placeholder']({ brand: brand.name }),
     onLengthChange: () => setHasText(editor.getText().trim().length > 0),
     onKeydown(event) {
       if (event.key === '0' && event.metaKey) return toggleOpen();
@@ -153,9 +153,9 @@ export function AIChat({
             className="absolute inset-0 flex cursor-pointer flex-col items-center justify-center px-6"
           >
             <TextShimmer className="text-center text-xl font-medium">
-              {`Upgrade to ${brand.name} Pro for unlimited AI chat`}
+              {m['common.aiChat.upgrade']({ brand: brand.name })}
             </TextShimmer>
-            <Button className="mt-2 h-8 w-52">Start 7 day free trial</Button>
+            <Button className="mt-2 h-8 w-52">{m['common.aiChat.startTrial']()}</Button>
           </div>
         ) : !messages.length ? (
           <EmptyState onQueryClick={handleQueryClick} />
@@ -177,7 +177,7 @@ export function AIChat({
                   onClick={() => regenerate()}
                   className="text-copy text-neutral cursor-pointer underline-offset-2 hover:underline"
                 >
-                  Retry
+                  {m['common.mail.retry']()}
                 </button>
               </div>
             )}
@@ -248,17 +248,19 @@ function EmptyState({ onQueryClick }: { onQueryClick: (query: string) => void })
           transition={{ duration: 0.4, ease: 'easeOut', delay: 0.2 }}
         >
           <div className="px-3 py-2">
-            <span className="text-neutral-subtle text-copy font-medium">Suggested</span>
+            <span className="text-neutral-subtle text-copy font-medium">
+              {m['common.aiChat.suggested']()}
+            </span>
           </div>
           <div className="bg-surface shadow-xs flex flex-col gap-0.5 rounded-[10px] p-0.5">
             {SUGGESTED_QUERIES.map((query) => (
               <button
-                key={query}
+                key={query()}
                 type="button"
-                onClick={() => onQueryClick(query)}
+                onClick={() => onQueryClick(query())}
                 className="hover:bg-surface-subtle text-neutral text-copy cursor-pointer truncate rounded-lg px-2.5 py-2.5 text-left font-medium transition-colors"
               >
-                {query}
+                {query()}
               </button>
             ))}
           </div>

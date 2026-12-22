@@ -43,7 +43,7 @@ export const Toolbar = ({ editor }: { editor: Editor | null }) => {
                     <Undo2 className="h-4 w-4" />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Undo</TooltipContent>
+                <TooltipContent>{m['pages.createEmail.editor.menuBar.undo']()}</TooltipContent>
               </Tooltip>
 
               <Tooltip>
@@ -60,7 +60,7 @@ export const Toolbar = ({ editor }: { editor: Editor | null }) => {
                     <Redo2 className="h-4 w-4" />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Redo</TooltipContent>
+                <TooltipContent>{m['pages.createEmail.editor.menuBar.redo']()}</TooltipContent>
               </Tooltip>
             </div>
 
@@ -231,7 +231,9 @@ export const Toolbar = ({ editor }: { editor: Editor | null }) => {
                     <TextQuote className="h-4 w-4" />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Block Quote</TooltipContent>
+                <TooltipContent>
+                  {m['pages.createEmail.editor.menuBar.blockQuote']()}
+                </TooltipContent>
               </Tooltip>
             </div>
           </div>
