@@ -8,7 +8,10 @@ import { OutlookSync } from './sync';
 import config from './sync.json';
 
 type Mail = { id: string; conversationId?: string; receivedDateTime?: string; isRead?: boolean };
-type Entry = Mail | { id: string; '@removed': { reason: string } };
+type Entry =
+  | Mail
+  | { id: string; categories: string[] }
+  | { id: string; '@removed': { reason: string } };
 
 const DAY = 86_400_000;
 const mail = (id: string, daysAgo = 1, more: Partial<Mail> & Record<string, unknown> = {}) => ({
@@ -111,7 +114,7 @@ class FakeGraph {
 let graph: FakeGraph;
 let db: DatabaseSync;
 let store: ImapIndexStore;
-const open = (login = async () => 'token') => {
+const open = (login = async () => 'token', onForgotten?: (uids: number[]) => Promise<void>) => {
   const storage: LabelStorage = {
     exec: (query, ...args) => {
       const statement = db.prepare(query);
@@ -124,7 +127,7 @@ const open = (login = async () => 'token') => {
   store = new ImapIndexStore(storage);
   store.initialize();
   const client = Client.initWithMiddleware({ authProvider: { getAccessToken: login } });
-  return new OutlookSync(client, store, storage);
+  return new OutlookSync(client, store, storage, onForgotten);
 };
 /** Each message in the index as `subject: labels`. */
 const index = () =>
@@ -132,9 +135,9 @@ const index = () =>
     .threadsByDate(100_000, 0)
     .flatMap((id) => store.threadMessages(id))
     .map((m) => {
-      const labels = messageTags(store, m).tags.map(({ id }) => {
+      const labels = messageTags(store, m).tags.map(({ id, name }) => {
         const path = store.folderByLabel(id)?.path;
-        return id.startsWith('F_') ? path : id;
+        return id.startsWith('F_') ? path : name;
       });
       return `${m.subject.replace('Subject ', '')}: ${labels.sort().join(' ')}`;
     })
@@ -295,11 +298,10 @@ describe('an Outlook mailbox', () => {
     await expect(refused.run()).rejects.toThrow('invalid_grant');
   });
 
-  it('keeps the other folders up to date when one is refused, and reports it', async () => {
+  it('reports a system folder that is refused, and keeps the others up to date', async () => {
     graph.change('IN', mail('a'));
-    graph.change('JOBS', mail('j'));
     graph.change('KENT', mail('k'));
-    const refused = { match: /^\/JOBS\/messages/, status: 403, code: 'ErrorAccessDenied' };
+    const refused = { match: /^\/SENT\/messages/, status: 403, code: 'ErrorAccessDenied' };
     const sync = open();
     graph.fail.push(refused);
     await expect(sync.run()).rejects.toMatchObject({ statusCode: 403 });
@@ -308,8 +310,51 @@ describe('an Outlook mailbox', () => {
     graph.fail.push(refused);
     await expect(sync.run()).rejects.toMatchObject({ statusCode: 403 });
     expect(index()).toEqual(['a: INBOX UNREAD', 'new: KENT UNREAD']);
-    await settle(sync);
+  });
+
+  it("leaves the person's own folder alone while it is refused, and asks again later", async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    graph.change('IN', mail('a'));
+    graph.change('JOBS', mail('j'));
+    graph.change('KENT', mail('k'));
+    graph.fail.push({ match: /^\/JOBS\/messages/, status: 403, code: 'ErrorAccessDenied' });
+    const sync = open();
+    // Every pass counts as complete, so nothing hurries the next one or shows the mailbox as failing.
+    for (let pass = 0; pass < config.foldersEvery; pass++)
+      expect(await sync.run()).toMatchObject({ complete: true });
+    expect(graph.asked.filter(({ path }) => path.startsWith('/JOBS/messages'))).toHaveLength(1);
+    expect(index()).toEqual(['a: INBOX UNREAD', 'k: KENT UNREAD']);
+    await sync.run();
     expect(index()).toContain('j: JOBS UNREAD');
+  });
+
+  it("files a message's categories as tags, and its importance", async () => {
+    graph.change(
+      'IN',
+      mail('a', 1, { categories: ['Red category', 'Work'], importance: 'high' }),
+      mail('b', 1, { categories: ['work'], importance: 'normal' }),
+    );
+    const sync = open();
+    await settle(sync);
+    expect(index()).toEqual([
+      'a: IMPORTANT INBOX Red category UNREAD Work',
+      'b: INBOX UNREAD Work',
+    ]);
+    graph.change('IN', { id: 'a', isRead: true });
+    graph.change('IN', { id: 'b', categories: [] });
+    await settle(sync);
+    expect(index()).toEqual(['a: IMPORTANT INBOX Red category Work', 'b: INBOX UNREAD']);
+  });
+
+  it('forgets the number of a message that is nowhere, once its copy is dropped', async () => {
+    graph.change('IN', mail('a'), mail('b'));
+    const forgotten: number[][] = [];
+    const sync = open(undefined, async (uids) => void forgotten.push(uids));
+    await settle(sync);
+    graph.change('IN', { id: 'a', '@removed': { reason: 'deleted' } });
+    for (let pass = 0; pass < config.foldersEvery; pass++) await sync.run();
+    expect(forgotten).toEqual([[1]]);
+    expect(db.prepare('SELECT id FROM outlook_messages').all()).toEqual([{ id: 'b' }]);
   });
 
   it('files a folder moved to Deleted Items as deleted, and forgets one that is gone', async () => {

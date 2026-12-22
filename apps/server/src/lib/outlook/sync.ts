@@ -7,11 +7,12 @@
  * Graph names messages with text and the index numbers them, so this keeps a number for each, for
  * good. It asks for ids that stay the same when a message moves.
  */
-import { SYSTEM_FOLDER_LABELS, folderLabelId, type SystemFolderLabel } from '../imap/folders';
+import { normalizeMessageId, stableId, type ImapIndexStore } from '../imap/imap-store';
 import { RetryHandlerOptions, type Client } from '@microsoft/microsoft-graph-client';
-import { normalizeMessageId, type ImapIndexStore } from '../imap/imap-store';
+import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import type { MailFolder, Message } from '@microsoft/microsoft-graph-types';
 import type { LabelStorage } from '../mail-label-store';
+import { keywordForName } from '../imap/keywords';
 import { hasFlag } from '../imap/message-tags';
 import config from './sync.json';
 
@@ -28,12 +29,14 @@ const WELL_KNOWN: Record<SystemFolderLabel, string> = {
 const SKIPPED = ['outbox', 'syncissues'];
 
 const PREFER = `IdType="ImmutableId", odata.maxpagesize=${config.pageSize}`;
-const FIELDS = 'conversationId,internetMessageId,subject,receivedDateTime,isRead,isDraft,flag';
+/** What the index keeps of a message. */
+export const FIELDS =
+  'conversationId,internetMessageId,subject,receivedDateTime,isRead,isDraft,flag,importance,categories';
 
 /** A change may carry only the fields that changed. */
 type Change = Message & { '@removed'?: unknown };
-type Page<T> = { value: T[]; '@odata.nextLink'?: string; '@odata.deltaLink'?: string };
-type GraphFailure = { statusCode?: number; code?: string | null; headers?: Headers };
+export type Page<T> = { value: T[]; '@odata.nextLink'?: string; '@odata.deltaLink'?: string };
+export type GraphFailure = { statusCode?: number; code?: string | null; headers?: Headers };
 
 interface Folder {
   path: string;
@@ -48,24 +51,22 @@ const isExpired = ({ statusCode, code }: GraphFailure) =>
 const isBusy = ({ statusCode }: GraphFailure) =>
   statusCode === 429 || statusCode === 503 || statusCode === 504;
 
-const flagsOf = ({ isRead, isDraft, flag }: Change, before: string[] = []) =>
-  Object.entries({
-    '\\Seen': isRead,
-    '\\Draft': isDraft,
-    '\\Flagged': flag && flag.flagStatus === 'flagged',
-  })
-    .filter(([name, on]) => on ?? hasFlag(before, name))
-    .map(([name]) => name);
+/** Upper case, because the app writes folder ids that way in addresses. */
+const labelIdOf = (path: string) => `F_${stableId('', path).toUpperCase()}`;
 
 export class OutlookSync {
   private passes = 0;
   /** Graph asked for no more calls until then (epoch ms). */
   private pausedUntil = 0;
+  /** The person's own folders that Graph won't list; asked again when the folders are. */
+  private refused = new Set<string>();
 
   constructor(
     private graph: Client,
     private store: ImapIndexStore,
     private storage: LabelStorage,
+    /** Called before the numbers of messages that are nowhere any more are dropped. */
+    private onForgotten: (uids: number[]) => Promise<void> = async () => {},
   ) {
     // `link`: where to go on in the folder's change feed; none starts a new listing.
     storage.exec(`CREATE TABLE IF NOT EXISTS outlook_folders (
@@ -89,13 +90,17 @@ export class OutlookSync {
   /** One bounded pass. `complete` is false while more is waiting. */
   async run(): Promise<{ complete: boolean; fetched: number }> {
     const result = { complete: false, fetched: 0 };
-    if (Date.now() < this.pausedUntil) return result;
+    if (this.paused) return result;
     try {
-      if (this.passes % config.foldersEvery === 0) await this.refreshFolders();
+      if (this.passes % config.foldersEvery === 0) {
+        await this.refreshFolders();
+        await this.forgetMessages();
+      }
       this.passes++;
       let pages = config.pagesPerPass;
       let failed: unknown;
       for (const folder of this.folders()) {
+        if (this.refused.has(folder.path)) continue;
         try {
           for (let more = true; more; ) {
             const page = await this.nextPage(folder);
@@ -109,18 +114,35 @@ export class OutlookSync {
           if (!(Number(failure.statusCode) > 0) || failure.statusCode === 401 || isBusy(failure))
             throw error;
           // One broken folder must not stop the others. One just deleted is forgotten soon.
-          if (failure.statusCode !== 404) failed = error;
+          if (failure.statusCode === 404) continue;
+          // A refusal of the person's own folder lasts, so it is no reason to call the mailbox broken.
+          if (Number(failure.statusCode) < 500 && !this.store.folder(folder.path)?.system) {
+            this.refused.add(folder.path);
+            const { statusCode: status, code } = failure;
+            console.warn('[Outlook] a folder was refused', { status, code });
+          } else failed = error;
         }
       }
       this.dropGone();
       if (failed) throw failed;
       return { ...result, complete: true };
     } catch (error) {
-      if (!isBusy(error as GraphFailure)) throw error;
-      const seconds = Number((error as GraphFailure).headers?.get('retry-after'));
-      this.pausedUntil = Date.now() + (seconds > 0 ? seconds * 1000 : 60_000);
+      if (!this.pauseIfBusy(error)) throw error;
       return result;
     }
+  }
+
+  get paused() {
+    return Date.now() < this.pausedUntil;
+  }
+
+  /** Whether Graph is too busy; then nothing is asked for as long as it wants. */
+  pauseIfBusy(error: unknown) {
+    const failure = Object(error) as GraphFailure;
+    if (!isBusy(failure)) return false;
+    const seconds = Number(failure.headers?.get('retry-after'));
+    this.pausedUntil = Date.now() + (seconds > 0 ? seconds * 1000 : 60_000);
+    return true;
   }
 
   private get<T>(path: string): Promise<T> {
@@ -157,7 +179,14 @@ export class OutlookSync {
     );
   }
 
-  private async refreshFolders() {
+  /** A folder's name with its parents' (`Jobs/Kent`). */
+  folderName(path: string) {
+    return this.rows<{ name: string }>('SELECT name FROM outlook_folders WHERE path = ?', path)[0]
+      ?.name;
+  }
+
+  async refreshFolders() {
+    this.refused.clear();
     const system = new Map<string | undefined, SystemFolderLabel>();
     for (const label of SYSTEM_FOLDER_LABELS)
       system.set(await this.folderId(WELL_KNOWN[label]), label);
@@ -171,7 +200,7 @@ export class OutlookSync {
         for (const { id, displayName, childFolderCount } of page.value) {
           if (!id || skipped.has(id)) continue;
           const name = `${prefix}${displayName}`;
-          const labelId = system.get(id) ?? within ?? folderLabelId(id);
+          const labelId = system.get(id) ?? within ?? labelIdOf(id);
           found.set(id, { name, labelId });
           // A folder inside Deleted Items or Junk Email holds deleted mail or junk.
           const inherited = labelId === 'TRASH' || labelId === 'SPAM' ? labelId : undefined;
@@ -280,12 +309,90 @@ export class OutlookSync {
     );
   }
 
-  private apply({ path, state }: Folder, change: Change) {
-    this.storage.exec('INSERT OR IGNORE INTO outlook_messages (id) VALUES (?)', change.id!);
-    const { uid } = this.rows<{ uid: number }>(
-      'SELECT uid FROM outlook_messages WHERE id = ?',
-      change.id!,
-    )[0]!;
+  private flagsOf(change: Change, before: string[] = []) {
+    const { isRead, isDraft, flag, importance, categories } = change;
+    const flags = Object.entries({
+      '\\Seen': isRead,
+      '\\Draft': isDraft,
+      '\\Flagged': flag && flag.flagStatus === 'flagged',
+      $Important: importance && importance === 'high',
+    })
+      .filter(([name, on]) => on ?? hasFlag(before, name))
+      .map(([name]) => name);
+    const tags =
+      categories?.map((name) => this.tagOf(name)) ??
+      before.filter((name) => this.store.keywordLabel(name));
+    return [...new Set([...flags, ...tags])];
+  }
+
+  /** The tag label of an Outlook category; one seen for the first time becomes a label. */
+  private tagOf(category: string) {
+    const known = this.store.keywordByName(category);
+    if (known) return known;
+    const keyword = keywordForName(category, (taken) => !!this.store.keywordLabel(taken));
+    this.store.registerKeyword(keyword, category, 'server');
+    return keyword;
+  }
+
+  private numberOf(id: string) {
+    this.storage.exec('INSERT OR IGNORE INTO outlook_messages (id) VALUES (?)', id);
+    return this.rows<{ uid: number }>('SELECT uid FROM outlook_messages WHERE id = ?', id)[0]!.uid;
+  }
+
+  /** Graph's id of a message. */
+  idOf(uid: number) {
+    return this.rows<{ id: string }>('SELECT id FROM outlook_messages WHERE uid = ?', uid)[0]?.id;
+  }
+
+  private locationsOf(uid: number) {
+    const [row] = this.rows<{ key: string }>('SELECT key FROM imap_locations WHERE uid = ?', uid);
+    const message = row && this.store.message(row.key);
+    return message?.locations.filter((location) => location.uid === uid) ?? [];
+  }
+
+  /** A change made here, so the index has it before Graph reports it. */
+  changed(uid: number, change: Change) {
+    for (const { folder, flags } of this.locationsOf(uid))
+      this.store.updateFlags(folder, uid, this.flagsOf(change, flags));
+  }
+
+  moved(uid: number, from: string, to: string) {
+    this.store.relocate({ folder: from, uid }, { folder: to, uid });
+    this.storage.exec('DELETE FROM outlook_gone WHERE folder = ? AND uid = ?', to, uid);
+  }
+
+  deleted(uid: number) {
+    for (const { folder } of this.locationsOf(uid)) this.store.removeLocations(folder, [uid]);
+  }
+
+  /** Puts a message found by a search in the index; returns its key there. */
+  file(path: string, message: Message) {
+    const folder = this.folders().find((known) => known.path === path);
+    if (!folder) return null;
+    this.apply(folder, message);
+    const uid = this.numberOf(message.id!);
+    // The feeds don't tell when older mail moves, so its last place may be out of date.
+    if (Date.parse(message.receivedDateTime!) < Date.parse(folder.since))
+      for (const { folder: other } of this.locationsOf(uid))
+        if (other !== path) this.store.removeLocations(other, [uid]);
+    return this.store.keyAt(path, uid);
+  }
+
+  private async forgetMessages() {
+    const nowhere = 'uid NOT IN (SELECT uid FROM imap_locations)';
+    const uids = this.rows<{ uid: number }>(
+      `SELECT uid FROM outlook_messages WHERE ${nowhere} LIMIT 1000`,
+    ).map(({ uid }) => uid);
+    if (!uids.length) return;
+    await this.onForgotten(uids);
+    this.storage.exec(
+      `DELETE FROM outlook_messages WHERE ${nowhere} AND uid IN (SELECT value FROM json_each(?))`,
+      JSON.stringify(uids),
+    );
+  }
+
+  private apply({ path, state, since }: Folder, change: Change) {
+    const uid = this.numberOf(change.id!);
     if (change['@removed']) {
       if (this.store.hasLocation(path, uid))
         this.storage.exec('INSERT OR IGNORE INTO outlook_gone VALUES (?, ?)', path, uid);
@@ -297,7 +404,7 @@ export class OutlookSync {
       const key = this.store.keyAt(path, uid);
       const before =
         key && this.store.message(key)?.locations.find((l) => l.folder === path && l.uid === uid);
-      if (before) this.store.updateFlags(path, uid, flagsOf(change, before.flags));
+      if (before) this.store.updateFlags(path, uid, this.flagsOf(change, before.flags));
       return;
     }
     this.storage.exec('DELETE FROM outlook_gone WHERE folder = ? AND uid = ?', path, uid);
@@ -305,7 +412,7 @@ export class OutlookSync {
       folder: path,
       uidValidity: 1,
       uid,
-      flags: flagsOf(change),
+      flags: this.flagsOf(change),
       conversationId,
       headers: {
         messageId: normalizeMessageId(internetMessageId),
@@ -316,8 +423,10 @@ export class OutlookSync {
       },
     });
     const folder = this.store.folder(path);
-    const receives = folder?.system === 'INBOX' || folder?.labelId === folderLabelId(path);
-    if (created && state !== 'new' && receives && !change.isDraft)
+    const receives = folder?.system === 'INBOX' || folder?.labelId === labelIdOf(path);
+    // Older mail reaches the index when it is moved here, or found by a search.
+    const recent = !!receivedDateTime && Date.parse(receivedDateTime) >= Date.parse(since);
+    if (created && recent && state !== 'new' && receives && !change.isDraft)
       this.store.recordNewMail(threadId);
   }
 
