@@ -54,6 +54,8 @@ export interface OutboxStatus {
   threadId: string | null;
   /** The draft an email that wasn't sent is kept as. */
   draftId: string | null;
+  /** Whether the Scheduled folder shows it, until it is sent or canceled. */
+  inScheduled: boolean;
 }
 
 interface Row {
@@ -77,6 +79,8 @@ interface Row {
   size: number;
   reason: OutboxReason | null;
   draft_id: string | null;
+  /** Which mailbox has that draft, when it isn't this one. */
+  draft_mailbox: string | null;
   /** 1 when the draft could be seen as the email was held, so not seeing it later means it's gone. */
   draft_seen: number;
   /** The draft it was sent from: one email goes out per draft. */
@@ -130,8 +134,11 @@ export interface OutboxHost {
   releaseClaim(source: DraftSource): Promise<unknown>;
   /** The id of the draft's message in its thread. */
   draftMessage(id: string, threadId: string): Promise<string | null>;
-  /** Writes the draft over `draft.id`, or a new one when that is gone; returns its id. */
-  saveDraft(draft: CreateDraftData): Promise<string | null>;
+  /**
+   * Writes the draft over `draft.id`, or a new one when that is gone; returns its id. `home`:
+   * another mailbox to write it in, whose owner the caller has checked.
+   */
+  saveDraft(draft: CreateDraftData, home?: string): Promise<string | null>;
   usage(): Promise<SendingStatus | null>;
   /** Told once an email went. */
   sent(mail: IOutgoingMessage): void;
@@ -230,6 +237,8 @@ const keepMs = outboxConfig.keepSettledHours * 3_600_000;
 const claimMs = outboxConfig.claimMinutes * 60_000;
 /** A claim that doesn't run out: the draft's email is on its way, or went. */
 const KEPT = Number.MAX_SAFE_INTEGER;
+/** Instead of its send, on a claim that ran out: the draft was changed since. */
+const CHANGED = 'changed';
 
 export class Outbox {
   /** Drafts being sent this moment, without waiting here first. */
@@ -251,7 +260,7 @@ export class Outbox {
       attempts INTEGER NOT NULL DEFAULT 0
     )`);
     const columns = [...host.storage.exec('PRAGMA table_info(mail_outbox)')].map((c) => c.name);
-    for (const column of ['source_mailbox', 'source_send'])
+    for (const column of ['source_mailbox', 'source_send', 'draft_mailbox'])
       if (!columns.includes(column))
         host.storage.exec(`ALTER TABLE mail_outbox ADD COLUMN ${column} TEXT`);
     host.storage.exec(
@@ -306,12 +315,13 @@ export class Outbox {
   }
 
   /** Ends an email the person took back or dismissed: asked again, the answer is the same. */
-  private async settle(id: string, draftId: string | null) {
+  private async settle(id: string, draftId: string | null, draftMailbox: string | null = null) {
     this.set(id, {
       state: 'failed',
       reason: 'canceled',
       later: 0,
       draft_id: draftId,
+      draft_mailbox: draftMailbox,
       due_at: Date.now(),
     });
     await this.forget(id);
@@ -374,15 +384,15 @@ export class Outbox {
   }
 
   /**
-   * Writes a stopped email into its draft, or a new one; the draft's id. Null when that fails:
-   * then it is kept here, in the Scheduled folder.
+   * Writes a stopped email into its draft, or a new one, in mailbox `home` if given; the draft's
+   * id. Null when that fails: then it is kept here, in the Scheduled folder.
    */
-  private async toDraft(id: string) {
+  private async toDraft(id: string, home?: string) {
     const row = this.row(id)!;
     try {
       const mail = await this.read(id);
       if (!mail) return this.missing(row);
-      const draftId = await this.host.saveDraft(asDraft(unreached(mail, row), row.draft_id));
+      const draftId = await this.host.saveDraft(asDraft(unreached(mail, row), row.draft_id), home);
       if (!draftId) throw new Error('The draft was not saved');
       return draftId;
     } catch (error) {
@@ -762,12 +772,36 @@ export class Outbox {
   /**
    * `send`'s email is on its way: the draft is never sent again, unless `releaseDraft` frees it.
    * A draft nobody has is taken for it: its claim ran out, or its mailbox was removed. False when
-   * another send has the draft, or this mailbox is sending or has sent it.
+   * another send has the draft, or this mailbox is sending or has sent it. A draft changed since the
+   * claim ran out stays an ordinary one: the email goes as it was, and what was written later is
+   * neither lost nor marked as sent.
    */
   keepClaim(id: string, send: string) {
+    if (this.changedSince(id)) return true;
     if (this.claim(id)?.send !== send && this.sendRefusal(id)) return false;
     this.setClaim(id, send, KEPT);
     return true;
+  }
+
+  /** Told once a draft was changed here, which a claim still running refuses (`draftRefusal`). */
+  draftChanged(id: string) {
+    this.host.storage.exec(
+      'UPDATE mail_draft_claim SET send = ? WHERE draft_id = ? AND until <= ?',
+      CHANGED,
+      id,
+      Date.now(),
+    );
+  }
+
+  /** Whether a draft was changed after the claim on it ran out, and nothing took it since. */
+  changedSince(id: string) {
+    const [claim] = this.host.storage.exec(
+      'SELECT 1 FROM mail_draft_claim WHERE draft_id = ? AND send = ? AND until <= ?',
+      id,
+      CHANGED,
+      Date.now(),
+    );
+    return !!claim && !this.sendRefusal(id);
   }
 
   releaseDraft(id: string, send: string) {
@@ -791,8 +825,10 @@ export class Outbox {
    * Stops an email and leaves it in Drafts, or dismisses one that can't be sent. `stopped` is false
    * when it is too late, so nobody is told an email that left was undone; `draftId` is null while
    * it is still being saved, or when it could not be. Null for an email this mailbox doesn't know.
+   * `home`: the mailbox the person has open, which gets the draft unless this one has it already;
+   * `draftMailbox` says when it did. One mailbox only, so the email can't be sent from both.
    */
-  async cancel(id: string): Promise<{ stopped: boolean; draftId: string | null } | null> {
+  async cancel(id: string, home?: string): Promise<Canceled | null> {
     if (!(await this.owner())) throw noOwner();
     const row = this.row(id);
     if (!row) return null;
@@ -800,12 +836,13 @@ export class Outbox {
     if (row.state === 'drafting') return { stopped: true, draftId: null };
     if (isSettled(row) || row.reason === 'mailMissing') {
       if (row.reason !== 'canceled') await this.settle(id, row.draft_id);
-      return { stopped: true, draftId: row.draft_id };
+      return canceled(row.draft_id, row.draft_mailbox);
     }
     this.stop(row);
-    const draftId = await this.toDraft(id);
-    if (draftId) await this.settle(id, draftId);
-    return { stopped: true, draftId };
+    const draftMailbox = (!row.draft_id && home) || null;
+    const draftId = await this.toDraft(id, draftMailbox ?? undefined);
+    if (draftId) await this.settle(id, draftId, draftMailbox);
+    return canceled(draftId, draftId && draftMailbox);
   }
 
   /**
@@ -840,6 +877,17 @@ const sourceOf = (row?: Row): DraftSource | null =>
     ? { mailboxId: row.source_mailbox, draftId: row.source, send: row.source_send }
     : null;
 
+export interface Canceled {
+  stopped: boolean;
+  draftId: string | null;
+  draftMailbox?: string;
+}
+const canceled = (draftId: string | null, draftMailbox: string | null): Canceled => ({
+  stopped: true,
+  draftId,
+  ...(draftMailbox && { draftMailbox }),
+});
+
 const noOwner = () => new Error('No owner found for the mailbox');
 
 /** The email for those who don't have it yet. */
@@ -862,4 +910,5 @@ const statusOf = (row: Row): OutboxStatus => ({
   dueAt: new Date(row.due_at).toISOString(),
   threadId: row.thread_id,
   draftId: row.draft_id,
+  inScheduled: !!row.later || row.state === 'unconfirmed',
 });

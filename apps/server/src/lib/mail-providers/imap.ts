@@ -98,7 +98,7 @@ export const imap = {
     connect: 'server-settings',
     reconnect: 'server-settings',
     heldByBusiness: false,
-    holds: ['undo'],
+    holds: ['undo', 'later'],
     tagsFolders: true,
     keepsProfile: false,
     recall: false,

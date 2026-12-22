@@ -897,13 +897,10 @@ export class CloudflareMailManager implements MailManager {
       });
     });
     if (!sender)
-      throw new MailSendError(
-        'This mailbox does not have that address',
-        'E_SENDER_NOT_OWN',
-        NOT_SENT,
-        [],
-        { reason: 'addressNotFound' },
-      );
+      throw new MailSendError('This mailbox does not have that address', 'E_SENDER_NOT_OWN', {
+        is: 'notSent',
+        reason: 'addressNotFound',
+      });
     const from = senderOf(sender.name, sender.email);
     const messageId = this.messageIdFor(sender.email);
     const { raw, recipients } = await buildOutgoingMime(

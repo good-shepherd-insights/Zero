@@ -2,9 +2,17 @@ import { Html, Head, Body, Container, Section, Column, Row } from '@react-email/
 import { getListUnsubscribeAction } from '@/lib/email-utils';
 import { trpcClient } from '@/providers/query-provider';
 import { renderToString } from 'react-dom/server';
+import { pickFromAddress } from '@/lib/reply';
 import type { ParsedMessage } from '@/types';
 
-export const handleUnsubscribe = async ({ emailData }: { emailData: ParsedMessage }) => {
+export const handleUnsubscribe = async ({
+  emailData,
+  aliases,
+}: {
+  emailData: ParsedMessage;
+  /** The mailbox's addresses: a list only knows the one it writes to. */
+  aliases?: { email: string }[];
+}) => {
   try {
     if (emailData.listUnsubscribe) {
       const listUnsubscribeAction = getListUnsubscribeAction({
@@ -39,6 +47,7 @@ export const handleUnsubscribe = async ({ emailData }: { emailData: ParsedMessag
             await trpcClient.mail.unsubscribe.mutate({
               emailAddress: listUnsubscribeAction.emailAddress,
               subject: listUnsubscribeAction.subject,
+              fromEmail: pickFromAddress(emailData, aliases),
             });
             return true;
         }

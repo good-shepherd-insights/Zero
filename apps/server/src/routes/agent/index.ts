@@ -90,6 +90,7 @@ import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/in
 import { htmlToText, threadToXML } from '../../thread-workflow-utils/workflow-utils';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
+import { notHeld, Outbox, orRefusal, type OutboxCalls } from '../../lib/outbox';
 import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
 import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
 import { userSettingsSchema, type CreateDraftData } from '../../lib/schemas';
@@ -97,7 +98,6 @@ import { connection, connectionImap, userSettings } from '../../db/schema';
 import { learnWritingStyle } from '../../services/writing-style-service';
 import { gmailDeliveryFailure } from '../../lib/gmail-delivery-failure';
 import { drainFacts, rememberThreadNow } from '../../lib/memory/facts';
-import { Outbox, orRefusal, type OutboxCalls } from '../../lib/outbox';
 import { compileLabelMatcher } from '../../lib/mail-search-overlay';
 import { aiErrorReason, startMailboxAi } from '../../lib/ai-access';
 import { scheduleMailContinuation } from '../../lib/mail-schedule';
@@ -1444,7 +1444,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   /** Mail waiting to go: an undo's few seconds, or a time the person picked (lib/outbox). */
-  private get outboxStore() {
+  private get outboxStore(): Outbox {
     const prefix = `${this.name}/outbox/`;
     const key = (id: string) => `${prefix}${id}.json`;
     return (this.mailboxOutbox ??= new Outbox({
@@ -1504,7 +1504,12 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       draftMessage: async (id, threadId) =>
         (await this.driver?.listThreadDrafts(threadId))?.find((d) => d.draftId === id)?.messageId ??
         null,
-      saveDraft: async (draft) => {
+      saveDraft: async (draft, home) => {
+        if (home) {
+          // Its thread is this mailbox's own.
+          const agent = await getZeroAgent(home);
+          return notHeld(await agent.createDraft({ ...draft, threadId: null })).id ?? null;
+        }
         if (!this.driver) await this.setupAuth();
         const saved = await this.saveDraft(draft).catch((error: unknown) => {
           if (!draft.id) throw error;
@@ -2792,9 +2797,11 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
   async createDraft(draftData: CreateDraftData) {
     // Mail on its way out owns its draft: an edit would be lost.
-    return (
-      (draftData.id && this.outboxStore.draftRefusal(draftData.id)) || this.saveDraft(draftData)
-    );
+    const refused = draftData.id && this.outboxStore.draftRefusal(draftData.id);
+    if (refused) return refused;
+    // First, so an email sent meanwhile can't take the draft with this change in it.
+    if (draftData.id) this.outboxStore.draftChanged(draftData.id);
+    return this.saveDraft(draftData);
   }
 
   private async saveDraft(draftData: CreateDraftData) {
@@ -2826,6 +2833,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
   /** `send`: its email is on its way from another mailbox, which claimed the draft under it. */
   async deleteDraft(id: string, send?: string) {
+    // What was written after its email was held stays.
+    if (send !== undefined && this.outboxStore.changedSince(id)) return;
     const claimed = send !== undefined && this.outboxStore.keepClaim(id, send);
     const refused = claimed ? null : this.outboxStore.draftRefusal(id);
     if (refused) return refused;

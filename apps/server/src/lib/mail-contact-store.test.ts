@@ -156,6 +156,14 @@ describe('a mailbox keeps contacts', () => {
     expect(name(dana)).toBe('Dee');
     store.save({ email: dana, name: '' });
     expect(name(dana)).toBe('Dana C');
+    // A list of addresses gets the same names; a colleague's comes from the business.
+    const bo = person('Bo Biz', 'bo@biz.test');
+    store.save({ email: bo.email, name: 'Bobby' });
+    store.setHidden(person('', dana), true);
+    expect(store.names([dana, bo.email, 'no@else.test'], circle(bo, person('Di')))).toEqual([
+      bo,
+      person('Dana C', dana),
+    ]);
   });
 
   it('believes the provider about what was sent, not the sender', () => {

@@ -21,6 +21,7 @@ import { useStats } from '@/hooks/use-stats';
 import { useLocation } from 'react-router';
 
 import { SendingNav, useSendingCapabilities } from '@/components/outreach/sending-nav';
+import { useScheduled } from '@/hooks/use-scheduled';
 import { brand } from '@zero/server/brand';
 import { m } from '@/paraglide/messages';
 import { FOLDERS } from '@/lib/utils';
@@ -48,6 +49,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const location = useLocation();
   const { data: session } = useSession();
   const hasSending = !!useSendingCapabilities();
+  const { data: scheduled, maxDays } = useScheduled();
   const { currentSection, navItems } = useMemo(() => {
     // Find which section we're in based on the pathname
     const section = Object.entries(navigationConfig).find(([, config]) =>
@@ -59,7 +61,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       // Settings › Sending only for a mailbox whose provider declares outreach sending.
       const items = navigationConfig[currentSection].sections.map((section) => ({
         ...section,
-        items: section.items.filter((item) => hasSending || item.url !== '/settings/sending'),
+        items: section.items
+          .filter((item) => hasSending || item.url !== '/settings/sending')
+          .filter((item) => maxDays !== undefined || item.id !== 'scheduled')
+          .map((item) => (item.id === 'scheduled' ? { ...item, badge: scheduled?.length } : item)),
       }));
 
       if (currentSection === 'mail' && stats && stats.length) {
@@ -82,7 +87,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         navItems: [],
       };
     }
-  }, [location.pathname, stats, hasSending]);
+  }, [location.pathname, stats, hasSending, scheduled, maxDays]);
 
   const showComposeButton = currentSection === 'mail';
   const { state } = useSidebar();

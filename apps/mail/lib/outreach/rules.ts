@@ -1,9 +1,8 @@
-import { displayDay, formatDateTime, toDisplayTime } from '@/lib/timezones';
+import { displayDay, formatDateTime } from '@/lib/timezones';
 /** Words and helpers shared by the Sending folders, the composer note and Settings › Sending. */
 import type { inferRouterInputs } from '@trpc/server';
 import type { AppRouter } from '@zero/server/trpc';
 import { m } from '@/paraglide/messages';
-import { addDays } from 'date-fns';
 
 /** Where a pace limit counts sends, as the server's rule input defines it. */
 export type Scope = Extract<
@@ -63,9 +62,3 @@ export const when = (iso: string) => {
     minute: '2-digit',
   });
 };
-
-/** min and max for a send-time input: now until the provider's scheduling limit. */
-export const scheduleBounds = (maxDays: number) => ({
-  min: toDisplayTime(Date.now()),
-  max: toDisplayTime(addDays(Date.now(), maxDays)),
-});

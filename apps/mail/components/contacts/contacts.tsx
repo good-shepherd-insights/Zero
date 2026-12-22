@@ -351,10 +351,12 @@ function Details({
   );
   // Where the search couldn't apply all of that, some are missing, so none are shown. It can also
   // find joann@ for ann@, so each one's newest email decides.
-  const threads = recent.data?.ignoredOperators?.length
-    ? []
-    : (recent.data?.threads.filter(({ summary }) => summary && isWith(summary.latest, email)) ??
-      []);
+  const found = recent.data?.ignoredOperators?.length ? [] : (recent.data?.threads ?? []);
+  const sentAt = ({ summary }: (typeof found)[number]) => Date.parse(summary!.latest.receivedOn);
+  // A newer draft moves a conversation up in a search, so they are put in order of the dates shown.
+  const threads = found
+    .filter(({ summary }) => summary && isWith(summary.latest, email))
+    .sort((a, b) => sentAt(b) - sentAt(a));
 
   return (
     <div className={cn('min-w-0 flex-1 overflow-y-auto p-4 md:p-5', className)}>

@@ -3,6 +3,7 @@ import { ComposeDialog } from '@/components/mail/compose-dialog';
 import { OnboardingWrapper } from '@/components/onboarding';
 import { NotificationProvider } from '@/components/party';
 import { useTRPC } from '@/providers/query-provider';
+import { HeldSends } from '@/hooks/use-held-sends';
 import { useMailLayout } from '@/lib/mail-layouts';
 import { useQuery } from '@tanstack/react-query';
 import { Outlet } from 'react-router';
@@ -19,6 +20,7 @@ export default function MailLayout() {
         <Outlet />
       </div>
       <ComposeDialog />
+      <HeldSends />
       {onboarding && !onboarding.enabled && <OnboardingWrapper />}
       <NotificationProvider />
     </HotkeyProviderWrapper>

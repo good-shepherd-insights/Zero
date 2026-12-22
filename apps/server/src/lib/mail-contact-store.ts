@@ -327,6 +327,24 @@ export class MailContactStore {
     return [...known, ...others];
   }
 
+  /** What the people at `emails` are called, as far as known. */
+  names(emails: string[], { colleagues }: ContactCircle): MailContact[] {
+    const known = [
+      ...this.storage.exec(
+        `SELECT email, ifnull(typed_name, name) AS name FROM mail_known_contacts
+         WHERE email IN (SELECT value FROM json_each(?))`,
+        JSON.stringify(emails),
+      ),
+    ].map((row) => ({ email: String(row.email), name: String(row.name) }));
+    // The business says who its own people are.
+    const names = new Map(
+      [...known, ...colleagues.filter(({ email }) => emails.includes(email))]
+        .filter(({ name }) => name)
+        .map((contact) => [contact.email, contact]),
+    );
+    return [...names.values()];
+  }
+
   /** The Contacts page: people written to or added by hand, newest first, or the hidden ones. */
   list(
     {
@@ -427,7 +445,7 @@ const timeOf = ({ receivedOn }: ContactMessage) => {
 };
 
 /** What the contacts route may ask of a mailbox's contacts. */
-type Call = 'suggest' | 'list' | 'save' | 'setHidden' | 'setDeleted';
+type Call = 'suggest' | 'names' | 'list' | 'save' | 'setHidden' | 'setDeleted';
 export type ContactCalls = {
   [K in Call]: (...args: Parameters<MailContactStore[K]>) => ReturnType<MailContactStore[K]>;
 };

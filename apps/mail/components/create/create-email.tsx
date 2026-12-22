@@ -4,16 +4,16 @@ import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { cleanEmailAddresses } from '@/lib/email-utils';
 import { m } from '@/paraglide/messages';
 
-import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
+import { useQuery } from '@tanstack/react-query';
 import { EmailComposer } from './email-composer';
 import { useSession } from '@/lib/auth-client';
 import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
 import { useEffect, useState } from 'react';
 
-import { sendWithUndo } from '@/lib/undo-send';
+import { useSendEmail } from '@/hooks/use-send-email';
 import type { Attachment } from '@/types';
 import { useQueryState } from 'nuqs';
 import { X } from '../icons/icons';
@@ -33,6 +33,7 @@ type SendData = {
   draftId?: string | null;
   signatureId?: string | null;
   scheduledAt?: string;
+  isOpen: () => boolean;
 };
 
 /** Content of a send that was undone or failed, so reopening compose restores it. */
@@ -81,7 +82,7 @@ export function CreateEmail({
 
   const [, setIsDraftFailed] = useState(false);
   const trpc = useTRPC();
-  const { mutateAsync: sendEmail } = useMutation(trpc.mail.send.mutationOptions());
+  const send = useSendEmail();
   const [isComposeOpen, setIsComposeOpen] = useQueryState('isComposeOpen');
   const [, setThreadId] = useQueryState('threadId');
   const [, setActiveReplyId] = useQueryState('activeReplyId');
@@ -136,15 +137,14 @@ export function CreateEmail({
       serverSigns: true,
       scheduledAt: data.scheduledAt,
     };
-    void setDraftId(null);
 
-    sendWithUndo({
-      send: () => sendEmail(payload),
-      reopen: () => {
+    await send(payload, {
+      reopen: (reopenedId = data.draftId) => {
         restoreStash = data;
-        void setDraftId(data.draftId ?? null);
+        void setDraftId(reopenedId ?? null);
         void setIsComposeOpen('true');
       },
+      isOpen: data.isOpen,
       onSent: () => trackSent(data),
     });
   };
@@ -208,7 +208,7 @@ export function CreateEmail({
     <>
       <Dialog open={!!isComposeOpen} onOpenChange={handleDialogClose}>
         <div className="flex min-h-screen flex-col items-center justify-center gap-1">
-          <div className="flex w-[750px] justify-start">
+          <div className="flex w-[750px] justify-start max-md:hidden">
             <DialogClose asChild className="flex">
               <button className="dark:bg-panelDark bg-raised flex items-center gap-1 rounded-lg px-2 py-1.5">
                 <X className="fill-muted-foreground mt-0.5 h-3.5 w-3.5" />
@@ -219,7 +219,7 @@ export function CreateEmail({
             </DialogClose>
           </div>
           {isDraftLoading ? (
-            <div className="flex h-[600px] w-[750px] items-center justify-center rounded-2xl border">
+            <div className="flex h-[600px] w-full max-w-[750px] items-center justify-center rounded-2xl border">
               <div className="text-center">
                 <div className="border-hairline border-t-primary mx-auto mb-4 h-6 w-6 animate-spin rounded-full border-2"></div>
                 <p>Loading draft...</p>
@@ -228,7 +228,7 @@ export function CreateEmail({
           ) : (
             <EmailComposer
               key={typedDraft?.id || 'composer'}
-              className="mb-12 rounded-2xl border"
+              className="mb-12 rounded-2xl border max-md:mb-0 max-md:h-dvh max-md:max-h-none max-md:rounded-none max-md:border-0"
               onSendEmail={handleSendEmail}
               otherMailboxes
               onDraftCreated={setCreated}

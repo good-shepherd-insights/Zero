@@ -24,7 +24,8 @@
     "./schemas": "./src/lib/schemas.ts",
     "./brand": "./src/lib/brand.ts",
     "./signature": "./src/lib/signature.ts",
-    "./mailbox-profile": "./src/lib/mailbox-profile.json"
+    "./mailbox-profile": "./src/lib/mailbox-profile.json",
+    "./outbox": "./src/lib/outbox.json"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.141",

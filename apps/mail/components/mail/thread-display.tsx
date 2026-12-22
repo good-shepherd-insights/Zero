@@ -33,6 +33,7 @@ import { useHotkeys } from 'react-hotkeys-hook';
 import { loadReplyComposer, ThreadDraftCard, useThreadDraftTimeline } from './thread-draft-card';
 import { type ThreadDestination } from '@/lib/thread-actions';
 import { handleUnsubscribe } from '@/lib/email-utils.client';
+import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { useThread, useThreads } from '@/hooks/use-threads';
 import { useAISidebar } from '@/components/ui/ai-sidebar';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -300,9 +301,10 @@ export function ThreadDisplay() {
     animationsEnabled,
   ]);
 
+  const { data: aliases } = useEmailAliases();
   const handleUnsubscribeProcess = () => {
     if (!emailData?.latest) return;
-    toast.promise(handleUnsubscribe({ emailData: emailData.latest }), {
+    toast.promise(handleUnsubscribe({ emailData: emailData.latest, aliases }), {
       success: m['common.threadDisplay.unsubscribed'](),
       error: m['common.threadDisplay.unsubscribeFailed'](),
     });

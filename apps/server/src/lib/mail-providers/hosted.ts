@@ -35,7 +35,7 @@ export const hostedCapabilities = {
   connect: 'hosted',
   reconnect: 'none',
   heldByBusiness: true,
-  holds: ['undo'],
+  holds: ['undo', 'later'],
   tagsFolders: true,
   keepsProfile: false,
   recall: true,

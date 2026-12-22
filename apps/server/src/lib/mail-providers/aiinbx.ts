@@ -138,6 +138,8 @@ export const aiinbx = {
   id: 'aiinbx' as const,
   capabilities: {
     ...hostedCapabilities,
+    // It keeps mail for later itself (`schedule` below).
+    holds: ['undo'],
     // Outreach mailboxes are made in the mail-type step, not on the connect screen.
     connect: 'none',
     // What AI Inbx's API offers (docs.aiinbx.com).

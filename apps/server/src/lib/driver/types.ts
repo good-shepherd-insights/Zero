@@ -420,8 +420,17 @@ export interface MailTransport {
   }): Promise<{ messageIds: string[]; refused?: number }>;
 }
 
-/** Why an email certainly did not go; `draftGone`: its draft was sent or deleted elsewhere. */
-export type NotSentReason = 'dayLimit' | 'monthLimit' | 'reconnect' | 'refused' | 'draftGone';
+/**
+ * Why an email certainly did not go. `draftGone`: its draft was sent or deleted elsewhere;
+ * `addressNotFound`: the mailbox no longer has the address it was to go out from.
+ */
+export type NotSentReason =
+  | 'dayLimit'
+  | 'monthLimit'
+  | 'reconnect'
+  | 'refused'
+  | 'draftGone'
+  | 'addressNotFound';
 
 /** What a failed send did with the email. */
 export type SendFate =
@@ -441,7 +450,6 @@ export type SendFate =
 export type SendRefusal = {
   notSent:
     | Exclude<NotSentReason, 'reconnect' | 'refused'>
-    | 'addressNotFound'
     | 'connectionExpired'
     | 'providerRefused'
     | 'rateLimited'

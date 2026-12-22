@@ -14,18 +14,18 @@ import {
   type ReplyMode,
 } from '@/lib/reply';
 import { useActiveConnection } from '@/hooks/use-connections';
-import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { EmailComposer } from '../create/email-composer';
 import { useHotkeysContext } from 'react-hotkeys-hook';
+import { useSendEmail } from '@/hooks/use-send-email';
 import { useTRPC } from '@/providers/query-provider';
 import { useEffect, useMemo, useState } from 'react';
 import { useSettings } from '@/hooks/use-settings';
+import { useQuery } from '@tanstack/react-query';
 import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { useThread } from '@/hooks/use-threads';
 import { useSession } from '@/lib/auth-client';
-import { sendWithUndo } from '@/lib/undo-send';
 import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
 import type { ParsedMessage } from '@/types';
@@ -204,8 +204,7 @@ function ReplyComposerBody({
   const [, setActiveReplyId] = useQueryState('activeReplyId');
   const { refetch } = useThread(threadId);
   const { data: aliases } = useEmailAliases();
-  const trpc = useTRPC();
-  const { mutateAsync: sendEmail } = useMutation(trpc.mail.send.mutationOptions());
+  const send = useSendEmail();
   const { data: activeConnection } = useActiveConnection();
   const { isLoading: settingsLoading } = useSettings();
   const { data: session } = useSession();
@@ -347,10 +346,11 @@ function ReplyComposerBody({
     draftId?: string | null;
     signatureId?: string | null;
     scheduledAt?: string;
+    isOpen: () => boolean;
   }) => {
     if (!activeConnection?.email) return;
 
-    // Capture everything now; the composer unmounts before the delayed send runs.
+    // Capture everything now; the composer is closed when the send is undone.
     const original = replyToMessage;
     const sendMode = mode;
     const sendThreadId = threadId;
@@ -393,12 +393,12 @@ function ReplyComposerBody({
       signatureId: data.signatureId,
       removedForwardKeys,
     };
-    const reopen = () => {
-      restoreStash.set(original.id, stash);
+    const reopen = (reopenedId = data.draftId) => {
+      restoreStash.set(original.id, { ...stash, draftId: reopenedId });
       if (sendThreadId) void setThreadId(sendThreadId);
       void setMode(sendMode);
       void setActiveReplyId(original.id);
-      void setDraftId(data.draftId ?? null);
+      void setDraftId(reopenedId ?? null);
     };
 
     const payload = {
@@ -432,12 +432,9 @@ function ReplyComposerBody({
           : undefined,
     };
 
-    // Close right away; the actual send happens after the undo window.
-    close();
-
-    sendWithUndo({
-      send: () => sendEmail(payload),
+    await send(payload, {
       reopen,
+      isOpen: data.isOpen,
       onSent: () => {
         posthog.capture('Reply Email Sent', { mode: sendMode });
         void refetch();

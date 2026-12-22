@@ -18,7 +18,7 @@ import {
   LockIcon,
   Clock,
 } from '@/components/icons/icons';
-import { ChartColumn, ListChecks, Send, Signature, UsersRound } from 'lucide-react';
+import { CalendarClock, ChartColumn, ListChecks, Send, Signature, UsersRound } from 'lucide-react';
 import { m } from '@/paraglide/messages';
 
 export interface NavItem {
@@ -73,6 +73,12 @@ export const navigationConfig: Record<string, NavConfig> = {
             url: '/mail/draft',
             icon: Folder,
             shortcut: 'g + d',
+          },
+          {
+            id: 'scheduled',
+            title: m['sending.scheduled'](),
+            url: '/mail/sending/scheduled',
+            icon: CalendarClock,
           },
           {
             id: 'sent',

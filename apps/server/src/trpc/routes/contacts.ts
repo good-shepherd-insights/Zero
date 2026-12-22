@@ -80,6 +80,13 @@ export const contactsRouter = router({
       const { answer, reading } = await ctx.contacts('suggest', input.query, ctx.circle);
       return { people: answer, reading };
     }),
+  /** What people are called, for a list that has only their addresses. */
+  names: mailboxProcedure
+    .input(z.object({ emails: z.array(z.string().max(320).toLowerCase()).max(2000) }))
+    .query(async ({ ctx, input }) => {
+      const { answer } = await ctx.contacts('names', input.emails, ctx.circle);
+      return answer;
+    }),
   save: entryProcedure
     .input(z.object({ name: senderNameOrNone.optional() }))
     .mutation(

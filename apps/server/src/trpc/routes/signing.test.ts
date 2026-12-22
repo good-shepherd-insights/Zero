@@ -58,9 +58,10 @@ describe('sending', () => {
   });
 
   it('leaves an unsubscribe request unsigned, which no client can ask for itself', async () => {
-    await unsubscribe({ emailAddress: 'leave+a=b@list.test', subject: ' ' });
+    const fromEmail = 'extra@us.test';
+    await unsubscribe({ emailAddress: 'leave+a=b@list.test', subject: ' ', fromEmail });
     expect(agent.create).toHaveBeenCalledWith(
-      expect.objectContaining({ subject: 'Unsubscribe Request', signatureId: false }),
+      expect.objectContaining({ subject: 'Unsubscribe Request', signatureId: false, fromEmail }),
     );
     await expect(send({ ...mail, signatureId: false as never })).rejects.toThrow();
     for (const emailAddress of ['a@b.test, c@d.test', 'Al <a@b.test>', 'a@b.test\nBcc: c@d.test'])

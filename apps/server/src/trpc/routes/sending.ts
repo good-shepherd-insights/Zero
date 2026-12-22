@@ -8,7 +8,7 @@ import {
   type Connection,
   type SendingCapabilities,
 } from '../../lib/mail-providers/types';
-import { notHeld, type DraftSource, type HeldEmail } from '../../lib/outbox';
+import { notHeld, type Canceled, type DraftSource, type HeldEmail } from '../../lib/outbox';
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
 import { findMailProvider } from '../../lib/mail-providers';
 import type { ScheduledSend } from '../../lib/driver/types';
@@ -108,8 +108,8 @@ export const checkSendTime = (providerId: string, at: string) => {
     findMailProvider(providerId)?.capabilities.sending?.schedule?.maxDays ??
     outboxConfig.maxDaysAhead;
   const ahead = Date.parse(at) - Date.now();
-  if (ahead <= 0 || ahead > days * 86_400_000)
-    throw new ReasonError('scheduleOutOfRange', { params: { days } });
+  if (ahead <= 0) throw new ReasonError('scheduleInPast');
+  if (ahead > days * 86_400_000) throw new ReasonError('scheduleOutOfRange', { params: { days } });
 };
 
 /** Puts mail in the mailbox's outbox, until its `scheduledAt` or for the person's undo time. */
@@ -243,19 +243,27 @@ export const sendingRouter = router({
       checkSendTime(ctx.activeConnection.providerId, input.at);
       await resend(agent, input.id, Date.parse(input.at));
     }),
-  /** Undo or cancel: `stopped` is false when the email had already left. */
+  /**
+   * Undo or cancel: `stopped` is false when the email had already left. The draft goes to the
+   * mailbox that is open, unless the email's own has it; `draftMailbox` says which.
+   */
   cancel: activeDriverProcedure
     .input(heldEmail)
-    .mutation(async ({ ctx, input }): Promise<{ stopped: boolean; draftId: string | null }> => {
+    .mutation(async ({ ctx, input }): Promise<Required<Canceled>> => {
       const mailbox = await ownMailbox(ctx, input.connectionId);
       const agent = await outboxOf(mailbox);
       if (!schedules({ activeConnection: mailbox }) || (await agent.outbox('has', input.id))) {
-        const canceled = await agent.outbox('cancel', input.id);
+        const open = ctx.activeConnection.id;
+        const canceled = await agent.outbox(
+          'cancel',
+          input.id,
+          mailbox.id === open ? undefined : open,
+        );
         if (!canceled) throw new ReasonError('heldEmailNotFound');
-        return canceled;
+        return { draftMailbox: mailbox.id, ...canceled };
       }
       await agent.outreach('cancel', input.id).catch(refusal);
-      return { stopped: true, draftId: null };
+      return { stopped: true, draftId: null, draftMailbox: mailbox.id };
     }),
   /** Sends still in their undo time, and all that need the person, for an app opened again. */
   recent: activeDriverProcedure

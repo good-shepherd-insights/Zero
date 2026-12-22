@@ -40,7 +40,7 @@ vi.mock('../../lib/server-utils', () => ({
   getZeroDB: async () => ({ findUserConnection: async (id: string) => row(id) }),
   withDb: vi.fn(),
 }));
-const { checkHolds, sendingRouter } = await import('./sending');
+const { checkHolds, checkSendTime, sendingRouter } = await import('./sending');
 const { mailRouter } = await import('./mail');
 const { draftsRouter } = await import('./drafts');
 const ctx = {
@@ -64,14 +64,23 @@ beforeEach(() => {
 });
 
 describe('what a mailbox can hold before sending', () => {
+  it('refuses a time already past, or too far ahead, and says which', () => {
+    const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+    expect(() => checkSendTime('cloudflare', at(-0.001))).toThrow('scheduleInPast');
+    expect(() => checkSendTime('cloudflare', at(1000))).toThrow('scheduleOutOfRange');
+    expect(() => checkSendTime('cloudflare', at(1))).not.toThrow();
+  });
+
   it('refuses undo where held mail has not been tried yet', () => {
     expect(() => checkHolds('microsoft', 'undo')).toThrow('mailboxLacksFeature');
     for (const id of ['google', 'imap', 'cloudflare', 'aiinbx'])
       expect(() => checkHolds(id, 'undo')).not.toThrow();
   });
 
-  it('refuses mail for later until the mailbox shows its Scheduled folder', () => {
-    for (const id of ['google', 'imap', 'cloudflare', 'microsoft', 'gone'])
+  it('keeps mail for later only where the mailbox does that itself', () => {
+    for (const id of ['google', 'imap', 'cloudflare'])
+      expect(() => checkHolds(id, 'later')).not.toThrow();
+    for (const id of ['microsoft', 'aiinbx', 'gone'])
       expect(() => checkHolds(id, 'later')).toThrow('mailboxLacksFeature');
   });
 
@@ -127,7 +136,9 @@ it('reaches mail waiting in any mailbox of the person, also a disconnected one',
   const caller = sendingRouter.createCaller(ctx);
   const at = { id: 'held-1', connectionId: 'other' };
   boxes.other.outbox.mockResolvedValue({ stopped: true, draftId: null });
-  await caller.cancel(at);
+  expect(await caller.cancel(at)).toMatchObject({ draftMailbox: 'other' });
+  // The open mailbox gets the draft.
+  expect(boxes.other.outbox).toHaveBeenLastCalledWith('cancel', 'held-1', 'active');
   await caller.recent({ connectionId: 'other' });
   await caller.outcome(at);
   boxes.other.outbox.mockResolvedValue(null);

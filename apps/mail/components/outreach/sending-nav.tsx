@@ -2,11 +2,11 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui
 import { useSidebar } from '@/components/context/sidebar-context';
 import { useActiveConnection } from '@/hooks/use-connections';
 import { useTRPC } from '@/providers/query-provider';
-import { CalendarClock, Clock } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router';
 import { SendingUsage } from './sending-usage';
 import { m } from '@/paraglide/messages';
+import { Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /** The active mailbox's outreach sending capabilities; undefined for business mail. */
@@ -25,12 +25,6 @@ export function SendingNav() {
   const { data: held } = useQuery(
     trpc.sending.held.queryOptions(undefined, { enabled: !!sending?.queue, refetchInterval }),
   );
-  const { data: scheduled } = useQuery(
-    trpc.sending.scheduled.queryOptions(undefined, {
-      enabled: !!sending?.schedule,
-      refetchInterval,
-    }),
-  );
   const { data: usage } = useQuery(
     trpc.mail.sendingStatus.queryOptions(undefined, { enabled: !!sending }),
   );
@@ -42,12 +36,6 @@ export function SendingNav() {
       title: m['sending.waiting'](),
       icon: Clock,
       count: held?.length,
-    },
-    sending.schedule && {
-      view: 'scheduled',
-      title: m['sending.scheduled'](),
-      icon: CalendarClock,
-      count: scheduled?.length,
     },
   ].filter((folder) => !!folder);
 

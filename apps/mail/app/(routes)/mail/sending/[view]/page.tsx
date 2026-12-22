@@ -1,6 +1,7 @@
 import { SendingFolder } from '@/components/outreach/sending-folder';
-import { authProxy } from '@/lib/auth-proxy';
+import { Scheduled } from '@/components/mail/scheduled';
 import { redirect, useLoaderData } from 'react-router';
+import { authProxy } from '@/lib/auth-proxy';
 import type { Route } from './+types/page';
 
 export async function clientLoader({ params, request }: Route.ClientLoaderArgs) {
@@ -13,7 +14,7 @@ export default function SendingFolderPage() {
   const { view } = useLoaderData<typeof clientLoader>();
   return (
     <div className="bg-panelLight dark:bg-panelDark m-1.5 h-[calc(100dvh-12px)] overflow-hidden rounded-2xl border md:ml-0">
-      <SendingFolder view={view} />
+      {view === 'scheduled' ? <Scheduled /> : <SendingFolder />}
     </div>
   );
 }

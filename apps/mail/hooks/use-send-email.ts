@@ -1,0 +1,86 @@
+import { useActiveConnection, useConnections } from '@/hooks/use-connections';
+import { useHeldSends } from '@/hooks/use-held-sends';
+import type { inferRouterInputs } from '@trpc/server';
+import { useTRPC } from '@/providers/query-provider';
+import { useMutation } from '@tanstack/react-query';
+import type { AppRouter } from '@zero/server/trpc';
+import { isTRPCClientError } from '@trpc/client';
+import { sendWithUndo } from '@/lib/undo-send';
+import { errorText } from '@/lib/error-text';
+import { goesOut } from '@/lib/send-times';
+import { m } from '@/paraglide/messages';
+import { toast } from 'sonner';
+import { useRef } from 'react';
+
+type Email = inferRouterInputs<AppRouter>['mail']['send'];
+
+/** Why the server didn't take an email; without an answer from it, that is not known. */
+export const sendErrorText = (error: unknown) =>
+  isTRPCClientError(error) && !error.data
+    ? m['outbox.noAnswer']()
+    : errorText(error, m['common.composer.sendFailed']());
+
+interface Composer {
+  /** Opens it again as it was written, in the draft it is kept as. */
+  reopen: (draftId?: string | null) => void;
+  onSent: () => void;
+  isOpen: () => boolean;
+}
+
+/**
+ * Sends what a composer holds. Resolves once the server has the email, so the composer can stay
+ * open until then; where the mailbox can't hold mail, this page keeps it for the undo time.
+ */
+export function useSendEmail() {
+  const trpc = useTRPC();
+  const { mutateAsync } = useMutation(trpc.mail.send.mutationOptions());
+  const { data: connections } = useConnections();
+  const { data: active } = useActiveConnection();
+  const { follow, refresh } = useHeldSends();
+  const { mutate: deleteDraft } = useMutation(trpc.drafts.delete.mutationOptions());
+  const pressed = useRef<{ email: string; sendId?: string; draftId?: string }>({ email: '' });
+
+  return async (email: Email, { onSent, isOpen, ...composer }: Composer) => {
+    // Undo can come while the composer is still sweeping away: opened then, it would close again.
+    const reopen = async (draftId?: string | null) => {
+      for (let i = 0; i < 40 && isOpen(); i++) await new Promise((done) => setTimeout(done, 50));
+      composer.reopen(draftId);
+    };
+    const mailbox =
+      connections?.connections.find((each) => each.id === email.connectionId) ?? active;
+    const later = !!email.scheduledAt;
+    if (!mailbox?.capabilities?.holds.includes(later ? 'later' : 'undo'))
+      return sendWithUndo({
+        send: () => mutateAsync(email),
+        reopen: () => void reopen(),
+        onSent,
+        sentText: email.scheduledAt && goesOut(email.scheduledAt),
+      });
+
+    // The same email sent again, after an answer that never came, is one press of Send, even if
+    // it was saved as a draft meanwhile.
+    const same = JSON.stringify({ ...email, draftId: undefined });
+    if (pressed.current.email !== same)
+      pressed.current = { email: same, sendId: crypto.randomUUID(), draftId: email.draftId };
+    const { held } = await mutateAsync({
+      ...email,
+      undo: !later,
+      sendId: pressed.current.sendId,
+    }).catch((error: unknown) => {
+      if (!isOpen())
+        toast.error(sendErrorText(error), {
+          duration: Infinity,
+          closeButton: true,
+          action: { label: m['outbox.open'](), onClick: () => void reopen() },
+        });
+      throw error;
+    });
+    // Saved while the first try's answer was missing: this email, unless the server took it only
+    // now. Then it holds the draft, and refuses.
+    if (email.draftId && email.draftId !== pressed.current.draftId)
+      deleteDraft({ id: email.draftId }, { onSettled: refresh });
+    pressed.current = { email: '' };
+    if (held && 'id' in held)
+      void follow({ ...held, connectionId: mailbox.id }, { later, reopen, onSent });
+  };
+}

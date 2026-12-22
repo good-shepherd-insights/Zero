@@ -82,9 +82,15 @@ const getAttachmentKey = (file: File) => {
   }
   return key;
 };
+import { sendErrorText } from '@/hooks/use-send-email';
+import { scheduleDays } from '@/hooks/use-scheduled';
+import type { AppRouter } from '@zero/server/trpc';
 import { TemplateButton } from './template-button';
 import { RecipientField } from './recipient-field';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { emailProviders } from '@/lib/constants';
+import { isTRPCClientError } from '@trpc/client';
+import { SendLater } from './send-later';
 
 type ThreadContent = {
   from: string;
@@ -143,6 +149,8 @@ interface EmailComposerProps {
     signatureId?: string | null;
     /** Send later (ISO time), where the mailbox can schedule. */
     scheduledAt?: string;
+    /** Whether this composer is still on the page. */
+    isOpen: () => boolean;
   }) => Promise<void>;
   /** What is written here was first saved, as this draft. */
   onDraftCreated?: (id: string) => void;
@@ -229,6 +237,7 @@ export function EmailComposer({
   const [showCc, setShowCc] = useState(initialCc.length > 0);
   const [showBcc, setShowBcc] = useState(initialBcc.length > 0);
   const [isLoading, setIsLoading] = useState(false);
+  const [isSending, setIsSending] = useState(false);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [messageLength, setMessageLength] = useState(0);
@@ -243,7 +252,9 @@ export function EmailComposer({
   const aiEnabled = useAiEnabled();
   const [isGeneratingSubject, setIsGeneratingSubject] = useState(false);
   const [showLeaveConfirmation, setShowLeaveConfirmation] = useState(false);
-  const [showAttachmentWarning, setShowAttachmentWarning] = useState(false);
+  /** The send that waits for an answer about its missing attachment. */
+  const [unattachedSend, setUnattachedSend] = useState<{ at?: string } | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
   const [originalAttachments, setOriginalAttachments] = useState<File[]>(initialAttachments);
   const [imageQuality, setImageQuality] = useState<ImageQuality>(
     settings?.settings?.imageCompression || 'medium',
@@ -288,6 +299,7 @@ export function EmailComposer({
   const handleCloseRef = useRef<() => Promise<unknown>>(async () => {});
   const mountedRef = useRef(true);
   const discardedRef = useRef(false);
+  const sendingRef = useRef(false);
   const saveErrorShownRef = useRef(false);
   const processAndSetAttachments = useCallback(
     async (filesToProcess: File[], quality: ImageQuality, showToast: boolean = false) => {
@@ -422,13 +434,13 @@ export function EmailComposer({
   const attachments = watch('attachments');
   const fromEmail = watch('fromEmail');
   const sendFrom = connections?.connections.find((c) => c.email === fromEmail) ?? activeConnection;
+  const maxDays = scheduleDays(sendFrom?.capabilities);
+  // A new email fills a phone's screen, with Send at the top, clear of the keyboard.
+  const phone = useIsMobile() && !replyContext;
 
   // Shown as they will go out; the server adds them when the email is sent.
   const { data: organizations } = useQuery(trpc.team.signatures.queryOptions());
-  const sendFromId =
-    (otherMailboxes && connections?.connections.find((c) => c.email === fromEmail)?.id) ||
-    activeConnection?.id ||
-    '';
+  const sendFromId = sendFrom?.id ?? '';
   const signature =
     settings &&
     signatureFor(settings.settings, {
@@ -507,7 +519,7 @@ export function EmailComposer({
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       const hasContent = editor?.getText()?.trim().length > 0;
-      if (hasContent && hasUnsavedChangesRef.current) {
+      if (hasContent && (hasUnsavedChangesRef.current || sendingRef.current)) {
         e.preventDefault();
         e.returnValue = ''; // Required for Chrome
       }
@@ -542,10 +554,9 @@ export function EmailComposer({
   }, [editor]);
 
   const proceedWithSend = async (scheduledAt?: string) => {
-    let sweep: Animation | undefined;
+    if (isLoading || sendingRef.current) return;
+    setSendError(null);
     try {
-      if (isLoading) return;
-
       const values = getValues();
 
       // Validate recipient field
@@ -558,6 +569,10 @@ export function EmailComposer({
         return;
       }
 
+      if (!navigator.onLine) return setSendError(m['outbox.offline']());
+
+      sendingRef.current = true;
+      setIsSending(true);
       setIsLoading(true);
       setAiGeneratedMessage(null);
       // No draft save first: the send carries the current content and deletes any saved draft.
@@ -565,16 +580,6 @@ export function EmailComposer({
       if (savingRef.current) await savingRef.current.catch(() => null);
       const savedDraftId = draftIdRef.current;
       hasUnsavedChangesRef.current = false;
-
-      // The box sweeps down toward the toast (bottom centre) before it closes.
-      sweep = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        ? undefined
-        : rootRef.current?.animate([{}, { transform: 'translateY(45%) scale(0.4)', opacity: 0 }], {
-            duration: 220,
-            easing: 'ease-in',
-            fill: 'forwards',
-          });
-      await sweep?.finished;
 
       await onSendEmail({
         to: values.to,
@@ -587,23 +592,38 @@ export function EmailComposer({
         draftId: savedDraftId,
         signatureId,
         scheduledAt,
+        isOpen: () => mountedRef.current,
       });
+      if (!mountedRef.current) return;
       setHasUnsavedChanges(false);
-      hasUnsavedChangesRef.current = false;
+
+      // The box sweeps down toward the toast (bottom centre) before it closes.
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+        await rootRef.current?.animate(
+          [{}, { transform: 'translateY(45%) scale(0.4)', opacity: 0 }],
+          { duration: 220, easing: 'ease-in', fill: 'forwards' },
+        ).finished;
+      // Closed meanwhile, as pressing Undo does: what is open now may be the undone email.
+      if (!mountedRef.current) return;
+
       editor.commands.clearContent(false);
       form.reset();
-      setIsComposeOpen(null);
+      void setDraftId(null);
+      if (replyContext) onClose?.();
+      else void setIsComposeOpen(null);
     } catch (error) {
       console.error('Error sending email:', error);
-      sweep?.cancel();
+      if (!mountedRef.current) return;
       hasUnsavedChangesRef.current = true;
-      toast.error(m['common.composer.sendFailed']());
+      setSendError(sendErrorText(error));
     } finally {
+      sendingRef.current = false;
+      setIsSending(false);
       setIsLoading(false);
     }
   };
 
-  const handleSend = async () => {
+  const handleSend = async (scheduledAt?: string) => {
     const values = getValues();
     const messageText = editor.getText().toLowerCase();
     const hasAttachmentKeywords = attachmentKeywords.some((keyword) => {
@@ -616,11 +636,11 @@ export function EmailComposer({
       (!values.attachments || values.attachments.length === 0) &&
       !forwardedAttachments?.length
     ) {
-      setShowAttachmentWarning(true);
+      setUnattachedSend({ at: scheduledAt });
       return;
     }
 
-    await proceedWithSend();
+    await proceedWithSend(scheduledAt);
   };
 
   const threadContent: ThreadContent = useMemo(() => {
@@ -693,7 +713,7 @@ export function EmailComposer({
     hasUnsavedChangesRef.current = false;
     setHasUnsavedChanges(false);
 
-    const run = (async () => {
+    const write = async (): Promise<string | null> => {
       setIsSavingDraft(true);
       try {
         const attachments = await serializeFiles(values.attachments ?? []);
@@ -750,6 +770,15 @@ export function EmailComposer({
         if (mountedRef.current) setLastSavedAt(Date.now());
         return id;
       } catch (error) {
+        // Sent, on its way or deleted: what is written here goes on as its own draft.
+        if (
+          isTRPCClientError<AppRouter>(error) &&
+          ['draftGone', 'emailWaiting'].includes(error.data?.reason ?? '') &&
+          draftIdRef.current
+        ) {
+          draftIdRef.current = null;
+          return await write();
+        }
         console.error('Error saving draft:', error);
         if (!saveErrorShownRef.current) {
           toast.error(m['common.composer.saveDraftFailed']());
@@ -763,7 +792,8 @@ export function EmailComposer({
         if (mountedRef.current) setIsSavingDraft(false);
         savingRef.current = null;
       }
-    })();
+    };
+    const run = write();
     savingRef.current = run;
     return run;
   }, [
@@ -992,6 +1022,39 @@ export function EmailComposer({
         ? m['common.threadDisplay.replyAll']()
         : m['common.composer.reply']();
 
+  const sendButtons = (
+    <div className="flex">
+      <Button
+        size={'xs'}
+        onClick={() => void handleSend()}
+        disabled={isLoading || settingsLoading}
+        className={cn(maxDays !== undefined && 'rounded-r-none')}
+      >
+        <div className="flex items-center justify-center">
+          <div className="text-primary-foreground text-center text-sm leading-none">
+            <span>{m['common.replyCompose.send']()}</span>
+          </div>
+        </div>
+        <div className="bg-primary-foreground/10 hidden h-5 items-center justify-center gap-1 rounded-sm px-1 md:flex">
+          <Command className="text-primary-foreground h-3.5 w-3.5" />
+          <CurvedArrow className="fill-primary-foreground mt-1.5 h-4 w-4" />
+        </div>
+      </Button>
+      {maxDays !== undefined && (
+        <SendLater
+          maxDays={maxDays}
+          disabled={isLoading || settingsLoading}
+          onPick={(at) => void handleSend(at)}
+        />
+      )}
+    </div>
+  );
+  const sendProblem = sendError && (
+    <p role="alert" className="text-destructive text-sm">
+      {sendError}
+    </p>
+  );
+
   return (
     <div
       ref={rootRef}
@@ -1057,187 +1120,198 @@ export function EmailComposer({
             ) : null}
           </div>
         ) : null}
-        {/* To, Cc, Bcc */}
-        <div className="border-hairline shrink-0 overflow-y-auto border-b pb-2">
-          <div className="flex flex-col gap-2 pt-3">
-            <RecipientField {...recipients('to')} inputRef={toInputRef}>
-              <div className="flex gap-2">
-                <button
-                  tabIndex={-1}
-                  className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
-                  onClick={() => setShowCc(!showCc)}
-                >
-                  <span>{m['common.mailDisplay.cc']()}</span>
-                </button>
-                <button
-                  tabIndex={-1}
-                  className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
-                  onClick={() => setShowBcc(!showBcc)}
-                >
-                  <span>{m['common.mailDisplay.bcc']()}</span>
-                </button>
-                {onClose && !replyContext && (
+        {phone && (
+          <div className="shrink-0 space-y-2 px-3 pt-[max(12px,env(safe-area-inset-top))]">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                className="-ml-2 p-2"
+                onClick={() => void handleClose()}
+                aria-label={m['common.composer.closeKeepDraft']()}
+              >
+                <X className="fill-muted-foreground h-4 w-4" />
+              </button>
+              {sendButtons}
+            </div>
+            {sendProblem}
+          </div>
+        )}
+        {/* What is written while the email is on its way would be in neither the email nor a draft. */}
+        <div inert={isSending} className="contents">
+          {/* To, Cc, Bcc */}
+          <div className="border-hairline shrink-0 overflow-y-auto border-b pb-2">
+            <div className="flex flex-col gap-2 pt-3">
+              <RecipientField {...recipients('to')} inputRef={toInputRef}>
+                <div className="flex gap-2">
                   <button
                     tabIndex={-1}
                     className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
-                    onClick={handleClose}
+                    onClick={() => setShowCc(!showCc)}
                   >
-                    <X className="fill-muted-foreground h-3.5 w-3.5" />
+                    <span>{m['common.mailDisplay.cc']()}</span>
                   </button>
-                )}
-              </div>
-            </RecipientField>
-            {showCc && <RecipientField {...recipients('cc')} />}
-            {showBcc && <RecipientField {...recipients('bcc')} />}
-          </div>
-        </div>
-
-        {noReplyRecipients.length > 0 ? (
-          <div className="border-hairline bg-warning/10 text-warning flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs">
-            <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-            <span className="min-w-0 truncate">
-              {noReplyRecipients.length === 1
-                ? `${noReplyRecipients[0]} looks like an automated address and may not read replies.`
-                : `${noReplyRecipients.length} recipients look like automated addresses and may not read replies.`}
-            </span>
-          </div>
-        ) : null}
-
-        {/* Subject */}
-        {!activeReplyId || replyContext?.mode === 'forward' ? (
-          <div className="flex items-center gap-2 border-b p-3">
-            <p className="text-muted-foreground text-sm font-medium">Subject:</p>
-            <input
-              className="text-foreground placeholder:text-muted-foreground dark:text-foreground/90 h-4 w-full bg-transparent text-sm font-normal leading-normal focus:outline-none"
-              placeholder={m['common.composer.subjectPlaceholder']()}
-              value={subjectInput}
-              onChange={(e) => {
-                const value = replaceEmojiShortcodes(e.target.value);
-                setValue('subject', value);
-                setHasUnsavedChanges(true);
-              }}
-            />
-            {aiEnabled && (
-              <button
-                onClick={handleGenerateSubject}
-                disabled={isLoading || isGeneratingSubject || messageLength < 1}
-              >
-                <div className="flex items-center justify-center gap-2.5 pl-0.5">
-                  <div className="flex h-5 items-center justify-center gap-1 rounded-sm">
-                    {isGeneratingSubject ? (
-                      <Loader className="fill-foreground h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Sparkles className="fill-foreground h-3.5 w-3.5" />
-                    )}
-                  </div>
-                </div>
-              </button>
-            )}
-          </div>
-        ) : null}
-
-        {/* From */}
-        {fromOptions.length > 0 ? (
-          <div className="flex items-center gap-2 border-b p-3">
-            <p className="text-muted-foreground text-sm font-medium">From:</p>
-            <Select
-              value={fromEmail || ''}
-              onValueChange={(value) => {
-                setValue('fromEmail', value);
-                setHasUnsavedChanges(true);
-              }}
-            >
-              <SelectTrigger className="text-foreground placeholder:text-muted-foreground dark:text-foreground/90 h-auto min-h-6 min-w-0 flex-1 whitespace-normal border-0 bg-transparent p-0 text-left text-sm font-normal shadow-none focus:outline-none focus:ring-0 [&>span]:line-clamp-none [&>span]:[overflow-wrap:anywhere]">
-                <SelectValue placeholder={m['common.composer.selectFrom']()}>
-                  {fromEmail}
-                </SelectValue>
-                <ChevronDown className="text-muted-foreground size-4 shrink-0" />
-              </SelectTrigger>
-              <SelectContent className="z-99999 max-w-[calc(100vw-24px)]">
-                {fromOptions.map((alias, index) => (
-                  <Fragment key={alias.email}>
-                    {/* The user's other mailboxes, after this one's addresses. */}
-                    {index > 0 && index === aliases?.length && <SelectSeparator />}
-                    <SelectItem value={alias.email}>
-                      <span className="block text-sm [overflow-wrap:anywhere]">{alias.email}</span>
-                      {alias.name && (
-                        <span className="text-muted-foreground block text-xs [overflow-wrap:anywhere]">
-                          {alias.name}
-                        </span>
-                      )}
-                    </SelectItem>
-                  </Fragment>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        ) : null}
-
-        {/* Message Content */}
-        <div className="bg-surface outline-hairline/5 dark:bg-raised flex-1 overflow-y-auto border-t px-3 py-3">
-          <div
-            onClick={() => {
-              editor.commands.focus();
-            }}
-            className={cn(
-              `min-h-[200px] w-full`,
-              editorClassName,
-              aiGeneratedMessage !== null ? 'blur-sm' : '',
-            )}
-          >
-            <EditorContent editor={editor} className="h-full w-full max-w-full overflow-x-auto" />
-            <SignatureView html={[signature?.html, organization?.html]} />
-          </div>
-        </div>
-
-        {forwardedAttachments?.length ? (
-          <div className="bg-surface dark:bg-raised flex shrink-0 flex-wrap items-center gap-1.5 px-3 pb-2">
-            <span className="text-muted-foreground text-xs">Forwarding:</span>
-            {forwardedAttachments.map((file) => (
-              <span
-                key={file.key}
-                title={`${file.filename} · ${formatFileSize(file.size)}`}
-                className="border-hairline flex max-w-[220px] items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs"
-              >
-                <Paperclip className="text-muted-foreground h-3 w-3 shrink-0" />
-                <span className="truncate">{file.filename}</span>
-                {onRemoveForwardedAttachment ? (
                   <button
-                    type="button"
-                    onClick={() => onRemoveForwardedAttachment(file.key)}
-                    className="text-muted-foreground hover:text-foreground ml-0.5 shrink-0 rounded-sm"
-                    aria-label={`Don't forward ${file.filename}`}
+                    tabIndex={-1}
+                    className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
+                    onClick={() => setShowBcc(!showBcc)}
                   >
-                    <XIcon className="h-3 w-3" />
+                    <span>{m['common.mailDisplay.bcc']()}</span>
                   </button>
-                ) : null}
-              </span>
-            ))}
+                  {onClose && !replyContext && !phone && (
+                    <button
+                      tabIndex={-1}
+                      className="text-muted-foreground hover:text-muted-foreground flex h-full items-center gap-2 text-sm font-medium"
+                      onClick={handleClose}
+                    >
+                      <X className="fill-muted-foreground h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </RecipientField>
+              {showCc && <RecipientField {...recipients('cc')} />}
+              {showBcc && <RecipientField {...recipients('bcc')} />}
+            </div>
           </div>
-        ) : null}
+
+          {noReplyRecipients.length > 0 ? (
+            <div className="border-hairline bg-warning/10 text-warning flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs">
+              <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 truncate">
+                {noReplyRecipients.length === 1
+                  ? `${noReplyRecipients[0]} looks like an automated address and may not read replies.`
+                  : `${noReplyRecipients.length} recipients look like automated addresses and may not read replies.`}
+              </span>
+            </div>
+          ) : null}
+
+          {/* Subject */}
+          {!activeReplyId || replyContext?.mode === 'forward' ? (
+            <div className="flex items-center gap-2 border-b p-3">
+              <p className="text-muted-foreground text-sm font-medium">Subject:</p>
+              <input
+                className="text-foreground placeholder:text-muted-foreground dark:text-foreground/90 h-4 w-full bg-transparent text-sm font-normal leading-normal focus:outline-none"
+                placeholder={m['common.composer.subjectPlaceholder']()}
+                value={subjectInput}
+                onChange={(e) => {
+                  const value = replaceEmojiShortcodes(e.target.value);
+                  setValue('subject', value);
+                  setHasUnsavedChanges(true);
+                }}
+              />
+              {aiEnabled && (
+                <button
+                  onClick={handleGenerateSubject}
+                  disabled={isLoading || isGeneratingSubject || messageLength < 1}
+                >
+                  <div className="flex items-center justify-center gap-2.5 pl-0.5">
+                    <div className="flex h-5 items-center justify-center gap-1 rounded-sm">
+                      {isGeneratingSubject ? (
+                        <Loader className="fill-foreground h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="fill-foreground h-3.5 w-3.5" />
+                      )}
+                    </div>
+                  </div>
+                </button>
+              )}
+            </div>
+          ) : null}
+
+          {/* From */}
+          {fromOptions.length > 0 ? (
+            <div className="flex items-center gap-2 border-b p-3">
+              <p className="text-muted-foreground text-sm font-medium">From:</p>
+              <Select
+                value={fromEmail || ''}
+                onValueChange={(value) => {
+                  setValue('fromEmail', value);
+                  setHasUnsavedChanges(true);
+                }}
+              >
+                <SelectTrigger className="text-foreground placeholder:text-muted-foreground dark:text-foreground/90 h-auto min-h-6 min-w-0 flex-1 whitespace-normal border-0 bg-transparent p-0 text-left text-sm font-normal shadow-none focus:outline-none focus:ring-0 [&>span]:line-clamp-none [&>span]:[overflow-wrap:anywhere]">
+                  <SelectValue placeholder={m['common.composer.selectFrom']()}>
+                    {fromEmail}
+                  </SelectValue>
+                  <ChevronDown className="text-muted-foreground size-4 shrink-0" />
+                </SelectTrigger>
+                <SelectContent className="z-99999 max-w-[calc(100vw-24px)]">
+                  {fromOptions.map((alias, index) => (
+                    <Fragment key={alias.email}>
+                      {/* The user's other mailboxes, after this one's addresses. */}
+                      {index > 0 && index === aliases?.length && <SelectSeparator />}
+                      <SelectItem value={alias.email}>
+                        <span className="block text-sm [overflow-wrap:anywhere]">
+                          {alias.email}
+                        </span>
+                        {alias.name && (
+                          <span className="text-muted-foreground block text-xs [overflow-wrap:anywhere]">
+                            {alias.name}
+                          </span>
+                        )}
+                      </SelectItem>
+                    </Fragment>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
+
+          {/* Message Content */}
+          <div className="bg-surface outline-hairline/5 dark:bg-raised flex-1 overflow-y-auto border-t px-3 py-3">
+            <div
+              onClick={() => {
+                editor.commands.focus();
+              }}
+              className={cn(
+                `min-h-[200px] w-full`,
+                editorClassName,
+                aiGeneratedMessage !== null ? 'blur-sm' : '',
+              )}
+            >
+              <EditorContent editor={editor} className="h-full w-full max-w-full overflow-x-auto" />
+              <SignatureView html={[signature?.html, organization?.html]} />
+            </div>
+          </div>
+
+          {forwardedAttachments?.length ? (
+            <div className="bg-surface dark:bg-raised flex shrink-0 flex-wrap items-center gap-1.5 px-3 pb-2">
+              <span className="text-muted-foreground text-xs">Forwarding:</span>
+              {forwardedAttachments.map((file) => (
+                <span
+                  key={file.key}
+                  title={`${file.filename} · ${formatFileSize(file.size)}`}
+                  className="border-hairline flex max-w-[220px] items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs"
+                >
+                  <Paperclip className="text-muted-foreground h-3 w-3 shrink-0" />
+                  <span className="truncate">{file.filename}</span>
+                  {onRemoveForwardedAttachment ? (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveForwardedAttachment(file.key)}
+                      className="text-muted-foreground hover:text-foreground ml-0.5 shrink-0 rounded-sm"
+                      aria-label={`Don't forward ${file.filename}`}
+                    >
+                      <XIcon className="h-3 w-3" />
+                    </button>
+                  ) : null}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {/* Bottom Actions */}
-      <div className="bg-surface outline-hairline/5 dark:bg-raised inline-flex w-full shrink-0 items-end justify-between self-stretch rounded-b-2xl px-3 py-3">
+      <div
+        inert={isSending}
+        className="bg-surface outline-hairline/5 dark:bg-raised inline-flex w-full shrink-0 items-end justify-between self-stretch rounded-b-2xl px-3 py-3"
+      >
         <div className="flex flex-col items-start justify-start gap-2">
+          {!phone && sendProblem}
           {toggleToolbar && <Toolbar editor={editor} />}
           <div className="flex items-center justify-start gap-2">
-            <Button size={'xs'} onClick={handleSend} disabled={isLoading || settingsLoading}>
-              <div className="flex items-center justify-center">
-                <div className="text-primary-foreground text-center text-sm leading-none">
-                  <span>{m['common.replyCompose.send']()}</span>
-                </div>
-              </div>
-              <div className="bg-primary-foreground/10 hidden h-5 items-center justify-center gap-1 rounded-sm px-1 md:flex">
-                <Command className="text-primary-foreground h-3.5 w-3.5" />
-                <CurvedArrow className="fill-primary-foreground mt-1.5 h-4 w-4" />
-              </div>
-            </Button>
-            <SendingNote
-              fromEmail={fromEmail}
-              disabled={isLoading || settingsLoading}
-              onSchedule={(at) => void proceedWithSend(at)}
-            />
+            {!phone && sendButtons}
+            <SendingNote fromEmail={fromEmail} />
             <Button
               variant={'secondary'}
               size={'xs'}
@@ -1583,25 +1657,20 @@ export function EmailComposer({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={showAttachmentWarning} onOpenChange={setShowAttachmentWarning}>
+      <Dialog open={!!unattachedSend} onOpenChange={() => setUnattachedSend(null)}>
         <DialogContent showOverlay className="z-99999 sm:max-w-[425px]">
           <DialogHeader>
             <DialogTitle>{m['common.composer.attachmentWarning.title']()}</DialogTitle>
             <DialogDescription>{m['common.composer.attachmentWarning.text']()}</DialogDescription>
           </DialogHeader>
           <DialogFooter className="mt-2">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setShowAttachmentWarning(false);
-              }}
-            >
+            <Button variant="outline" onClick={() => setUnattachedSend(null)}>
               {m['common.composer.attachmentWarning.recheck']()}
             </Button>
             <Button
               onClick={() => {
-                setShowAttachmentWarning(false);
-                void proceedWithSend();
+                setUnattachedSend(null);
+                void proceedWithSend(unattachedSend?.at);
               }}
             >
               {m['common.composer.attachmentWarning.send']()}

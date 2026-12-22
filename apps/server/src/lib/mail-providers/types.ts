@@ -51,8 +51,8 @@ export interface ProviderCapabilities {
   /**
    * What the app itself can hold for this mailbox before sending (lib/outbox): the undo time, and
    * mail for later. The held email goes without a web request, so the driver must send from its
-   * stored login. `later` only once the mailbox shows its Scheduled folder; `sending.schedule`
-   * covers providers that schedule themselves.
+   * stored login. `later` also shows the Scheduled folder; `sending.schedule` covers providers that
+   * schedule themselves.
    */
   holds: ('undo' | 'later')[];
   /**

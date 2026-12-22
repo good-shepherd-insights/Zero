@@ -42,6 +42,7 @@ import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 // import { useRevalidator } from 'react-router';
 import { m } from '@/paraglide/messages';
+import outbox from '@zero/server/outbox';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import * as z from 'zod';
@@ -57,6 +58,7 @@ const generalSchema = userSettingsSchema.pick({
   autoRead: true,
   animations: true,
   mailLayout: true,
+  undoSeconds: true,
 });
 
 const TimezoneSelect = memo(
@@ -312,6 +314,39 @@ export default function GeneralPage() {
           </SettingsGroup>
 
           <SettingsGroup>
+            <FormField
+              control={form.control}
+              name="undoSeconds"
+              render={({ field }) => (
+                <FormItem
+                  className={cn(rowClass, 'flex-col items-stretch md:flex-row md:items-center')}
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <FormLabel className={rowTitle}>{m['outbox.undoSetting']()}</FormLabel>
+                    <FormDescription className={rowDescription}>
+                      {m['outbox.undoSettingHint']()}
+                    </FormDescription>
+                  </div>
+                  <Select
+                    onValueChange={(seconds) => field.onChange(Number(seconds))}
+                    value={String(field.value ?? outbox.defaultUndoSeconds)}
+                  >
+                    <FormControl>
+                      <SelectTrigger className={selectTrigger}>
+                        <SelectValue />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {outbox.undoSeconds.map((seconds) => (
+                        <SelectItem key={seconds} value={String(seconds)} className="text-[13px]">
+                          {m['outbox.seconds']({ count: seconds })}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormItem>
+              )}
+            />
             <FormField
               control={form.control}
               name="autoRead"

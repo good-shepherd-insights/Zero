@@ -587,11 +587,14 @@ export const mailRouter = router({
           .max(320)
           .regex(/^[^\s@,;<>"]+@[^\s@,;<>"]+$/),
         subject: z.string().trim().max(1000),
+        /** Which of the mailbox's addresses the list writes to. */
+        fromEmail: z.string().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
       const agent = await getZeroAgent(ctx.activeConnection.id);
       const sent = await agent.create({
+        fromEmail: input.fromEmail,
         to: [{ email: input.emailAddress, name: input.emailAddress }],
         subject: input.subject || 'Unsubscribe Request',
         message: 'Please unsubscribe this address from this mailing list.',

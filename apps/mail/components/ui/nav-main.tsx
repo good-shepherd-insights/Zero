@@ -273,6 +273,8 @@ export function NavMain({ items }: NavMainProps) {
 function NavItem(item: NavItemProps & { href: string }) {
   const iconRef = useRef<IconRefType>(null);
   const { data: stats } = useStats();
+  const stat = stats?.find((stat) => stat.label?.toLowerCase() === item.id?.toLowerCase());
+  const count = stat ? (stat.count ?? 0) : item.badge || undefined;
   const { clearAllFilters } = useCommandPalette();
 
   const { state, setOpenMobile } = useSidebar();
@@ -314,14 +316,11 @@ function NavItem(item: NavItemProps & { href: string }) {
             <p className="relative bottom-px mt-0.5 min-w-0 flex-1 truncate text-[13px]">
               {item.title}
             </p>
-            {stats &&
-              stats.some((stat) => stat.label?.toLowerCase() === item.id?.toLowerCase()) && (
-                <Badge className="text-muted-foreground ml-auto shrink-0 rounded-full border-none bg-transparent">
-                  {stats
-                    .find((stat) => stat.label?.toLowerCase() === item.id?.toLowerCase())
-                    ?.count?.toLocaleString() || '0'}
-                </Badge>
-              )}
+            {count !== undefined && (
+              <Badge className="text-muted-foreground ml-auto shrink-0 rounded-full border-none bg-transparent">
+                {count.toLocaleString()}
+              </Badge>
+            )}
           </Link>
         </SidebarMenuButton>
       </CollapsibleTrigger>

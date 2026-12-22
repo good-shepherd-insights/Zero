@@ -45,7 +45,7 @@ vi.mock('../../services/writing-style-service', () => ({ learnWritingStyle }));
 const query = { from: () => query, leftJoin: () => query, where: async () => [row] };
 const run = (work: (db: unknown) => unknown) =>
   work({ select: () => query, query: { connection: { findFirst: async () => row.mailbox } } });
-const otherBox = { outbox: vi.fn() };
+const otherBox = { outbox: vi.fn(), createDraft: vi.fn(async () => ({ id: 'd9' })) };
 const getZeroAgent = vi.fn(async (_id: string, _options: object) => otherBox);
 vi.mock('../../lib/server-utils', () => ({
   getZeroAgent,
@@ -234,4 +234,22 @@ it('keeps or frees the draft in the other mailbox, without signing in there', as
   expect(otherBox.outbox).toHaveBeenLastCalledWith('releaseDraft', 'r:1', 'send-1');
   for (const call of getZeroAgent.mock.calls)
     expect(call).toEqual(['home', { initializeAuth: false }]);
+});
+
+it('writes an undone email back into the mailbox it came from', async () => {
+  const { box } = mailbox();
+  otherBox.outbox.mockResolvedValue(true);
+  const held = await box.outbox('hold', {
+    mail,
+    source: { mailboxId: 'home', draftId: 'r:1', send: 'send-1' },
+  });
+  if ('refused' in held) throw new Error(held.refused);
+  expect(await box.outbox('cancel', held.id, 'home')).toEqual({
+    stopped: true,
+    draftId: 'd9',
+    draftMailbox: 'home',
+  });
+  expect(otherBox.createDraft).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ id: null, to: 'bo@x.test', threadId: null }),
+  );
 });

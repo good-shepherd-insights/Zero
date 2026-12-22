@@ -36,6 +36,7 @@ export const ERROR_REASONS = {
   monthLimit: 'FORBIDDEN',
   alreadySent: 'CONFLICT',
   scheduleOutOfRange: 'BAD_REQUEST',
+  scheduleInPast: 'BAD_REQUEST',
   forwardAttachmentsMissing: 'PRECONDITION_FAILED',
   signaturesUnavailable: 'SERVICE_UNAVAILABLE',
   signingFailed: 'INTERNAL_SERVER_ERROR',

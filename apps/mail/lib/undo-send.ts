@@ -21,10 +21,12 @@ export function sendWithUndo({
   send,
   reopen,
   onSent,
+  sentText = m['pages.createEmail.emailSent'](),
 }: {
   send: () => Promise<unknown>;
   reopen: () => void;
   onSent?: () => void;
+  sentText?: string;
 }) {
   pendingSends++;
   if (pendingSends === 1) window.addEventListener('beforeunload', warnIfSending);
@@ -39,7 +41,7 @@ export function sendWithUndo({
     try {
       await send();
       onSent?.();
-      toast.success(m['pages.createEmail.emailSent'](), { id: toastId, duration: 4000 });
+      toast.success(sentText, { id: toastId, duration: 4000 });
     } catch (error) {
       console.error('Error sending email:', error);
       toast.error(errorText(error, m['pages.createEmail.failedToSendEmail']()), {
