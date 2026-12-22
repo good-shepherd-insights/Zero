@@ -31,7 +31,6 @@
     "@ai-sdk/openai": "^4.0.141",
     "@cloudflare/ai-chat": "catalog:",
     "@arcadeai/arcadejs": "1.8.1",
-    "@barkleapp/css-sanitizer": "1.0.0",
     "@coinbase/cookie-manager": "1.1.8",
     "@googleapis/gmail": "12.0.0",
     "@googleapis/people": "3.0.9",

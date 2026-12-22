@@ -1,10 +1,6 @@
-// @ts-expect-error -- @barkleapp/css-sanitizer does not ship TypeScript declarations.
-import { CssSanitizer } from '@barkleapp/css-sanitizer';
 import sanitizeHtml from 'sanitize-html';
 import * as cheerio from 'cheerio';
 import postcss from 'postcss';
-
-const sanitizer = new CssSanitizer();
 
 // While pictures are blocked an inline declaration stays only if it can't fetch anything:
 // no functions but these, no escapes, no comments, no custom properties.
@@ -16,10 +12,14 @@ const canLoad = (declaration: string) =>
     ([, name = '']) => !SAFE_CSS_FUNCTIONS.has(name.toLowerCase()),
   );
 
-// Style blocks: the same check on every declaration at every level, and only these at-rules
-// (so @import, @font-face and escaped spellings go). CSS that won't parse goes whole.
+// Every style block is parsed once. Always: no @import (escaped names too) and nothing that could
+// end the style element ("</"), so the HTML around it can't change. While pictures are blocked,
+// also: the inline rule on every declaration at every level, only these at-rules, and no rule
+// whose selector or params could hide another rule (a browser ends a string at a newline, postcss
+// doesn't). CSS that won't parse goes whole.
 const SAFE_AT_RULES = new Set(['media', 'supports', 'keyframes']);
-const withoutLoadingCss = (css: string) => {
+const HIDES_RULE = /[{};@]/;
+const cleanStyleBlock = (css: string, blockPictures: boolean) => {
   let root: postcss.Root;
   try {
     root = postcss.parse(css);
@@ -28,15 +28,23 @@ const withoutLoadingCss = (css: string) => {
   }
   let dropped = false;
   root.walk((node) => {
-    if (
-      (node.type === 'atrule' && !SAFE_AT_RULES.has(node.name.toLowerCase())) ||
-      (node.type === 'decl' && canLoad(node.toString()))
-    ) {
+    const name = node.type === 'atrule' ? node.name.toLowerCase() : '';
+    const drop =
+      (node.type === 'atrule' &&
+        (name === 'import' ||
+          name.includes('\\') ||
+          (blockPictures && (!SAFE_AT_RULES.has(name) || HIDES_RULE.test(node.params))))) ||
+      (blockPictures &&
+        node.type === 'rule' &&
+        HIDES_RULE.test(node.selector + (node.raws.selector?.raw ?? ''))) ||
+      (blockPictures && node.type === 'decl' && canLoad(node.toString()));
+    if (drop) {
       node.remove();
       dropped = true;
     }
   });
-  return { css: root.toString(), dropped };
+  const clean = root.toString();
+  return clean.includes('</') ? { css: '', dropped: true } : { css: clean, dropped };
 };
 
 interface ProcessEmailOptions {
@@ -55,7 +63,7 @@ export function preprocessEmailHtml(html: string): string {
       'summary',
       'style',
     ]),
-    // Email style contents are passed through CssSanitizer below before rendering.
+    // Email style contents are checked by cleanStyleBlock in applyEmailPreferences.
     allowVulnerableTags: true,
 
     allowedAttributes: {
@@ -99,13 +107,6 @@ export function preprocessEmailHtml(html: string): string {
 
   const sanitized = sanitizeHtml(html, sanitizeConfig);
   const $ = cheerio.load(sanitized);
-
-  $('style').each((_, el) => {
-    const css = $(el).html() || '';
-    // sanitizeCss takes no options; what it lets through is checked again while pictures are blocked.
-    const safe = sanitizer.sanitizeCss(css);
-    $(el).html(safe);
-  });
 
   // Collapse quoted text (structure only, no theme colors)
   const collapseQuoted = (selector: string) => {
@@ -196,14 +197,14 @@ export function applyEmailPreferences(
       hasBlockedImages = true;
       $(el).attr('style', kept.join(';'));
     });
-
-    $('style').each((_, el) => {
-      const { css, dropped } = withoutLoadingCss($(el).text());
-      if (!dropped) return;
-      hasBlockedImages = true;
-      $(el).text(css);
-    });
   }
+
+  $('style').each((_, el) => {
+    const { css, dropped } = cleanStyleBlock($(el).text(), !shouldLoadImages);
+    if (!dropped) return;
+    if (!shouldLoadImages) hasBlockedImages = true;
+    $(el).text(css);
+  });
 
   const html = $.html();
 

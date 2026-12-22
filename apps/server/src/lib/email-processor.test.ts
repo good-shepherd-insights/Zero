@@ -94,6 +94,19 @@ describe('processEmailHtml', () => {
       ['@import before a rule', "@import 'https://x.test/a.css'; div{color:red}"],
       ['escaped @import', "@\\69mport 'https://x.test/a.css'; div{color:red}"],
       ['@font-face', '@font-face{font-family:x;src:url(https://x.test/a.woff)} div{color:red}'],
+      [
+        'a rule hidden in a selector string',
+        'a"\n{} div{background:image-set(\'https://x.test/a.png\' 1x);width:50px;height:50px} y"{color:red}',
+      ],
+      [
+        'a rule hidden in a selector string inside @media',
+        '@media all{a"\n{} div{background:url(https://x.test/a.png)} y"{color:red}}',
+      ],
+      ['@import after an HTML comment', "<!-- --> @import 'https://x.test/a.css'; div{color:red}"],
+      [
+        'a newline string in @media params',
+        "@media 'a\n{}' {div{background:url(https://x.test/a.png)}}",
+      ],
     ])('drops %s and shows the bar', (_, css) => {
       const result = emailCss(`<style>${css}</style><div>x</div>`);
       expect(result.blocked).toBe(true);
@@ -108,6 +121,52 @@ describe('processEmailHtml', () => {
       expect(blocked.css).toBe(emailCss(html, true).css);
       expect(blocked.css).toContain('@media (max-width:600px)');
       expect(blocked.css).toContain('td > a');
+    });
+  });
+
+  describe('style blocks with pictures allowed or blocked', () => {
+    const scripts = [
+      '<style></sty/**/le><details open ontoggle=window.PWN=1>x</details>{}</style><div>x</div>',
+      '<style></sty/**/le><iframe srcdoc="<script>parent.PWN=1</script>"></iframe>{}</style><div>x</div>',
+      '<style></sty/**/le><input autofocus onfocus=window.PWN=1>{}</style><div>x</div>',
+    ];
+
+    it.each(scripts.flatMap((html) => [true, false].map((load) => [html, load] as const)))(
+      'a style block cannot end early and add markup: %s (pictures %s)',
+      (html, shouldLoadImages) => {
+        const result = processEmailHtml({ html, shouldLoadImages, theme: 'light' });
+        const $ = cheerio.load(result.processedHtml);
+        expect($('details[open], iframe, input').length).toBe(0);
+        expect(result.processedHtml).not.toContain('PWN');
+        $('style').each((_, el) => expect($(el).text()).not.toContain('</'));
+      },
+    );
+
+    it.each([
+      ["@import 'https://x.test/a.css'; div{color:red}"],
+      ["@\\69mport 'https://x.test/a.css'; div{color:red}"],
+    ])('drops @import even with pictures allowed: %s', (css) => {
+      const result = processEmailHtml({
+        html: `<style>${css}</style><div>x</div>`,
+        shouldLoadImages: true,
+        theme: 'light',
+      });
+      expect(result.processedHtml).not.toContain('x.test');
+    });
+
+    it.each([
+      ['nested & rules', '.a{color:red; & .b{color:blue}}'],
+      ['a newline inside a value', 'div{font-family:Arial,\n  sans-serif;color:#333}'],
+    ])('keeps %s as with pictures allowed', (_, css) => {
+      const run = (shouldLoadImages: boolean) =>
+        processEmailHtml({
+          html: `<style>${css}</style><div>x</div>`,
+          shouldLoadImages,
+          theme: 'light',
+        });
+      const blocked = run(false);
+      expect(blocked.hasBlockedImages).toBe(false);
+      expect(blocked.processedHtml).toBe(run(true).processedHtml);
     });
   });
 });

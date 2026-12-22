@@ -553,9 +553,6 @@ importers:
       '@arcadeai/arcadejs':
         specifier: 1.8.1
         version: 1.8.1
-      '@barkleapp/css-sanitizer':
-        specifier: 1.0.0
-        version: 1.0.0
       '@cloudflare/ai-chat':
         specifier: 'catalog:'
         version: 0.13.0(@ai-sdk/react@4.0.211(react@19.1.0)(zod@4.6.7))(agents@0.37.1(@ai-sdk/provider@4.0.43)(@ai-sdk/react@4.0.211(react@19.1.0)(zod@4.6.7))(@babel/core@7.28.0)(@babel/runtime@7.27.6)(@modelcontextprotocol/client@2.4.0)(ai@7.1.15(zod@4.6.7))(react@19.1.0)(rolldown@1.5.1)(vite@6.3.5(@types/node@22.15.29)(jiti@2.4.2)(lightningcss@1.33.0)(tsx@4.19.4)(yaml@2.9.1))(zod@4.6.7))(ai@7.1.15(zod@4.6.7))(react@19.1.0)
@@ -1212,9 +1209,6 @@ packages:
   '@babel/types@8.1.8':
     resolution: {integrity: sha512-w3mTVpalNxUkJYefGAdlRZv+58cxy/DbyR1/78a98hZosWRkGxWGy4Kj4kuMxB0N25vOrKo26G1TU4N+43Loqw==}
     engines: {node: ^22.18.0 || >=24.11.0}
-
-  '@barkleapp/css-sanitizer@1.0.0':
-    resolution: {integrity: sha512-22hnMrxMg9BMF8A53LuZ2MEtOwPAziOg9xAoOTcgCSaiB5K9fdbTxUvYkueZki5GSy3PHgIHrPjarqkhhfbiJA==}
 
   '@bcoe/v8-coverage@0.2.3':
     resolution: {integrity: sha512-0hYQ8SB4Db5zvZB4axdMHGwEaQjkZzFjQiN9LVYvIFB2nSUHW9tYpxWriPrWDASIxiaXax83REcLxuSdnGPZtw==}
@@ -11958,8 +11952,6 @@ snapshots:
     dependencies:
       '@babel/helper-string-parser': 8.1.8
       '@babel/helper-validator-identifier': 8.1.8
-
-  '@barkleapp/css-sanitizer@1.0.0': {}
 
   '@bcoe/v8-coverage@0.2.3': {}
 
