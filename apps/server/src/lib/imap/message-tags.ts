@@ -1,6 +1,6 @@
-import { keywordLabelId } from './keywords';
-import { CATEGORY_LABELS } from './categorize';
 import type { ImapIndexStore, StoredMessage } from './imap-store';
+import { CATEGORY_LABELS } from './categorize';
+import { keywordLabelId } from './keywords';
 
 /** IMAP flags and keywords compare case-insensitively (RFC 3501). */
 export const hasFlag = (flags: string[], flag: string) =>
@@ -11,7 +11,10 @@ export const hasFlag = (flags: string[], flag: string) =>
  * (UNREAD/STARRED/IMPORTANT/DRAFT), keyword tags and inbox category. Shared by every driver
  * that keeps its index in ImapIndexStore.
  */
-export const messageTags = (store: ImapIndexStore, message: StoredMessage) => {
+export const messageTags = (
+  store: ImapIndexStore,
+  message: Pick<StoredMessage, 'locations' | 'category' | 'threadCategory'>,
+) => {
   const tags = new Set<string>();
   const keywords = new Map<string, string>();
   let seen = false;

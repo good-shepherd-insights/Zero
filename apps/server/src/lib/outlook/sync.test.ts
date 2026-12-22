@@ -1,129 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeGraph, mail, storageOf } from './testing/fake-graph';
 import { Client } from '@microsoft/microsoft-graph-client';
-import type { LabelStorage } from '../mail-label-store';
 import { ImapIndexStore } from '../imap/imap-store';
 import { messageTags } from '../imap/message-tags';
 import { DatabaseSync } from 'node:sqlite';
 import { OutlookSync } from './sync';
 import config from './sync.json';
 
-type Mail = { id: string; conversationId?: string; receivedDateTime?: string; isRead?: boolean };
-type Entry =
-  | Mail
-  | { id: string; categories: string[] }
-  | { id: string; '@removed': { reason: string } };
-
-const DAY = 86_400_000;
-const mail = (id: string, daysAgo = 1, more: Partial<Mail> & Record<string, unknown> = {}) => ({
-  id,
-  conversationId: `c-${id}`,
-  internetMessageId: `<${id}@example.com>`,
-  subject: `Subject ${id}`,
-  receivedDateTime: new Date(Date.now() - daysAgo * DAY).toISOString(),
-  isRead: false,
-  isDraft: false,
-  flag: { flagStatus: 'notFlagged' },
-  ...more,
-});
-
-/** Microsoft Graph's folders and change feeds: links hold a folder and a place in its feed. */
-class FakeGraph {
-  pageSize = 2;
-  children: Record<string, { id: string; displayName: string }[]> = {
-    '': [
-      { id: 'IN', displayName: 'Posteingang' },
-      { id: 'SENT', displayName: 'Gesendet' },
-      { id: 'BIN', displayName: 'Papierkorb' },
-      { id: 'OUT', displayName: 'Postausgang' },
-      { id: 'JOBS', displayName: 'Jobs' },
-    ],
-    JOBS: [{ id: 'KENT', displayName: 'Kent' }],
-  };
-  known: Record<string, string> = {
-    inbox: 'IN',
-    sentitems: 'SENT',
-    deleteditems: 'BIN',
-    outbox: 'OUT',
-  };
-  mail: Record<string, Mail[]> = {};
-  feed: Record<string, Entry[]> = {};
-  /** Answers instead of the next matching request, once each. */
-  fail: { match: RegExp; status: number; code?: string; retryAfter?: string }[] = [];
-  asked: { path: string; prefer: string | null }[] = [];
-
-  change(folder: string, ...entries: Entry[]) {
-    (this.feed[folder] ??= []).push(...entries);
-    const ids = new Set(entries.map(({ id }) => id));
-    this.mail[folder] = [
-      ...(this.mail[folder] ?? []).filter(({ id }) => !ids.has(id)),
-      ...entries.filter((entry): entry is Mail => 'conversationId' in entry),
-    ];
-  }
-  move(id: string, from: string, to: string) {
-    const moved = this.mail[from]!.find((m) => m.id === id)!;
-    this.change(from, { id, '@removed': { reason: 'deleted' } });
-    this.change(to, moved);
-  }
-
-  fetch = async (input: string | Request, init?: RequestInit) => {
-    const url = new URL(String(typeof input === 'string' ? input : input.url));
-    const path = decodeURIComponent(url.pathname.replace('/v1.0/me/mailFolders', ''));
-    this.asked.push({
-      path: path + decodeURIComponent(url.search),
-      prefer: new Headers(init?.headers).get('prefer'),
-    });
-    const failing = this.fail.findIndex(({ match }) => match.test(this.asked.at(-1)!.path));
-    if (failing >= 0) {
-      const [{ status, code, retryAfter }] = this.fail.splice(failing, 1) as [FakeGraph['fail'][0]];
-      return Response.json(
-        { error: { code, message: 'no' } },
-        { status, headers: retryAfter ? { 'Retry-After': retryAfter } : {} },
-      );
-    }
-    const [, folder = '', kind] = path.split('/');
-    const token = url.searchParams.get('$skiptoken') ?? url.searchParams.get('$deltatoken');
-    const link = (name: string, value: string) =>
-      `https://graph.microsoft.com/v1.0/me/mailFolders/${folder}/messages/delta?$${name}=${value}`;
-    if (kind === 'messages') {
-      // `list:<at>:<feed length when it began>`, or `feed:<at>`.
-      const [what, at, began] = (token ?? `list:0:${this.feed[folder]?.length ?? 0}`).split(':');
-      const all: Entry[] = (what === 'list' ? this.mail[folder] : this.feed[folder]) ?? [];
-      const end = Number(at) + this.pageSize;
-      const value = all.slice(Number(at), end);
-      if (end < all.length)
-        return Response.json({
-          value,
-          '@odata.nextLink': link('skiptoken', `${what}:${end}${began ? `:${began}` : ''}`),
-        });
-      const next = what === 'list' ? began : all.length;
-      return Response.json({ value, '@odata.deltaLink': link('deltatoken', `feed:${next}`) });
-    }
-    if (folder && !kind)
-      return this.known[folder]
-        ? Response.json({ id: this.known[folder] })
-        : Response.json({ error: { code: 'ErrorItemNotFound', message: 'no' } }, { status: 404 });
-    return Response.json({
-      value: (this.children[folder] ?? []).map((f) => ({
-        ...f,
-        childFolderCount: this.children[f.id]?.length ?? 0,
-      })),
-    });
-  };
-}
-
 let graph: FakeGraph;
 let db: DatabaseSync;
 let store: ImapIndexStore;
 const open = (login = async () => 'token', onForgotten?: (uids: number[]) => Promise<void>) => {
-  const storage: LabelStorage = {
-    exec: (query, ...args) => {
-      const statement = db.prepare(query);
-      return /^\s*(SELECT|PRAGMA)/i.test(query)
-        ? (statement.all(...args) as Record<string, string | number | null>[])
-        : (statement.run(...args), []);
-    },
-    transaction: (fn) => fn(),
-  };
+  const storage = storageOf(db);
   store = new ImapIndexStore(storage);
   store.initialize();
   const client = Client.initWithMiddleware({ authProvider: { getAccessToken: login } });

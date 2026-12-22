@@ -64,6 +64,7 @@ import { byLabels } from '../mail-search-overlay';
 import { hostedSearchSql } from './hosted-search';
 import type { CreateDraftData } from '../schemas';
 import { logError, scrub } from '../log-error';
+import { planMoves } from '../imap/moves';
 import { toText } from '../imap/preview';
 import type { SendPool } from '../usage';
 
@@ -1148,55 +1149,8 @@ export class CloudflareMailManager implements MailManager {
         }
         this.applyKeywords(threadIds, addLabels, removeLabels);
 
-        const folderLabels: readonly SystemFolderLabel[] = ['INBOX', 'SPAM', 'TRASH', 'ARCHIVE'];
-        const isFolderLabel = (l: string): l is SystemFolderLabel =>
-          folderLabels.some((f) => f === l);
-        const addFolder = addLabels.map((l) => l.toUpperCase()).find(isFolderLabel);
-        const removed = new Set<string>(
-          removeLabels.map((l) => l.toUpperCase()).filter(isFolderLabel),
-        );
-        if (!addFolder && !removed.size) return;
-        const labelOf = (folder: string) => this.store.folder(folder)?.labelId ?? folder;
-        const current = threadIds.flatMap((id) =>
-          this.store
-            .threadMessages(id)
-            .flatMap((message) => message.locations.map((l) => ({ ...l, sent: message.sent }))),
-        );
-        const inSent = (l: { folder: string }) => labelOf(l.folder) === 'SENT';
-        let destination: string;
-        let sources: typeof current;
-        if (addFolder) {
-          destination = FOLDERS[addFolder];
-          // Trashing/reporting a conversation takes all of it wherever it is (the app always
-          // sends it with INBOX removed, even for archived or snoozed mail), except drafts and your
-          // own replies, which stay in Sent unless the whole thread is mail you sent.
-          if (addFolder === 'TRASH' || addFolder === 'SPAM') {
-            const movable = current.filter(
-              (l) => !['DRAFT', addFolder].includes(labelOf(l.folder)),
-            );
-            const sentOnly = current.every(
-              (l) => inSent(l) || labelOf(l.folder) === 'DRAFT' || l.sent,
-            );
-            sources = sentOnly ? movable : movable.filter((l) => !inSent(l));
-          } else if (removed.size) sources = current.filter((l) => removed.has(labelOf(l.folder)));
-          // Back to the inbox (unarchive, a snooze waking) takes the archived copies.
-          else if (addFolder === 'INBOX')
-            sources = current.filter((l) => labelOf(l.folder) === 'ARCHIVE');
-          else sources = current.filter((l) => labelOf(l.folder) === 'INBOX');
-        } else {
-          // Archive = leave INBOX; un-spam / restore = back to INBOX.
-          destination = FOLDERS[removed.has('SPAM') || removed.has('TRASH') ? 'INBOX' : 'ARCHIVE'];
-          sources = current.filter((l) => removed.has(labelOf(l.folder)));
-        }
-        // Restoring from Bin or Spam takes mail you sent back to Sent, not the Inbox.
-        if (destination === FOLDERS.INBOX && (removed.has('TRASH') || removed.has('SPAM'))) {
-          this.move(
-            sources.filter((l) => l.sent),
-            FOLDERS.SENT,
-          );
-          sources = sources.filter((l) => !l.sent);
-        }
-        this.move(sources, destination);
+        for (const { to, from } of planMoves(this.store, threadIds, options))
+          this.move(from, FOLDERS[to as SystemFolderLabel]);
       },
       { threadIds, options },
     );

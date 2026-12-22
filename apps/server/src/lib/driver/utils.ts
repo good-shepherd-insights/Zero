@@ -14,14 +14,14 @@ export const FatalErrors = ['invalid_grant'];
 /**
  * The provider refused this login: its mailbox is marked for reconnect, and nothing else is. A
  * login with no mailbox yet marks none, nor does an old one after its mailbox got a new login.
- * Never throws: the caller is already reporting the refusal.
+ * Never throws: the caller is already reporting the refusal. True when it was marked.
  */
 export const markNeedsReconnect = async (
   providerId: MailProviderId,
   { userId, email, refreshToken }: ManagerConfig['auth'],
 ) => {
   try {
-    await withDb(async (db) => {
+    return await withDb(async (db) => {
       const mailbox = await db.query.connection.findFirst({
         where: and(
           eq(connection.userId, userId),
@@ -30,14 +30,17 @@ export const markNeedsReconnect = async (
         ),
       });
       const stored = mailbox?.refreshToken;
-      if (!stored || (await openToken(stored, mailbox)) !== refreshToken) return;
-      await db
+      if (!stored || (await openToken(stored, mailbox)) !== refreshToken) return false;
+      const marked = await db
         .update(connection)
         .set({ ...disconnectedTokens, updatedAt: new Date() })
-        .where(and(eq(connection.id, mailbox.id), eq(connection.refreshToken, stored)));
+        .where(and(eq(connection.id, mailbox.id), eq(connection.refreshToken, stored)))
+        .returning({ id: connection.id });
+      return marked.length > 0;
     });
   } catch (error) {
     logError('reconnect mark', error);
+    return false;
   }
 };
 

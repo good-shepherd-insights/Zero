@@ -81,3 +81,31 @@ export const readDrafts = async (
     nextPageToken: rows.length > offset + maxResults ? String(offset + maxResults) : null,
   };
 };
+
+/** Newest threads with a message that has every label in `labelIds` and `matches`. */
+export const indexedThreads = (
+  store: ImapIndexStore,
+  labelIds: string[],
+  { maxResults, offset }: { maxResults: number; offset: number },
+  matches: (labels: Set<string>) => boolean = () => true,
+) => {
+  const threads: { id: string; historyId: null }[] = [];
+  let scanned = offset;
+  const chunk = 200;
+  for (;;) {
+    const ids = store.threadsByDate(chunk, scanned);
+    for (const id of ids) {
+      scanned++;
+      const hit = store.threadMessages(id).some((message) => {
+        const labels = new Set(messageTags(store, message).tags.map((tag) => tag.id));
+        return labelIds.every((label) => labels.has(label)) && matches(labels);
+      });
+      if (hit) threads.push({ id, historyId: null });
+      if (threads.length === maxResults) break;
+    }
+    if (threads.length === maxResults || ids.length < chunk) {
+      const more = threads.length === maxResults && store.threadsByDate(1, scanned).length > 0;
+      return { threads, nextPageToken: more ? String(scanned) : null };
+    }
+  }
+};

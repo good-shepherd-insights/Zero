@@ -11,9 +11,9 @@ import { normalizeMessageId, stableId, type ImapIndexStore } from '../imap/imap-
 import { RetryHandlerOptions, type Client } from '@microsoft/microsoft-graph-client';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import type { MailFolder, Message } from '@microsoft/microsoft-graph-types';
+import { hasFlag, messageTags } from '../imap/message-tags';
 import type { LabelStorage } from '../mail-label-store';
 import { keywordForName } from '../imap/keywords';
-import { hasFlag } from '../imap/message-tags';
 import config from './sync.json';
 
 /** Graph's names for the folders every mailbox has, whatever language it shows them in. */
@@ -334,7 +334,8 @@ export class OutlookSync {
     return keyword;
   }
 
-  private numberOf(id: string) {
+  /** The number the index knows a message by. */
+  numberOf(id: string) {
     this.storage.exec('INSERT OR IGNORE INTO outlook_messages (id) VALUES (?)', id);
     return this.rows<{ uid: number }>('SELECT uid FROM outlook_messages WHERE id = ?', id)[0]!.uid;
   }
@@ -365,17 +366,27 @@ export class OutlookSync {
     for (const { folder } of this.locationsOf(uid)) this.store.removeLocations(folder, [uid]);
   }
 
-  /** Puts a message found by a search in the index; returns its key there. */
+  /** The labels a message of this folder has, whether it is in the index or not. */
+  tagsOf(folder: string, message: Message) {
+    const location = { folder, uid: 0, size: 0, flags: this.flagsOf(message) };
+    const { tags } = messageTags(this.store, {
+      locations: [location],
+      category: null,
+      threadCategory: null,
+    });
+    return tags.map(({ id }) => id);
+  }
+
+  /** Puts a message found by a search in the index; returns its thread. */
   file(path: string, message: Message) {
-    const folder = this.folders().find((known) => known.path === path);
-    if (!folder) return null;
+    const folder = this.folders().find((known) => known.path === path)!;
     this.apply(folder, message);
     const uid = this.numberOf(message.id!);
     // The feeds don't tell when older mail moves, so its last place may be out of date.
     if (Date.parse(message.receivedDateTime!) < Date.parse(folder.since))
       for (const { folder: other } of this.locationsOf(uid))
         if (other !== path) this.store.removeLocations(other, [uid]);
-    return this.store.keyAt(path, uid);
+    return this.store.message(this.store.keyAt(path, uid)!)!.threadId;
   }
 
   private async forgetMessages() {

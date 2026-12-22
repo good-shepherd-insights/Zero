@@ -1,25 +1,15 @@
-import type {
-  OutlookCategory as Category,
-  FileAttachment,
-  MailFolder,
-  Message,
-  User,
-} from '@microsoft/microsoft-graph-types';
-import {
-  markNeedsReconnect,
-  FatalErrors,
-  fromBase64Url,
-  sanitizeContext,
-  StandardizedError,
-} from './utils';
+import { markNeedsReconnect, FatalErrors, sanitizeContext, StandardizedError } from './utils';
+import type { FileAttachment, Message, User } from '@microsoft/microsoft-graph-types';
 import { Client, RetryHandlerOptions } from '@microsoft/microsoft-graph-client';
 import type { IOutgoingMessage, Label, ParsedMessage } from '../../types';
 import { outlookLogin, type OutlookSettings } from '../outlook/login';
+import { OutlookMailbox, type RawCopies } from '../outlook/mailbox';
 import type { MailManager, ManagerConfig, SendFate } from './types';
 import { sanitizeTipTapHtml } from '../sanitize-tip-tap-html';
 import { withoutSignatures } from '../signed-part';
 import type { CreateDraftData } from '../schemas';
 import { httpFate, judged } from './send-fate';
+import { stableId } from '../imap/imap-store';
 import * as he from 'he';
 
 /** The token endpoint's error reaches here inside a longer message; Graph's own is a 401. */
@@ -38,12 +28,26 @@ export const graphFate = (error: unknown): SendFate => {
 
 export class OutlookMailManager implements MailManager {
   private graphClient: Client;
+  private opened?: OutlookMailbox;
+  /** `marked`: the mailbox asks for a reconnect, which opens it anew. */
+  private login: 'fine' | 'refused' | 'marked' = 'fine';
 
-  constructor(public config: ManagerConfig<OutlookSettings>) {
+  constructor(public config: ManagerConfig<OutlookSettings & { raws?: RawCopies }>) {
     // With this mailbox's own login: a person may have several Outlook accounts.
     this.graphClient = Client.initWithMiddleware({
       authProvider: { getAccessToken: outlookLogin(config, this.getScope().split(' ')) },
+      // Ids that stay the same when a message moves, the only ones the index knows.
+      fetchOptions: { headers: { Prefer: 'IdType="ImmutableId"' } },
     });
+    const { storage, settings } = config;
+    if (storage && settings?.raws)
+      this.opened = new OutlookMailbox(this.graphClient, storage, settings.raws);
+  }
+
+  /** The mail itself; a driver made from a login alone has none. */
+  private get mailbox() {
+    if (!this.opened) throw new Error('This Outlook mailbox is not open');
+    return this.opened;
   }
 
   public getScope(): string {
@@ -57,21 +61,7 @@ export class OutlookMailManager implements MailManager {
   public getAttachment(messageId: string, attachmentId: string) {
     return this.withErrorHandler(
       'getAttachment',
-      async () => {
-        const response = await this.graphClient
-          .api(`/me/messages/${messageId}/attachments/${attachmentId}`)
-          .get();
-
-        const attachment = response;
-
-        if (!attachment || !attachment.contentBytes) {
-          throw new Error('Attachment data not found');
-        }
-
-        const base64 = fromBase64Url(attachment.contentBytes);
-
-        return base64;
-      },
+      () => this.mailbox.attachment(messageId, attachmentId),
       { messageId, attachmentId },
     );
   }
@@ -81,41 +71,82 @@ export class OutlookMailManager implements MailManager {
   ) {
     return this.withErrorHandler(
       'getMessageAttachments',
-      async () => {
-        const files: (FileAttachment & { '@odata.type'?: string })[] = [];
-        let next: string | undefined = `/me/messages/${messageId}/attachments`;
-        while (next) {
-          const page: {
-            value: (FileAttachment & { '@odata.type'?: string })[];
-            '@odata.nextLink'?: string;
-          } = await this.graphClient.api(next).get();
-          files.push(...page.value);
-          next = page['@odata.nextLink'];
-        }
-        if (
-          options?.includeInline &&
-          files.some((file) => file['@odata.type'] !== '#microsoft.graph.fileAttachment')
-        )
-          throw new Error(
-            'This message contains attachments that cannot be copied safely. Forward it in the mailbox UI.',
-          );
-        return files
-          .filter(
-            (file) =>
-              file['@odata.type'] === '#microsoft.graph.fileAttachment' &&
-              (options?.includeInline || !file.isInline),
-          )
-          .map((file) => ({
-            filename: file.name ?? '',
-            mimeType: file.contentType ?? 'application/octet-stream',
-            size: file.size ?? 0,
-            attachmentId: file.id ?? '',
-            headers: file.contentId ? [{ name: 'Content-ID', value: file.contentId }] : [],
-            body: file.contentBytes ?? '',
-          }));
-      },
+      () => this.mailbox.attachments(messageId, options?.includeInline),
       { messageId },
     );
+  }
+
+  // ---------------------------------------------------------------- import
+
+  async syncMailbox() {
+    const done = { complete: true, fetched: 0 };
+    if (this.login === 'marked') return done;
+    try {
+      const result = await this.mailbox.sync.run();
+      this.login = 'fine';
+      return result;
+    } catch (error) {
+      if (!isRefused(Object(error))) throw error;
+      if (await this.loginRefused()) return done;
+      // Said without Microsoft's own word for it: on that the mailbox is signed out, whichever
+      // login it was given since.
+      throw new Error('Microsoft refused the login');
+    }
+  }
+
+  pendingThreadChanges(limit: number) {
+    // They can't be read now, and asking again at once would not help.
+    if (this.login !== 'fine' || this.mailbox.sync.paused) return [];
+    return this.mailbox.store.dirtyThreads(limit);
+  }
+
+  acknowledgeThreadChanges(threadIds: string[]) {
+    this.mailbox.store.clearDirty(threadIds);
+  }
+
+  takeNewMailThreads() {
+    return this.mailbox.store.takeNewMail();
+  }
+
+  private async loginRefused() {
+    const marked = await markNeedsReconnect('microsoft', this.config.auth);
+    this.login = marked ? 'marked' : 'refused';
+    return marked;
+  }
+
+  /** A draft's files, as Graph has them: a draft changes too often to keep a copy. */
+  private async draftAttachments(draftId: string, includeInline?: boolean) {
+    const files: (FileAttachment & { '@odata.type'?: string })[] = [];
+    let next: string | undefined = `/me/messages/${draftId}/attachments`;
+    while (next) {
+      const page: {
+        value: (FileAttachment & { '@odata.type'?: string })[];
+        '@odata.nextLink'?: string;
+      } = await this.graphClient.api(next).get();
+      files.push(...page.value);
+      next = page['@odata.nextLink'];
+    }
+    if (
+      includeInline &&
+      files.some((file) => file['@odata.type'] !== '#microsoft.graph.fileAttachment')
+    )
+      throw new Error(
+        'This message contains attachments that cannot be copied safely. Forward it in the mailbox UI.',
+      );
+    return files
+      .filter(
+        (file) =>
+          file['@odata.type'] === '#microsoft.graph.fileAttachment' &&
+          (includeInline || !file.isInline),
+      )
+      .map((file) => ({
+        filename: file.name ?? '',
+        mimeType: file.contentType ?? 'application/octet-stream',
+        size: file.size ?? 0,
+        attachmentId: file.id ?? '',
+        headers: file.contentId ? [{ name: 'Content-ID', value: file.contentId }] : [],
+        body: file.contentBytes ?? '',
+      }));
   }
 
   public getEmailAliases() {
@@ -134,7 +165,7 @@ export class OutlookMailManager implements MailManager {
     return this.withErrorHandler(
       'markAsRead',
       async () => {
-        await this.modifyMessageReadStatus(messageIds, true);
+        await this.mailbox.modifyLabels(messageIds, { addLabels: [], removeLabels: ['UNREAD'] });
       },
       { messageIds },
     );
@@ -143,30 +174,10 @@ export class OutlookMailManager implements MailManager {
     return this.withErrorHandler(
       'markAsUnread',
       async () => {
-        await this.modifyMessageReadStatus(messageIds, false);
+        await this.mailbox.modifyLabels(messageIds, { addLabels: ['UNREAD'], removeLabels: [] });
       },
       { messageIds },
     );
-  }
-  private async modifyMessageReadStatus(messageIds: string[], isRead: boolean) {
-    if (messageIds.length === 0) {
-      return;
-    }
-
-    const batchRequests = messageIds.map((id, index) => ({
-      id: `${index}`,
-      method: 'PATCH',
-      url: `/me/messages/${id}`,
-      body: { isRead: isRead },
-      headers: { 'Content-Type': 'application/json' },
-    }));
-
-    try {
-      await this.graphClient.api('/$batch').post({ requests: batchRequests });
-    } catch (error) {
-      console.error('Error during batch update of message read status:', error);
-      throw error;
-    }
   }
   public getUserInfo() {
     return this.withErrorHandler(
@@ -212,254 +223,18 @@ export class OutlookMailManager implements MailManager {
     );
   }
   public count() {
-    return this.withErrorHandler(
-      'count',
-      async () => {
-        const userLabels = await this.graphClient.api('/me/mailfolders').get();
-
-        if (!userLabels.value) {
-          return [];
-        }
-
-        const folders = await Promise.all(
-          userLabels.value.map(async (folder: MailFolder) => {
-            try {
-              const res = await this.graphClient.api(`/me/mailfolders/${folder.id}`).get();
-
-              let normalizedLabel = res.displayName || res.id || '';
-
-              if (res.displayName === 'Inbox' || res.id?.toLowerCase() === 'inbox')
-                normalizedLabel = 'Inbox';
-              else if (res.displayName === 'Sent Items' || res.id?.toLowerCase() === 'sentitems')
-                normalizedLabel = 'Sent';
-              else if (res.displayName === 'Drafts' || res.id?.toLowerCase() === 'drafts')
-                normalizedLabel = 'Drafts';
-              else if (
-                res.displayName === 'Deleted Items' ||
-                res.id?.toLowerCase() === 'deleteditems'
-              )
-                normalizedLabel = 'Bin';
-              else if (res.displayName === 'Archive' || res.id?.toLowerCase() === 'archive')
-                normalizedLabel = 'Archive';
-              else if (res.displayName === 'Junk Email' || res.id?.toLowerCase() === 'junkemail')
-                normalizedLabel = 'Spam';
-
-              // Use unreadItemCount only for Inbox, use totalItemCount for all other folders
-              const count =
-                res.id?.toLowerCase() === 'inbox'
-                  ? Number(res.unreadItemCount)
-                  : Number(res.totalItemCount);
-
-              return {
-                label: normalizedLabel,
-                count: count ?? undefined,
-              };
-            } catch (error) {
-              console.error(`Error getting counts for folder ${folder.id}:`, error);
-              return {
-                label: folder.displayName || folder.id || '',
-                count: undefined,
-              };
-            }
-          }),
-        );
-
-        return folders;
-      },
-      { email: this.config.auth?.email },
-    );
+    return this.withErrorHandler('count', () => this.mailbox.count());
   }
-  public list(params: {
-    folder: string;
-    query?: string;
-    maxResults?: number;
-    labelIds?: string[];
-    pageToken?: string;
-  }) {
-    const { folder, query: q, maxResults = 100, pageToken } = params;
-
-    let folderId = this.getOutlookFolderId(folder);
-    if (!folderId) {
-      folderId = folder;
-    }
-
-    let request = this.graphClient.api(`/me/mailFolders/${folderId}/messages`).top(maxResults);
-
-    // if (q) {
-    //   request = request.search(`"${q}"`);
-    // }
-
-    request = request.select(
-      'id,subject,from,toRecipients,ccRecipients,bccRecipients,sentDateTime,receivedDateTime,isRead,internetMessageId,inferenceClassification,categories,parentFolderId',
-    );
-
-    if (maxResults > 0) {
-      request = request.top(maxResults);
-    }
-    if (pageToken) {
-      console.warn(
-        'Outlook pagination typically uses @odata.nextLink (full URL). pageToken needs to be handled accordingly.',
-      );
-    }
-
-    // request = request.orderby('receivedDateTime desc');
-
-    return this.withErrorHandler(
-      'list',
-      async () => {
-        const res = await request.get();
-
-        // console.log(JSON.stringify(res, null, 4));
-
-        const messages: Message[] = res.value;
-        const nextPageLink: string | undefined = res['@odata.nextLink'];
-
-        // First parse all messages to get basic info
-        const parsedMessages = await Promise.all(
-          messages.map((msg) => this.parseOutlookMessage(msg)),
-        );
-
-        // Then fetch full content for each message
-        const fullMessages = await Promise.all(
-          messages.map(async (msg, index) => {
-            try {
-              // Get the full message content using the get method
-              const fullMessage = await this.get(msg.id || '');
-              return {
-                ...parsedMessages[index],
-                ...fullMessage.latest,
-                decodedBody: fullMessage.latest.decodedBody || '',
-              };
-            } catch (error) {
-              console.error(`Failed to fetch full message for ${msg.id}:`, error);
-              // If get fails, fall back to basic message info
-              return {
-                ...parsedMessages[index],
-                body: '',
-                processedHtml: '',
-                blobUrl: '',
-                decodedBody: '',
-                attachments: [],
-              };
-            }
-          }),
-        );
-
-        // Format response according to interface requirements
-        return {
-          threads: messages.map((msg, index) => ({
-            id: msg.id || msg.internetMessageId || '',
-            historyId: msg.lastModifiedDateTime ?? null,
-            $raw: {
-              ...msg,
-              ...fullMessages[index],
-            },
-          })),
-          nextPageToken: nextPageLink || null,
-        };
-      },
-      {
-        folder,
-        q,
-        maxResults,
-        _labelIds: params.labelIds,
-        pageToken,
-        email: this.config.auth?.email,
-      },
-    );
-  }
-  private getOutlookFolderId(folderName: string): string | undefined {
-    switch (folderName.toLowerCase()) {
-      case 'inbox':
-        return 'inbox';
-      case 'sent':
-        return 'sentitems';
-      case 'drafts':
-        return 'drafts';
-      case 'bin':
-      case 'trash':
-        return 'deleteditems';
-      case 'archive':
-        return 'archive';
-      case 'junk':
-      case 'spam':
-        return 'junkemail';
-      default:
-        return undefined;
-    }
+  public list(params: Parameters<OutlookMailbox['list']>[0]) {
+    const { folder, maxResults, pageToken } = params;
+    return this.withErrorHandler('list', () => this.mailbox.list(params), {
+      folder,
+      maxResults,
+      pageToken,
+    });
   }
   public get(id: string) {
-    return this.withErrorHandler(
-      'get',
-      async () => {
-        const message: Message = await this.graphClient
-          .api(`/me/messages/${id}`)
-          .select(
-            'id,subject,body,from,toRecipients,ccRecipients,bccRecipients,sentDateTime,receivedDateTime,isRead,internetMessageId,inferenceClassification,categories,attachments',
-          )
-          .get();
-
-        if (!message) {
-          throw new Error('Message not found');
-        }
-
-        const bodyContent = message.body?.content || '';
-        const bodyContentType = message.body?.contentType?.toLowerCase() || 'text';
-
-        let decodedBody = '';
-        if (bodyContentType === 'html') {
-          decodedBody = he.decode(bodyContent);
-        } else {
-          decodedBody = he.decode(bodyContent).replace(/\n/g, '<br>');
-        }
-
-        const attachmentsData = message.attachments || [];
-
-        const attachments = await Promise.all(
-          attachmentsData.map(async (att) => {
-            if (!att.id || !att.name || att.size === undefined || att.contentType === undefined) {
-              return null;
-            }
-            const attachmentContent = await this.graphClient
-              .api(`/me/messages/${message.id}/attachments/${att.id}`)
-              .get();
-
-            if (!attachmentContent.contentBytes) {
-              return null;
-            }
-
-            return {
-              filename: att.name,
-              mimeType: att.contentType ?? 'application/octet-stream',
-              size: att.size,
-              attachmentId: att.id,
-              headers: [],
-              body: attachmentContent.contentBytes,
-            };
-          }),
-        ).then((attachments) => attachments.filter((a): a is NonNullable<typeof a> => a !== null));
-
-        const parsedData = this.parseOutlookMessage(message);
-
-        const fullEmailData = {
-          ...parsedData,
-          body: '',
-          processedHtml: '',
-          blobUrl: '',
-          decodedBody: decodedBody,
-          attachments,
-        };
-
-        return {
-          labels: parsedData.tags,
-          messages: [fullEmailData],
-          latest: fullEmailData,
-          hasUnread: parsedData.unread,
-          totalReplies: 1,
-        };
-      },
-      { id, email: this.config.auth?.email },
-    );
+    return this.withErrorHandler('get', () => this.mailbox.thread(id), { id });
   }
   public create(data: IOutgoingMessage) {
     return judged(
@@ -488,13 +263,7 @@ export class OutlookMailManager implements MailManager {
     );
   }
   public delete(id: string) {
-    return this.withErrorHandler(
-      'delete',
-      async () => {
-        await this.graphClient.api(`/me/messages/${id}`).delete();
-      },
-      { id },
-    );
+    return this.withErrorHandler('delete', () => this.mailbox.delete(id), { id });
   }
   public normalizeIds(ids: string[]) {
     return this.withSyncErrorHandler(
@@ -514,76 +283,16 @@ export class OutlookMailManager implements MailManager {
   ) {
     return this.withErrorHandler(
       'modifyLabels',
-      async () => {
-        await this.modifyMessageLabelsOrFolders(
-          messageIds,
-          options.addLabels,
-          options.removeLabels,
-        );
-      },
+      () => this.mailbox.modifyLabels(messageIds, options),
       { messageIds, options },
     );
   }
-  private async modifyMessageLabelsOrFolders(
-    messageIds: string[],
-    addItems: string[],
-    removeItems: string[],
-  ) {
-    if (messageIds.length === 0) {
-      return;
-    }
-    const batchRequests = messageIds.map((id, index) => {
-      const patchBody = {};
-
-      if (addItems.length > 0 || removeItems.length > 0) {
-        console.warn(
-          `Modifying categories (${addItems.join(',')}, ${removeItems.join(',')}) on message ${id} is not fully implemented.`,
-        );
-      }
-
-      if (!addItems[0]) {
-        console.warn('No addItems');
-        return;
-      }
-
-      let moveToFolderId: string | undefined;
-      if (addItems.length > 0 && this.getOutlookFolderId(addItems[0])) {
-        moveToFolderId = this.getOutlookFolderId(addItems[0]) || addItems[0];
-        console.warn(
-          `Attempting to move message ${id} to folder ${moveToFolderId}. This is a move operation, not adding a label.`,
-        );
-        return {
-          id: `${index}`,
-          method: 'POST',
-          url: `/me/messages/${id}/move`,
-          body: { destinationId: moveToFolderId },
-          headers: { 'Content-Type': 'application/json' },
-        };
-      }
-      return {
-        id: `${index}`,
-        method: 'PATCH',
-        url: `/me/messages/${id}`,
-        body: patchBody,
-        headers: { 'Content-Type': 'application/json' },
-      };
-    });
-
-    const validBatchRequests = batchRequests
-      .filter((req) => typeof req !== 'undefined')
-      .filter((req) => Object.keys(req.body).length > 0 || req.method === 'POST');
-
-    if (validBatchRequests.length === 0) {
-      console.warn('No valid batch requests generated for modifyMessageLabelsOrFolders.');
-      return;
-    }
-
-    try {
-      await this.graphClient.api('/$batch').post({ requests: validBatchRequests });
-    } catch (error) {
-      console.error('Error during batch modification of messages:', error);
-      throw error;
-    }
+  applyTagLabels(threadIds: string[], addLabels: string[], removeLabels: string[]) {
+    return this.withErrorHandler(
+      'applyTagLabels',
+      () => this.mailbox.applyTags(threadIds, addLabels, removeLabels),
+      { threadIds, addLabels, removeLabels },
+    );
   }
   public sendDraft(draftId: string, data: IOutgoingMessage) {
     return judged(
@@ -601,7 +310,7 @@ export class OutlookMailManager implements MailManager {
             const threaded =
               !!existing?.conversationId &&
               !!data.threadId &&
-              existing.conversationId === data.threadId;
+              stableId('t', existing.conversationId) === data.threadId;
             if (!threaded) {
               await this.sendAsReply(data.replyToMessageId, data);
               await this.graphClient
@@ -652,9 +361,11 @@ export class OutlookMailManager implements MailManager {
     }
   }
 
-  private async createReplyDraft(originalId: string, isForward: boolean) {
+  /** `original`: what the app knows the message by. */
+  private async createReplyDraft(original: string, isForward: boolean) {
+    const id = this.opened?.graphId(original) ?? original;
     const draft: Message = await this.graphClient
-      .api(`/me/messages/${originalId}/${isForward ? 'createForward' : 'createReply'}`)
+      .api(`/me/messages/${id}/${isForward ? 'createForward' : 'createReply'}`)
       .post({});
     if (!draft?.id) throw new Error('Failed to create reply draft');
     return draft.id;
@@ -718,20 +429,9 @@ export class OutlookMailManager implements MailManager {
   }
 
   public listThreadDrafts(threadId: string) {
-    return this.withErrorHandler(
-      'listThreadDrafts',
-      async () => {
-        const res: { value: Message[] } = await this.graphClient
-          .api('/me/mailFolders/drafts/messages')
-          .filter(`conversationId eq '${threadId.replace(/'/g, "''")}'`)
-          .select('id')
-          .top(50)
-          .get();
-        // In Graph a draft is just a message, so both ids are the same.
-        return (res.value ?? []).flatMap((m) => (m.id ? [{ draftId: m.id, messageId: m.id }] : []));
-      },
-      { threadId },
-    );
+    return this.withErrorHandler('listThreadDrafts', () => this.mailbox.threadDrafts(threadId), {
+      threadId,
+    });
   }
 
   public deleteDraft(draftId: string) {
@@ -765,7 +465,7 @@ export class OutlookMailManager implements MailManager {
 
         // Include attachment contents: the composer re-saves the draft with whatever files it
         // holds, so a draft opened without them would lose its attachments on the next save.
-        const attachments = await this.getMessageAttachments(draftId, options);
+        const attachments = await this.draftAttachments(draftId, options?.includeInline);
 
         const { content } = parsedDraft;
         return { ...parsedDraft, content: content && withoutSignatures(content), attachments };
@@ -799,7 +499,7 @@ export class OutlookMailManager implements MailManager {
 
         if (!pageToken)
           request = request.select(
-            'id,subject,from,toRecipients,ccRecipients,bccRecipients,sentDateTime,receivedDateTime,isRead,internetMessageId',
+            'id,conversationId,subject,from,toRecipients,ccRecipients,bccRecipients,sentDateTime,receivedDateTime,isRead,internetMessageId',
           );
         // request = request.orderby('receivedDateTime desc');
         if (!pageToken) request = request.top(maxResults);
@@ -817,7 +517,9 @@ export class OutlookMailManager implements MailManager {
               return {
                 ...parsed,
                 id: message.id,
-                threadId: message.conversationId || message.id,
+                threadId: message.conversationId
+                  ? stableId('t', message.conversationId)
+                  : message.id,
                 receivedOn: message.receivedDateTime || new Date().toISOString(),
               };
             } catch (error) {
@@ -925,185 +627,24 @@ export class OutlookMailManager implements MailManager {
       { data },
     );
   }
-  public async getUserLabels() {
-    try {
-      // Get root mail folders
-      const rootFoldersResponse = await this.graphClient.api('/me/mailfolders').get();
-      const rootFolders: MailFolder[] = rootFoldersResponse.value || [];
-
-      // System folders to identify
-      const systemFolderNames = [
-        'inbox',
-        'drafts',
-        'sentitems',
-        'deleteditems',
-        'archive',
-        'outbox',
-        'junkemail',
-        'clutter',
-        'notes',
-        'journal',
-        'calendar',
-        'contacts',
-        'tasks',
-        'conversationhistory',
-      ];
-
-      const processedFolders = await this.processMailFoldersHierarchy(
-        rootFolders,
-        systemFolderNames,
-      );
-
-      console.log('Microsoft labels with hierarchy:', processedFolders);
-      return processedFolders;
-    } catch (error) {
-      console.error('Error fetching Outlook categories or folders:', error);
-      if (error instanceof Error) {
-        console.error('Error details:', error.message, error.stack);
-      }
-      return [];
-    }
+  public getUserLabels() {
+    return this.withErrorHandler('getUserLabels', () => this.mailbox.labels());
   }
-  private async processMailFoldersHierarchy(
-    folders: MailFolder[],
-    systemFolderNames: string[],
-    depth: number = 0,
-    maxDepth: number = 99,
-  ): Promise<Label[]> {
-    if (depth >= maxDepth) {
-      return [];
-    }
-
-    const result: Label[] = [];
-
-    for (const folder of folders) {
-      if (!folder.id) continue;
-
-      try {
-        const folderType = systemFolderNames.includes(folder.displayName?.toLowerCase() || '')
-          ? 'system'
-          : 'user';
-        const childFoldersResponse = await this.graphClient
-          .api(`/me/mailFolders/${folder.id}/childFolders`)
-          .get();
-
-        const childFolders: MailFolder[] = childFoldersResponse.value || [];
-
-        const childLabels = await this.processMailFoldersHierarchy(
-          childFolders,
-          systemFolderNames,
-          depth + 1,
-          maxDepth,
-        );
-
-        const label: Label = {
-          id: folder.id,
-          name: folder.displayName || '',
-          type: folderType,
-          color: {
-            backgroundColor: '',
-            textColor: '',
-          },
-        };
-
-        if (childLabels.length > 0) {
-          label.labels = childLabels;
-        }
-
-        result.push(label);
-      } catch (error) {
-        console.error(`Error processing folder ${folder.displayName || folder.id}:`, error);
-      }
-    }
-
-    return result;
+  public getLabel(id: string) {
+    return this.withErrorHandler('getLabel', () => this.mailbox.label(id), { id });
   }
-  public async getLabel(labelId: string): Promise<Label> {
-    console.warn('getLabel needs to differentiate between Category ID and Mail Folder ID.');
-
-    try {
-      const folder: MailFolder = await this.graphClient.api(`/me/mailfolders/${labelId}`).get();
-      return {
-        id: folder.id || '',
-        name: folder.displayName || '',
-        type: 'user',
-        color: { backgroundColor: '', textColor: '' },
-      };
-    } catch (folderError) {
-      try {
-        const category: Category = await this.graphClient
-          .api(`/me/outlook/masterCategories/${labelId}`)
-          .get();
-        return {
-          id: category.id || category.displayName || '',
-          name: category.displayName || '',
-          type: 'category',
-          color: { backgroundColor: category.color || '', textColor: '' },
-        };
-      } catch (categoryError) {
-        console.error(
-          `Label or folder with id ${labelId} not found as Folder or Category:`,
-          folderError,
-          categoryError,
-        );
-        throw new Error(`Label or folder with id ${labelId} not found`);
-      }
-    }
-  }
-  public async createLabel(label: {
-    name: string;
-    color?: { backgroundColor: string; textColor: string };
-  }) {
-    console.warn(
-      'createLabel defaults to creating a Mail Folder. Creating a Category uses a different API.',
+  public createLabel({ name }: { name: string }, options?: { kind?: 'tag' | 'folder' }) {
+    return this.withErrorHandler(
+      'createLabel',
+      () => this.mailbox.createLabel(name, options?.kind),
+      { name },
     );
-
-    try {
-      const newFolder: MailFolder = await this.graphClient.api('/me/mailfolders').post({
-        displayName: label.name,
-        // parentFolderId: 'inbox', // Optional: Create under a specific parent folder
-      });
-      console.log('Mail Folder created:', newFolder);
-
-      // create a Category:
-      // const newCategory: Category = await this.graphClient.api('/me/outlook/masterCategories').post({
-      //     displayName: label.name,
-      //      color: 'presetColorEnum' // Graph category color is a string enum
-      // });
-      // console.log('Category created:', newCategory);
-    } catch (error) {
-      console.error('Error creating Outlook Mail Folder:', error);
-      throw error;
-    }
   }
-  public async updateLabel(id: string, label: Label) {
-    console.warn('updateLabel needs to differentiate between Category and Mail Folder updates.');
-
-    try {
-      await this.graphClient.api(`/me/mailfolders/${id}`).patch({
-        displayName: label.name,
-        // Folder colors are not updateable via Graph API
-      });
-      console.log(`Mail Folder ${id} updated.`);
-    } catch (folderError) {
-      try {
-        await this.graphClient.api(`/me/outlook/masterCategories/${id}`).patch({
-          displayName: label.name,
-          // color: label.color?.backgroundColor, // Requires mapping hex to Graph color enum
-        });
-        console.log(`Category ${id} updated.`);
-      } catch (categoryError) {
-        console.error(
-          `Could not update label or folder with id ${id} as Folder or Category:`,
-          folderError,
-          categoryError,
-        );
-        throw new Error(`Could not update label or folder with id ${id}`);
-      }
-    }
+  public updateLabel(id: string, { name }: { name: string }) {
+    return this.withErrorHandler('updateLabel', () => this.mailbox.renameLabel(id, name), { id });
   }
-  public async deleteLabel(id: string) {
-    await this.graphClient.api(`/me/mailfolders/${id}`).delete();
+  public deleteLabel(id: string) {
+    return this.withErrorHandler('deleteLabel', () => this.mailbox.deleteLabel(id), { id });
   }
   public async revokeToken(token: string) {
     if (!token) return false;
@@ -1123,56 +664,9 @@ export class OutlookMailManager implements MailManager {
   }
 
   public deleteAllSpam() {
-    console.warn('deleteAllSpam is not implemented for Microsoft');
-    return Promise.resolve({
-      success: false,
-      message: 'Not implemented',
-      count: 0,
-    });
+    return this.withErrorHandler('deleteAllSpam', () => this.mailbox.deleteAllSpam());
   }
 
-  private normalizeSearch(folder: string, q: string) {
-    // This normalization logic is based on Gmail's search syntax and folder mapping.
-    // For Outlook/Graph, you need to translate to OData $filter or $search syntax
-    // and map folder names to Outlook folder IDs.
-    console.warn(
-      'normalizeSearch is based on Gmail syntax. Needs translation to OData $filter or $search.',
-    );
-
-    let outlookQuery = q;
-    let folderId: string | undefined;
-
-    switch (folder.toLowerCase()) {
-      case 'inbox':
-        folderId = 'inbox';
-        break;
-      case 'bin':
-      case 'trash':
-        folderId = 'deleteditems';
-        break;
-      case 'archive':
-        folderId = 'archive';
-        break;
-      case 'sent':
-        folderId = 'sentitems';
-        break;
-      case 'drafts':
-        folderId = 'drafts';
-        break;
-      default:
-        folderId = folder;
-        break;
-    }
-
-    // This is a very basic translation. A real implementation needs to parse Gmail queries
-    // and build complex OData filter strings.
-    if (q) {
-      // Simple keyword search example
-      outlookQuery = `"${q}"`;
-    }
-
-    return { folder: folderId, q: outlookQuery };
-  }
   private parseOutlookMessage({
     id,
     conversationId, // Use conversationId as threadId equivalent
@@ -1404,7 +898,9 @@ export class OutlookMailManager implements MailManager {
     return {
       id: draftMessage.id || '',
       fromEmail: draftMessage.from?.emailAddress?.address ?? undefined,
-      threadId: draftMessage.conversationId ?? undefined,
+      threadId: draftMessage.conversationId
+        ? stableId('t', draftMessage.conversationId)
+        : undefined,
       inReplyTo:
         draftMessage.internetMessageHeaders?.find(
           (header) => header.name?.toLowerCase() === 'in-reply-to',
@@ -1448,7 +944,7 @@ export class OutlookMailManager implements MailManager {
           isFatal,
         },
       );
-      if (isFatal) await markNeedsReconnect('microsoft', this.config.auth);
+      if (isFatal) await this.loginRefused();
       throw new StandardizedError(error, operation, context);
     }
   }

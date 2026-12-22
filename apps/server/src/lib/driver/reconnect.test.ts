@@ -1,6 +1,8 @@
+import { FakeGraph, mail, storageOf } from '../outlook/testing/fake-graph';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
+import { DatabaseSync } from 'node:sqlite';
 import * as schema from '../../db/schema';
 
 const pg = new PGlite();
@@ -120,6 +122,50 @@ describe('a login Google refuses', () => {
         Response.json({ error: { code: 'InvalidAuthenticationToken' } }, { status: 401 });
       await expect(second().getUserInfo()).rejects.toThrow();
       expect(await unlinked()).toEqual(['outlook-2']);
+    });
+
+    /** A mailbox that is open, as the app keeps it. */
+    const open = () =>
+      new OutlookMailManager({
+        auth: { userId: 'ann', email: 'ann@two.test', accessToken: 'x', refreshToken: 'm2' },
+        settings: {
+          onReplaced: async (_old, next) => next,
+          raws: { get: async () => null, put: async () => {}, drop: async () => {} },
+        },
+        storage: storageOf(new DatabaseSync(':memory:')),
+      });
+
+    it('stops importing into the mailbox once it is marked', async () => {
+      token = () => Response.json({ error: 'invalid_grant' }, { status: 400 });
+      const mailbox = open();
+      expect(await mailbox.syncMailbox()).toEqual({ complete: true, fetched: 0 });
+      expect(await unlinked()).toEqual(['outlook-2']);
+      asked.length = 0;
+      await mailbox.syncMailbox();
+      expect(asked).toEqual([]);
+    });
+
+    it('marks nothing when the mailbox was given a new login meanwhile', async () => {
+      const outlook = new FakeGraph();
+      outlook.change('IN', mail('a'));
+      vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+        String(url).startsWith('https://login.microsoftonline.com/')
+          ? Promise.resolve(token())
+          : outlook.fetch(url, init),
+      );
+      token = () => Response.json({ access_token: 'a', expires_in: 1 });
+      const mailbox = open();
+      while (!(await mailbox.syncMailbox()).complete);
+      expect(mailbox.pendingThreadChanges(5)).toHaveLength(1);
+
+      token = () => Response.json({ error: 'invalid_grant' }, { status: 400 });
+      await pg.exec(`UPDATE mail0_connection SET refresh_token = 'm3' WHERE id = 'outlook-2'`);
+      const error = await mailbox.syncMailbox().catch((thrown: Error) => thrown);
+      // On Microsoft's own words the caller would mark the mailbox, whatever its login is now.
+      expect(String((error as Error).message)).not.toContain('invalid_grant');
+      expect(error).toBeInstanceOf(Error);
+      expect(await unlinked()).toEqual([]);
+      expect(mailbox.pendingThreadChanges(5)).toEqual([]);
     });
   });
 });

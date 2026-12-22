@@ -286,6 +286,8 @@ export interface IGetThreadsResponse {
   nextPageToken: string | null;
   /** Search operators the provider could not apply; threads they would decide are left out. */
   ignoredOperators?: string[];
+  /** The provider stopped looking at its limit: older mail may match too. */
+  incomplete?: boolean;
 }
 
 export const IGetThreadsResponseSchema = z.object({
@@ -300,6 +302,7 @@ export const IGetThreadsResponseSchema = z.object({
   ),
   nextPageToken: z.string().nullable(),
   ignoredOperators: z.array(z.string()).optional(),
+  incomplete: z.boolean().optional(),
 });
 
 export interface SendingStatus extends SendUsage {

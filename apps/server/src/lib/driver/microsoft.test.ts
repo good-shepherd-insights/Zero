@@ -1,0 +1,326 @@
+import { FakeGraph, mail, storageOf } from '../outlook/testing/fake-graph';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MailLabelStore } from '../mail-label-store';
+import type { RawCopies } from '../outlook/mailbox';
+import config from '../outlook/mailbox.json';
+import { DatabaseSync } from 'node:sqlite';
+
+vi.mock('../../env', () => ({ env: { MICROSOFT_CLIENT_ID: 'id', MICROSOFT_CLIENT_SECRET: 's' } }));
+vi.mock('../server-utils', () => ({ withDb: vi.fn() }));
+const { OutlookMailManager } = await import('./microsoft');
+
+let graph: FakeGraph;
+let driver: InstanceType<typeof OutlookMailManager>;
+let storage: ReturnType<typeof storageOf>;
+let kept: Map<number, Uint8Array>;
+
+beforeEach(() => {
+  graph = new FakeGraph();
+  graph.pageSize = 50;
+  graph.children['']!.push(
+    { id: 'DRAFTS', displayName: 'Entwürfe' },
+    { id: 'ARCH', displayName: 'Archiv' },
+    { id: 'JUNK', displayName: 'Junk' },
+  );
+  graph.children.BIN = [{ id: 'OLDJOBS', displayName: 'Old jobs' }];
+  Object.assign(graph.known, { drafts: 'DRAFTS', archive: 'ARCH', junkemail: 'JUNK' });
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) =>
+    String(input).startsWith('https://login.microsoftonline.com/')
+      ? Response.json({ access_token: 'token', expires_in: 3600 })
+      : graph.fetch(input, init),
+  );
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  storage = storageOf(new DatabaseSync(':memory:'));
+  kept = new Map();
+  const raws: RawCopies = {
+    get: async (uid) => kept.get(uid) ?? null,
+    put: async (uid, raw) => void kept.set(uid, raw),
+    drop: async (uids) => uids.forEach((uid) => kept.delete(uid)),
+  };
+  driver = new OutlookMailManager({
+    auth: { userId: 'ann', email: 'ann@example.com', accessToken: '', refreshToken: 'r' },
+    settings: { onReplaced: async (_old, next) => next, raws },
+    storage,
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const sync = async () => {
+  while (!(await driver.syncMailbox()).complete);
+};
+/** The subjects of a list, without "Subject ". */
+const listed = async (folder: string, query?: string) => {
+  const { threads } = await driver.list({ folder, query });
+  const read = await Promise.all(threads.map(({ id }) => driver.get(id)));
+  return read.flatMap(({ messages }) => messages.map((m) => m.subject.replace('Subject ', '')));
+};
+const threadOf = async (subject: string, folder = 'inbox') => {
+  for (const { id } of (await driver.list({ folder })).threads)
+    if ((await driver.get(id)).messages.some((m) => m.subject === `Subject ${subject}`)) return id;
+  throw new Error(`${subject} is not in ${folder}`);
+};
+const folderIn = (id: string) => graph.find(id)?.folder;
+const asked = (match: RegExp) => graph.asked.filter(({ path }) => match.test(path)).length;
+
+describe('mail in Outlook', () => {
+  it('is read from Graph once, and a draft every time', async () => {
+    graph.change('IN', mail('a'));
+    graph.change('DRAFTS', mail('d', 1, { isDraft: true, conversationId: 'c-a' }));
+    graph.words.a = 'the text';
+    await sync();
+    const id = await threadOf('a');
+    const thread = await driver.get(id);
+    expect(thread.latest).toMatchObject({ subject: 'Subject a', unread: true });
+    expect(thread.latest!.decodedBody).toContain('the text');
+    expect(thread.messages.map((m) => !!m.isDraft).sort()).toEqual([false, true]);
+    expect(kept.size).toBe(1);
+    expect(await driver.listThreadDrafts(id)).toMatchObject([{ draftId: 'd' }]);
+  });
+
+  it('goes to Deleted Items when binned, and comes back; Trash shows the folders in it too', async () => {
+    graph.change('IN', mail('a'), mail('b', 2, { conversationId: 'c-a' }));
+    graph.change('SENT', mail('own', 1, { conversationId: 'c-a', isRead: true }));
+    graph.change('JOBS', mail('filed', 3, { conversationId: 'c-a' }));
+    graph.change('OLDJOBS', mail('older'));
+    await sync();
+    const id = await threadOf('a');
+    await driver.modifyLabels([id], { addLabels: ['TRASH'], removeLabels: ['INBOX'] });
+    expect(['a', 'b', 'filed', 'own'].map(folderIn)).toEqual(['BIN', 'BIN', 'BIN', 'SENT']);
+    const inTrash = ['a', 'b', 'filed', 'older', 'own'];
+    expect((await listed('bin')).sort()).toEqual(inTrash);
+    expect(await listed('inbox')).toEqual([]);
+    await sync();
+    expect((await listed('bin')).sort()).toEqual(inTrash);
+    expect((await listed('bin', 'subject older')).sort()).toEqual(['older']);
+    await driver.modifyLabels([id], { addLabels: [], removeLabels: ['TRASH'] });
+    await sync();
+    expect(['a', 'b', 'own', 'older'].map(folderIn)).toEqual(['IN', 'IN', 'SENT', 'OLDJOBS']);
+    expect(await listed('bin')).toEqual(['older']);
+  });
+
+  it('moves between folders, and tells a deleted or refused message from a moved one', async () => {
+    graph.change('IN', mail('a'), mail('b'), mail('c'));
+    await sync();
+    const [a, b, c] = [await threadOf('a'), await threadOf('b'), await threadOf('c')];
+    const jobs = (await driver.getUserLabels()).find(({ name }) => name === 'Jobs/Kent')!;
+    // The app writes a folder's id in upper case in an address.
+    expect(jobs.id).toBe(jobs.id.toUpperCase());
+    await driver.modifyLabels([a], { addLabels: [jobs.id], removeLabels: [] });
+    expect(await listed(jobs.id)).toEqual(['a']);
+    graph.change('IN', { id: 'b', '@removed': { reason: 'deleted' } });
+    graph.fail.push({ match: /messages\/c\/move/, status: 403, code: 'ErrorAccessDenied' });
+    await expect(
+      driver.modifyLabels([b, c], { addLabels: [], removeLabels: ['INBOX'] }),
+    ).rejects.toMatchObject({ message: 'no' });
+    expect(await listed('inbox')).toEqual(['c']);
+    // Too many at once: asked again when Graph says.
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    graph.fail.push({ match: /messages\/c\/move/, status: 429, retryAfter: '3' });
+    const moving = driver.modifyLabels([c], { addLabels: [], removeLabels: ['INBOX'] });
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+    await vi.advanceTimersByTimeAsync(3000);
+    await moving;
+    vi.useRealTimers();
+    expect(folderIn('c')).toBe('ARCH');
+  });
+
+  it('is marked read, starred and important where it is not yet', async () => {
+    graph.change('IN', mail('a'), mail('b', 2, { conversationId: 'c-a', isRead: true }));
+    await sync();
+    const id = await threadOf('a');
+    await driver.modifyLabels([id], { addLabels: ['IMPORTANT'], removeLabels: ['UNREAD'] });
+    expect(asked(/PATCH .*\/b$/)).toBe(1);
+    expect(asked(/PATCH .*\/a$/)).toBe(2);
+    await sync();
+    expect((await driver.get(id)).latest).toMatchObject({ unread: false });
+    expect((await driver.get(id)).labels.map((label) => label.id)).toContain('IMPORTANT');
+  });
+});
+
+describe('a tag on Outlook mail', () => {
+  const tag = async (name: string) => {
+    await driver.createLabel({ name }, { kind: 'tag' });
+    return (await driver.getUserLabels()).find((label) => label.name === name)!.id;
+  };
+  const categories = (id: string) =>
+    (graph.find(id)!.message as { categories?: string[] }).categories;
+
+  it('keeps every category the person set, and one set in Outlook at the same moment', async () => {
+    graph.change('IN', mail('a', 1, { categories: ['Red category'] }));
+    await sync();
+    const id = await threadOf('a');
+    const invoices = await tag('Invoices');
+    let first = true;
+    graph.meanwhile = ({ method }) => {
+      if (method !== 'PATCH' || !first) return;
+      first = false;
+      const { message } = graph.find('a')!;
+      graph.change('IN', { ...message, categories: ['Red category', 'Urgent'] } as never);
+    };
+    expect(await driver.applyTagLabels([id], [invoices, 'Loose'], [])).toEqual({
+      unsupported: ['Loose'],
+    });
+    expect(categories('a')).toEqual(['Red category', 'Urgent', 'Invoices']);
+    await driver.applyTagLabels([id], [], [invoices]);
+    expect(categories('a')).toEqual(['Red category', 'Urgent']);
+  });
+
+  it('is given up, with an error, when the message never stands still', async () => {
+    graph.change('IN', mail('a', 1, { categories: ['Red category'] }));
+    await sync();
+    const id = await threadOf('a');
+    const invoices = await tag('Invoices');
+    let changes = 0;
+    graph.meanwhile = ({ method }) => {
+      if (method !== 'PATCH') return;
+      const { message } = graph.find('a')!;
+      graph.change('IN', { ...message, categories: [`Mine ${++changes}`] } as never);
+    };
+    await expect(driver.applyTagLabels([id], [invoices], [])).rejects.toThrow();
+    expect(changes).toBe(config.tries);
+    expect(categories('a')).toEqual([`Mine ${changes}`]);
+  });
+
+  it('survives a sync, as does a snooze, and is renamed and deleted in Outlook too', async () => {
+    graph.change('IN', mail('a', 1, { categories: ['Red category'] }));
+    await sync();
+    const id = await threadOf('a');
+    const invoices = await tag('Invoices');
+    await driver.applyTagLabels([id], [invoices], []);
+    // As the mailbox keeps them: Outlook's labels per message, a snooze beside them.
+    const labels = new MailLabelStore(storage);
+    labels.initialize();
+    const imported = async () => {
+      const { messages } = await driver.get(id);
+      labels.importMessages(
+        id,
+        messages.map((m) => ({ id: m.id, labels: m.tags.map((one) => one.id) })),
+      );
+      return labels.threadLabels(id);
+    };
+    await imported();
+    labels.setSyntheticThreadLabels(id, ['SNOOZED'], []);
+    await driver.modifyLabels([id], { addLabels: [], removeLabels: ['INBOX'] });
+    await sync();
+    expect(await imported()).toEqual(expect.arrayContaining(['SNOOZED', 'ARCHIVE', invoices]));
+
+    await driver.updateLabel(invoices, { name: 'Bills' });
+    expect(categories('a')).toEqual(['Red category', 'Bills']);
+    await sync();
+    expect((await driver.getLabel(invoices)).name).toBe('Bills');
+    expect((await driver.get(id)).labels.map((label) => label.id)).toContain(invoices);
+    await driver.deleteLabel(invoices);
+    expect(categories('a')).toEqual(['Red category']);
+  });
+});
+
+describe('a search in Outlook', () => {
+  beforeEach(async () => {
+    graph.change('IN', mail('new', 1));
+    graph.old.IN = [mail('ancient', 400), mail('older', 200)];
+    graph.words = { ancient: 'boat trip', older: 'boat', new: 'boat' };
+    await sync();
+  });
+
+  it('finds mail older than the import, which can then be opened and filed', async () => {
+    expect(await listed('inbox')).toEqual(['new']);
+    expect(await listed('inbox', 'boat')).toEqual(['new', 'older', 'ancient']);
+    const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    expect(await listed('inbox', `boat before:${day(100)}`)).toEqual(['older', 'ancient']);
+    expect(await listed('inbox', `after:${day(300)} before:${day(100)}`)).toEqual(['older']);
+    expect(await listed('inbox', 'boat is:read')).toEqual([]);
+    const id = await threadOf('ancient');
+    await driver.modifyLabels([id], { addLabels: ['TRASH'], removeLabels: ['INBOX'] });
+    expect(folderIn('ancient')).toBe('BIN');
+    // Found again after it was moved in Outlook, it is only where it was found.
+    graph.move('older', 'IN', 'KENT');
+    expect(await listed('inbox', 'in:Jobs/Kent boat')).toEqual(['older']);
+    expect(await listed('inbox')).toEqual(['new']);
+  });
+
+  it('puts no mail in the index that does not fit', async () => {
+    expect(await listed('inbox', 'boat newer_than:7d')).toEqual(['new']);
+    expect(await listed('inbox')).toEqual(['new']);
+  });
+
+  it('goes on where the last page ended, and nowhere but to Graph', async () => {
+    graph.pageSize = 1;
+    const seen = [];
+    let pageToken: string | undefined;
+    do {
+      const page = await driver.list({ folder: 'inbox', query: 'boat', maxResults: 1, pageToken });
+      seen.push(...page.threads.map(({ id }) => id));
+      pageToken = page.nextPageToken ?? undefined;
+      expect(page.incomplete).toBeUndefined();
+    } while (pageToken);
+    expect(new Set(seen).size).toBe(3);
+    pageToken = JSON.stringify({ at: 0, seen: 0, cut: false, link: 'https://evil.example/x' });
+    await expect(driver.list({ folder: 'inbox', query: 'boat', pageToken })).rejects.toThrow();
+    expect(asked(/evil/)).toBe(0);
+  });
+
+  it('fails when Graph refuses it or is too slow, instead of finding nothing', async () => {
+    graph.fail.push({ match: /\$search/, status: 400, code: 'BadRequest' });
+    await expect(driver.list({ folder: 'inbox', query: 'boat' })).rejects.toThrow();
+    vi.spyOn(config, 'searchSeconds', 'get').mockReturnValue(0.01);
+    vi.stubGlobal(
+      'fetch',
+      (_: string, { signal }: RequestInit) =>
+        new Promise((_done, fail) =>
+          signal!.addEventListener('abort', () => fail(signal!.reason as Error)),
+        ),
+    );
+    await expect(driver.list({ folder: 'inbox', query: 'boat' })).rejects.toThrow();
+  });
+
+  it("says so when it stopped at Graph's limit, and fails if nothing fitted until then", async () => {
+    vi.spyOn(config, 'searchedMax', 'get').mockReturnValue(3);
+    const some = await driver.list({ folder: 'inbox', query: 'boat newer_than:7d' });
+    expect(some).toMatchObject({ threads: [{}], nextPageToken: null, incomplete: true });
+    await expect(driver.list({ folder: 'inbox', query: 'boat older_than:2y' })).rejects.toThrow();
+  });
+
+  it('refuses words OR labels, which Graph cannot answer', async () => {
+    await expect(driver.list({ folder: 'inbox', query: 'boat OR is:unread' })).rejects.toThrow();
+  });
+});
+
+describe('mail sent from Outlook', () => {
+  const outgoing = {
+    to: [{ email: 'bo@example.com' }],
+    subject: 'Subject sent',
+    message: '<p>Hi</p>',
+    attachments: [],
+    headers: {},
+  };
+
+  it('is in Sent once', async () => {
+    await sync();
+    await driver.create(outgoing);
+    await sync();
+    await sync();
+    expect(await listed('sent')).toEqual(['sent']);
+    expect(driver.takeNewMailThreads()).toEqual([]);
+  });
+
+  it('answers the message in Outlook that the app shows', async () => {
+    graph.change('IN', mail('a'));
+    await sync();
+    const { latest } = await driver.get(await threadOf('a'));
+    graph.fail.push({ match: /createReply/, status: 400 });
+    await expect(driver.create({ ...outgoing, replyToMessageId: latest!.id })).rejects.toThrow();
+    expect(asked(/messages\/a\/createReply$/)).toBe(1);
+  });
+
+  it('is in Sent once, and no longer a draft, when it was a draft', async () => {
+    graph.change('DRAFTS', mail('d', 1, { isDraft: true }));
+    await sync();
+    await driver.sendDraft('d', outgoing);
+    await sync();
+    expect(await listed('sent')).toHaveLength(1);
+    expect(await listed('draft')).toEqual([]);
+  });
+});

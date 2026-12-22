@@ -25,7 +25,7 @@ export interface TranslatedSearch {
   empty: boolean;
 }
 
-const FOLDER_ALIASES: Record<string, string> = {
+export const FOLDER_ALIASES: Record<string, string> = {
   inbox: 'INBOX',
   sent: 'SENT',
   draft: 'DRAFT',

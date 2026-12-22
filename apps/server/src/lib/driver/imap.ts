@@ -60,9 +60,9 @@ import { addressOf, buildDraftMime, buildOutgoingMime, senderOf } from './outgoi
 import { MailConnectionError, type SocketFactory } from '../mail-transport/socket';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { HEADER_FIELDS, ImapSyncEngine, defaultSyncOptions } from '../imap/sync';
-import { hasFlag, LOCAL_LABEL_TERMS, messageTags } from '../imap/message-tags';
+import { indexedThreads, readDrafts, readThread } from '../imap/indexed-mail';
+import { hasFlag, LOCAL_LABEL_TERMS } from '../imap/message-tags';
 import { compileLocalLabelQuery } from '../mail-search-overlay';
-import { readDrafts, readThread } from '../imap/indexed-mail';
 import { sanitizeContext, StandardizedError } from './errors';
 import { CredentialCipher } from '../crypto/credentials';
 import { type MailCategory } from '../imap/categorize';
@@ -501,10 +501,6 @@ export class ImapMailManager implements MailManager {
     return out;
   }
 
-  private messageTags(message: StoredMessage) {
-    return messageTags(this.store, message);
-  }
-
   // ---------------------------------------------------------------- sync
 
   syncMailbox(options: { refreshFolders?: boolean } = {}) {
@@ -572,12 +568,12 @@ export class ImapMailManager implements MailManager {
       async () => {
         const offset = Number(pageToken) || 0;
         const local = query.trim() ? compileLocalLabelQuery(query, LOCAL_LABEL_TERMS) : undefined;
-        if (local) return this.listLocal(local, labelIds, maxResults, offset);
+        if (local) return indexedThreads(this.store, labelIds, { maxResults, offset }, local);
 
         const translated = translateSearch(query);
         // Tag labels span folders; filter them over the local index.
         if (translated.empty && labelIds.some(isKeywordLabel))
-          return this.listLocal(() => true, labelIds, maxResults, offset);
+          return indexedThreads(this.store, labelIds, { maxResults, offset });
         const folderLabel =
           translated.folder ??
           labelIds[0] ??
@@ -632,35 +628,6 @@ export class ImapMailManager implements MailManager {
       },
       { folder, maxResults, pageToken },
     );
-  }
-
-  /** Label-only queries over the local index: newest threads with a matching message. */
-  private listLocal(
-    matches: (labels: Set<string>) => boolean,
-    labelIds: string[],
-    maxResults: number,
-    offset: number,
-  ) {
-    const threads: { id: string; historyId: null }[] = [];
-    let scanned = offset;
-    const chunk = 200;
-    for (;;) {
-      const ids = this.store.threadsByDate(chunk, scanned);
-      for (const id of ids) {
-        scanned++;
-        const hit = this.store.threadMessages(id).some((message) => {
-          const labels = new Set(this.messageTags(message).tags.map((tag) => tag.id));
-          return labelIds.every((label) => labels.has(label)) && matches(labels);
-        });
-        if (hit) threads.push({ id, historyId: null });
-        if (threads.length === maxResults) break;
-      }
-      if (threads.length === maxResults || ids.length < chunk) {
-        const more =
-          threads.length === maxResults && this.store.threadsByDate(1, scanned).length > 0;
-        return { threads, nextPageToken: more ? String(scanned) : null };
-      }
-    }
   }
 
   count() {

@@ -19,7 +19,7 @@ export type Connection = typeof connection.$inferSelect;
 /** What the app does differently per provider. The client receives these too. */
 export interface ProviderCapabilities {
   /** The query syntax the AI search assistant writes. */
-  searchSyntax: 'gmail' | 'outlook' | 'imap';
+  searchSyntax: 'gmail' | 'imap';
   /** Inbox categories: the provider's own, assigned by Zero from headers and AI, or none. */
   categories: 'native' | 'assigned' | 'none';
   /** The daily job wakes the mailbox to repair its sync. */

@@ -1,0 +1,9 @@
+{
+  "pageSize": 100,
+  "searchedMax": 1000,
+  "searchSeconds": 25,
+  "tries": 3,
+  "longestWaitSeconds": 10,
+  "batchSize": 20,
+  "downloadsAtOnce": 4
+}
