@@ -23,7 +23,7 @@ const ctx = {
   c: { header: () => {}, var: {}, executionCtx: { waitUntil: () => {} } },
   sessionUser: { id: 'bo' },
 } as never;
-const { send } = mailRouter.createCaller(ctx);
+const { send, unsubscribe } = mailRouter.createCaller(ctx);
 const { save } = settingsRouter.createCaller(ctx);
 
 beforeEach(() => vi.clearAllMocks());
@@ -42,6 +42,14 @@ describe('sending', () => {
   it('says why when the signatures could not be loaded', async () => {
     agent.create.mockRejectedValueOnce(new Error(SIGNATURES_UNAVAILABLE));
     await expect(send(mail)).rejects.toMatchObject({ reason: 'signaturesUnavailable' });
+  });
+
+  it('leaves an unsubscribe request unsigned, which no client can ask for itself', async () => {
+    await unsubscribe({ emailAddress: 'leave+a=b@list.test', subject: ' ' });
+    expect(agent.create).toHaveBeenCalledWith(
+      expect.objectContaining({ subject: 'Unsubscribe Request', signatureId: false }),
+    );
+    await expect(send({ ...mail, signatureId: false as never })).rejects.toThrow();
   });
 });
 

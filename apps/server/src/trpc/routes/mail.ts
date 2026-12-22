@@ -585,6 +585,20 @@ export const mailRouter = router({
       if (!held) ctx.c.executionCtx.waitUntil(learnWritingStyle(sendFrom, mail.message));
       return { success: true, held };
     }),
+  /** Asks a mailing list, by email, to take the person off it. Nobody wrote it, so it is unsigned. */
+  unsubscribe: activeDriverProcedure
+    .input(z.object({ emailAddress: z.string(), subject: z.string().trim() }))
+    .mutation(async ({ ctx, input }) => {
+      const agent = await getZeroAgent(ctx.activeConnection.id);
+      await agent.create({
+        to: [{ email: input.emailAddress, name: input.emailAddress }],
+        subject: input.subject || 'Unsubscribe Request',
+        message: 'Please unsubscribe this address from this mailing list.',
+        attachments: [],
+        headers: {},
+        signatureId: false,
+      });
+    }),
   delete: activeDriverProcedure
     .input(
       z.object({
