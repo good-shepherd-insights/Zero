@@ -20,7 +20,8 @@ export function UsageMeter({
       <div className="flex justify-between gap-2">
         <span className="text-muted-foreground">{label}</span>
         <span className={cn(full && 'text-warning')}>
-          {used} <span className="text-muted-foreground">/ {limit}</span>
+          {used.toLocaleString()}{' '}
+          <span className="text-muted-foreground">/ {limit.toLocaleString()}</span>
         </span>
       </div>
       <div

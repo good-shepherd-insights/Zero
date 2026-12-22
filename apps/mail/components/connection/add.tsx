@@ -1,12 +1,13 @@
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from '../ui/dialog';
-import { Building2, Mail, Megaphone, UserPlus } from 'lucide-react';
+import { Building2, Mail, Megaphone, UserPlus, X } from 'lucide-react';
 import { CloudflareMailboxForm } from './cloudflare-mailbox-form';
 import { IMAP_PRESETS, type ImapPreset } from './imap-presets';
 import { OutreachMailboxForm } from './outreach-mailbox-form';
@@ -55,6 +56,10 @@ export const AddConnectionDialog = ({
   const { data: linkOffer } = useQuery(
     trpc.connections.aiinbxLinked.offer.queryOptions(undefined, { enabled: offers('link') }),
   );
+  const linkPrice =
+    linkOffer?.billed &&
+    !linkOffer.covered &&
+    m['pages.settings.connections.mailType.perMonth']({ price: formatPrice(linkOffer.plan.price) });
   // OAuth mailboxes (Gmail, Outlook) show only when the server offers them.
   const oauthProviders = emailProviders.filter((provider) =>
     providers?.some((offered) => offered.id === provider.providerId && offered.connect === 'oauth'),
@@ -113,7 +118,7 @@ export const AddConnectionDialog = ({
         )}
       >
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle className="px-8 sm:pl-0">
             {mode === 'mail-type'
               ? m['pages.settings.connections.mailType.title']()
               : mode === 'domain-connect'
@@ -265,13 +270,8 @@ export const AddConnectionDialog = ({
               <>
                 <div className="mt-3 flex justify-between text-sm">
                   <h3 className="font-semibold">{m['linkedAccount.outreach']()}</h3>
-                  {linkOffer.billed && !linkOffer.covered && (
-                    <span className="text-[13px] font-medium">
-                      {m['pages.settings.connections.mailType.perMonth']({
-                        price: formatPrice(linkOffer.plan.price),
-                      })}
-                    </span>
-                  )}
+                  {/* Beside the button it squeezes the row on a phone. */}
+                  <span className="text-[13px] font-medium sm:hidden">{linkPrice}</span>
                 </div>
                 <div className={rowList}>
                   <div className="flex items-center gap-3 px-4 py-3">
@@ -286,6 +286,9 @@ export const AddConnectionDialog = ({
                         {m['linkedAccount.optionHint']()}
                       </p>
                     </div>
+                    <span className="hidden shrink-0 text-[13px] font-medium sm:inline">
+                      {linkPrice}
+                    </span>
                     <Button
                       type="button"
                       variant="outline"
@@ -300,6 +303,17 @@ export const AddConnectionDialog = ({
             )}
           </div>
         )}
+        {/* Last, so opening focuses the first choice instead. */}
+        <DialogClose asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={m['common.actions.close']()}
+            className="text-muted-foreground absolute right-4 top-4 size-8"
+          >
+            <X className="size-4" />
+          </Button>
+        </DialogClose>
       </DialogContent>
     </Dialog>
   );

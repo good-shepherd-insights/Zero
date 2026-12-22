@@ -20,7 +20,7 @@ import { toast } from 'sonner';
 
 type Account = 'google' | 'microsoft';
 const SIGN_IN = { google: 'Google', microsoft: 'Microsoft' } as const;
-const number = new Intl.NumberFormat('en-US');
+const number = new Intl.NumberFormat();
 
 const providerOf = (account: Account) => emailProviders.find((p) => p.providerId === account)!;
 
