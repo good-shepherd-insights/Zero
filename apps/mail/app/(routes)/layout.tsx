@@ -2,6 +2,7 @@ import { HotkeyProviderWrapper } from '@/components/providers/hotkey-provider-wr
 import { CommandPaletteProvider } from '@/components/context/command-palette-context';
 import { ADD_MAILBOX_PATH, CONNECTIONS_PATH } from '@/lib/constants';
 import { Navigate, Outlet, useLocation } from 'react-router';
+import { useSettlePlans } from '@/hooks/use-settle-plans';
 import { useConnections } from '@/hooks/use-connections';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
@@ -11,6 +12,7 @@ import { useSession } from '@/lib/auth-client';
 export default function Layout() {
   const { pathname } = useLocation();
   const session = useSession();
+  useSettlePlans(session.data?.user.id);
   const connections = useConnections();
   const settings = useSettings();
   const trpc = useTRPC();

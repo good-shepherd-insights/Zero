@@ -22,6 +22,7 @@ import { authorizeAgentRequest } from './lib/agent-socket-auth';
 import { IMAP_TOKEN_MARKER } from './lib/connection-status';
 import { eq, and, desc, asc, inArray } from 'drizzle-orm';
 import { handleAuthRequest } from './lib/auth-recovery';
+import { tellUnusedAddOns } from './lib/usage/add-ons';
 import { withServerTiming } from './lib/server-timing';
 import { ZeroAgent, ZeroDriver } from './routes/agent';
 import { contextStorage } from 'hono/context-storage';
@@ -868,6 +869,7 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
           sealStoredTokens(db)
             .then((found) => found && console.info('[tokens] encrypted', { found }))
             .catch((error) => logError('token encryption', error)),
+          tellUnusedAddOns(db).catch((error) => logError('add-on owner notices', error)),
           renewPushSubscriptions(db).catch((error) => logError('push renewal', error)),
         ]);
         return;

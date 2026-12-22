@@ -435,6 +435,13 @@
       "when": 1797904329254,
       "tag": "0060_keep_domain_setup",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797906607645,
+      "tag": "0061_add_on_state",
+      "breakpoints": true
     }
   ]
 }

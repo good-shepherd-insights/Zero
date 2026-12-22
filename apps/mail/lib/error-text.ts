@@ -50,6 +50,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   businessKeepsMailbox: m['errors.businessKeepsMailbox'],
   heirHasAddress: m['errors.heirHasAddress'],
   accountKept: m['errors.accountKept'],
+  planStillRenews: m['errors.planStillRenews'],
   inviteNeedsCurrentAddress: m['errors.inviteNeedsCurrentAddress'],
   inviteFromOwnAddress: m['errors.inviteFromOwnAddress'],
   inviteGone: m['errors.inviteGone'],

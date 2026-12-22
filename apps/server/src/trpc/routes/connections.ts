@@ -68,11 +68,14 @@ export const connectionsRouter = router({
       if (!mailbox) throw new ReasonError('mailboxNotFound');
       if ((await withFreshDb((db) => mailboxesKeptByBusiness(db, user.id))).includes(connectionId))
         throw new ReasonError('businessKeepsMailbox');
-      await removeMailboxes([connectionId], () => db.deleteConnection(connectionId));
+      const removed = await removeMailboxes([connectionId], () =>
+        db.deleteConnection(connectionId),
+      );
       await endLogin(mailbox);
 
       const activeConnection = await getActiveConnection();
       if (connectionId === activeConnection.id) await db.updateUser({ defaultConnectionId: null });
+      return removed;
     }),
   getDefault: publicProcedure.query(async ({ ctx }) => {
     if (!ctx.sessionUser) return null;

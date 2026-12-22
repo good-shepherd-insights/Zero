@@ -21,6 +21,13 @@ vi.mock('../../lib/server-utils', () => ({
   }),
 }));
 
+const stop = vi.fn(async () => true);
+const stopRenewal = vi.fn(async (_ids: string[]) => stop);
+vi.mock('../../lib/mail-providers/aiinbx-links', async (actual) => ({
+  ...(await actual<typeof import('../../lib/mail-providers/aiinbx-links')>()),
+  stopRenewal: (ids: string[]) => stopRenewal(ids),
+}));
+
 const { connectionsRouter } = await import('./connections');
 const caller = connectionsRouter.createCaller({ sessionUser: { id: 'user-1' } } as never);
 
@@ -33,6 +40,7 @@ describe('connections.delete', () => {
     expect(deleteConnection).not.toHaveBeenCalled();
     expect(endLogin).not.toHaveBeenCalled();
     expect(scheduleWipe).not.toHaveBeenCalled();
+    expect(stopRenewal).not.toHaveBeenCalled();
   });
 
   it("refuses a member their business's mailbox, before anything is queued", async () => {
@@ -46,7 +54,7 @@ describe('connections.delete', () => {
   });
 
   it('deletes the caller’s own mailbox', async () => {
-    await caller.delete({ connectionId: 'mine' });
+    expect(await caller.delete({ connectionId: 'mine' })).toEqual({ renews: false });
     expect(deleteConnection).toHaveBeenCalledWith('mine');
     expect(endLogin).toHaveBeenCalledWith({ id: 'mine' });
     expect(scheduleWipe).toHaveBeenCalledOnce();
@@ -54,5 +62,28 @@ describe('connections.delete', () => {
     expect(scheduleWipe.mock.invocationCallOrder[0]).toBeLessThan(
       deleteConnection.mock.invocationCallOrder[0]!,
     );
+    // Who pays is read while the row says so; the plan is canceled only once the row is gone.
+    const [read, deleted, canceled] = [stopRenewal, deleteConnection, stop].map(
+      (step) => step.mock.invocationCallOrder[0]!,
+    );
+    expect(read).toBeLessThan(deleted!);
+    expect(deleted).toBeLessThan(canceled!);
+  });
+
+  it('deletes it though billing is down, and says its plan still renews', async () => {
+    deleteConnection.mockClear();
+    stop.mockRejectedValueOnce(new Error('down'));
+    expect(await caller.delete({ connectionId: 'mine' })).toEqual({ renews: true });
+    expect(deleteConnection).toHaveBeenCalledWith('mine');
+  });
+
+  it('cancels nothing when the rows stay', async () => {
+    stop.mockClear();
+    const { removeMailboxes } = await import('../../lib/remove-mailbox');
+    expect(await removeMailboxes(['mine'], async () => false)).toEqual({ renews: false });
+    await expect(
+      removeMailboxes(['mine'], () => Promise.reject(new Error('refused'))),
+    ).rejects.toThrow('refused');
+    expect(stop).not.toHaveBeenCalled();
   });
 });

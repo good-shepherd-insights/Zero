@@ -348,13 +348,20 @@ export const teamRouter = router({
       );
       if (!moved) throw new TRPCError({ code: 'CONFLICT' });
       // They are out already, so a provider's failure is logged, never shown as a failed removal.
-      const left = { userId: target.userId, organizationId: business.id };
+      const left = {
+        userId: target.userId,
+        organizationId: business.id,
+        removedBy: ctx.sessionUser.id,
+      };
+      let renews = false;
       for (const provider of mailProviders)
-        await provider
-          .memberLeft?.(left)
-          .catch((error) =>
-            logError('member left', error, undefined, { id: provider.id, level: 'warn' }),
-          );
+        if (provider.memberLeft)
+          renews =
+            !(await provider.memberLeft(left).catch((error) => {
+              logError('member left', error, undefined, { id: provider.id, level: 'warn' });
+              return false;
+            })) || renews;
+      return { renews };
     }),
 
   /**

@@ -28,6 +28,7 @@ import {
   LinkedAccountPlan,
   LinkedAccountSettings,
   LinkedAccountStatus,
+  LinkedPlanNote,
 } from '@/components/connection/linked-account';
 import { Trash, Plus, Unplug, Mail, Settings2, Loader2 } from 'lucide-react';
 import { parseAsString, useQueryState, useQueryStates } from 'nuqs';
@@ -37,7 +38,6 @@ import { useTRPC } from '@/providers/query-provider';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMutation } from '@tanstack/react-query';
 import { useThreads } from '@/hooks/use-threads';
-import { useBilling } from '@/hooks/use-billing';
 import { emailProviders } from '@/lib/constants';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
@@ -58,7 +58,6 @@ export default function ConnectionsPage() {
   const trpc = useTRPC();
   const { mutateAsync: deleteConnection } = useMutation(trpc.connections.delete.mutationOptions());
   const [{ refetch: refetchThreads }] = useThreads();
-  const { openBillingPortal } = useBilling();
   const [imapError, setImapError] = useQueryState('imapError');
   const [imapConnected, setImapConnected] = useQueryState('imapConnected');
   const [addParam] = useQueryState('add');
@@ -105,7 +104,7 @@ export default function ConnectionsPage() {
     };
   }, [link, linking, arrived, setLink, refetchConnections]);
   const disconnectAccount = async (connectionId: string) => {
-    await deleteConnection(
+    const { renews } = await deleteConnection(
       { connectionId },
       {
         onError: (error) => {
@@ -115,6 +114,7 @@ export default function ConnectionsPage() {
       },
     );
     toast.success(m['pages.settings.connections.disconnectSuccess']());
+    if (renews) toast.warning(m['linkedAccount.stillRenews']());
     void refetchConnections();
     refetch();
     void refetchThreads();
@@ -271,16 +271,8 @@ export default function ConnectionsPage() {
                               : m['pages.settings.connections.disconnectDescription']()}
                           </DialogDescription>
                         </DialogHeader>
-                        <div className="flex justify-end gap-2">
-                          {reconnect === 'link' && (
-                            <Button
-                              variant="ghost"
-                              className={subtleButton}
-                              onClick={() => void openBillingPortal()}
-                            >
-                              {m['linkedAccount.openBilling']()}
-                            </Button>
-                          )}
+                        {reconnect === 'link' && <LinkedPlanNote connectionId={connection.id} />}
+                        <div className="mt-3 flex justify-end gap-2">
                           <DialogClose asChild>
                             <Button variant="ghost" className={subtleButton}>
                               {m['pages.settings.connections.cancel']()}

@@ -2,7 +2,14 @@
  * A person's own Gmail or Outlook linked through AI Inbx (./aiinbx-links): an AI Inbx mailbox
  * whose address and sign-in are theirs, covered by a paid plan.
  */
-import { linkApps, linkedMailbox, unlinkAddress, unlinkFromPayer } from './aiinbx-links';
+import {
+  assertCanLeave,
+  linkApps,
+  linkedMailbox,
+  memberLeft,
+  stopRenewal,
+  unlinkAddress,
+} from './aiinbx-links';
 import { aiInbxLinkedRouter } from '../../trpc/routes/aiinbx-linked';
 import { aiinbx, openAiInbx } from './aiinbx';
 import { connection } from '../../db/schema';
@@ -29,6 +36,8 @@ export const aiinbxLinked = {
   stores: aiinbx.stores,
   reactivate: aiinbx.reactivate,
   unregisterAddress: unlinkAddress,
-  memberLeft: ({ userId, organizationId }) => unlinkFromPayer(userId, organizationId),
+  memberLeft,
+  assertCanLeave,
+  stopRenewal,
   setup: aiInbxLinkedRouter,
 } satisfies MailProvider;

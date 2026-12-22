@@ -273,6 +273,24 @@ export const zitadelOrganization = createTable('zitadel_organization', {
     .references(() => organization.id, { onDelete: 'cascade' }),
 });
 
+/** What a business's paid add-ons wait for: a cancel, or an account being linked (lib/usage/add-ons). */
+export const addOnState = createTable(
+  'add_on_state',
+  {
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    planId: text('plan_id').notNull(),
+    /** Since when nothing may need it. */
+    unusedAt: timestamp('unused_at'),
+    /** Someone is linking an account it would pay for, until then at the latest. */
+    linkingUntil: timestamp('linking_until'),
+    /** When its owners were told it still renews though unused. */
+    notifiedAt: timestamp('notified_at'),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.planId] })],
+);
+
 export const member = createTable(
   'member',
   {

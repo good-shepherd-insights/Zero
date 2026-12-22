@@ -128,8 +128,26 @@ export interface MailProvider {
     db: Pick<DB, 'delete' | 'select'>,
     left: { userId: string; domains: string[] },
   ): Promise<unknown>;
-  /** Ends what a business pays the provider for a person who left it. Idempotent. */
-  memberLeft?(input: { userId: string; organizationId: string }): Promise<void>;
+  /**
+   * Ends what a business pays the provider for a person `removedBy` took out of it. Idempotent.
+   * False when a plan bought only for that goes on renewing.
+   */
+  memberLeft?(input: {
+    userId: string;
+    organizationId: string;
+    removedBy: string;
+  }): Promise<boolean>;
+  /**
+   * Refuses, by throwing, to let `userId` delete their account while a plan bought for this
+   * provider renews and nobody else could cancel it. Changes nothing.
+   */
+  assertCanLeave?(userId: string): Promise<void>;
+  /**
+   * Before `connectionIds` are deleted, with the account of `leaving` if given: returns what stops
+   * renewing the plans bought only for them, run once they are gone (false when one goes on
+   * renewing). Refuses as assertCanLeave does.
+   */
+  stopRenewal?(connectionIds: string[], leaving?: string): Promise<() => Promise<boolean>>;
   /** Lets a suspended mailbox send again with a clean problem count; false if it was not suspended. */
   reactivate?(connectionId: string): Promise<boolean>;
   /**

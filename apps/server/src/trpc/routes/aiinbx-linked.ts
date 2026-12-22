@@ -1,5 +1,6 @@
 /** Linking a person's own Gmail or Outlook for outreach, on the plan that covers it. */
 import {
+  LINK_HOURS,
   LINKED,
   linkAccountSchema,
   linkBackfillDays,
@@ -9,6 +10,7 @@ import {
 } from '../../lib/mail-providers/aiinbx-links';
 import { linkedCover, planCatalog, postgresSendPool, receivedThisMonth } from '../../lib/usage';
 import { connection, zitadelOrganization } from '../../db/schema';
+import { linkingAddOns } from '../../lib/usage/add-ons';
 import { ReasonError } from '../../lib/error-reasons';
 import { privateProcedure, router } from '../trpc';
 import { withDb } from '../../lib/server-utils';
@@ -75,31 +77,41 @@ export const aiInbxLinkedRouter = router({
           : undefined;
         const payerId = again?.payerId ?? (await payerOf(db, userId)).id;
         const cover = await linkedCover(db, payerId, LINKED);
-        // One this payer already pays for takes no new place.
-        if (!cover.covered || (cover.full && !again?.payerId))
+        // One still linked takes no new place.
+        if (!cover.covered || (cover.full && !(again?.payerId && again.linkedId)))
           throw new ReasonError('mailboxLimit');
         if (again && (await receivedThisMonth(db, again.id)) > (limits().received ?? Infinity))
           throw new ReasonError('receivedLimit');
         return { payerId, linkedId: again?.linkedId ?? undefined };
       });
-      return {
-        url: await startLink(env.AIINBX_API_KEY, {
-          userId,
-          payerId,
-          linkedId,
-          appId,
-          account: input.account,
-        }),
-      };
+      const url = await startLink(env.AIINBX_API_KEY, {
+        userId,
+        payerId,
+        linkedId,
+        appId,
+        account: input.account,
+      });
+      await withDb((db) => linkingAddOns(db, { payerId, providerId: LINKED, hours: LINK_HOURS }));
+      return { url };
     }),
   usage: privateProcedure
     .input(z.object({ connectionId: z.string() }))
     .query(async ({ ctx, input }) => {
       const mailbox = await withDb((db) => ownAccount(db, ctx.sessionUser.id, input.connectionId));
-      const [sent, received] = await Promise.all([
+      const { payerId } = mailbox;
+      const [sent, received, cover] = await Promise.all([
         postgresSendPool(withDb, { ...mailbox, providerId: LINKED }).usage(),
         withDb((db) => receivedThisMonth(db, mailbox.id)),
+        payerId ? withDb((db) => linkedCover(db, payerId, LINKED)) : null,
       ]);
-      return { ...sent, account: mailbox.account, received, receivedLimit: limits().received };
+      return {
+        ...sent,
+        plan: cover?.addOn ?? sent.plan,
+        account: mailbox.account,
+        received,
+        receivedLimit: limits().received,
+        /** Paid for by a plan bought only for linked accounts, which goes with the last of them. */
+        addOn: !!cover?.addOn,
+      };
     }),
 });

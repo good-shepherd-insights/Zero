@@ -109,7 +109,9 @@ export default function TeamPage() {
         onClose={() => setRemoving(null)}
         onRemove={(person) =>
           run(
-            remove({ organizationId: team.id, memberId: person.id }),
+            remove({ organizationId: team.id, memberId: person.id }).then(({ renews }) => {
+              if (renews) toast.warning(m['linkedAccount.stillRenews']());
+            }),
             m['pages.settings.team.removed']({ name: person.name || person.email }),
           ).then((removed) => removed && setRemoving(null))
         }

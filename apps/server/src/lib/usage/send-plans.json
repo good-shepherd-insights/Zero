@@ -37,6 +37,7 @@
     "mail-linked-account": {
       "name": "Linked account",
       "rank": 1,
+      "addOnFor": "aiinbxLinked",
       "price": {
         "amount": 5,
         "currency": "USD"

@@ -230,6 +230,11 @@ export const dropChatArchive = (userId: string) =>
     logError('chat archive of a deleted account', error, undefined, { id: userId }),
   );
 
+/** Refuses, before anything changes, an account whose paid plan nobody could cancel once it is gone. */
+export const assertCanLeave = async (userId: string) => {
+  for (const provider of mailProviders) await provider.assertCanLeave?.(userId);
+};
+
 /** Tries at deleting an account while mailboxes keep being handed to it. */
 const LEAVE_ATTEMPTS = 3;
 
@@ -238,6 +243,7 @@ const LEAVE_ATTEMPTS = 3;
  * returned. A mailbox handed to them, or an heir leaving, in between starts it over.
  */
 export const leaveAndDelete = async (userId: string) => {
+  await assertCanLeave(userId);
   for (let attempt = 0; attempt < LEAVE_ATTEMPTS; attempt++) {
     let moved = true;
     for (const heir of await withFreshDb((db) => mailboxHeirs(db, userId)))
@@ -246,9 +252,11 @@ export const leaveAndDelete = async (userId: string) => {
     const theirs = await withFreshDb((db) => heldBy(db, userId));
     const ids = theirs.map((mailbox) => mailbox.id);
     let deleted = false;
-    await removeMailboxes(ids, async () => {
-      deleted = await withDb((db) => deleteAccount(db, userId, ids));
-    });
+    await removeMailboxes(
+      ids,
+      async () => (deleted = await withDb((db) => deleteAccount(db, userId, ids))),
+      userId,
+    );
     if (!deleted) continue;
     await dropChatArchive(userId);
     return theirs;

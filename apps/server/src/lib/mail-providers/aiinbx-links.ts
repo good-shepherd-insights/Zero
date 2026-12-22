@@ -12,19 +12,21 @@ import {
   aiInbxUnlink,
   fetchAiInbxEmail,
 } from '../driver/aiinbx';
+import { assertMailboxAllowance, countReceived, MailboxLimitError } from '../usage';
+import { addOnsToEnd, clearAddOns, endAddOns, markAddOns } from '../usage/add-ons';
 import { disconnectedTokens, HOSTED_TOKEN_MARKER } from '../connection-status';
 import { openHostedMailbox } from '../cloudflare-mail/open-mailbox';
 import { MailboxTakenError } from '../cloudflare-mail/mailboxes';
 import { connection, hostedMailbox } from '../../db/schema';
-import { countReceived, MailboxLimitError } from '../usage';
+import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import { domainList } from '../cloudflare-mail/domains';
 import { getZeroAgent, withDb } from '../server-utils';
-import { and, eq, type SQL } from 'drizzle-orm';
 import type { MailProviderId } from './ids';
 import { jwtVerify, SignJWT } from 'jose';
 import type { ZeroEnv } from '../../env';
 import { logError } from '../log-error';
 import { envInt } from '../env-values';
+import { personOf } from '../zitadel';
 import type { DB } from '../../db';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -67,11 +69,12 @@ const connectedSchema = z.object({
   metadata: z.record(z.string(), z.string()),
 });
 const claimsSchema = z.object({ userId: z.string(), payerId: z.string() });
+/** How long a started link may finish in: past the day AI Inbx retries a webhook for. */
+export const LINK_HOURS = 48;
 
 /**
  * Where `userId` signs in to the account they are linking. Who asked travels signed: AI Inbx's
- * public connect link lets anyone set metadata, so only ours may open a mailbox. It outlives the
- * day AI Inbx retries a webhook for.
+ * public connect link lets anyone set metadata, so only ours may open a mailbox.
  */
 export const startLink = async (
   apiKey: string,
@@ -81,7 +84,7 @@ export const startLink = async (
   const claims = await new SignJWT({ userId, payerId })
     .setProtectedHeader({ alg: 'HS256' })
     .setAudience(AUDIENCE)
-    .setExpirationTime('2d')
+    .setExpirationTime(`${LINK_HOURS}h`)
     .sign(secret());
   return aiInbxLinkUrl(apiKey, {
     provider: input.account,
@@ -113,18 +116,23 @@ export const linkedMailbox = async (db: Pick<DB, 'select'>, ...where: SQL[]) => 
   return row?.account ? { ...row, account: row.account } : null;
 };
 
-/** Marks the account as needing a new sign-in; `ended` when AI Inbx no longer holds it at all. */
+/**
+ * Marks the account as needing a new sign-in; `ended` when AI Inbx no longer holds it at all, which
+ * may leave its plan paying for nothing: its owners are told, but only they can say it is over.
+ */
 const disconnect = (db: DB, connectionId: string, ended: boolean) =>
   db.transaction(async (tx) => {
     await tx
       .update(connection)
       .set({ ...disconnectedTokens, updatedAt: new Date() })
       .where(eq(connection.id, connectionId));
-    if (ended)
-      await tx
-        .update(hostedMailbox)
-        .set({ linkedId: null, updatedAt: new Date() })
-        .where(eq(hostedMailbox.connectionId, connectionId));
+    if (!ended) return;
+    const [mailbox] = await tx
+      .update(hostedMailbox)
+      .set({ linkedId: null, updatedAt: new Date() })
+      .where(eq(hostedMailbox.connectionId, connectionId))
+      .returning({ payerId: hostedMailbox.payerId });
+    if (mailbox?.payerId) await markAddOns(tx, { payerId: mailbox.payerId, providerId: LINKED });
   });
 
 /** Who started a link, from the claims `startLink` signed; null for a link that isn't ours. */
@@ -153,30 +161,111 @@ export const unlinkAddress = async (address: string) => {
       await aiInbxUnlink(apiKey, mailbox.id);
 };
 
+/** Refuses to let `userId` delete their account while a plan only they could cancel can't be. */
+export const assertCanLeave = async (userId: string) => {
+  await withDb((db) => addOnsToEnd(db, userId, LINKED));
+};
+
 /**
- * Ends the links `payerId` pays for `userId`, who left it. They keep the mail that came in, and may
- * link the account again on another plan. The payer goes first: if AI Inbx fails after it, the next
- * email that comes in ends the link.
+ * Before linked accounts are deleted, and with them who pays and, when `leaving`'s own account goes,
+ * the sign-in that may cancel. Notes the plans bought only for them, and returns what stops their
+ * renewal once the accounts are gone. Refuses as assertCanLeave does.
  */
-export const unlinkFromPayer = async (userId: string, payerId: string) => {
+export const stopRenewal = (connectionIds: string[], leaving?: string) =>
+  withDb(async (db) => {
+    const ends: Parameters<typeof endAddOns>[1][] = leaving
+      ? await addOnsToEnd(db, leaving, LINKED)
+      : [];
+    const payers = await db
+      .selectDistinct({ userId: connection.userId, payerId: hostedMailbox.payerId })
+      .from(hostedMailbox)
+      .innerJoin(connection, eq(connection.id, hostedMailbox.connectionId))
+      .where(and(eq(connection.providerId, LINKED), inArray(connection.id, connectionIds)));
+    for (const { userId, payerId } of payers) {
+      if (!payerId || ends.some((end) => end.payerId === payerId)) continue;
+      const end = { payerId, providerId: LINKED, person: await personOf(db, userId) };
+      await markAddOns(db, end);
+      ends.push(end);
+    }
+    return () =>
+      withDb(async (db) => {
+        let ended = true;
+        for (const end of ends) ended = (await endAddOns(db, end)) && ended;
+        return ended;
+      });
+  });
+
+/**
+ * Ends the links `organizationId` pays for `userId`, whom `removedBy` took out of it. They keep the
+ * mail that came in, and may link the account again on another plan. The payer goes first: if AI
+ * Inbx fails after it, the next email that comes in ends the link.
+ */
+export const memberLeft = async ({
+  userId,
+  organizationId: payerId,
+  removedBy,
+}: {
+  userId: string;
+  organizationId: string;
+  removedBy: string;
+}) => {
   const mine = and(eq(connection.userId, userId), eq(hostedMailbox.payerId, payerId))!;
-  for (;;) {
-    const mailbox = await withDb((db) => linkedMailbox(db, mine));
-    if (!mailbox) return;
+  const next = () => withDb((db) => linkedMailbox(db, mine));
+  let mailbox = await next();
+  // With nothing linked, a plan just bought for an account still to come is left alone.
+  if (!mailbox) return true;
+  const paid = { payerId, providerId: LINKED };
+  await withDb((db) => markAddOns(db, paid));
+  for (; mailbox; mailbox = await next()) {
+    const { id, linkedId } = mailbox;
     await withDb((db) =>
       db
         .update(hostedMailbox)
         .set({ payerId: null, updatedAt: new Date() })
-        .where(eq(hostedMailbox.connectionId, mailbox.id)),
+        .where(eq(hostedMailbox.connectionId, id)),
     );
     try {
-      if (mailbox.linkedId) await aiInbxUnlink(apiKeyOf(), mailbox.linkedId);
-      await withDb((db) => disconnect(db, mailbox.id, true));
+      if (linkedId) await aiInbxUnlink(apiKeyOf(), linkedId);
+      await withDb((db) => disconnect(db, id, true));
     } catch (error) {
-      logError('aiinbx unlink of a member who left', error, undefined, { id: mailbox.id });
+      logError('aiinbx unlink of a member who left', error, undefined, { id });
     }
   }
+  return withDb(async (db) => endAddOns(db, { ...paid, person: await personOf(db, removedBy) }));
 };
+
+/**
+ * Links `linkedId` to the mailbox the account had here before; false if it had none. One whose link
+ * ended, or whom nobody pays for, takes a place on the plan again: refused once they left its business.
+ */
+const relink = (
+  { userId, email, payerId }: { userId: string; email: string; payerId: string },
+  linkedId: string,
+) =>
+  withDb((db) =>
+    db.transaction(async (tx) => {
+      const own = [eq(connection.userId, userId), eq(connection.email, email)];
+      const existing = await linkedMailbox(tx, ...own);
+      if (!existing) return false;
+      const payer = existing.payerId ?? payerId;
+      if (!existing.linkedId || !existing.payerId)
+        await assertMailboxAllowance(tx, { userId, email, providerId: LINKED, payerId: payer });
+      await tx
+        .update(hostedMailbox)
+        .set({ linkedId, payerId: payer, updatedAt: new Date() })
+        .where(eq(hostedMailbox.connectionId, existing.id));
+      await tx
+        .update(connection)
+        .set({
+          accessToken: HOSTED_TOKEN_MARKER,
+          refreshToken: HOSTED_TOKEN_MARKER,
+          updatedAt: new Date(),
+        })
+        .where(eq(connection.id, existing.id));
+      await clearAddOns(tx, { payerId: payer, providerId: LINKED });
+      return true;
+    }),
+  );
 
 /** The person finished signing in: opens the account's mailbox, or brings back the one it had. */
 const linked = async (
@@ -189,32 +278,8 @@ const linked = async (
   if (!claims) return;
   const address = data.address.toLowerCase();
   const { userId, payerId } = claims;
-  const own = [eq(connection.userId, userId), eq(connection.email, address)];
-  const existing = await withDb((db) => linkedMailbox(db, ...own));
-  if (existing) {
-    await withDb((db) =>
-      db.transaction(async (tx) => {
-        await tx
-          .update(hostedMailbox)
-          .set({
-            linkedId: data.mailbox_id,
-            payerId: existing.payerId ?? payerId,
-            updatedAt: new Date(),
-          })
-          .where(eq(hostedMailbox.connectionId, existing.id));
-        await tx
-          .update(connection)
-          .set({
-            accessToken: HOSTED_TOKEN_MARKER,
-            refreshToken: HOSTED_TOKEN_MARKER,
-            updatedAt: new Date(),
-          })
-          .where(eq(connection.id, existing.id));
-      }),
-    );
-    return;
-  }
   try {
+    if (await relink({ userId, email: address, payerId }, data.mailbox_id)) return;
     await openHostedMailbox(withDb, env, {
       userId,
       address,
@@ -225,6 +290,7 @@ const linked = async (
       linked: { payerId, linkedId: data.mailbox_id, linkedAccount: data.provider },
       later,
     });
+    await withDb((db) => clearAddOns(db, { payerId, providerId: LINKED }));
   } catch (error) {
     if (!(error instanceof MailboxTakenError || error instanceof MailboxLimitError)) throw error;
     logError('aiinbx link refused', error, undefined, { level: 'warn' });

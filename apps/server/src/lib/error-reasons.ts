@@ -53,6 +53,7 @@ export const ERROR_REASONS = {
   businessKeepsMailbox: 'FORBIDDEN',
   heirHasAddress: 'CONFLICT',
   accountKept: 'CONFLICT',
+  planStillRenews: 'CONFLICT',
   inviteNeedsCurrentAddress: 'BAD_REQUEST',
   inviteFromOwnAddress: 'PRECONDITION_FAILED',
   inviteGone: 'NOT_FOUND',

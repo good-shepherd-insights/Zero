@@ -22,6 +22,10 @@ type Account = 'google' | 'microsoft';
 const SIGN_IN = { google: 'Google', microsoft: 'Microsoft' } as const;
 const number = new Intl.NumberFormat();
 
+/** Only an owner can add the plan again. */
+const endingText = (canBuy: boolean) =>
+  canBuy ? m['linkedAccount.ending']() : m['linkedAccount.endingMember']();
+
 const providerOf = (account: Account) => emailProviders.find((p) => p.providerId === account)!;
 
 /** When sending starts again; limits count in UTC days and months. */
@@ -159,7 +163,9 @@ export function LinkedAccountForm({ onFree }: { onFree: () => void }) {
             </p>
             <p className="text-muted-foreground text-[13px]">
               {!mustPay
-                ? m['linkedAccount.paidHow']()
+                ? offer.ending
+                  ? endingText(offer.canBuy)
+                  : m['linkedAccount.paidHow']()
                 : !offer.canBuy
                   ? m['linkedAccount.ownerOnly']({ business })
                   : hasPaymentMethod
@@ -217,6 +223,24 @@ export function LinkedAccountPlan({ connectionId }: { connectionId: string }) {
   );
 }
 
+/** Before a linked account goes: whether the plan bought only for it goes too. */
+export function LinkedPlanNote({ connectionId }: { connectionId: string }) {
+  const usage = useLinkedUsage(connectionId);
+  const { data: offer } = useQuery(useTRPC().connections.aiinbxLinked.offer.queryOptions());
+  if (!usage?.addOn || !offer) return null;
+  const price = formatPrice(usage.plan.price);
+  return (
+    <p className="text-muted-foreground text-center text-[13px] sm:text-left">
+      {offer.canBuy
+        ? m['linkedAccount.planEnds']({ price })
+        : m['linkedAccount.planStays']({
+            price,
+            business: offer.business ?? m['linkedAccount.yourBusiness'](),
+          })}
+    </p>
+  );
+}
+
 /** Opens the account's sending hours and pace. That page is about the mailbox in use. */
 export function LinkedAccountSettings({ connectionId }: { connectionId: string }) {
   const setDefault = useMutation(useTRPC().connections.setDefault.mutationOptions());
@@ -252,11 +276,21 @@ export function LinkedAccountStatus({
   disconnected: boolean;
 }) {
   const usage = useLinkedUsage(connectionId);
+  const { data: offer } = useQuery(useTRPC().connections.aiinbxLinked.offer.queryOptions());
   const link = useStartLink();
   if (!usage) return null;
 
   const reset = resets();
   const received = number.format(usage.received);
+  if (disconnected && offer && !offer.covered)
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p className="text-muted-foreground text-[13px]">{m['linkedAccount.planEnded']()}</p>
+        <Button asChild className="h-8 rounded-lg px-3 text-[13px]">
+          <a href={LINK_ACCOUNT_PATH}>{m['linkedAccount.addAgain']()}</a>
+        </Button>
+      </div>
+    );
   if (disconnected) {
     const signIn = SIGN_IN[usage.account];
     return usage.receivedLimit !== undefined && usage.received > usage.receivedLimit ? (
@@ -288,6 +322,9 @@ export function LinkedAccountStatus({
   ];
   return (
     <div className="flex flex-col gap-3 text-[13px]">
+      {usage.addOn && offer?.ending && (
+        <p className="text-muted-foreground">{endingText(offer.canBuy)}</p>
+      )}
       {(monthFull || dayFull) && (
         <p className="text-muted-foreground">
           {monthFull

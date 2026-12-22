@@ -3,13 +3,14 @@
  * is the business's Zitadel organization, so a company has one customer, one set of plans and one
  * saved card across every product it uses.
  */
-import { planCatalog, type Plan } from './usage/plans';
+import { combinePlans, planCatalog, type Plan } from './usage/plans';
+import { zitadelOrgOf, type Person } from './zitadel';
 import type { BillingProvider, Usage } from './usage';
-import { zitadelOrgOf } from './zitadel';
+import { decodeJwt } from 'jose';
 import type { DB } from '../db';
+import { z } from 'zod';
 
 type Db = Pick<DB, 'select'>;
-import { z } from 'zod';
 
 export type BillingEnv = {
   /** Service binding to billing-management's Api entrypoint (wrangler.jsonc services). */
@@ -19,7 +20,15 @@ export type BillingEnv = {
 };
 
 const accountSchema = z.object({
-  plans: z.array(z.object({ id: z.string(), status: z.string(), priced: z.boolean() })),
+  plans: z.array(
+    z.object({
+      id: z.string(),
+      status: z.string(),
+      priced: z.boolean(),
+      /** Set once it is canceled and ends with its paid period; left out, that isn't known. */
+      canceledAt: z.number().nullish(),
+    }),
+  ),
   balances: z.record(
     z.string(),
     z.object({
@@ -93,6 +102,9 @@ export const billing = (env: BillingEnv) => ({
         plan,
       },
     ),
+  /** Ends the plan with its paid period. */
+  cancel: (idToken: string, plan: string) =>
+    call(env, z.object({ canceled: z.literal(true) }), '/v1/cancel', { token: idToken, plan }),
   portal: (idToken: string, returnUrl: string) =>
     call(env, urlSchema, '/v1/portal', { token: idToken, returnUrl }),
 });
@@ -101,32 +113,43 @@ export const billing = (env: BillingEnv) => ({
 const FEATURES: Record<Usage, string> = { sends: 'mail-sends', aiRuns: 'brain-activity' };
 
 /**
- * Plans come from billing-management: a business is on the highest catalog plan whose id matches
- * one its company holds (send-plans.json keys = billing plan ids), else the default. Usage of a
+ * Plans come from billing-management: a business is on the catalog plans whose id matches one its
+ * company holds (send-plans.json keys = billing plan ids) taken together, else the default. Usage of a
  * business on a priced plan is recorded. People outside a business are never billed.
  */
 export const billingManagementProvider = (env: BillingEnv): BillingProvider => {
   const orgOf = (db: Db, holder: string) =>
     holder.startsWith('business:') ? zitadelOrgOf(db, holder.slice(9)) : null;
+  const held = async (db: Db, holder: string) => {
+    const org = await orgOf(db, holder);
+    return (org ? (await billing(env).account(org)).plans : []).map(
+      ({ id, status, canceledAt }) => ({
+        id,
+        active: status === 'active',
+        renews: canceledAt === undefined ? undefined : canceledAt === null,
+      }),
+    );
+  };
   // shortcut: one billing call per lookup (each send asks twice); cache per request when send latency shows it.
   const planOf = async (db: Db, holder: string): Promise<Plan> => {
-    const org = await orgOf(db, holder);
-    if (!org) return planCatalog.defaultPlan();
-    // 403: billing doesn't know the company until its next sign-in links it; until then, the default.
-    const account = await billing(env)
-      .account(org)
-      .catch((error: unknown) => {
-        if (error instanceof BillingError && error.status === 403) return null;
-        throw error;
-      });
-    const held = (account?.plans ?? []).filter((p) => p.status === 'active');
     const plans = planCatalog.plans();
-    // An add-on can be held beside a plan: the highest rank wins, as in the catalog.
-    const [best] = held
-      .flatMap(({ id }) => (Object.hasOwn(plans, id) ? [plans[id]!] : []))
-      .sort((a, b) => b.rank - a.rank);
-    return best ?? planCatalog.defaultPlan();
+    // 403: billing doesn't know the company until its next sign-in links it; until then it holds none.
+    const known = await held(db, holder).catch((error) => {
+      if (error instanceof BillingError && error.status === 403) return [];
+      throw error;
+    });
+    const active = known.filter((plan) => plan.active);
+    return (
+      combinePlans(active.flatMap(({ id }) => (Object.hasOwn(plans, id) ? [plans[id]!] : []))) ??
+      planCatalog.defaultPlan()
+    );
   };
+  // Billing cancels only for the company's signed-in owner: their token names the company, and it
+  // refuses one that expired.
+  const canCancel = async (db: Db, holder: string, person: Person | null) =>
+    person?.role === 'owner' &&
+    person.orgId === (await orgOf(db, holder)) &&
+    (decodeJwt(person.idToken).exp ?? 0) * 1000 > Date.now();
   return {
     planOf,
     used: async (db, holder, usage, amount, key) => {
@@ -136,6 +159,15 @@ export const billingManagementProvider = (env: BillingEnv): BillingProvider => {
       // 'pending' or 'uncertain' are a repeat or a provider timeout billing logs; a refusal is lost usage.
       if (!result || result.state === 'rejected')
         throw new Error(`usage ${result?.state ?? 'missing'}`);
+    },
+    held,
+    canCancel,
+    cancel: async (db, holder, planId, person) => {
+      const plan = (await held(db, holder)).find(({ id }) => id === planId);
+      if (!plan || plan.renews === false) return true;
+      if (!person || !(await canCancel(db, holder, person))) return false;
+      await billing(env).cancel(person.idToken, planId);
+      return true;
     },
   };
 };

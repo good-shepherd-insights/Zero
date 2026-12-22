@@ -18,6 +18,8 @@ const planSchema = z.object({
   /** Precedence: where several plans apply, the highest rank wins. Unique across the catalog. */
   rank: count,
   price: z.object({ amount: z.number().min(0), currency: z.string().length(3) }),
+  /** Sold only for this provider's mailboxes: it stops renewing when the last one is removed. */
+  addOnFor: z.enum(MAIL_PROVIDER_IDS).optional(),
   /** Recipients per UTC day and per calendar month. */
   daily: count,
   monthly: count,
@@ -78,6 +80,28 @@ export interface PlanCatalog {
 /** How many `provider` mailboxes `plan` allows. */
 export const allowanceOf = (plan: Plan, provider: MailProviderId): Allowance =>
   plan.mailboxes[provider] ?? 0;
+
+/** The same as a number, to compare plans by. */
+export const accountPlaces = (plan: Plan, provider: MailProviderId) => {
+  const allowed = allowanceOf(plan, provider);
+  return allowed === UNLIMITED ? Infinity : allowed;
+};
+
+/** What a holder of all `held` gets: the highest-ranked plan, with the most mailboxes any allows. */
+export const combinePlans = (held: Plan[]): Plan | undefined => {
+  const [best] = held.toSorted((a, b) => b.rank - a.rank);
+  if (!best) return;
+  const mailboxes = Object.fromEntries(
+    MAIL_PROVIDER_IDS.map((id) => [
+      id,
+      allowanceOf(
+        held.reduce((a, b) => (accountPlaces(b, id) > accountPlaces(a, id) ? b : a), best),
+        id,
+      ),
+    ]),
+  );
+  return { ...best, mailboxes };
+};
 
 // An invalid file fails the Worker's startup, so a bad catalog never deploys.
 const { plans, defaultPlan, withoutBilling, mailboxLimits } = catalogSchema.parse(sendPlans);

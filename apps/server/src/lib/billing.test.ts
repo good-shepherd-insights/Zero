@@ -1,6 +1,8 @@
-import { billingManagementProvider } from './billing';
 import { describe, expect, it, vi } from 'vitest';
 import { planCatalog } from './usage/plans';
+import type { Person } from './zitadel';
+import { UnsecuredJWT } from 'jose';
+import type { DB } from '../db';
 
 vi.mock('./zitadel', () => ({ zitadelOrgOf: async () => 'org1' }));
 
@@ -12,13 +14,15 @@ const binding = (account: { status: number; body: unknown }) => {
     calls.push({ path: url.pathname, body });
     if (url.pathname.startsWith('/v1/account/'))
       return Response.json(account.body, { status: account.status });
+    if (url.pathname === '/v1/cancel') return Response.json({ canceled: true });
     return Response.json({ results: [{ state: 'recorded' }] });
   });
   return { env: { BILLING: { fetch }, BILLING_API_KEY: 'k' }, calls };
 };
-const db = { select: vi.fn() };
+const db = { select: vi.fn() } as unknown as DB;
+const { billingManagementProvider } = await import('./billing');
 const pro = {
-  plans: [{ id: 'mail-pro', status: 'active', priced: true }],
+  plans: [{ id: 'mail-pro', status: 'active', priced: true, canceledAt: null }],
   balances: {},
   hasPaymentMethod: true,
 };
@@ -46,6 +50,43 @@ describe('billingManagementProvider', () => {
     expect(await provider.planOf(db, 'user:u1')).toBe(planCatalog.defaultPlan());
     await provider.used(db, 'business:b1', 'aiRuns', 1, 'run-1');
     expect(calls.some((c) => c.path === '/v1/usage')).toBe(false);
+  });
+
+  const addOn = { id: 'mail-linked-account', status: 'active', priced: true, canceledAt: null };
+
+  it('cancels a renewing plan for its owner only', async () => {
+    const token = (expires: string) => new UnsecuredJWT().setExpirationTime(expires).encode();
+    const owner = { idToken: token('1h'), orgId: 'org1', role: 'owner' } as Person;
+    const cancel = async (plans: unknown[], person: Person | null) => {
+      const { env, calls } = binding({ status: 200, body: { ...pro, plans } });
+      const provider = billingManagementProvider(env);
+      const ended = await provider.cancel(db, 'business:b1', addOn.id, person);
+      return [ended, calls.find((c) => c.path === '/v1/cancel')?.body];
+    };
+    const asked = { token: owner.idToken, plan: addOn.id };
+    expect(await cancel([addOn], owner)).toEqual([true, asked]);
+    // Someone else, the owner of another company, or an owner signed in too long ago can't.
+    for (const person of [
+      { ...owner, role: 'admin' as const },
+      { ...owner, orgId: 'org2' },
+      { ...owner, idToken: token('-1h') },
+      null,
+    ])
+      expect(await cancel([addOn], person)).toEqual([false, undefined]);
+    // Nothing renews: on Pro alone, or canceled before.
+    expect(await cancel(pro.plans, null)).toEqual([true, undefined]);
+    expect(await cancel([{ ...addOn, canceledAt: 1 }], null)).toEqual([true, undefined]);
+    // Billing doesn't say whether it renews: asked anyway, never taken as canceled.
+    expect(await cancel([{ ...addOn, canceledAt: undefined }], owner)).toEqual([true, asked]);
+    expect(await cancel([{ ...addOn, canceledAt: undefined }], null)).toEqual([false, undefined]);
+  });
+
+  it('gives a company the best mailbox allowance of all its plans', async () => {
+    const outreach = { ...addOn, id: 'outreach', canceledAt: undefined };
+    const { env } = binding({ status: 200, body: { ...pro, plans: [addOn, outreach] } });
+    const plan = await billingManagementProvider(env).planOf(db, 'business:b1');
+    expect(plan).toMatchObject({ name: 'Outreach', mailboxes: { aiinbx: 1, aiinbxLinked: 1 } });
+    expect(plan.mailboxes.google).toBe('unlimited');
   });
 
   it('fails a plan lookup when billing is down rather than guessing', async () => {

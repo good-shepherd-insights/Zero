@@ -9,39 +9,48 @@ const env = vi.hoisted(
     VITE_PUBLIC_APP_URL: 'https://app.test',
   }),
 );
-const { linkedThere, calls, driver, openHostedMailbox, countReceived, deliverMail, db } =
-  vi.hoisted(() => {
-    const rows: { next: unknown[][] } = { next: [] };
-    const linkedThere: { id: string; address: string; metadata: Record<string, string> }[] = [];
-    const sets: unknown[] = [];
-    const chain: Record<string, unknown> = {};
-    for (const step of ['select', 'from', 'innerJoin', 'where', 'update'])
-      chain[step] = () => chain;
-    chain.set = (values: unknown) => (sets.push(values), chain);
-    chain.limit = async () => rows.next.shift() ?? [];
-    chain.transaction = (run: (tx: unknown) => unknown) => run(chain);
-    return {
-      linkedThere,
-      calls: { rows, sets },
-      db: chain,
-      driver: {
-        aiInbxAccountName: vi.fn(async () => 'Ann'),
-        aiInbxEmailToRaw: vi.fn(async () => new Uint8Array([1])),
-        aiInbxMailboxes: vi.fn(async function* () {
-          yield* linkedThere;
-        }),
-        aiInbxLinkUrl: vi.fn(
-          async (_key: string, _link: { metadata: { claims: string } }) => 'url',
-        ),
-        aiInbxSpace: vi.fn(async () => 'spc_1'),
-        aiInbxUnlink: vi.fn(async (_key: string, _id: string) => undefined),
-        fetchAiInbxEmail: vi.fn(async () => ({ from: { address: 'lead@else.test' } })),
-      },
-      openHostedMailbox: vi.fn(async (..._args: unknown[]) => undefined),
-      countReceived: vi.fn(async () => true),
-      deliverMail: vi.fn(async () => undefined),
-    };
-  });
+const {
+  linkedThere,
+  calls,
+  driver,
+  openHostedMailbox,
+  countReceived,
+  endAddOns,
+  markAddOns,
+  deliverMail,
+  db,
+} = vi.hoisted(() => {
+  const rows: { next: unknown[][] } = { next: [] };
+  const linkedThere: { id: string; address: string; metadata: Record<string, string> }[] = [];
+  const sets: unknown[] = [];
+  const chain: Record<string, unknown> = {};
+  for (const step of ['select', 'from', 'innerJoin', 'where', 'update']) chain[step] = () => chain;
+  chain.set = (values: unknown) => (sets.push(values), chain);
+  chain.limit = async () => rows.next.shift() ?? [];
+  chain.returning = async () => [{ payerId: 'biz' }];
+  chain.transaction = (run: (tx: unknown) => unknown) => run(chain);
+  return {
+    linkedThere,
+    calls: { rows, sets },
+    db: chain,
+    driver: {
+      aiInbxAccountName: vi.fn(async () => 'Ann'),
+      aiInbxEmailToRaw: vi.fn(async () => new Uint8Array([1])),
+      aiInbxMailboxes: vi.fn(async function* () {
+        yield* linkedThere;
+      }),
+      aiInbxLinkUrl: vi.fn(async (_key: string, _link: { metadata: { claims: string } }) => 'url'),
+      aiInbxSpace: vi.fn(async () => 'spc_1'),
+      aiInbxUnlink: vi.fn(async (_key: string, _id: string) => undefined),
+      fetchAiInbxEmail: vi.fn(async () => ({ from: { address: 'lead@else.test' } })),
+    },
+    openHostedMailbox: vi.fn(async (..._args: unknown[]) => undefined),
+    countReceived: vi.fn(async () => true),
+    endAddOns: vi.fn(async (..._args: unknown[]) => true),
+    markAddOns: vi.fn(),
+    deliverMail: vi.fn(async () => undefined),
+  };
+});
 vi.mock('../../env', () => ({ env }));
 vi.mock('../driver/aiinbx', () => driver);
 vi.mock('../cloudflare-mail/open-mailbox', () => ({ openHostedMailbox }));
@@ -49,12 +58,14 @@ vi.mock('../usage', async (actual) => ({
   ...(await actual<typeof import('../usage')>()),
   countReceived,
 }));
+vi.mock('../usage/add-ons', () => ({ clearAddOns: vi.fn(), endAddOns, markAddOns }));
+vi.mock('../zitadel', () => ({ personOf: async (_db: unknown, id: string) => ({ sub: id }) }));
 vi.mock('../server-utils', () => ({
   getZeroAgent: async () => ({ deliverMail }),
   withDb: (run: (db: unknown) => unknown) => run(db),
 }));
 
-const { linkApps, linkEvent, startLink, unlinkAddress, unlinkFromPayer } = await import(
+const { linkApps, linkEvent, memberLeft, startLink, unlinkAddress } = await import(
   './aiinbx-links'
 );
 
@@ -182,7 +193,14 @@ describe('linked accounts', () => {
   it("ends every link a business pays for someone who left it, past one's failure", async () => {
     calls.rows.next = [[mailbox], [{ ...mailbox, id: 'c2', linkedId: 'mbx_2' }]];
     driver.aiInbxUnlink.mockRejectedValueOnce(new Error('down'));
-    await unlinkFromPayer('ann', 'biz');
+    const left = { userId: 'ann', organizationId: 'biz', removedBy: 'boss' };
+    endAddOns.mockResolvedValueOnce(false);
+    expect(await memberLeft(left)).toBe(false);
+    // Noted before the first payer goes, and asked by whoever removed them once every link is off.
+    expect(markAddOns).toHaveBeenCalled();
+    expect(endAddOns.mock.calls).toEqual([
+      [db, { payerId: 'biz', providerId: 'aiinbxLinked', person: { sub: 'boss' } }],
+    ]);
     expect(driver.aiInbxUnlink.mock.calls).toEqual([
       ['key', 'mbx_1'],
       ['key', 'mbx_2'],
@@ -194,6 +212,11 @@ describe('linked accounts', () => {
       { accessToken: null },
       { linkedId: null },
     ]);
+  });
+
+  it('leaves the plan alone when whoever left had nothing linked', async () => {
+    expect(await memberLeft({ userId: 'bo', organizationId: 'biz', removedBy: 'boss' })).toBe(true);
+    expect(endAddOns).not.toHaveBeenCalled();
   });
 
   it('marks an account to sign in again, and leaves other events alone', async () => {

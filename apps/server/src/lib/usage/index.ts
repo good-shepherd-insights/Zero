@@ -7,15 +7,17 @@ import {
   connection,
   hostedDeliveryEvent,
   hostedMailbox,
+  member,
   sendUsage,
   sendUsageSender,
 } from '../../db/schema';
-import { allowanceOf, planCatalog, UNLIMITED, type Plan } from './plans';
+import { accountPlaces, allowanceOf, planCatalog, UNLIMITED, type Plan } from './plans';
 import { and, asc, count, eq, exists, gte, lt, sql } from 'drizzle-orm';
 import type { MailProviderId } from '../mail-providers/ids';
 import { billingManagementProvider } from '../billing';
 import { MAIL_TYPES } from '../mail-types';
 import { memberBusiness } from '../teams';
+import type { Person } from '../zitadel';
 import { logError } from '../log-error';
 import { envInt } from '../env-values';
 import type { DB } from '../../db';
@@ -59,14 +61,32 @@ export interface BillingProvider {
     amount: number,
     key: string,
   ): Promise<void>;
+  /**
+   * The plans the holder has; throws when that isn't certain, also where planOf falls back to the
+   * default. `renews` is false once a plan only runs out, undefined if not known.
+   */
+  held(db: Pick<DB, 'select'>, holder: PlanHolder): Promise<HeldPlan[]>;
+  /** Whether `person` may cancel the holder's plans now. */
+  canCancel(db: Pick<DB, 'select'>, holder: PlanHolder, person: Person | null): Promise<boolean>;
+  /**
+   * Stops `planId` renewing at the end of its paid period, asked by `person`. False when it goes on
+   * renewing because they may not cancel it; a plan not held has nothing to renew.
+   */
+  cancel(
+    db: Pick<DB, 'select'>,
+    holder: PlanHolder,
+    planId: string,
+    person: Person | null,
+  ): Promise<boolean>;
 }
+export type HeldPlan = { id: string; active: boolean; renews: boolean | undefined };
 
 const billingProviders: Record<string, BillingProvider> = {
   'billing-management': billingManagementProvider(env),
 };
 
 // Read at startup: a BILLING_PROVIDER nothing registered fails the deploy, not the first send.
-const billing = env.BILLING_PROVIDER ? billingProviders[env.BILLING_PROVIDER] : undefined;
+export const billing = env.BILLING_PROVIDER ? billingProviders[env.BILLING_PROVIDER] : undefined;
 if (env.BILLING_PROVIDER && !billing)
   throw new Error(`Billing provider not registered: ${env.BILLING_PROVIDER}`);
 
@@ -191,13 +211,30 @@ export const poolMailboxes = async (db: Pick<DB, 'select'>, pool: PoolId) => {
   return rows.map((r) => r.id);
 };
 
-/** How many `providerId` accounts `payerId` pays for. */
-const linkedCount = (db: Pick<DB, 'select'>, payerId: string, providerId: MailProviderId) =>
-  db
-    .select({ count: count() })
+/**
+ * How many `providerId` accounts `payerId` pays for, and how many of those are still linked. One
+ * whose link ended takes no place, but its person can sign in to it again.
+ */
+export const linkedAccounts = async (
+  db: Pick<DB, 'select'>,
+  payerId: string,
+  providerId: MailProviderId,
+) => {
+  const [counted] = await db
+    .select({ held: count(), linked: count(hostedMailbox.linkedId) })
     .from(hostedMailbox)
     .innerJoin(connection, eq(connection.id, hostedMailbox.connectionId))
     .where(and(eq(connection.providerId, providerId), eq(hostedMailbox.payerId, payerId)));
+  return counted ?? { held: 0, linked: 0 };
+};
+
+/** Held until the transaction ends: `holder`'s `providerId` mailboxes are added and counted in turn. */
+export const lockMailboxes = (
+  tx: Pick<DB, 'execute'>,
+  providerId: MailProviderId,
+  holder: PlanHolder,
+) =>
+  tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`mailboxes:${providerId}:${holder}`}))`);
 
 export class MailboxLimitError extends Error {
   constructor() {
@@ -208,16 +245,25 @@ export class MailboxLimitError extends Error {
 /**
  * Refuses another `providerId` mailbox at `email` for `userId` once their plan's allowance is
  * used: counted across the business when they are a member of the domain's business, else across
- * their own mailboxes; a linked account counts against the business paying for it. Call inside the
- * transaction that inserts the mailbox: the lock it takes is held until that commits, so two
- * creates can't both take the last place. With no billing provider no plan is paid for, so nothing
- * is refused.
+ * their own mailboxes; a linked account counts against the business paying for it, and is refused
+ * once `userId` left that. Call inside the transaction that inserts the mailbox: the lock it takes
+ * is held until that commits, so two creates can't both take the last place. With no billing
+ * provider no plan is paid for, so no allowance is.
  */
 export const assertMailboxAllowance = async (
   tx: Pick<DB, 'select' | 'execute'>,
   mailbox: { userId: string; email: string; providerId: MailProviderId; payerId?: string },
   plan?: (holder: PlanHolder) => Plan | Promise<Plan>,
 ) => {
+  if (mailbox.payerId) {
+    // Kept until this commits, so leaving the business waits and then finds the account.
+    const [payerMember] = await tx
+      .select({ id: member.id })
+      .from(member)
+      .where(and(eq(member.organizationId, mailbox.payerId), eq(member.userId, mailbox.userId)))
+      .for('share');
+    if (!payerMember) throw new MailboxLimitError();
+  }
   const planFor = plan ?? (billing && ((holder: PlanHolder) => billing.planOf(tx, holder)));
   // Unbilled plans come from the mailboxes held, so limiting mailboxes by them would be circular.
   if (!planFor) return;
@@ -227,11 +273,9 @@ export const assertMailboxAllowance = async (
   const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;
   const allowed = allowanceOf(await planFor(holder), mailbox.providerId);
   if (allowed === UNLIMITED) return;
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtext(${`mailboxes:${mailbox.providerId}:${holder}`}))`,
-  );
+  await lockMailboxes(tx, mailbox.providerId, holder);
   const [held] = mailbox.payerId
-    ? await linkedCount(tx, mailbox.payerId, mailbox.providerId)
+    ? [{ count: (await linkedAccounts(tx, mailbox.payerId, mailbox.providerId)).linked }]
     : await tx
         .select({ count: count() })
         .from(connection)
@@ -359,15 +403,27 @@ export const linkedCover = async (
     .sort(([, a], [, b]) => a.price.amount - b.price.amount);
   if (!offer) throw new Error(`No plan covers ${providerId} mailboxes`);
   const [id, { name, price }] = offer;
-  const allowed = billing
-    ? allowanceOf(await billing.planOf(db, `business:${payerId}`), providerId)
-    : UNLIMITED;
-  const [held] = await linkedCount(db, payerId, providerId);
+  const holder = `business:${payerId}` as const;
+  const current = await billing?.planOf(db, holder);
+  const allowed = current ? allowanceOf(current, providerId) : UNLIMITED;
+  const plans = planCatalog.plans();
+  // Not asked when nothing covers them, as for a company billing doesn't know yet.
+  const covering = ((allowed && (await billing?.held(db, holder))) || []).filter(
+    ({ id, active }) =>
+      active && Object.hasOwn(plans, id) && accountPlaces(plans[id]!, providerId) > 0,
+  );
+  // Only while no other plan covers the accounts too.
+  const addOn = covering.every(({ id }) => plans[id]!.addOnFor) ? covering[0] : undefined;
+  const { linked } = await linkedAccounts(db, payerId, providerId);
   return {
     plan: { id, name, price },
     billed: !!billing,
     covered: allowed !== 0,
-    full: allowed !== 0 && allowed !== UNLIMITED && (held?.count ?? 0) >= allowed,
+    /** The plan paying for the accounts and nothing else, which stops with the last of them. */
+    addOn: addOn && { name: plans[addOn.id]!.name, price: plans[addOn.id]!.price },
+    /** Covered only until the paid period of a canceled add-on is over. */
+    ending: addOn?.renews === false,
+    full: allowed !== 0 && allowed !== UNLIMITED && linked >= allowed,
   };
 };
 

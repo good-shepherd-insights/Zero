@@ -160,6 +160,7 @@ export async function personOf(db: DB, userId: string) {
   const person = idToken ? readPerson(decodeJwt(idToken)) : null;
   return idToken && person ? { idToken, ...person } : null;
 }
+export type Person = NonNullable<Awaited<ReturnType<typeof personOf>>>;
 
 // Better Auth sends a refusal to /login?error=<code> only when it has a code.
 const refuse = (code: string, message: string) => new APIError('FORBIDDEN', { code, message });
