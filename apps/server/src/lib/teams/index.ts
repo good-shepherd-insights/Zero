@@ -13,16 +13,7 @@ import {
   organizationDomain,
   user,
 } from '../../db/schema';
-import {
-  and,
-  eq,
-  inArray,
-  isNull,
-  notExists,
-  sql,
-  type SQL,
-  type SQLWrapper,
-} from 'drizzle-orm';
+import { and, eq, inArray, isNull, notExists, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import type { MailProvider } from '../mail-providers/types';
 import type { MailProviderId } from '../mail-providers/ids';
@@ -99,7 +90,7 @@ const moveMailboxes = async (
 
 /** A removed member's mailboxes go to the admin who removed them, held for the next invitee. */
 export const holdMailboxes = (
-  db: DB,
+  db: Pick<DB, 'transaction'>,
   provider: Pick<MailProvider, 'transferMailbox'> | undefined,
   input: { ids: string[]; organizationId: string; removedUserId: string; adminId: string },
 ) =>
@@ -242,4 +233,3 @@ export const attachDomain = async (
     .values({ domain, organizationId, mailProvider: input.mailProvider })
     .onConflictDoNothing();
 };
-

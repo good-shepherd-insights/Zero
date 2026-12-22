@@ -22,14 +22,11 @@ import {
 } from './zitadel';
 import { getBrowserTimezone, isValidTimezone } from './timezones';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
-import { handOverMailboxes, mailboxHeirs } from './teams/leave';
 import { phoneNumber, jwt, bearer } from 'better-auth/plugins';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { decryptOAuthToken } from 'better-auth/oauth2';
-import { clearChatArchive } from './chat-attachments';
 import { getSocialProviders } from './auth-providers';
 import { getAuthRecoveryURL } from './auth-recovery';
-import { removeMailboxes } from './remove-mailbox';
 import { getZeroDB, withDb } from './server-utils';
 import { redis, resend, twilio } from './services';
 import { getContext } from 'hono/context-storage';
@@ -37,6 +34,7 @@ import { teamsGuard, teamsPlugin } from './teams';
 import type { CreateEmailOptions } from 'resend';
 import { mailProvider } from './mail-providers';
 import { defaultUserSettings } from './schemas';
+import { leaveAndDelete } from './teams/leave';
 import type { HonoContext } from '../ctx';
 import { endLogin } from './oauth-login';
 import { billing } from './billing';
@@ -240,15 +238,11 @@ export const createAuth = () => {
         },
         beforeDelete: async (user, request) => {
           if (!request) throw new APIError('BAD_REQUEST', { message: 'Request object is missing' });
-          const db = await getZeroDB(user.id);
-          // The business keeps its mailboxes; only what is left is deleted.
-          await withDb(async (pg) => {
-            for (const heir of await mailboxHeirs(pg, user.id)) await handOverMailboxes(pg, heir);
-          });
-          const connections = await db.findManyConnections();
           const context = getContext<HonoContext>();
           const autumn = context.var.autumn;
           const customer = autumn ? await autumn.customers.get(user.id) : null;
+          // First, because it may refuse: nothing is cancelled or revoked for an account that stays.
+          const gone = await leaveAndDelete(user.id);
           if (customer?.data) {
             try {
               await Promise.all(
@@ -264,12 +258,7 @@ export const createAuth = () => {
             }
           }
 
-          await clearChatArchive(user.id);
-          await removeMailboxes(
-            connections.map((connection) => connection.id),
-            () => db.deleteUser(),
-          );
-          await Promise.all(connections.map(endLogin));
+          await Promise.all(gone.map(endLogin));
         },
       },
     },

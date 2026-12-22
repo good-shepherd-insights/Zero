@@ -51,6 +51,7 @@ export const ERROR_REASONS = {
   cannotRemoveSelf: 'BAD_REQUEST',
   businessNeedsAdmin: 'CONFLICT',
   businessKeepsMailbox: 'FORBIDDEN',
+  heirHasAddress: 'CONFLICT',
   accountKept: 'CONFLICT',
   inviteNeedsCurrentAddress: 'BAD_REQUEST',
   inviteFromOwnAddress: 'PRECONDITION_FAILED',

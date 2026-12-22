@@ -1518,6 +1518,7 @@
     "cannotRemoveSelf": "You can't remove yourself",
     "businessNeedsAdmin": "Make someone else an admin first, so your business keeps its mailboxes",
     "businessKeepsMailbox": "Only an owner or admin of your business can delete this mailbox",
+    "heirHasAddress": "The admin taking over this mailbox already has its address connected. Remove it there first",
     "accountKept": "Their account still has another mailbox or team, so it was kept",
     "inviteNeedsCurrentAddress": "Send the invite to an address they use today",
     "inviteFromOwnAddress": "Invites are sent from your own address on {domain}",

@@ -1,8 +1,12 @@
 import {
-  account,
+  createUpdatedMatrixFromNewEmail,
+  initializeStyleMatrixFromEmail,
+  type EmailMatrix,
+  type WritingStyleMatrix,
+} from './services/writing-style-service';
+import {
   connection,
   note,
-  session,
   user,
   userHotkeys,
   userSettings,
@@ -10,12 +14,6 @@ import {
   emailTemplate,
   connectionImap,
 } from './db/schema';
-import {
-  createUpdatedMatrixFromNewEmail,
-  initializeStyleMatrixFromEmail,
-  type EmailMatrix,
-  type WritingStyleMatrix,
-} from './services/writing-style-service';
 import { assertMailboxAllowance, MailboxLimitError, sweepSendUsage } from './lib/usage';
 import { WorkerEntrypoint, DurableObject, RpcTarget } from 'cloudflare:workers';
 import { getZeroClient, getZeroDB, getZeroAgent } from './lib/server-utils';
@@ -138,10 +136,6 @@ export class DbRpcDO extends RpcTarget {
 
   async findHighestNoteOrder(): Promise<{ order: number } | undefined> {
     return await this.mainDo.findHighestNoteOrder(this.userId);
-  }
-
-  async deleteUser() {
-    return await this.mainDo.deleteUser(this.userId);
   }
 
   async findUserSettings(): Promise<typeof userSettings.$inferSelect | undefined> {
@@ -377,17 +371,6 @@ class ZeroDB extends DurableObject<ZeroEnv> {
       where: eq(note.userId, userId),
       orderBy: desc(note.order),
       columns: { order: true },
-    });
-  }
-
-  async deleteUser(userId: string) {
-    return await this.db.transaction(async (tx) => {
-      await tx.delete(connection).where(eq(connection.userId, userId));
-      await tx.delete(account).where(eq(account.userId, userId));
-      await tx.delete(session).where(eq(session.userId, userId));
-      await tx.delete(userSettings).where(eq(userSettings.userId, userId));
-      await tx.delete(user).where(eq(user.id, userId));
-      await tx.delete(userHotkeys).where(eq(userHotkeys.userId, userId));
     });
   }
 

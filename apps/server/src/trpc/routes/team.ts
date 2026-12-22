@@ -316,7 +316,7 @@ export const teamRouter = router({
       );
       // Admins remove members; only the owner removes an admin and takes their mailboxes.
       if (target.role !== 'member') ownerOnly(business);
-      await withDb((db) =>
+      const moved = await withDb((db) =>
         handOverMailboxes(db, {
           organizationId: business.id,
           userId: target.userId,
@@ -324,6 +324,7 @@ export const teamRouter = router({
           handoverId: `removal-${target.id}`,
         }),
       );
+      if (!moved) throw new TRPCError({ code: 'FORBIDDEN' });
       await (await ctx.c.var.auth.$context).internalAdapter.deleteUserSessions(target.userId);
       await ctx.c.var.auth.api
         .removeMember({
