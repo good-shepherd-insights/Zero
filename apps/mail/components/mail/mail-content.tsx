@@ -78,7 +78,8 @@ export function MailContent({ id, html, senderEmail, threadId }: MailContentProp
     if (!shadowRootRef.current || !processedData) return;
 
     // The server already sanitized it; this second pass keeps one server mistake from running code.
-    shadowRootRef.current.innerHTML = cleanHtml(processedData.html);
+    // An empty body stays blank (cleanHtml would show the print page's "no content" line).
+    shadowRootRef.current.innerHTML = processedData.html ? cleanHtml(processedData.html) : '';
     markThreadBodyPainted(threadId);
   }, [processedData, threadId]);
 
