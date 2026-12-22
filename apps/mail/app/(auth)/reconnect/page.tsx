@@ -1,5 +1,5 @@
+import { recoveryAuthClient, startSignIn, useSession } from '@/lib/auth-client';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { recoveryAuthClient, useSession } from '@/lib/auth-client';
 import { Google, Microsoft } from '@/components/icons/icons';
 import { Link, useSearchParams } from 'react-router';
 import { BrandLogo } from '@/components/brand-logo';
@@ -24,24 +24,18 @@ export default function ReconnectPage() {
     setIsRedirecting(true);
     setError(null);
     try {
-      const callbackURL = `${window.location.origin}${session ? '/settings/connections' : '/mail'}`;
-      const errorCallbackURL = window.location.href.split('#')[0];
+      const here = window.location.href.split('#')[0]!;
       const result = session
         ? await recoveryAuthClient.linkSocial({
             provider,
-            callbackURL,
-            errorCallbackURL,
+            callbackURL: `${window.location.origin}/settings/connections`,
+            errorCallbackURL: here,
           })
-        : await recoveryAuthClient.signIn.social({
-            provider,
-            loginHint,
-            callbackURL,
-            errorCallbackURL,
-            disableRedirect: true,
-          });
+        : await startSignIn(here); // back here, signed in, to reconnect
       if (result.error || !result.data || !('url' in result.data) || !result.data.url) {
         throw new Error(result.error?.message || m['auth.reconnect.startFailed']());
       }
+      if (!session) return; // already on its way to the sign-in
       // This Better Auth version only supports prompt in provider config. Override it for this
       // repair request without forcing every normal login to show consent.
       window.location.assign(getConsentURL(result.data.url, provider, loginHint));

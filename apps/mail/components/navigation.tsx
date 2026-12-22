@@ -7,7 +7,7 @@ import {
   ListItem,
 } from '@/components/ui/navigation-menu';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-import { signIn, useSession } from '@/lib/auth-client';
+import { startSignIn, useSession } from '@/lib/auth-client';
 import { BrandLogo } from '@/components/brand-logo';
 import { Link, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/button';
@@ -85,15 +85,9 @@ export function Navigation() {
                 if (session) {
                   navigate('/mail/inbox');
                 } else {
-                  toast.promise(
-                    signIn.social({
-                      provider: 'google',
-                      callbackURL: `${window.location.origin}/mail`,
-                    }),
-                    {
-                      error: 'Login redirect failed',
-                    },
-                  );
+                  toast.promise(startSignIn(`${window.location.origin}/mail`), {
+                    error: 'Login redirect failed',
+                  });
                 }
               }}
             >

@@ -19,5 +19,14 @@ export const recoveryAuthClient = createAuthClient({
   disableDefaultFetchPlugins: true,
 });
 
-export const { signIn, signUp, signOut, useSession, getSession, $fetch } = authClient;
+/** Signs in with Zitadel, the only way in; `callbackURL` is where it comes back to. */
+export const startSignIn = (callbackURL: string) =>
+  // Better Auth 1.7 serves genericOAuth providers through the core social sign-in.
+  authClient.signIn.social({
+    provider: 'zitadel',
+    callbackURL,
+    errorCallbackURL: `${import.meta.env.VITE_PUBLIC_APP_URL}/login`,
+  });
+
+export const { signUp, signOut, useSession, getSession, $fetch } = authClient;
 export type Session = Awaited<ReturnType<Auth['api']['getSession']>>;

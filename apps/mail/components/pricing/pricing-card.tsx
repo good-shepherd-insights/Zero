@@ -1,5 +1,5 @@
 import { PurpleThickCheck, ThickCheck } from '../icons/icons';
-import { useSession, signIn } from '@/lib/auth-client';
+import { useSession, startSignIn } from '@/lib/auth-client';
 import { PricingSwitch } from '../ui/pricing-switch';
 import { useBilling } from '@/hooks/use-billing';
 import { brand } from '@zero/server/brand';
@@ -48,16 +48,10 @@ const handleGoogleSignIn = (
   callbackURL: string,
   options?: { loading?: string; success?: string },
 ) => {
-  return toast.promise(
-    signIn.social({
-      provider: 'google',
-      callbackURL,
-    }),
-    {
-      success: options?.success || 'Redirecting to login...',
-      error: 'Login redirect failed',
-    },
-  );
+  return toast.promise(startSignIn(callbackURL), {
+    success: options?.success || 'Redirecting to login...',
+    error: 'Login redirect failed',
+  });
 };
 
 interface FeatureItemProps {

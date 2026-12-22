@@ -1,19 +1,12 @@
 import { BrandLogo } from '@/components/brand-logo';
+import { startSignIn } from '@/lib/auth-client';
 import { useSearchParams } from 'react-router';
 import { INBOX_PATH } from '@/lib/constants';
 import { brand } from '@zero/server/brand';
-import { signIn } from '@/lib/auth-client';
 import { m } from '@/paraglide/messages';
 import { useEffect } from 'react';
 
-const appUrl = import.meta.env.VITE_PUBLIC_APP_URL;
-const startSignIn = () =>
-  // Better Auth 1.7 serves genericOAuth providers through the core social sign-in.
-  signIn.social({
-    provider: 'zitadel',
-    callbackURL: `${appUrl}${INBOX_PATH}`,
-    errorCallbackURL: `${appUrl}/login`,
-  });
+const toInbox = () => startSignIn(`${import.meta.env.VITE_PUBLIC_APP_URL}${INBOX_PATH}`);
 
 // Only the server's known refusals are shown; any other code gets the generic line.
 const reasons: Record<string, () => string> = {
@@ -38,7 +31,7 @@ export default function LoginPage() {
   const error = params.get('error')?.toLowerCase();
 
   useEffect(() => {
-    if (!error) void startSignIn();
+    if (!error) void toInbox();
   }, [error]);
 
   return (
@@ -68,7 +61,7 @@ export default function LoginPage() {
               <div className="flex flex-col gap-3">
                 <button
                   type="button"
-                  onClick={() => void startSignIn()}
+                  onClick={() => void toInbox()}
                   className="bg-primary text-primary-foreground hover:bg-primary/90 h-12 w-full rounded-md text-[15px] font-semibold"
                 >
                   {m['auth.refused.tryAgain']()}
