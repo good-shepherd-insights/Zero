@@ -109,7 +109,7 @@ async function main([mode]) {
     const type = r.request().resourceType();
     if (
       (type === 'script' || type === 'stylesheet') &&
-      (!r.ok() || r.headers()['content-type']?.includes('text/html'))
+      ((!r.ok() && r.status() !== 304) || r.headers()['content-type']?.includes('text/html'))
     )
       note(`bad ${type} ${r.status()} ${r.url()} ${JSON.stringify(r.headers())}`);
   });
@@ -120,11 +120,30 @@ async function main([mode]) {
   try {
     await signIn(page, appUrl, env);
 
-    const get = (url) =>
-      page.evaluate(async (u) => {
-        const r = await fetch(u, { credentials: 'include' });
-        return { status: r.status, body: await r.text() };
-      }, url);
+    // A page loaded while a deploy spreads reloads itself once its code files come back as HTML
+    // (lib/stale-build.ts, React Router). Wait for that reload and ask again; a page that is still
+    // reloading after 60s, or has reloaded more than 3 times, fails the check as before.
+    let reloads = 0;
+    const settleBy = Date.now() + 60_000;
+    const get = async (url) => {
+      for (;;) {
+        try {
+          return await page.evaluate(async (u) => {
+            const r = await fetch(u, { credentials: 'include' });
+            return { status: r.status, body: await r.text() };
+          }, url);
+        } catch (error) {
+          if (
+            !/Execution context was destroyed/.test(error.message) ||
+            ++reloads > 3 ||
+            Date.now() > settleBy
+          )
+            throw error;
+          note(`page reloaded (${reloads}), waiting for it to load again`);
+          await page.waitForLoadState('load', { timeout: Math.max(1, settleBy - Date.now()) });
+        }
+      }
+    };
     const trpc = async (path, input = null) => {
       const r = await get(
         `${apiUrl}/api/trpc/${path}?input=${encodeURIComponent(JSON.stringify({ json: input }))}`,
