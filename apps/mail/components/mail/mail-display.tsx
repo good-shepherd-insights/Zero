@@ -38,6 +38,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { AttachmentText } from '@/components/outreach/attachment-text';
 import { useOptimisticThreadState } from './optimistic-thread-state';
+import { formatDateTime, useDisplayTimezone } from '@/lib/timezones';
 import type { Sender, ParsedMessage, Attachment } from '@/types';
 import { useActiveConnection } from '@/hooks/use-connections';
 import { useAttachments } from '@/hooks/use-attachments';
@@ -49,7 +50,6 @@ import { Markdown } from '@react-email/components';
 import { AttachmentName } from './attachment-name';
 import { useSummary } from '@/hooks/use-summary';
 import { TextShimmer } from '../ui/text-shimmer';
-import { formatDateTime } from '@/lib/timezones';
 import { useThread } from '@/hooks/use-threads';
 import { BimiAvatar } from '../ui/bimi-avatar';
 import { RenderLabels } from './render-labels';
@@ -704,6 +704,7 @@ const MailDisplay = ({
   const [hasBeenExpanded, setHasBeenExpanded] = useState(!isCollapsed);
   if (!isCollapsed && !hasBeenExpanded) setHasBeenExpanded(true);
   const { optimisticStarred } = useOptimisticThreadState(emailData.threadId ?? '');
+  useDisplayTimezone();
   const displayLabels = useMemo(() => {
     const labels = emailData.tags?.map((tag) => tag.name) ?? [];
     if (optimisticStarred === null) return labels;

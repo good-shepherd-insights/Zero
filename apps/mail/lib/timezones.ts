@@ -1,4 +1,5 @@
 import { formatInTimeZone, getTimezoneOffset } from 'date-fns-tz';
+import { useEffect, useSyncExternalStore } from 'react';
 import { getLocale } from '@/paraglide/runtime';
 
 const zoneOf = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -23,6 +24,19 @@ export const setDisplayTimezone = (timezone = '') => {
   }
 };
 export const displayTimezone = () => savedTimezone || browserTimezone;
+
+const zoneListeners = new Set<() => void>();
+const onZoneChange = (listener: () => void) => {
+  zoneListeners.add(listener);
+  return () => zoneListeners.delete(listener);
+};
+/** Applies the saved zone before children render, then redraws mounted dates drawn in the old one. */
+export const useSavedTimezone = (timezone = '') => {
+  setDisplayTimezone(timezone);
+  useEffect(() => zoneListeners.forEach((redraw) => redraw()), [timezone]);
+};
+/** For a memoized view that shows dates: it redraws when the zone changes. */
+export const useDisplayTimezone = () => useSyncExternalStore(onZoneChange, displayTimezone);
 
 const appLocale = () => getLocale().replace('_', '-');
 

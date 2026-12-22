@@ -9,8 +9,8 @@ import {
   defaultShouldDehydrateQuery,
   hashKey,
 } from '@tanstack/react-query';
-import { createTRPCContext } from '@trpc/tanstack-react-query';
 import { createTRPCClient, httpBatchLink, isTRPCClientError } from '@trpc/client';
+import { createTRPCContext } from '@trpc/tanstack-react-query';
 import { trimPersistedClient } from '@/lib/persist-trim';
 import { useMemo, type PropsWithChildren } from 'react';
 import type { AppRouter } from '@zero/server/trpc';
@@ -208,6 +208,14 @@ export function QueryProvider({
         maxAge: PERSISTED_MAX_AGE,
         dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
       }}
+      // Settings never go stale in a session, so a restored copy is checked once on load:
+      // a change made on another device (such as the timezone) shows on the next load.
+      onSuccess={() =>
+        queryClient.invalidateQueries({
+          predicate: (query) => isTrpcPath(query.queryKey, 'settings', 'get'),
+          refetchType: 'none',
+        })
+      }
     >
       <TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
         {children}

@@ -18,6 +18,7 @@ import { useMediaQuery } from '@/hooks/use-media-query';
 import { useHotkeysContext } from 'react-hotkeys-hook';
 import { useAiEnabled } from '@/hooks/use-ai-enabled';
 import { useTRPC } from '@/providers/query-provider';
+import { useDisplayTimezone } from '@/lib/timezones';
 import { mailboxLabels } from '@/lib/mailbox-label';
 import AISidebar from '@/components/ui/ai-sidebar';
 import { useSettings } from '@/hooks/use-settings';
@@ -367,6 +368,7 @@ const UnifiedThreadRow = memo(function UnifiedThreadRow({
   // threads, but ids are provider-unique so cross-account collisions aren't a concern.
   const optimistic = useOptimisticThreadState(thread.id);
   const [pending, setPending] = useState(false);
+  useDisplayTimezone();
 
   if (!summary || !latest) {
     return <RowSkeleton />;

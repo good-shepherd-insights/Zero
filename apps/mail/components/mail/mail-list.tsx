@@ -55,6 +55,7 @@ import { useParams } from 'react-router';
 
 import { buildCategorySearchValue, parseCategoryIds } from '@/hooks/use-categories';
 import { cn, FOLDERS, formatDate, formatListDate, titleIfCut } from '@/lib/utils';
+import { useDisplayTimezone } from '@/lib/timezones';
 import { useAtom, useSetAtom } from 'jotai';
 import { useMailCategories } from './mail';
 import { Button } from '../ui/button';
@@ -390,13 +391,15 @@ const Thread = memo(
       if (idToUse) actions.prefetch(idToUse);
     }, [idToUse, actions]);
 
+    useDisplayTimezone();
+    const date = latestMessage?.receivedOn ? formatListDate(latestMessage.receivedOn) : null;
+
     const body = useMemo(() => {
       if (!latestMessage || !rowData) return null;
 
       const senderText = isFolderSent
         ? latestMessage.to.map((person) => person.name || person.email).join(', ')
         : cleanName || latestMessage.sender.email;
-      const date = latestMessage.receivedOn ? formatListDate(latestMessage.receivedOn) : null;
 
       if (isDesktop) {
         return (
@@ -614,6 +617,7 @@ const Thread = memo(
       cleanName,
       actions,
       isDesktop,
+      date,
     ]);
 
     const loadState = getMailLoadState({ ...rowQuery, hasData: !!rowData });
@@ -680,6 +684,7 @@ const EMPTY_LABELS: UserLabels = [];
 const Draft = memo(function Draft({ message }: { message: { id: string } }) {
   const draftQuery = useDraft(message.id) as UseQueryResult<ParsedDraft>;
   const draft = draftQuery.data;
+  useDisplayTimezone();
   const [, setComposeOpen] = useQueryState('isComposeOpen');
   const [, setDraftId] = useQueryState('draftId');
   const handleMailClick = useCallback(() => {
