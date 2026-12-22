@@ -135,3 +135,12 @@ export const attachmentPayload = (email: Email, id: string) => {
     body: toBase64(attachment.content),
   };
 };
+
+/** A message's files with their content; `includeInline` adds the images inside its text. */
+export const attachmentPayloads = (email: Email, includeInline = false) =>
+  (includeInline
+    ? email.attachments.map((attachment, index) => ({ attachment, index }))
+    : listedAttachments(email)
+  )
+    .map(({ index }) => attachmentPayload(email, attachmentId(index)))
+    .filter((attachment): attachment is NonNullable<typeof attachment> => !!attachment);

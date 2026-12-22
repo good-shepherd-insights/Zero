@@ -15,7 +15,6 @@ import {
   MailSendError,
   NOT_SENT,
   TRY_AGAIN,
-  type IGetThreadResponse,
   type ImapManagerSettings,
   type MailManager,
   type ManagerConfig,
@@ -39,7 +38,7 @@ import {
 } from '../imap/keywords';
 import {
   attachmentPayload,
-  listedAttachments,
+  attachmentPayloads,
   parseRawMessage,
   toParsedMessage,
 } from '../imap/message';
@@ -63,6 +62,7 @@ import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types
 import { HEADER_FIELDS, ImapSyncEngine, defaultSyncOptions } from '../imap/sync';
 import { hasFlag, LOCAL_LABEL_TERMS, messageTags } from '../imap/message-tags';
 import { compileLocalLabelQuery } from '../mail-search-overlay';
+import { readDrafts, readThread } from '../imap/indexed-mail';
 import { sanitizeContext, StandardizedError } from './errors';
 import { CredentialCipher } from '../crypto/credentials';
 import { type MailCategory } from '../imap/categorize';
@@ -554,38 +554,7 @@ export class ImapMailManager implements MailManager {
   get(threadId: string) {
     return this.withErrorHandler(
       'get',
-      async (): Promise<IGetThreadResponse> => {
-        const stored = this.store.threadMessages(threadId);
-        if (!stored.length)
-          return { messages: [], latest: undefined, hasUnread: false, totalReplies: 0, labels: [] };
-        const raws = await this.rawMessages(stored);
-        const labels = new Map<string, string>();
-        const messages = [];
-        for (const message of stored) {
-          const raw = raws.get(message.key);
-          if (!raw) continue;
-          const { tags, unread, draft } = this.messageTags(message);
-          for (const tag of tags) labels.set(tag.id, tag.name);
-          const email = await parseRawMessage(raw);
-          messages.push(
-            toParsedMessage(email, {
-              id: message.key,
-              threadId,
-              tags,
-              unread,
-              isDraft: draft,
-              internalDate: message.date,
-            }),
-          );
-        }
-        return {
-          messages,
-          latest: messages.findLast((message) => !message.isDraft),
-          hasUnread: messages.some((message) => message.unread),
-          totalReplies: messages.filter((message) => !message.isDraft).length,
-          labels: [...labels].map(([id, name]) => ({ id, name })),
-        };
-      },
+      () => readThread(this.store, threadId, (messages) => this.rawMessages(messages)),
       { threadId },
     );
   }
@@ -743,14 +712,7 @@ export class ImapMailManager implements MailManager {
         if (!message) return [];
         const raw = (await this.rawMessages([message])).get(message.key);
         if (!raw) return [];
-        const email = await parseRawMessage(raw);
-        return (
-          options?.includeInline
-            ? email.attachments.map((attachment, index) => ({ attachment, index }))
-            : listedAttachments(email)
-        )
-          .map(({ index }) => attachmentPayload(email, String(index)))
-          .filter((attachment): attachment is NonNullable<typeof attachment> => !!attachment);
+        return attachmentPayloads(await parseRawMessage(raw), options?.includeInline);
       },
       { messageId },
     );
@@ -974,12 +936,7 @@ export class ImapMailManager implements MailManager {
           subject: email.subject ?? '',
           content: parsed.decodedBody ?? '',
           rawMessage: { internalDate: String(message.date) },
-          attachments: (options?.includeInline
-            ? email.attachments.map((attachment, index) => ({ attachment, index }))
-            : listedAttachments(email)
-          )
-            .map(({ index }) => attachmentPayload(email, String(index)))
-            .filter((attachment): attachment is NonNullable<typeof attachment> => !!attachment),
+          attachments: attachmentPayloads(email, options?.includeInline),
         };
       },
       { id },
@@ -987,40 +944,12 @@ export class ImapMailManager implements MailManager {
   }
 
   listDrafts(params: { q?: string; maxResults?: number; pageToken?: string }) {
-    const { maxResults = 20, pageToken } = params;
+    const { maxResults, pageToken } = params;
     return this.withErrorHandler(
       'listDrafts',
       async () => {
         const drafts = await this.withImap(async (client) => this.systemFolder(client, 'DRAFT'));
-        const offset = Number(pageToken) || 0;
-        const rows = this.store.threadsInFolder(drafts, offset + maxResults + 1);
-        const page = rows.slice(offset, offset + maxResults);
-        const messages = page.flatMap((row) =>
-          this.store
-            .threadMessages(row.threadId)
-            .filter((message) => message.locations.some((location) => location.folder === drafts)),
-        );
-        const raws = await this.rawMessages(messages);
-        const threads = [];
-        for (const message of messages) {
-          const raw = raws.get(message.key);
-          if (!raw) continue;
-          const parsed = toParsedMessage(await parseRawMessage(raw), {
-            id: message.key,
-            threadId: message.threadId,
-            ...this.messageTags(message),
-            isDraft: true,
-          });
-          threads.push({
-            id: message.key,
-            historyId: message.threadId,
-            $raw: { ...parsed, decodedBody: undefined, attachments: undefined },
-          });
-        }
-        return {
-          threads,
-          nextPageToken: rows.length > offset + maxResults ? String(offset + maxResults) : null,
-        };
+        return readDrafts(this.store, drafts, params, (messages) => this.rawMessages(messages));
       },
       { maxResults, pageToken },
     );

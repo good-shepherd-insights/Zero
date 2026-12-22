@@ -15,7 +15,6 @@ import {
   MailSendError,
   NOT_SENT,
   TRY_AGAIN,
-  type IGetThreadResponse,
   type IGetThreadsResponse,
   type MailManager,
   type MailTransport,
@@ -41,7 +40,7 @@ import {
 } from '../mail-search-query';
 import {
   attachmentPayload,
-  listedAttachments,
+  attachmentPayloads,
   parseRawMessage,
   toParsedMessage,
 } from '../imap/message';
@@ -57,6 +56,7 @@ import { hasFlag, LOCAL_LABEL_TERMS, messageTags } from '../imap/message-tags';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import type { ExtraAddress } from '../cloudflare-mail/extra-addresses';
 import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
+import { readDrafts, readThread } from '../imap/indexed-mail';
 import { sanitizeContext, StandardizedError } from './errors';
 import type { MailCategory } from '../imap/categorize';
 import { emailAddresses } from '../imap/categorize';
@@ -545,35 +545,7 @@ export class CloudflareMailManager implements MailManager {
   get(threadId: string) {
     return this.withErrorHandler(
       'get',
-      async (): Promise<IGetThreadResponse> => {
-        const stored = this.store.threadMessages(threadId);
-        const raws = await this.rawMessages(stored);
-        const labels = new Map<string, string>();
-        const messages = [];
-        for (const message of stored) {
-          const raw = raws.get(message.key);
-          if (!raw) continue;
-          const { tags, unread, draft } = messageTags(this.store, message);
-          for (const tag of tags) labels.set(tag.id, tag.name);
-          messages.push(
-            toParsedMessage(await parseRawMessage(raw), {
-              id: message.key,
-              threadId,
-              tags,
-              unread,
-              isDraft: draft,
-              internalDate: message.date,
-            }),
-          );
-        }
-        return {
-          messages,
-          latest: messages.findLast((message) => !message.isDraft),
-          hasUnread: messages.some((message) => message.unread),
-          totalReplies: messages.filter((message) => !message.isDraft).length,
-          labels: [...labels].map(([id, name]) => ({ id, name })),
-        };
-      },
+      () => readThread(this.store, threadId, (messages) => this.rawMessages(messages)),
       { threadId },
     );
   }
@@ -748,14 +720,7 @@ export class CloudflareMailManager implements MailManager {
         const message = this.store.message(messageId);
         const raw = message && (await this.rawMessages([message])).get(message.key);
         if (!raw) return [];
-        const email = await parseRawMessage(raw);
-        return (
-          options?.includeInline
-            ? email.attachments.map((attachment, index) => ({ attachment, index }))
-            : listedAttachments(email)
-        )
-          .map(({ index }) => attachmentPayload(email, String(index)))
-          .filter((attachment): attachment is NonNullable<typeof attachment> => !!attachment);
+        return attachmentPayloads(await parseRawMessage(raw), options?.includeInline);
       },
       { messageId },
     );
@@ -1116,12 +1081,7 @@ export class CloudflareMailManager implements MailManager {
           subject: email.subject ?? '',
           content: parsed.decodedBody ?? '',
           rawMessage: { internalDate: String(message.date) },
-          attachments: (options?.includeInline
-            ? email.attachments.map((attachment, index) => ({ attachment, index }))
-            : listedAttachments(email)
-          )
-            .map(({ index }) => attachmentPayload(email, String(index)))
-            .filter((attachment): attachment is NonNullable<typeof attachment> => !!attachment),
+          attachments: attachmentPayloads(email, options?.includeInline),
         };
       },
       { id },
@@ -1129,41 +1089,10 @@ export class CloudflareMailManager implements MailManager {
   }
 
   listDrafts(params: { q?: string; maxResults?: number; pageToken?: string }) {
-    const { maxResults = 20, pageToken } = params;
+    const { maxResults, pageToken } = params;
     return this.withErrorHandler(
       'listDrafts',
-      async () => {
-        const offset = Number(pageToken) || 0;
-        const rows = this.store.threadsInFolder(FOLDERS.DRAFT, offset + maxResults + 1);
-        const messages = rows
-          .slice(offset, offset + maxResults)
-          .flatMap((row) =>
-            this.store
-              .threadMessages(row.threadId)
-              .filter((message) => message.locations.some((l) => l.folder === FOLDERS.DRAFT)),
-          );
-        const raws = await this.rawMessages(messages);
-        const threads = [];
-        for (const message of messages) {
-          const raw = raws.get(message.key);
-          if (!raw) continue;
-          const parsed = toParsedMessage(await parseRawMessage(raw), {
-            id: message.key,
-            threadId: message.threadId,
-            ...messageTags(this.store, message),
-            isDraft: true,
-          });
-          threads.push({
-            id: message.key,
-            historyId: message.threadId,
-            $raw: { ...parsed, decodedBody: undefined, attachments: undefined },
-          });
-        }
-        return {
-          threads,
-          nextPageToken: rows.length > offset + maxResults ? String(offset + maxResults) : null,
-        };
-      },
+      () => readDrafts(this.store, FOLDERS.DRAFT, params, (messages) => this.rawMessages(messages)),
       { maxResults, pageToken },
     );
   }
