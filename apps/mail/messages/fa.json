@@ -411,12 +411,10 @@
     "settings": {
       "general": "عمومی",
       "connections": "اتصالات",
-      "security": "امنیت",
       "appearance": "ظاهر",
       "signatures": "امضاها",
       "shortcuts": "میانبرها",
       "labels": "برچسب‌ها",
-      "categories": "دسته‌بندی‌ها",
       "dangerZone": "منطقه خطر",
       "deleteAccount": "حذف حساب کاربری",
       "privacy": "حریم خصوصی"
@@ -439,8 +437,6 @@
         "selectLanguage": "یک زبان انتخاب کنید",
         "timezone": "منطقه زمانی",
         "selectTimezone": "یک منطقه زمانی انتخاب کنید",
-        "dynamicContent": "محتوای پویا",
-        "dynamicContentDescription": "به ایمیل‌ها اجازه دهید محتوای پویا را نمایش دهند.",
         "languageChangedTo": "زبان به {locale} تغییر کرد",
         "customPrompt": "پرامپت سفارشی هوش مصنوعی",
         "customPromptPlaceholder": "پرامپت سفارشی خود را برای هوش مصنوعی وارد کنید...",
@@ -472,17 +468,6 @@
         "reconnect": "اتصال مجدد",
         "disconnected": "قطع شده"
       },
-      "security": {
-        "title": "امنیت",
-        "description": "تنظیمات امنیتی و محافظت از حساب خود را مدیریت کنید.",
-        "twoFactorAuth": "احراز هویت دو مرحله‌ای",
-        "twoFactorAuthDescription": "یک لایه امنیتی اضافی به حساب خود اضافه کنید",
-        "loginNotifications": "اعلان‌های ورود",
-        "loginNotificationsDescription": "از تلاش‌های جدید برای ورود به سیستم مطلع شوید",
-        "deleteAccount": "حذف حساب کاربری",
-        "loadImagesDefault": "بارگذاری تصاویر به صورت پیش‌فرض",
-        "loadImagesDefaultDescription": "تصاویر به دلایل امنیتی به صورت پیش‌فرض بارگذاری نمی‌شوند."
-      },
       "appearance": {
         "title": "ظاهر",
         "description": "سفارشی‌سازی رنگ‌ها، فونت‌ها و گزینه‌های نمایش.",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "میانبرهای صفحه‌کلید",
-        "description": "مشاهده و سفارشی‌سازی میانبرهای صفحه‌کلید برای اقدامات سریع.",
         "actions": {
           "newEmail": "ایمیل جدید",
           "sendEmail": "ارسال ایمیل",
@@ -534,9 +518,6 @@
           "goToDrafts": "رفتن به پیش‌نویس‌ها",
           "expandEmailView": "گسترش نمای ایمیل",
           "helpWithShortcuts": "راهنمای میانبرها",
-          "recordHotkey": "ثبت کلید میانبر",
-          "pressKeys": "فشردن کلیدها",
-          "releaseKeys": "رها کردن کلیدها",
           "selectAll": "انتخاب همه",
           "commandPalette": "پالت فرمان",
           "markAsRead": "علامت‌گذاری به‌عنوان خوانده‌شده",

@@ -213,7 +213,6 @@ export const themeSchema = z.object({
 export const userSettingsSchema = z.object({
   language: z.string(),
   timezone: z.string(),
-  dynamicContent: z.boolean().optional(),
   externalImages: z.boolean(),
   customPrompt: z.string().default(''),
   isOnboarded: z.boolean().optional(),
@@ -313,7 +312,6 @@ export type UserSettings = z.infer<typeof userSettingsSchema>;
 export const defaultUserSettings: UserSettings = {
   language: 'en',
   timezone: 'UTC',
-  dynamicContent: false,
   externalImages: true,
   customPrompt: '',
   trustedSenders: [],

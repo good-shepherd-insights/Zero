@@ -411,12 +411,10 @@
     "settings": {
       "general": "General",
       "connections": "Connexions",
-      "security": "Seguretat",
       "appearance": "Aparença",
       "signatures": "Signatures",
       "shortcuts": "Dreceres",
       "labels": "Etiquetes",
-      "categories": "Categories",
       "dangerZone": "Zona perillosa",
       "deleteAccount": "Elimina el compte",
       "privacy": "Privacitat"
@@ -439,8 +437,6 @@
         "selectLanguage": "Selecciona un idioma",
         "timezone": "Zona horària",
         "selectTimezone": "Selecciona una zona horària",
-        "dynamicContent": "Contingut dinàmic",
-        "dynamicContentDescription": "Permet que els correus mostrin contingut dinàmic.",
         "languageChangedTo": "Idioma canviat a {locale}",
         "customPrompt": "Instrucció personalitzada per a la IA",
         "customPromptPlaceholder": "Introdueix la teva instrucció personalitzada per a la IA...",
@@ -472,17 +468,6 @@
         "reconnect": "Reconnecta",
         "disconnected": "Desconnectat"
       },
-      "security": {
-        "title": "Seguretat",
-        "description": "Gestiona les teves preferències de seguretat i protecció del compte.\n\n\n\n\n",
-        "twoFactorAuth": "Autenticació de dos factors",
-        "twoFactorAuthDescription": "Afegeix una capa extra de seguretat al teu compte.",
-        "loginNotifications": "Notificacions d'inici de sessió.",
-        "loginNotificationsDescription": "Rebre notificacions sobre nous intents d'inici de sessió\n\n\n\n",
-        "deleteAccount": "Elimina el compte",
-        "loadImagesDefault": "Carregar imatges per defecte",
-        "loadImagesDefaultDescription": "Les imatges no es carreguen per defecte per motius de seguretat."
-      },
       "appearance": {
         "title": "Aparença",
         "description": "Personalitza els colors, les fonts i les opcions de visualització.",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "Dreceres de Teclat",
-        "description": "Visualitza i personalitza les dreceres de teclat per a accions ràpides.",
         "actions": {
           "newEmail": "Nou correu",
           "sendEmail": "Enviar un correu electrònic",
@@ -534,9 +518,6 @@
           "goToDrafts": "Anar a Esborranys",
           "expandEmailView": "Expandir la vista del correu.",
           "helpWithShortcuts": "Ajuda amb les dreceres",
-          "recordHotkey": "Enregistra drecera",
-          "pressKeys": "Prem les tecles",
-          "releaseKeys": "Deixa anar les tecles",
           "selectAll": "Selecciona-ho tot",
           "commandPalette": "Paleta de comandes",
           "markAsRead": "Marcar com a llegit",

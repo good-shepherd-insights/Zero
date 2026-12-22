@@ -411,12 +411,10 @@
     "settings": {
       "general": "सामान्य",
       "connections": "कनेक्शन",
-      "security": "सुरक्षा",
       "appearance": "अपियरेंस",
       "signatures": "हस्ताक्षर",
       "shortcuts": "शॉर्टकट",
       "labels": "लेबल",
-      "categories": "श्रेणियां",
       "dangerZone": "खतरे का क्षेत्र",
       "deleteAccount": "अकाउंट डिलीट करें",
       "privacy": "गोपनीयता"
@@ -439,8 +437,6 @@
         "selectLanguage": "भाषा चुनें",
         "timezone": "टाइमज़ोन",
         "selectTimezone": "समय क्षेत्र चुनें",
-        "dynamicContent": "डायनामिक कंटेंट",
-        "dynamicContentDescription": "ईमेल्स को डायनामिक कंटेंट दिखाने की अनुमति दें।",
         "languageChangedTo": "भाषा {locale} में बदल दी गई",
         "customPrompt": "कस्टम AI प्रॉम्प्ट",
         "customPromptPlaceholder": "AI के लिए अपना कस्टम प्रॉम्प्ट दर्ज करें...",
@@ -472,17 +468,6 @@
         "reconnect": "पुनः कनेक्ट करें",
         "disconnected": "डिस्कनेक्ट किया गया"
       },
-      "security": {
-        "title": "सुरक्षा",
-        "description": "अपनी सुरक्षा प्राथमिकताओं और अकाउंट सुरक्षा को प्रबंधित करें।",
-        "twoFactorAuth": "टू-फैक्टर ऑथेंटिकेशन",
-        "twoFactorAuthDescription": "अपने अकाउंट में सुरक्षा की एक अतिरिक्त परत जोड़ें",
-        "loginNotifications": "लॉगिन नोटिफिकेशन्स",
-        "loginNotificationsDescription": "नए लॉगिन प्रयासों के बारे में सूचित करें",
-        "deleteAccount": "अकाउंट डिलीट करें",
-        "loadImagesDefault": "डिफ़ॉल्ट रूप से चित्र लोड करें",
-        "loadImagesDefaultDescription": "सुरक्षा कारणों से चित्र डिफ़ॉल्ट रूप से लोड नहीं किए जाते हैं।"
-      },
       "appearance": {
         "title": "अपियरेंस",
         "description": "रंग, फोंट और व्यू विकल्प कस्टमाइज़ करें।",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "कीबोर्ड शॉर्टकट्स",
-        "description": "तेज़ कार्यों के लिए कीबोर्ड शॉर्टकट्स देखें और कस्टमाइज़ करें।",
         "actions": {
           "newEmail": "नया ईमेल",
           "sendEmail": "ईमेल भेजें",
@@ -534,9 +518,6 @@
           "goToDrafts": "ड्राफ्ट पर जाएं",
           "expandEmailView": "ईमेल व्यू विस्तारित करें",
           "helpWithShortcuts": "शॉर्टकट से मदद करें",
-          "recordHotkey": "हॉटकी रिकॉर्ड करें",
-          "pressKeys": "कीज़ दबाएँ",
-          "releaseKeys": "कीज़ छोड़ें",
           "selectAll": "सभी चुनें",
           "commandPalette": "कमांड पैलेट",
           "markAsRead": "पठित के रूप में चिह्नित करें",

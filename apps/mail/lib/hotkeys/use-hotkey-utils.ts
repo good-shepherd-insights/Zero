@@ -1,53 +1,8 @@
-// TODO: Implement shortcuts syncing and caching
-import { type Shortcut, keyboardShortcuts, enhancedKeyboardShortcuts } from '@/config/shortcuts';
 import { keyboardLayoutMapper, type KeyboardLayout } from '@/utils/keyboard-layout-map';
+import { type Shortcut, enhancedKeyboardShortcuts } from '@/config/shortcuts';
 import { getKeyCodeFromKey } from '@/utils/keyboard-utils';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useCallback, useMemo } from 'react';
-
-export const useShortcutCache = () => {
-  // const { data: shortcuts, mutate } = useSWR<Shortcut[]>(
-  //   userId ? `/hotkeys/${userId}` : null,
-  //   () => axios.get('/api/v1/shortcuts').then((res) => res.data),
-  //   {
-  //     dedupingInterval: 24 * 60 * 60 * 1000,
-  //   },
-  // );
-
-  // const updateShortcut = useCallback(
-  //   async (shortcut: Shortcut) => {
-  //     const currentShortcuts = shortcuts;
-  //     const index = currentShortcuts?.findIndex((s) => s.action === shortcut.action);
-
-  //     let newShortcuts: Shortcut[];
-  //     if (index >= 0) {
-  //       newShortcuts = [
-  //         ...currentShortcuts?.slice(0, index),
-  //         shortcut,
-  //         ...currentShortcuts?.slice(index + 1),
-  //       ];
-  //     } else {
-  //       newShortcuts = [...currentShortcuts, shortcut];
-  //     }
-
-  //     try {
-  //       // Update server using server action
-  //       await updateShortcuts(newShortcuts);
-  //       // Update cache only after successful server update
-  //       await mutate(newShortcuts, false);
-  //     } catch (error) {
-  //       console.error('Error updating shortcuts:', error);
-  //       throw error;
-  //     }
-  //   },
-  //   [shortcuts, mutate],
-  // );
-
-  return {
-    shortcuts: keyboardShortcuts,
-    // updateShortcut,
-  };
-};
 
 export const isMac =
   typeof window !== 'undefined' &&
@@ -241,16 +196,11 @@ export function useShortcut(
   callback: () => void,
   options: Partial<HotkeyOptions> = {},
 ) {
-  // const { updateShortcut } = useShortcutCache();
   const { scope, preventDefault, ...restOptions } = {
     ...defaultHotkeyOptions,
     ...options,
     ...shortcut,
   };
-
-  // useCallback(() => {
-  //   updateShortcut(shortcut);
-  // }, [shortcut, updateShortcut])();
 
   const handleKey = useCallback(
     (event: KeyboardEvent) => {

@@ -411,12 +411,10 @@
     "settings": {
       "general": "Obecné",
       "connections": "Propojení",
-      "security": "Zabezpečení",
       "appearance": "Vzhled",
       "signatures": "Podpisy",
       "shortcuts": "Zástupci",
       "labels": "Štítky",
-      "categories": "Kategorie",
       "dangerZone": "Nebezpečná zóna",
       "deleteAccount": "Smazat účet",
       "privacy": "Soukromí"
@@ -439,8 +437,6 @@
         "selectLanguage": "Vybrat jazyk",
         "timezone": "Časové pásmo",
         "selectTimezone": "Vybrat časové pásmo",
-        "dynamicContent": "Dynamický obsah",
-        "dynamicContentDescription": "Povolit emailům zobrazení dynamického obsahu.",
         "languageChangedTo": "Jazyk změněn na {locale}",
         "customPrompt": "Vlastní AI pokyn",
         "customPromptPlaceholder": "Zadejte vlastní pokyn pro AI...",
@@ -472,17 +468,6 @@
         "reconnect": "Znovu připojit",
         "disconnected": "Odpojeno"
       },
-      "security": {
-        "title": "Zabezpečení",
-        "description": "Spravujte své zabezpečení a ochranu účtu.",
-        "twoFactorAuth": "Dvoufázové ověření",
-        "twoFactorAuthDescription": "Přidejte ke svému účtu další vrstu zabezpečení",
-        "loginNotifications": "Upozornění o přihlášení",
-        "loginNotificationsDescription": "Získejte upozornění při novém pokusu o přihlášení",
-        "deleteAccount": "Smazat účet",
-        "loadImagesDefault": "Načítat obrázky ve výchozím nastavení",
-        "loadImagesDefaultDescription": "Z bezpečnostních důvodů nejsou obrázky ve výchozím nastavení načítány."
-      },
       "appearance": {
         "title": "Vzhled",
         "description": "Přizpůsobte si barvy, písmo a možnosti zobrazení.",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "Klávesové zkratky",
-        "description": "Zobrazit a přizpůsobit klávesové zkratky pro rychlé akce.",
         "actions": {
           "newEmail": "Nový email",
           "sendEmail": "Odeslat email",
@@ -534,9 +518,6 @@
           "goToDrafts": "Přejít do Konceptů",
           "expandEmailView": "Rozbalit zobrazení emailu",
           "helpWithShortcuts": "Nápověda se zkratkami",
-          "recordHotkey": "Nahrát klávesovou zkratku",
-          "pressKeys": "Stiskněte klávesy",
-          "releaseKeys": "Uvolněte klávesy",
           "selectAll": "Vybrat vše",
           "commandPalette": "Paleta příkazů",
           "markAsRead": "Označit jako přečtené",

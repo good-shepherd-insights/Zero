@@ -411,12 +411,10 @@
     "settings": {
       "general": "一般",
       "connections": "連接",
-      "security": "安全性",
       "appearance": "外觀",
       "signatures": "簽名檔",
       "shortcuts": "快捷鍵",
       "labels": "標籤",
-      "categories": "分類",
       "dangerZone": "危險區域",
       "deleteAccount": "刪除帳戶",
       "privacy": "隱私"
@@ -439,8 +437,6 @@
         "selectLanguage": "選擇語言",
         "timezone": "時區",
         "selectTimezone": "選擇時區",
-        "dynamicContent": "動態內容",
-        "dynamicContentDescription": "允許電子郵件顯示動態內容。",
         "languageChangedTo": "語言已變更為 {locale}",
         "customPrompt": "自訂 AI 提示",
         "customPromptPlaceholder": "輸入您的自訂 AI 提示...",
@@ -472,17 +468,6 @@
         "reconnect": "重新連線",
         "disconnected": "已中斷連線"
       },
-      "security": {
-        "title": "安全性",
-        "description": "管理您的安全性偏好設定和帳戶保護。",
-        "twoFactorAuth": "雙重認證",
-        "twoFactorAuthDescription": "為您的帳戶添加額外的安全層級",
-        "loginNotifications": "登入通知",
-        "loginNotificationsDescription": "接收新登入嘗試的通知",
-        "deleteAccount": "刪除帳戶",
-        "loadImagesDefault": "預設載入圖片",
-        "loadImagesDefaultDescription": "基於安全考量，預設不會載入圖片。"
-      },
       "appearance": {
         "title": "外觀",
         "description": "自訂顏色、字體和檢視選項。",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "鍵盤快捷鍵",
-        "description": "查看並自訂鍵盤快捷鍵以進行快速操作。",
         "actions": {
           "newEmail": "新郵件",
           "sendEmail": "發送郵件",
@@ -534,9 +518,6 @@
           "goToDrafts": "前往草稿",
           "expandEmailView": "展開郵件視圖",
           "helpWithShortcuts": "快捷鍵幫助",
-          "recordHotkey": "記錄快捷鍵",
-          "pressKeys": "按下按鍵",
-          "releaseKeys": "釋放按鍵",
           "selectAll": "全選",
           "commandPalette": "指令面板",
           "markAsRead": "標記為已讀",

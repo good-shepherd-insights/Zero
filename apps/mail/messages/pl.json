@@ -411,12 +411,10 @@
     "settings": {
       "general": "Ogólne",
       "connections": "Połączenia",
-      "security": "Bezpieczeństwo",
       "appearance": "Wygląd",
       "signatures": "Podpisy",
       "shortcuts": "Skróty",
       "labels": "Etykiety",
-      "categories": "Kategorie",
       "dangerZone": "Strefa zagrożenia",
       "deleteAccount": "Usuń konto",
       "privacy": "Prywatność"
@@ -439,8 +437,6 @@
         "selectLanguage": "Wybierz język",
         "timezone": "Strefa czasowa",
         "selectTimezone": "Wybierz strefę czasową",
-        "dynamicContent": "Dynamiczna zawartość",
-        "dynamicContentDescription": "Zezwalaj na wyświetlanie dynamicznej zawartości w e-mailach.",
         "languageChangedTo": "Język zmieniony na {locale}",
         "customPrompt": "Niestandardowe polecenie dla AI",
         "customPromptPlaceholder": "Wprowadź własne polecenie dla AI...",
@@ -472,17 +468,6 @@
         "reconnect": "Połącz ponownie",
         "disconnected": "Odłączono"
       },
-      "security": {
-        "title": "Bezpieczeństwo",
-        "description": "Zarządzaj swoimi preferencjami bezpieczeństwa i ochroną konta.",
-        "twoFactorAuth": "Uwierzytelnianie dwuskładnikowe",
-        "twoFactorAuthDescription": "Dodaj dodatkową warstwę zabezpieczeń do swojego konta",
-        "loginNotifications": "Powiadomienia o logowaniu",
-        "loginNotificationsDescription": "Otrzymuj powiadomienia o nowych próbach logowania",
-        "deleteAccount": "Usuń konto",
-        "loadImagesDefault": "Domyślne wczytywanie obrazów",
-        "loadImagesDefaultDescription": "Obrazy nie są domyślnie wczytywane ze względów bezpieczeństwa."
-      },
       "appearance": {
         "title": "Wygląd",
         "description": "Dostosuj kolory, czcionki i opcje widoku.",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "Skróty klawiaturowe",
-        "description": "Przeglądaj i dostosowuj skróty klawiaturowe dla szybkich działań.",
         "actions": {
           "newEmail": "Nowy e-mail",
           "sendEmail": "Wyślij e-mail",
@@ -534,9 +518,6 @@
           "goToDrafts": "Przejdź do wersji roboczych",
           "expandEmailView": "Rozwiń widok e-maila",
           "helpWithShortcuts": "Pomoc ze skrótami",
-          "recordHotkey": "Nagraj skrót klawiszowy",
-          "pressKeys": "Naciśnij klawisze",
-          "releaseKeys": "Zwolnij klawisze",
           "selectAll": "Zaznacz wszystko",
           "commandPalette": "Paleta poleceń",
           "markAsRead": "Oznacz jako przeczytane",

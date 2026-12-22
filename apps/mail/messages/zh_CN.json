@@ -411,12 +411,10 @@
     "settings": {
       "general": "常规",
       "connections": "连接",
-      "security": "安全",
       "appearance": "外观",
       "signatures": "签名",
       "shortcuts": "快捷键",
       "labels": "标签",
-      "categories": "类别",
       "dangerZone": "危险区域",
       "deleteAccount": "删除账户",
       "privacy": "隐私"
@@ -439,8 +437,6 @@
         "selectLanguage": "选择语言",
         "timezone": "时区",
         "selectTimezone": "选择时区",
-        "dynamicContent": "动态内容",
-        "dynamicContentDescription": "允许邮件显示动态内容。",
         "languageChangedTo": "语言已更改为{locale}",
         "customPrompt": "自定义AI提示",
         "customPromptPlaceholder": "输入您的自定义AI提示...",
@@ -472,17 +468,6 @@
         "reconnect": "重新连接",
         "disconnected": "已断开连接"
       },
-      "security": {
-        "title": "安全",
-        "description": "管理您的安全偏好和账户保护。",
-        "twoFactorAuth": "两步验证",
-        "twoFactorAuthDescription": "为您的账户添加额外的安全层级",
-        "loginNotifications": "登录通知",
-        "loginNotificationsDescription": "接收新登录尝试的通知",
-        "deleteAccount": "删除账户",
-        "loadImagesDefault": "默认加载图片",
-        "loadImagesDefaultDescription": "出于安全原因，默认不加载图片。"
-      },
       "appearance": {
         "title": "外观",
         "description": "自定义颜色、字体和视图选项。",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "键盘快捷键",
-        "description": "查看并自定义键盘快捷键以便快速操作。",
         "actions": {
           "newEmail": "新建邮件",
           "sendEmail": "发送邮件",
@@ -534,9 +518,6 @@
           "goToDrafts": "前往草稿箱",
           "expandEmailView": "展开邮件视图",
           "helpWithShortcuts": "快捷键帮助",
-          "recordHotkey": "记录热键",
-          "pressKeys": "按键",
-          "releaseKeys": "释放按键",
           "selectAll": "全选",
           "commandPalette": "命令面板",
           "markAsRead": "标记为已读",

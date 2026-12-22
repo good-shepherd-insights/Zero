@@ -414,6 +414,13 @@
       "when": 1797892209908,
       "tag": "0057_linked_mailboxes",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797899201358,
+      "tag": "0058_drop_dynamic_content",
+      "breakpoints": true
     }
   ]
 }

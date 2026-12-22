@@ -672,12 +672,10 @@
       "team": "Team",
       "sending": "Sending",
       "usage": "Usage",
-      "security": "Security",
       "appearance": "Appearance",
       "signatures": "Signatures",
       "shortcuts": "Shortcuts",
       "labels": "Labels",
-      "categories": "Categories",
       "dangerZone": "Danger Zone",
       "deleteAccount": "Delete Account",
       "privacy": "Privacy",
@@ -704,8 +702,6 @@
         "selectLanguage": "Select a language",
         "timezone": "Timezone",
         "selectTimezone": "Select a timezone",
-        "dynamicContent": "Dynamic Content",
-        "dynamicContentDescription": "Allow emails to display dynamic content.",
         "languageChangedTo": "Language changed to {locale}",
         "customPrompt": "Custom AI Prompt",
         "customPromptPlaceholder": "Enter your custom prompt for the AI...",
@@ -793,17 +789,6 @@
           "pickOne": "Pick one you can add now"
         }
       },
-      "security": {
-        "title": "Security",
-        "description": "Manage your security preferences and account protection.",
-        "twoFactorAuth": "Two-Factor Authentication",
-        "twoFactorAuthDescription": "Add an extra layer of security to your account",
-        "loginNotifications": "Login Notifications",
-        "loginNotificationsDescription": "Get notified about new login attempts",
-        "deleteAccount": "Delete Account",
-        "loadImagesDefault": "Load Images by Default",
-        "loadImagesDefaultDescription": "Images are not loaded by default for security reasons."
-      },
       "appearance": {
         "title": "Appearance",
         "description": "How your mail looks. Only you see your choice.",
@@ -842,7 +827,7 @@
       },
       "shortcuts": {
         "title": "Keyboard Shortcuts",
-        "description": "View and customize keyboard shortcuts for quick actions.",
+        "description": "Keyboard shortcuts for quick actions.",
         "actions": {
           "newEmail": "New Email",
           "sendEmail": "Send Email",
@@ -865,9 +850,6 @@
           "goToDrafts": "Go to Drafts",
           "expandEmailView": "Expand Email View",
           "helpWithShortcuts": "Help with shortcuts",
-          "recordHotkey": "Record Hotkey",
-          "pressKeys": "Press keys",
-          "releaseKeys": "Release keys",
           "selectAll": "Select All",
           "commandPalette": "Command Palette",
           "markAsRead": "Mark as Read",
@@ -1093,29 +1075,6 @@
         "heldRemoved": "{name} was removed on {date}. The mail is yours to read in your mailboxes.",
         "releaseAddress": "Release address",
         "heldNote": "Releasing frees the address for a new invite. The removed person can no longer sign in with it. Mail stays with the mailbox."
-      },
-      "categories": {
-        "dragToReorder": "Drag to reorder",
-        "default": "Default",
-        "setDefault": "Set as Default",
-        "displayName": "Display Name",
-        "searchQuery": "Search Query",
-        "generateAria": "Generate search query with AI",
-        "naturalQuery": "Natural Language Query",
-        "describePlaceholder": "Describe the emails to include…",
-        "generated": "Search query generated",
-        "generateFailed": "Failed to generate query",
-        "generate": "Generate Query",
-        "oneDefault": "Please mark exactly one category as default",
-        "saved": "Categories saved",
-        "saveFailed": "Failed to save",
-        "title": "Mail Categories",
-        "description": "Customise how {brand} shows the category tabs in your inbox. Drag and drop to reorder."
-      },
-      "notifications": {
-        "title": "Notifications",
-        "description": "Choose what notifications you want to receive.",
-        "levelPlaceholder": "Select notification level"
       }
     },
     "createEmail": {

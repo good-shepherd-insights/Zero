@@ -411,12 +411,10 @@
     "settings": {
       "general": "General",
       "connections": "Conexiones",
-      "security": "Seguridad",
       "appearance": "Apariencia",
       "signatures": "Firmas",
       "shortcuts": "Accesos directos",
       "labels": "Etiquetas",
-      "categories": "Categorías",
       "dangerZone": "Zona de peligro",
       "deleteAccount": "Eliminar cuenta",
       "privacy": "Privacidad"
@@ -439,8 +437,6 @@
         "selectLanguage": "Selecciona un idioma",
         "timezone": "Zona horaria",
         "selectTimezone": "Selecciona una zona horaria",
-        "dynamicContent": "Contenido dinámico",
-        "dynamicContentDescription": "Permitir que los correos electrónicos muestren contenido dinámico.",
         "languageChangedTo": "Idioma cambiado a {locale}",
         "customPrompt": "Prompt de IA personalizado",
         "customPromptPlaceholder": "Introduzca su prompt personalizado para la IA...",
@@ -472,17 +468,6 @@
         "reconnect": "Reconectar",
         "disconnected": "Desconectado"
       },
-      "security": {
-        "title": "Seguridad",
-        "description": "Administre sus preferencias de seguridad y protección de cuenta.",
-        "twoFactorAuth": "Autenticación de dos factores",
-        "twoFactorAuthDescription": "Añade una capa extra de seguridad a su cuenta",
-        "loginNotifications": "Notificaciones de inicio de sesión",
-        "loginNotificationsDescription": "Recibir notificaciones de nuevos intentos de inicio de sesión",
-        "deleteAccount": "Eliminar cuenta",
-        "loadImagesDefault": "Cargar imágenes por defecto",
-        "loadImagesDefaultDescription": "Las imágenes no se cargan por defecto por razones de seguridad."
-      },
       "appearance": {
         "title": "Apariencia",
         "description": "Personalizar colores, fuentes y opciones de visualización.",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "Atajos de teclado",
-        "description": "Ver y personalizar los atajos de teclado para acciones rápidas.",
         "actions": {
           "newEmail": "Nuevo email",
           "sendEmail": "Enviar correo electrónico",
@@ -534,9 +518,6 @@
           "goToDrafts": "Ir a la carpeta de borradores",
           "expandEmailView": "Expandir vista de email",
           "helpWithShortcuts": "Ayuda con accesos directos",
-          "recordHotkey": "Grabar atajo",
-          "pressKeys": "Presionar teclas",
-          "releaseKeys": "Soltar teclas",
           "selectAll": "Seleccionar todo",
           "commandPalette": "Paleta de comandos",
           "markAsRead": "Marcar como leído",

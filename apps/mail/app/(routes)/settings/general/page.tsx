@@ -169,7 +169,6 @@ export default function GeneralPage() {
     defaultValues: {
       language: locale,
       timezone: getBrowserTimezone(),
-      dynamicContent: false,
       customPrompt: '',
       zeroSignature: true,
       defaultEmailAlias: '',

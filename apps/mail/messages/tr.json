@@ -411,12 +411,10 @@
     "settings": {
       "general": "Genel",
       "connections": "Bağlantılar",
-      "security": "Güvenlik",
       "appearance": "Görünüm",
       "signatures": "İmzalar",
       "shortcuts": "Kısayollar",
       "labels": "Etiketler",
-      "categories": "Kategoriler",
       "dangerZone": "Tehlikeli Bölge",
       "deleteAccount": "Hesabı Sil",
       "privacy": "Gizlilik"
@@ -439,8 +437,6 @@
         "selectLanguage": "Bir dil seçin",
         "timezone": "Saat Dilimi",
         "selectTimezone": "Bir saat dilimi seçin",
-        "dynamicContent": "Dinamik İçerik",
-        "dynamicContentDescription": "E-postaların dinamik içerik göstermesine izin verin.",
         "languageChangedTo": "Dil {locale} olarak değiştirildi",
         "customPrompt": "Özel Yapay Zeka Yönergesi",
         "customPromptPlaceholder": "Yapay zeka için özel yönergenizi girin...",
@@ -472,17 +468,6 @@
         "reconnect": "Yeniden bağlan",
         "disconnected": "Bağlantı kesildi"
       },
-      "security": {
-        "title": "Güvenlik",
-        "description": "Güvenlik tercihlerinizi ve hesap korumanızı yönetin.",
-        "twoFactorAuth": "İki Faktörlü Kimlik Doğrulama",
-        "twoFactorAuthDescription": "Hesabınıza ekstra bir güvenlik katmanı ekleyin",
-        "loginNotifications": "Giriş Bildirimleri",
-        "loginNotificationsDescription": "Yeni giriş denemeleri hakkında bildirim alın",
-        "deleteAccount": "Hesabı Sil",
-        "loadImagesDefault": "Varsayılan Olarak Görselleri Yükle",
-        "loadImagesDefaultDescription": "Güvenlik nedeniyle görseller varsayılan olarak yüklenmez."
-      },
       "appearance": {
         "title": "Görünüm",
         "description": "Renkleri, yazı tiplerini ve görünüm seçeneklerini özelleştirin.",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "Klavye Kısayolları",
-        "description": "Hızlı işlemler için klavye kısayollarını görüntüleyin ve özelleştirin.",
         "actions": {
           "newEmail": "Yeni E-posta",
           "sendEmail": "E-posta Gönder",
@@ -534,9 +518,6 @@
           "goToDrafts": "Taslaklara Git",
           "expandEmailView": "E-posta Görünümünü Genişlet",
           "helpWithShortcuts": "Kısayollar Hakkında Yardım",
-          "recordHotkey": "Kısayol Tuşu Kaydet",
-          "pressKeys": "Tuşlara bas",
-          "releaseKeys": "Tuşları bırak",
           "selectAll": "Tümünü Seç",
           "commandPalette": "Komut Paleti",
           "markAsRead": "Okundu Olarak İşaretle",

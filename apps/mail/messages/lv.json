@@ -411,12 +411,10 @@
     "settings": {
       "general": "Vispārīgi",
       "connections": "Savienojumi",
-      "security": "Drošība",
       "appearance": "Izskats",
       "signatures": "Paraksti",
       "shortcuts": "Īsceļi",
       "labels": "Iezīmes",
-      "categories": "Kategorijas",
       "dangerZone": "Bīstamā zona",
       "deleteAccount": "Dzēst kontu",
       "privacy": "Privātums"
@@ -439,8 +437,6 @@
         "selectLanguage": "Izvēlēties valodu",
         "timezone": "Laika zona",
         "selectTimezone": "Izvēlieties laika joslu",
-        "dynamicContent": "Dinamisks Saturs",
-        "dynamicContentDescription": "Atļaut e-pastiem rādīt dinamisku saturu.",
         "languageChangedTo": "Valoda nomainīta uz {locale}",
         "customPrompt": "Pielāgota AI instrukcija",
         "customPromptPlaceholder": "Ievadi savu pielāgoto norādījumu AI...",
@@ -472,17 +468,6 @@
         "reconnect": "Savienoties atkārtoti",
         "disconnected": "Atvienots"
       },
-      "security": {
-        "title": "Drošība",
-        "description": "Pārvaldīt savus drošības iestatījumus un konta aizsardzību.",
-        "twoFactorAuth": "Divu pakāpju autentifikācija (2FA)",
-        "twoFactorAuthDescription": "Pievieno savam kontam papildu drošības pakāpi",
-        "loginNotifications": "Paziņojumi par pierakstīšanos",
-        "loginNotificationsDescription": "Saņemt paziņojumus par jauniem mēģinājumiem pierakstīties",
-        "deleteAccount": "Dzēst kontu",
-        "loadImagesDefault": "Ielādēt attēlus pēc noklusējuma",
-        "loadImagesDefaultDescription": "Drošības apsvērumu dēļ attēli netiek ielādēti pēc noklusējuma."
-      },
       "appearance": {
         "title": "Izskats",
         "description": "Pielāgot krāsas, burtveidolus un skata iespējas.",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "Tastatūras īsceļi",
-        "description": "Skatīt un pielāgot tastatūras īsinājumtaustiņus ātrām darbībām.",
         "actions": {
           "newEmail": "Rakstīt jaunu e-pastu",
           "sendEmail": "Sūtīt e-pastu",
@@ -534,9 +518,6 @@
           "goToDrafts": "Doties uz Melnrakstiem",
           "expandEmailView": "Izvērst e-pasta skatu",
           "helpWithShortcuts": "Tastatūras īsceļu palīdzība",
-          "recordHotkey": "Ierakstīt karstumtaustiņu",
-          "pressKeys": "Nospiediet taustiņus",
-          "releaseKeys": "Atlaidiet taustiņus",
           "selectAll": "Atlasīt visu",
           "commandPalette": "Komandu palete",
           "markAsRead": "Atzīmēt kā lasītu",

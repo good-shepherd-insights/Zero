@@ -411,12 +411,10 @@
     "settings": {
       "general": "一般",
       "connections": "接続",
-      "security": "セキュリティ",
       "appearance": "外観",
       "signatures": "署名",
       "shortcuts": "ショートカット",
       "labels": "ラベル",
-      "categories": "カテゴリー",
       "dangerZone": "危険ゾーン",
       "deleteAccount": "アカウントを削除",
       "privacy": "プライバシー"
@@ -439,8 +437,6 @@
         "selectLanguage": "言語を選択",
         "timezone": "タイムゾーン",
         "selectTimezone": "タイムゾーンを選択",
-        "dynamicContent": "動的コンテンツ",
-        "dynamicContentDescription": "電子メールの動的なコンテンツの表示を許可します。",
         "languageChangedTo": "言語を {locale}に変更しました",
         "customPrompt": "カスタムAIプロンプト",
         "customPromptPlaceholder": "AIのカスタムプロンプトを入力...",
@@ -472,17 +468,6 @@
         "reconnect": "再接続",
         "disconnected": "切断済み"
       },
-      "security": {
-        "title": "セキュリティ",
-        "description": "セキュリティ設定とアカウント保護を管理します。",
-        "twoFactorAuth": "2要素認証",
-        "twoFactorAuthDescription": "アカウントにセキュリティレイヤーを追加します",
-        "loginNotifications": "ログイン通知",
-        "loginNotificationsDescription": "新しいログイン試行について通知を受け取ります",
-        "deleteAccount": "アカウントを削除",
-        "loadImagesDefault": "デフォルトで画像を読み込む",
-        "loadImagesDefaultDescription": "セキュリティ上の理由から、画像はデフォルトでは読み込まれません。"
-      },
       "appearance": {
         "title": "外観",
         "description": "色、フォント、表示オプションをカスタマイズします。",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "キーボードショートカット",
-        "description": "クイックアクションのためのキーボードショートカットを表示およびカスタマイズします。",
         "actions": {
           "newEmail": "新規メール",
           "sendEmail": "メールを送信",
@@ -534,9 +518,6 @@
           "goToDrafts": "下書きを開く",
           "expandEmailView": "メールビューを展開",
           "helpWithShortcuts": "ショートカットのヘルプ",
-          "recordHotkey": "ホットキーを記録",
-          "pressKeys": "キーを押す",
-          "releaseKeys": "キーを離す",
           "selectAll": "すべて選択",
           "commandPalette": "コマンド パレット",
           "markAsRead": "既読にする",

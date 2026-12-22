@@ -411,12 +411,10 @@
     "settings": {
       "general": "Général",
       "connections": "Connexions",
-      "security": "Sécurité",
       "appearance": "Apparence",
       "signatures": "Signatures",
       "shortcuts": "Raccourcis",
       "labels": "Étiquettes",
-      "categories": "Catégories",
       "dangerZone": "Zone dangereuse",
       "deleteAccount": "Supprimer le compte",
       "privacy": "Confidentialité"
@@ -439,8 +437,6 @@
         "selectLanguage": "Sélectionnez la langue",
         "timezone": "Fuseau horaire",
         "selectTimezone": "Sélectionner un fuseau horaire",
-        "dynamicContent": "Contenu dynamique",
-        "dynamicContentDescription": "Autoriser les courriels à afficher du contenu dynamique.",
         "languageChangedTo": "Langue changée en {locale}",
         "customPrompt": "Requêtes IA personnalisées",
         "customPromptPlaceholder": "Entrez votre requête personnalisée pour l'IA...",
@@ -472,17 +468,6 @@
         "reconnect": "Reconnecter",
         "disconnected": "Déconnecté"
       },
-      "security": {
-        "title": "Sécurité",
-        "description": "Gérez vos préférences de sécurité et la protection de votre compte.",
-        "twoFactorAuth": "Authentification à deux facteurs",
-        "twoFactorAuthDescription": "Ajoutez une couche de sécurité supplémentaire à votre compte",
-        "loginNotifications": "Notifications de connexion",
-        "loginNotificationsDescription": "Soyez notifié des nouvelles tentatives de connexion",
-        "deleteAccount": "Supprimer le compte",
-        "loadImagesDefault": "Charger les images par défaut",
-        "loadImagesDefaultDescription": "Les images ne sont pas chargées par défaut pour des raisons de sécurité."
-      },
       "appearance": {
         "title": "Apparence",
         "description": "Personnalisez les couleurs, les polices et les options d'affichage.",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "Raccourcis clavier",
-        "description": "Consultez et personnalisez les raccourcis clavier pour des actions rapides.",
         "actions": {
           "newEmail": "Nouveau courriel",
           "sendEmail": "Envoyer le courriel",
@@ -534,9 +518,6 @@
           "goToDrafts": "Aller aux brouillons",
           "expandEmailView": "Agrandir la vue de l'email",
           "helpWithShortcuts": "Aide sur les raccourcis",
-          "recordHotkey": "Enregistrer le raccourci",
-          "pressKeys": "Appuyez sur les touches",
-          "releaseKeys": "Relâchez les touches",
           "selectAll": "Tout sélectionner",
           "commandPalette": "Palette de commandes",
           "markAsRead": "Marquer comme lu",

@@ -411,12 +411,10 @@
     "settings": {
       "general": "Chung",
       "connections": "Kết nối",
-      "security": "Bảo mật",
       "appearance": "Giao diện",
       "signatures": "Chữ ký",
       "shortcuts": "Phím tắt",
       "labels": "Nhãn",
-      "categories": "Danh mục",
       "dangerZone": "Khu vực nguy hiểm",
       "deleteAccount": "Xóa tài khoản",
       "privacy": "Quyền riêng tư"
@@ -439,8 +437,6 @@
         "selectLanguage": "Chọn ngôn ngữ",
         "timezone": "Múi giờ",
         "selectTimezone": "Chọn múi giờ",
-        "dynamicContent": "Nội dung động",
-        "dynamicContentDescription": "Cho phép email hiển thị nội dung động.",
         "languageChangedTo": "Đã chuyển ngôn ngữ sang {locale}",
         "customPrompt": "Lệnh AI tùy chỉnh",
         "customPromptPlaceholder": "Nhập lệnh tùy chỉnh của bạn cho AI...",
@@ -472,17 +468,6 @@
         "reconnect": "Kết nối lại",
         "disconnected": "Đã ngắt kết nối"
       },
-      "security": {
-        "title": "Bảo mật",
-        "description": "Quản lý tùy chọn bảo mật và bảo vệ tài khoản của bạn.",
-        "twoFactorAuth": "Xác thực hai yếu tố",
-        "twoFactorAuthDescription": "Thêm một lớp bảo mật cho tài khoản của bạn",
-        "loginNotifications": "Thông báo đăng nhập",
-        "loginNotificationsDescription": "Nhận thông báo về các lần đăng nhập mới",
-        "deleteAccount": "Xóa tài khoản",
-        "loadImagesDefault": "Tải hình ảnh theo mặc định",
-        "loadImagesDefaultDescription": "Hình ảnh không được tải theo mặc định vì lý do bảo mật."
-      },
       "appearance": {
         "title": "Giao diện",
         "description": "Tùy chỉnh màu sắc, phông chữ và tùy chọn hiển thị.",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "Phím tắt",
-        "description": "Xem và tùy chỉnh phím tắt cho các thao tác nhanh.",
         "actions": {
           "newEmail": "Email mới",
           "sendEmail": "Gửi email",
@@ -534,9 +518,6 @@
           "goToDrafts": "Đi đến bản nháp",
           "expandEmailView": "Mở rộng xem email",
           "helpWithShortcuts": "Trợ giúp về phím tắt",
-          "recordHotkey": "Ghi phím tắt",
-          "pressKeys": "Nhấn phím",
-          "releaseKeys": "Nhả phím",
           "selectAll": "Chọn tất cả",
           "commandPalette": "Bảng lệnh",
           "markAsRead": "Đánh dấu là đã đọc",

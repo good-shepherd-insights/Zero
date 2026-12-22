@@ -209,11 +209,6 @@ export const navigationConfig: Record<string, NavConfig> = {
             url: '/settings/ai',
             icon: Sparkles,
           },
-          //   {
-          //     title: m['navigation.settings.categories'](),
-          //     url: '/settings/categories',
-          //     icon: Tabs,
-          //   },
           {
             title: m['navigation.settings.signatures'](),
             url: '/settings/signatures',
@@ -237,11 +232,6 @@ export const navigationConfig: Record<string, NavConfig> = {
           //   url: '/settings/shortcuts',
           //   icon: Tabs,
           //   disabled: true,
-          // },
-          // {
-          //   title: "Notifications",
-          //   url: "/settings/notifications",
-          //   icon: BellIcon,
           // },
           {
             title: m['navigation.settings.deleteAccount'](),

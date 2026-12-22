@@ -411,12 +411,10 @@
     "settings": {
       "general": "Allgemein",
       "connections": "Verbindungen",
-      "security": "Sicherheit",
       "appearance": "Gestaltung",
       "signatures": "Signaturen",
       "shortcuts": "Shortcuts",
       "labels": "Labels",
-      "categories": "Kategorien",
       "dangerZone": "Gefahrenbereich",
       "deleteAccount": "Konto löschen",
       "privacy": "Datenschutz"
@@ -439,8 +437,6 @@
         "selectLanguage": "Wähle eine Sprache aus",
         "timezone": "Zeitzone",
         "selectTimezone": "Wähle eine Zeitzone aus",
-        "dynamicContent": "Dynamischer Inhalt",
-        "dynamicContentDescription": "Dynamischen Inhalt erlauben",
         "languageChangedTo": "Sprache zu {locale} geändert",
         "customPrompt": "Benutzerdefinierte KI-Aufforderung",
         "customPromptPlaceholder": "Geben Sie Ihre benutzerdefinierte Eingabeaufforderung für die KI ein...",
@@ -472,17 +468,6 @@
         "reconnect": "Erneut verbinden",
         "disconnected": "Getrennt"
       },
-      "security": {
-        "title": "Sicherheit",
-        "description": "Verwalten Sie Ihre Sicherheitseinstellungen und Kontoschutz.",
-        "twoFactorAuth": "Zwei-Faktor Authentifizierung",
-        "twoFactorAuthDescription": "Füge eine zusätzliche Sicherheitsebene zu deinem Konto hinzu",
-        "loginNotifications": "Anmeldebenachrichtigungen",
-        "loginNotificationsDescription": "Über neue Anmeldeversuche benachrichtigt werden",
-        "deleteAccount": "Benutzerkonto löschen",
-        "loadImagesDefault": "Bilder standardmäßig laden",
-        "loadImagesDefaultDescription": "Aus Sicherheitsgründen werden Bilder standardmäßig nicht geladen."
-      },
       "appearance": {
         "title": "Gestaltung",
         "description": "Farben, Schriften und Ansicht anpassen",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "Tastaturkürzel",
-        "description": "Tastaturkürzel für schnelle Aktionen anzeigen und anpassen.",
         "actions": {
           "newEmail": "Neue E-Mail",
           "sendEmail": "E-Mail senden",
@@ -534,9 +518,6 @@
           "goToDrafts": "Zu den Entwürfen",
           "expandEmailView": "E-Mail-Ansicht vergrößern",
           "helpWithShortcuts": "Hilfe mit Verknüpfungen",
-          "recordHotkey": "Tastenkombination aufnehmen",
-          "pressKeys": "Tasten drücken",
-          "releaseKeys": "Tasten loslassen",
           "selectAll": "Alle auswählen",
           "commandPalette": "Befehlspalette",
           "markAsRead": "Als gelesen markieren",

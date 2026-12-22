@@ -411,12 +411,10 @@
     "settings": {
       "general": "Algemeen",
       "connections": "Verbindingen",
-      "security": "Beveiliging",
       "appearance": "Weergave",
       "signatures": "Handtekeningen",
       "shortcuts": "Snelkoppelingen",
       "labels": "Labels",
-      "categories": "Categorieën",
       "dangerZone": "Gevarenzone",
       "deleteAccount": "Account verwijderen",
       "privacy": "Privacy"
@@ -439,8 +437,6 @@
         "selectLanguage": "Selecteer een taal",
         "timezone": "Tijdzone",
         "selectTimezone": "Selecteer een tijdzone",
-        "dynamicContent": "Dynamische inhoud",
-        "dynamicContentDescription": "Sta toe dat e-mails dynamische inhoud weergeven.",
         "languageChangedTo": "Taal gewijzigd naar {locale}",
         "customPrompt": "Aangepaste AI-prompt",
         "customPromptPlaceholder": "Voer je aangepaste prompt in voor de AI...",
@@ -472,17 +468,6 @@
         "reconnect": "Opnieuw verbinden",
         "disconnected": "Losgekoppeld"
       },
-      "security": {
-        "title": "Beveiliging",
-        "description": "Beheer je beveiligingsvoorkeuren en accountbescherming.",
-        "twoFactorAuth": "Tweefactorauthenticatie",
-        "twoFactorAuthDescription": "Voeg een extra beveiligingslaag toe aan je account",
-        "loginNotifications": "Inlogmeldingen",
-        "loginNotificationsDescription": "Ontvang meldingen over nieuwe inlogpogingen",
-        "deleteAccount": "Account verwijderen",
-        "loadImagesDefault": "Afbeeldingen standaard laden",
-        "loadImagesDefaultDescription": "Afbeeldingen worden om veiligheidsredenen niet standaard geladen."
-      },
       "appearance": {
         "title": "Uiterlijk",
         "description": "Pas kleuren, lettertypen en weergaveopties aan.",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "Sneltoetsen",
-        "description": "Bekijk en pas sneltoetsen aan voor snelle acties.",
         "actions": {
           "newEmail": "Nieuwe e-mail",
           "sendEmail": "E-mail verzenden",
@@ -534,9 +518,6 @@
           "goToDrafts": "Naar concepten",
           "expandEmailView": "E-mailweergave uitvouwen",
           "helpWithShortcuts": "Hulp bij sneltoetsen",
-          "recordHotkey": "Sneltoets opnemen",
-          "pressKeys": "Toetsen indrukken",
-          "releaseKeys": "Toetsen loslaten",
           "selectAll": "Alles selecteren",
           "commandPalette": "Opdrachtenpalet",
           "markAsRead": "Markeren als gelezen",

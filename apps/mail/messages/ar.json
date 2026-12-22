@@ -411,12 +411,10 @@
     "settings": {
       "general": "عام",
       "connections": "الاتصالات",
-      "security": "الأمان",
       "appearance": "المظهر",
       "signatures": "التوقيعات",
       "shortcuts": "الاختصارات",
       "labels": "التصنيفات",
-      "categories": "الفئات",
       "dangerZone": "منطقة الخطر",
       "deleteAccount": "حذف الحساب",
       "privacy": "الخصوصية"
@@ -439,8 +437,6 @@
         "selectLanguage": "اختر لغة",
         "timezone": "المنطقة الزمنية",
         "selectTimezone": "اختر منطقة زمنية",
-        "dynamicContent": "المحتوى الديناميكي",
-        "dynamicContentDescription": "السماح للرسائل بعرض محتوى ديناميكي.",
         "languageChangedTo": "تم تغيير اللغة إلى {locale}",
         "customPrompt": "توجيه الذكاء الاصطناعي المخصص",
         "customPromptPlaceholder": "أدخل توجيهك المخصص للذكاء الاصطناعي...",
@@ -472,17 +468,6 @@
         "reconnect": "إعادة الاتصال",
         "disconnected": "تم قطع الاتصال"
       },
-      "security": {
-        "title": "الأمان",
-        "description": "إدارة تفضيلات الأمان وحماية الحساب.",
-        "twoFactorAuth": "المصادقة الثنائية",
-        "twoFactorAuthDescription": "أضف طبقة إضافية من الأمان لحسابك",
-        "loginNotifications": "إشعارات تسجيل الدخول",
-        "loginNotificationsDescription": "الحصول على إشعارات حول محاولات تسجيل الدخول الجديدة",
-        "deleteAccount": "حذف الحساب",
-        "loadImagesDefault": "تحميل الصور افتراضيًا",
-        "loadImagesDefaultDescription": "لا يتم تحميل الصور افتراضيًا لأسباب أمنية."
-      },
       "appearance": {
         "title": "المظهر",
         "description": "تخصيص الألوان والخطوط وخيارات العرض.",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "اختصارات لوحة المفاتيح",
-        "description": "عرض وتخصيص اختصارات لوحة المفاتيح للإجراءات السريعة.",
         "actions": {
           "newEmail": "بريد إلكتروني جديد",
           "sendEmail": "إرسال بريد إلكتروني",
@@ -534,9 +518,6 @@
           "goToDrafts": "الانتقال إلى المسودات",
           "expandEmailView": "توسيع عرض البريد الإلكتروني",
           "helpWithShortcuts": "المساعدة في اختصارات لوحة المفاتيح",
-          "recordHotkey": "تسجيل اختصار",
-          "pressKeys": "اضغط على المفاتيح",
-          "releaseKeys": "حرر المفاتيح",
           "selectAll": "تحديد الكل",
           "commandPalette": "لوحة الأوامر",
           "markAsRead": "تحديد كمقروء",

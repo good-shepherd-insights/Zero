@@ -411,12 +411,10 @@
     "settings": {
       "general": "Общие",
       "connections": "Подключения",
-      "security": "Безопасность",
       "appearance": "Внешний вид",
       "signatures": "Подписи",
       "shortcuts": "Команды",
       "labels": "Ярлыки",
-      "categories": "Категории",
       "dangerZone": "Опасная зона",
       "deleteAccount": "Удалить аккаунт",
       "privacy": "Конфиденциальность"
@@ -439,8 +437,6 @@
         "selectLanguage": "Выберите язык",
         "timezone": "Часовой пояс",
         "selectTimezone": "Выбрать часовой пояс",
-        "dynamicContent": "Динамический контент",
-        "dynamicContentDescription": "Позволяет электронной почте отображать динамический контент.",
         "languageChangedTo": "Язык изменен на {locale}",
         "customPrompt": "Пользовательский ИИ Запрос",
         "customPromptPlaceholder": "Введите ваш запрос для ИИ...",
@@ -472,17 +468,6 @@
         "reconnect": "Переподключить",
         "disconnected": "Отключено"
       },
-      "security": {
-        "title": "Безопасность",
-        "description": "Управление настройками безопасности и защитой аккаунта.",
-        "twoFactorAuth": "Двухфакторная аутентификация",
-        "twoFactorAuthDescription": "Добавьте дополнительный слой безопасности к вашему аккаунту",
-        "loginNotifications": "Уведомления о входе",
-        "loginNotificationsDescription": "Получать уведомления о новых попытках входа",
-        "deleteAccount": "Удалить аккаунт",
-        "loadImagesDefault": "Загружать изображения по умолчанию",
-        "loadImagesDefaultDescription": "Изображения не загружаются по умолчанию в целях безопасности."
-      },
       "appearance": {
         "title": "Внешний вид",
         "description": "Кастомизация цветов, шрифтов и опций просмотра.",
@@ -511,7 +496,6 @@
       },
       "shortcuts": {
         "title": "Горячие клавиши",
-        "description": "Просмотр и настройка горячих клавиш для быстрых действий.",
         "actions": {
           "newEmail": "Новое письмо",
           "sendEmail": "Отправить письмо",
@@ -534,9 +518,6 @@
           "goToDrafts": "Перейти к черновикам",
           "expandEmailView": "Развернуть письмо",
           "helpWithShortcuts": "Помощь с горячими клавишами",
-          "recordHotkey": "Записать горячую клавишу",
-          "pressKeys": "Нажмите клавиши",
-          "releaseKeys": "Отпустите клавиши",
           "selectAll": "Выбрать все",
           "commandPalette": "Командная палитра",
           "markAsRead": "Отметить как прочитанное",

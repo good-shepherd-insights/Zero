@@ -1,8 +1,6 @@
-import NotificationsPage from '../notifications/page';
 import ConnectionsPage from '../connections/page';
 import AppearancePage from '../appearance/page';
 import ShortcutsPage from '../shortcuts/page';
-import SecurityPage from '../security/page';
 import GeneralPage from '../general/page';
 import { m } from '@/paraglide/messages';
 import { useParams } from 'react-router';
@@ -11,10 +9,8 @@ import LabelsPage from '../labels/page';
 const settingsPages: Record<string, React.ComponentType> = {
   general: GeneralPage,
   connections: ConnectionsPage,
-  security: SecurityPage,
   appearance: AppearancePage,
   shortcuts: ShortcutsPage,
-  notifications: NotificationsPage,
   labels: LabelsPage,
 };
 
