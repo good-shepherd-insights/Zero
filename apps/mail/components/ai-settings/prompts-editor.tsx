@@ -132,7 +132,11 @@ export function PromptsEditor() {
               {label()}
               {(formState.dirtyFields[key] || isCustomized(key)) && (
                 <span
-                  aria-label={formState.dirtyFields[key] ? 'Unsaved' : 'Customized'}
+                  aria-label={
+                    formState.dirtyFields[key]
+                      ? m['pages.settings.ai.prompts.unsavedBadge']()
+                      : m['pages.settings.ai.prompts.customized']()
+                  }
                   className={cn(
                     'size-1.5 rounded-full',
                     formState.dirtyFields[key] ? 'bg-warning' : 'bg-primary',
@@ -150,7 +154,7 @@ export function PromptsEditor() {
         >
           <p className="text-muted-foreground text-[13px] leading-snug">{current.description()}</p>
           <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-            {value.length.toLocaleString()} chars
+            {m['pages.settings.ai.prompts.chars']({ count: value.length.toLocaleString() })}
           </span>
         </div>
         {prompts ? (
@@ -170,7 +174,7 @@ export function PromptsEditor() {
         )}
       </div>
 
-      <PaneFooter hint={isDirty ? 'You have unsaved changes' : undefined}>
+      <PaneFooter hint={isDirty ? m['pages.settings.ai.unsaved']() : undefined}>
         <Button
           variant="outline"
           className={subtleButton}
@@ -180,7 +184,7 @@ export function PromptsEditor() {
           }
         >
           <RotateCcwIcon className="size-3.5" />
-          Reset to default
+          {m['pages.settings.ai.prompts.reset']()}
         </Button>
         {isDirty && (
           <Button
@@ -189,7 +193,7 @@ export function PromptsEditor() {
             disabled={isSavingPrompt}
             onClick={() => resetField(active)}
           >
-            Discard
+            {m['pages.settings.ai.discard']()}
           </Button>
         )}
         <Button
@@ -197,7 +201,9 @@ export function PromptsEditor() {
           disabled={isSavingPrompt || !prompts || !isDirty}
           onClick={onSave}
         >
-          {isSavingPrompt ? 'Saving…' : 'Save prompt'}
+          {isSavingPrompt
+            ? m['pages.settings.ai.prompts.saving']()
+            : m['pages.settings.ai.prompts.save']()}
         </Button>
       </PaneFooter>
     </>

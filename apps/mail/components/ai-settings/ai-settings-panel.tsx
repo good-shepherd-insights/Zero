@@ -581,14 +581,14 @@ function LabelListEditor() {
                   ])
                 }
               >
-                <Plus className="size-3.5" /> Add label
+                <Plus className="size-3.5" /> {m['pages.settings.ai.labels.add']()}
               </Button>
               <Button
                 variant="ghost"
                 className="text-muted-foreground h-8 rounded-lg px-2.5 text-[13px] font-normal"
                 onClick={() => setLabels(cloneDefaults())}
               >
-                <RotateCcw className="size-3.5" /> Reset to defaults
+                <RotateCcw className="size-3.5" /> {m['pages.settings.ai.labels.resetDefaults']()}
               </Button>
             </div>
           </div>

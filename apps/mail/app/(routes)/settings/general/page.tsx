@@ -301,7 +301,9 @@ export default function GeneralPage() {
                           <SelectItem key={alias.email} value={alias.email} className="text-[13px]">
                             <span className="truncate">{alias.email}</span>
                             {alias.primary && (
-                              <span className="text-muted-foreground ml-1 text-xs">(Primary)</span>
+                              <span className="text-muted-foreground ml-1 text-xs">
+                                {m['pages.settings.general.primaryAlias']()}
+                              </span>
                             )}
                           </SelectItem>
                         ))}

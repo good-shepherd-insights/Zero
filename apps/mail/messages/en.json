@@ -825,7 +825,8 @@
         "animationsDescription": "Enable smooth animations when switching between emails",
         "mailLayout": "Mail layout",
         "mailLayoutSidebar": "Sidebar",
-        "mailLayoutMinimal": "Minimal"
+        "mailLayoutMinimal": "Minimal",
+        "primaryAlias": "(Primary)"
       },
       "connections": {
         "title": "Email Connections",
@@ -1110,7 +1111,9 @@
           "none": "No labels yet. Add one to get started.",
           "nameAria": "Label name",
           "namePlaceholder": "Label",
-          "whenPlaceholder": "When should this label be applied?"
+          "whenPlaceholder": "When should this label be applied?",
+          "add": "Add label",
+          "resetDefaults": "Reset to defaults"
         },
         "unsaved": "You have unsaved changes",
         "discard": "Discard",
@@ -1125,8 +1128,15 @@
           "title": "System prompts",
           "description": "We believe in open source, so our AI system prompts are open too.",
           "tablist": "Prompt",
-          "editorAria": "{name} prompt"
-        }
+          "editorAria": "{name} prompt",
+          "chars": "{count} chars",
+          "reset": "Reset to default",
+          "save": "Save prompt",
+          "saving": "Saving…",
+          "unsavedBadge": "Unsaved",
+          "customized": "Customized"
+        },
+        "dialogTitle": "AI settings"
       },
       "usage": {
         "title": "Usage",

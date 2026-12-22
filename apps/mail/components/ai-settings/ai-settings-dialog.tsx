@@ -22,12 +22,16 @@ export function AiSettingsDialog() {
         <Tooltip>
           <TooltipTrigger asChild>
             <DialogTrigger asChild>
-              <Button variant="ghost" className="md:h-fit md:px-2" aria-label="AI settings">
+              <Button
+                variant="ghost"
+                className="md:h-fit md:px-2"
+                aria-label={m['pages.settings.ai.dialogTitle']()}
+              >
                 <Settings2 className="dark:text-iconDark text-iconLight h-3.5 w-3.5" />
               </Button>
             </DialogTrigger>
           </TooltipTrigger>
-          <TooltipContent>AI settings</TooltipContent>
+          <TooltipContent>{m['pages.settings.ai.dialogTitle']()}</TooltipContent>
         </Tooltip>
         <DialogContent
           showOverlay
@@ -42,7 +46,7 @@ export function AiSettingsDialog() {
             </div>
             <div className="min-w-0 flex-1 space-y-0.5">
               <DialogTitle className="text-[15px] font-semibold leading-tight">
-                AI settings
+                {m['pages.settings.ai.dialogTitle']()}
               </DialogTitle>
               <DialogDescription className="text-[13px] leading-snug">
                 {m['pages.settings.ai.description']({ brand: brand.name })}
