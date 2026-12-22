@@ -6,7 +6,7 @@ type Code = ConstructorParameters<typeof TRPCError>[0]['code'];
  * Every refusal the app explains to the user, with its tRPC code. The server sends the reason, never
  * prose: the client shows `errors.<reason>` from apps/mail/messages in the user's language.
  */
-export const ERROR_REASONS = {
+const ERROR_REASONS = {
   unexpected: 'INTERNAL_SERVER_ERROR',
   rateLimited: 'TOO_MANY_REQUESTS',
   requestUnidentified: 'BAD_REQUEST',

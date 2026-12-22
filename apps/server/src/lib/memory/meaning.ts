@@ -8,10 +8,10 @@ import { env } from '../../env';
 import { z } from 'zod';
 
 export type MeaningItem = { messageId: string; threadId: string; text: string };
-export type MeaningHit = { messageId: string; threadId: string; score: number };
+type MeaningHit = { messageId: string; threadId: string; score: number };
 
 /** Search by meaning over one mailbox's mail. Opened for a scope, so no call can name another. */
-export interface MeaningIndex {
+interface MeaningIndex {
   /** Of these messages, the ones not indexed yet. */
   missing(messageIds: string[]): Promise<string[]>;
   /** Saves every item that embeds; returns how many did not, so the caller can retry them. */

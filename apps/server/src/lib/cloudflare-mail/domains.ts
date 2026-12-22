@@ -38,7 +38,7 @@ interface DomainStatus {
 
 /** Whether an address has a routing rule of its own, and the customer's zone it is in. */
 export const addressRuleSchema = z.object({ needed: z.boolean(), zoneId: z.string().optional() });
-export type AddressRule = z.infer<typeof addressRuleSchema>;
+type AddressRule = z.infer<typeof addressRuleSchema>;
 
 export interface DomainSetupProvider {
   start(domain: string, userId: string): Promise<DomainStatus>;

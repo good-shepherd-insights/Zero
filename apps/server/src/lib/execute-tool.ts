@@ -18,7 +18,7 @@ export const chatTools = <T extends ToolSet>(toolset: T) =>
   ) as Partial<T>;
 
 /** Checks untrusted input against a tool's schema; throws the schema's error when it fails. */
-export const validateToolInput = async <INPUT>(
+const validateToolInput = async <INPUT>(
   mailTool: { inputSchema: FlexibleSchema<INPUT> },
   input: unknown,
 ) => {

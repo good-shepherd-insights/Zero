@@ -59,7 +59,7 @@ export const setMailboxGrant = async (db: Db, scope: AiScope, readsId: string, a
     .onConflictDoNothing();
 };
 
-export type ShareKind = (typeof contextConfig.shared.kinds)[number];
+type ShareKind = (typeof contextConfig.shared.kinds)[number];
 
 /** This mailbox's shares with its business, for its holder. */
 export const orgShareStore = (db: Db, open: AiScope) => {

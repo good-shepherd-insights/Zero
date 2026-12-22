@@ -46,7 +46,7 @@ export interface HeldEmail {
   state: OutboxState;
 }
 
-export interface OutboxStatus {
+interface OutboxStatus {
   state: OutboxState;
   reason: OutboxReason | null;
   dueAt: string;
@@ -146,7 +146,7 @@ export interface OutboxHost {
   wake(time: number): Promise<unknown>;
 }
 
-export type HoldRefusal =
+type HoldRefusal =
   | 'dayLimit'
   | 'monthLimit'
   | 'full'
@@ -161,8 +161,8 @@ export type HoldRefusal =
  * A mailbox's answers about a draft that is on its way out, or was sent or deleted. Values, because
  * an error loses its reason on the way to the caller (Workers RPC).
  */
-export const DRAFT_HELD = { refused: 'emailWaiting' } as const;
-export const DRAFT_GONE = { refused: 'draftGone' } as const;
+const DRAFT_HELD = { refused: 'emailWaiting' } as const;
+const DRAFT_GONE = { refused: 'draftGone' } as const;
 type DraftRefusal = typeof DRAFT_HELD | typeof DRAFT_GONE;
 /** Throws such an answer, or a `SendRefusal`, as the refusal it is; passes any other on. */
 export const notHeld = <T>(answer: T) => {

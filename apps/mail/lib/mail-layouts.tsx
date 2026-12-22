@@ -4,10 +4,10 @@ import { useSettings } from '@/hooks/use-settings';
 import type { ComponentType } from 'react';
 import { m } from '@/paraglide/messages';
 
-export type MailLayoutId = UserSettings['mailLayout'];
+type MailLayoutId = UserSettings['mailLayout'];
 
 /** What a mail screen layout contributes. Components ask for a capability, never a layout name. */
-export interface MailLayoutDefinition {
+interface MailLayoutDefinition {
   label: () => string;
   /** Rendered beside the mail view, if any. */
   Sidebar?: ComponentType;

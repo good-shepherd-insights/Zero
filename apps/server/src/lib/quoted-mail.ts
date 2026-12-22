@@ -5,7 +5,7 @@ import { load } from 'cheerio';
 import * as he from 'he';
 
 /** The class around a quoted email. */
-export const QUOTED = 'mail-quoted';
+const QUOTED = 'mail-quoted';
 
 /** On the wrapper, over any style of the email: nothing in it paints outside, and it grows to fit. */
 const CONTAINED =

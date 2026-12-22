@@ -80,7 +80,7 @@ export interface BillingProvider {
     person: Person | null,
   ): Promise<boolean>;
 }
-export type HeldPlan = { id: string; active: boolean; renews: boolean | undefined };
+type HeldPlan = { id: string; active: boolean; renews: boolean | undefined };
 
 const billingProviders: Record<string, BillingProvider> = {
   'billing-management': billingManagementProvider(env),

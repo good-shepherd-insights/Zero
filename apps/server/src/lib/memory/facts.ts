@@ -63,7 +63,7 @@ const factsAi = async (connectionId: string) => {
 type MailboxAi = NonNullable<Awaited<ReturnType<typeof factsAi>>>;
 
 /** A kept fact, with the text it replaced so an undo can put that back. */
-export type KeptFact = {
+type KeptFact = {
   key: string;
   fact: string;
   previous?: { fact: string; threadId: string | null };

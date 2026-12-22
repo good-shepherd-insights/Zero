@@ -73,7 +73,7 @@ export const textOn = (hex: string) =>
   contrast(hex, '#ffffff') >= contrast(hex, '#000000') ? '#ffffff' : '#000000';
 
 /** Every colour token the app paints in one mode, as CSS variable name -> "#rrggbb". */
-export type Palette = Record<string, string>;
+type Palette = Record<string, string>;
 
 /**
  * The one theme algorithm: a brand's main colour (and optional accent) in, every token out.

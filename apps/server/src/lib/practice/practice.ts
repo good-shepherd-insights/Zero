@@ -32,7 +32,7 @@ export const practiceConfig = z
   .parse(config);
 
 /** A practice email written for this business; the config's copy is used where there is none. */
-export type Letter = { from: string; subject: string; body: string };
+type Letter = { from: string; subject: string; body: string };
 
 export const practiceMessages = (
   mailbox: { connectionId: string; address: string; business?: string },

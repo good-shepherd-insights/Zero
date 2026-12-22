@@ -13,10 +13,10 @@ import { STEPS } from './steps';
 import { toast } from 'sonner';
 
 export type OnboardingState = NonNullable<UserSettings['onboarding']>;
-export type OnboardingConfig = inferRouterOutputs<AppRouter>['onboarding']['config'];
+type OnboardingConfig = inferRouterOutputs<AppRouter>['onboarding']['config'];
 
 /** What a step's when() and component can read. */
-export type Ctx = {
+type Ctx = {
   state: OnboardingState;
   config: OnboardingConfig;
   settings: UserSettings;

@@ -5,7 +5,7 @@ import { sealToken } from '../crypto/stored-tokens';
 import { withDb } from '../server-utils';
 import { and, eq } from 'drizzle-orm';
 
-export interface ImapConnectionInput {
+interface ImapConnectionInput {
   /** Used when the address is not connected yet. */
   id: string;
   email: string;

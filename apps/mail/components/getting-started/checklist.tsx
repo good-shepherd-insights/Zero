@@ -7,7 +7,7 @@ import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /** Where an item's Show me goes: its link, or the inbox (practice mail included) with its tip open. */
-export function useShowMe() {
+function useShowMe() {
   const navigate = useNavigate();
   const { markDone } = useGettingStarted();
   return (item: Item) => {
