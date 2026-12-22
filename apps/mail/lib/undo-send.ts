@@ -2,9 +2,6 @@ import { m } from '@/paraglide/messages';
 import { errorText } from './error-text';
 import { toast } from 'sonner';
 
-/** How long a send waits before it actually goes out, so it can be undone. */
-export const UNDO_SEND_MS = 5000;
-
 let pendingSends = 0;
 const warnIfSending = (e: BeforeUnloadEvent) => {
   if (pendingSends > 0) {
@@ -15,18 +12,21 @@ const warnIfSending = (e: BeforeUnloadEvent) => {
 
 /**
  * Gmail-style send: the caller has already closed its composer. One toast offers Undo for
- * UNDO_SEND_MS, then turns into "Sending…" and "Sent". Undo or a failure calls `reopen`.
+ * `undoSeconds` (the person's setting), then turns into "Sending…" and "Sent". Undo or a failure
+ * calls `reopen`.
  */
 export function sendWithUndo({
   send,
   reopen,
   onSent,
   sentText = m['pages.createEmail.emailSent'](),
+  undoSeconds,
 }: {
   send: () => Promise<unknown>;
   reopen: () => void;
   onSent?: () => void;
   sentText?: string;
+  undoSeconds: number;
 }) {
   pendingSends++;
   if (pendingSends === 1) window.addEventListener('beforeunload', warnIfSending);
@@ -52,7 +52,7 @@ export function sendWithUndo({
     } finally {
       settle();
     }
-  }, UNDO_SEND_MS);
+  }, undoSeconds * 1000);
 
   toastId = toast(m['outbox.sending'](), {
     duration: Infinity,

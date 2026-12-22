@@ -3,12 +3,14 @@ import { useHeldSends } from '@/hooks/use-held-sends';
 import type { inferRouterInputs } from '@trpc/server';
 import { useTRPC } from '@/providers/query-provider';
 import { useMutation } from '@tanstack/react-query';
+import { useSettings } from '@/hooks/use-settings';
 import type { AppRouter } from '@zero/server/trpc';
 import { isTRPCClientError } from '@trpc/client';
 import { sendWithUndo } from '@/lib/undo-send';
 import { errorText } from '@/lib/error-text';
 import { goesOut } from '@/lib/send-times';
 import { m } from '@/paraglide/messages';
+import outbox from '@zero/server/outbox';
 import { toast } from 'sonner';
 import { useRef } from 'react';
 
@@ -36,6 +38,7 @@ export function useSendEmail() {
   const { mutateAsync } = useMutation(trpc.mail.send.mutationOptions());
   const { data: connections } = useConnections();
   const { data: active } = useActiveConnection();
+  const { data: settings } = useSettings();
   const { follow, refresh } = useHeldSends();
   const { mutate: deleteDraft } = useMutation(trpc.drafts.delete.mutationOptions());
   const pressed = useRef<{ email: string; sendId?: string; draftId?: string }>({ email: '' });
@@ -55,6 +58,7 @@ export function useSendEmail() {
         reopen: () => void reopen(),
         onSent,
         sentText: email.scheduledAt && goesOut(email.scheduledAt),
+        undoSeconds: settings?.settings.undoSeconds ?? outbox.defaultUndoSeconds,
       });
 
     // The same email sent again, after an answer that never came, is one press of Send, even if
