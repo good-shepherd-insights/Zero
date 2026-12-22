@@ -6,11 +6,11 @@ import { openHostedMailbox } from '../../lib/cloudflare-mail/open-mailbox';
 import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
 import { domainSchema, localPartSchema } from '../../lib/schemas';
 import { domainList } from '../../lib/cloudflare-mail/domains';
+import { withDb, withFreshDb } from '../../lib/server-utils';
 import { ReasonError } from '../../lib/error-reasons';
 import { MailboxLimitError } from '../../lib/usage';
 import { privateProcedure, router } from '../trpc';
 import { memberBusiness } from '../../lib/teams';
-import { withDb } from '../../lib/server-utils';
 import { env } from '../../env';
 import { z } from 'zod';
 
@@ -30,8 +30,10 @@ export const aiInbxMailRouter = router({
       if (!aiInbxDomains().includes(input.domain)) throw new ReasonError('notAiInbxDomain');
       const userId = ctx.sessionUser.id;
       const address = `${input.localPart}@${input.domain}`;
-      // Only members of the business that owns the domain make addresses on it.
-      const [business] = await withDb((db) => memberBusiness(db, { userId, email: address }));
+      // Only those who run the business that owns the domain make addresses on it.
+      const [business] = await withFreshDb((db) =>
+        memberBusiness(db, { userId, email: address, roles: ['owner', 'admin'] }),
+      );
       if (!business) throw new ReasonError('notDomainMember');
       return openHostedMailbox(withDb, env, {
         userId,

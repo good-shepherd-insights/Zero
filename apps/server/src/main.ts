@@ -42,10 +42,10 @@ import { mailboxPhotosRouter } from './routes/mailbox-photos';
 import { connectionPages } from './lib/connection-pages';
 import { clientErrorsOf } from './lib/client-error';
 import { imapOAuthApi } from './routes/imap-oauth';
+import { createDb, uncached, type DB } from './db';
 import { logError } from './lib/log-error';
 import { env, type ZeroEnv } from './env';
 import type { HonoContext } from './ctx';
-import { createDb, type DB } from './db';
 import { createAuth } from './lib/auth';
 import { aiRouter } from './routes/ai';
 import { brand } from './lib/brand';
@@ -232,7 +232,7 @@ class ZeroDB extends DurableObject<ZeroEnv> {
     connectionId: string,
   ): Promise<typeof connection.$inferSelect | undefined> {
     return await this.db.query.connection.findFirst({
-      where: and(eq(connection.userId, userId), eq(connection.id, connectionId)),
+      where: and(eq(connection.userId, userId), eq(connection.id, connectionId), uncached),
     });
   }
 
@@ -245,7 +245,7 @@ class ZeroDB extends DurableObject<ZeroEnv> {
         connection,
         and(eq(connection.userId, user.id), eq(connection.id, user.defaultConnectionId)),
       )
-      .where(eq(user.id, userId))
+      .where(and(eq(user.id, userId), uncached))
       .limit(1);
     return result?.connection ?? this.findFirstConnection(userId);
   }
@@ -266,13 +266,13 @@ class ZeroDB extends DurableObject<ZeroEnv> {
 
   async findFirstConnection(userId: string): Promise<typeof connection.$inferSelect | undefined> {
     return await this.db.query.connection.findFirst({
-      where: eq(connection.userId, userId),
+      where: and(eq(connection.userId, userId), uncached),
     });
   }
 
   async findManyConnections(userId: string): Promise<(typeof connection.$inferSelect)[]> {
     return await this.db.query.connection.findMany({
-      where: eq(connection.userId, userId),
+      where: and(eq(connection.userId, userId), uncached),
       // Stable order, so the mailbox switcher's icons keep their place.
       orderBy: [asc(connection.createdAt)],
     });

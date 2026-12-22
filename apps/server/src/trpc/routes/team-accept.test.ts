@@ -9,17 +9,27 @@ import { join } from 'node:path';
 const pg = new PGlite();
 /** Every query sent, for what only its text shows (locks: PGlite has one connection to race on). */
 const queries: string[] = [];
-const logger = { logQuery: (query: string) => void queries.push(query) };
+/** Those sent outside withFreshDb, which Hyperdrive may answer from its cache. */
+const cacheable: string[] = [];
+let fresh = false;
+const logger = {
+  logQuery: (query: string) => {
+    queries.push(query);
+    if (!fresh) cacheable.push(query);
+  },
+};
 const db = drizzle(pg, { schema, logger }) as unknown as DB;
 
 // Zitadel, reached through the private service: records each call and answers with `answer`.
 const zitadelCalls: { url: string; body: unknown; auth: string | null }[] = [];
-let answer = (_url: string) => Response.json({});
 const photos = {
   list: vi.fn(async ({ prefix }: { prefix: string }) => ({ objects: [{ key: `${prefix}1` }] })),
   delete: vi.fn(async (_keys: string[]) => {}),
 };
 const readSenderName = vi.fn(async () => {});
+/** Zitadel for a service user who manages the business: it sees people there. */
+const managed = (url: string) => Response.json(url.endsWith('/ListUsers') ? { result: [{}] } : {});
+let answer: (url: string) => Response = managed;
 vi.mock('../../env', () => ({
   env: {
     THREADS_BUCKET: photos,
@@ -51,7 +61,10 @@ vi.mock('../../lib/server-utils', () => ({
   getZeroAgent: async () => ({ scheduleWipe, readSenderName }),
   getZeroDB: vi.fn(),
   withDb: <T>(run: (db: DB) => Promise<T>) => run(db),
-  withFreshDb: <T>(run: (db: DB) => Promise<T>) => run(db),
+  withFreshDb: async <T>(run: (db: DB) => Promise<T>) => {
+    fresh = true;
+    return db.transaction(run as never).finally(() => (fresh = false)) as Promise<T>;
+  },
 }));
 const openMailbox = vi.fn(async () => {});
 // The real providers (team.remove keeps only mailboxes a business holds), opening through the mock.
@@ -94,11 +107,9 @@ const internalAdapter = {
     return {};
   }),
 };
-const updateMemberRole = vi.fn(async () => ({}));
 const auth = {
   $context: Promise.resolve({ internalAdapter }),
   $ERROR_CODES: {},
-  api: { updateMemberRole },
 };
 const { teamRouter } = await import('./team');
 const accept = (password = 'A-password1!', id = 'inv') =>
@@ -132,7 +143,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   zitadelCalls.length = 0;
   queries.length = 0;
-  answer = () => Response.json({});
+  cacheable.length = 0;
+  answer = managed;
 });
 afterAll(() => pg.close());
 
@@ -202,6 +214,9 @@ describe('team.remove', () => {
     c: { var: { auth }, req: { raw: new Request('http://app.test') } },
   } as never);
   const remove = () => asAnn.remove({ organizationId: 'biz', memberId: 'm-bo' });
+  const roleOfBo = async () =>
+    (await pg.query<{ role: string }>("SELECT role FROM mail0_member WHERE id = 'm-bo'")).rows[0]
+      ?.role;
   const isMember = async () =>
     (await pg.query("SELECT 1 FROM mail0_member WHERE id = 'm-bo'")).rows.length === 1;
   /** Bo as before any removal. */
@@ -286,6 +301,81 @@ describe('team.remove', () => {
     expect([await isMember(), await holder()]).toEqual([false, 'ann']);
   });
 
+  it("changes nothing where Zitadel doesn't show us the business, as its empty list looks like no role", async () => {
+    await reset();
+    answer = () => Response.json({});
+    await expect(remove()).rejects.toThrow('does not manage organization zorg');
+    expect([await isMember(), await holder()]).toEqual([true, 'bo']);
+    await pg.exec("UPDATE mail0_member SET role = 'owner' WHERE user_id = 'ann'");
+    await expect(
+      asAnn.updateRole({ organizationId: 'biz', memberId: 'm-bo', role: 'admin' }),
+    ).rejects.toThrow('does not manage organization zorg');
+    expect(await roleOfBo()).toBe('member');
+    await pg.exec("UPDATE mail0_member SET role = 'admin' WHERE user_id = 'ann'");
+    // Seen, and without a role: nothing left to take, so a removal finishes.
+    answer = managed;
+    await remove();
+    expect(await isMember()).toBe(false);
+  });
+
+  it('removes someone from a business that has no Zitadel organization', async () => {
+    await reset();
+    await pg.exec("DELETE FROM mail0_zitadel_organization WHERE organization_id = 'biz'");
+    await remove();
+    expect([await isMember(), zitadelCalls]).toEqual([false, []]);
+    await pg.exec(
+      "INSERT INTO mail0_zitadel_organization (zitadel_org_id, organization_id) VALUES ('zorg', 'biz')",
+    );
+  });
+
+  it('closes every invite a removed person could come back by', async () => {
+    await pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
+        VALUES ('ned', 'Ned', 'ned@home.test', true, now(), now());
+      INSERT INTO mail0_member (id, organization_id, user_id, role, created_at)
+        VALUES ('m-ned', 'biz', 'ned', 'member', now());
+      INSERT INTO mail0_account (id, account_id, provider_id, user_id, created_at, updated_at)
+        VALUES ('acc-ned', 'by-login', 'zitadel', 'ned', now(), now());
+      INSERT INTO mail0_connection (id, user_id, email, provider_id, scope, expires_at, created_at, updated_at)
+        VALUES ('ned-box', 'ned', 'Ned@acme.test', 'cloudflare', '', now(), now(), now());
+      INSERT INTO mail0_invitation (id, organization_id, email, role, status, expires_at, inviter_id, send_to)
+        VALUES ('by-address', 'biz', 'ned@acme.test', 'member', 'pending', now() + interval '1 day', 'ann', 'x@home.test'),
+          ('by-login', 'biz', 'before@acme.test', 'member', 'accepted', now() + interval '1 day', 'ann', 'y@home.test'),
+          ('by-email', 'biz', 'ned2@acme.test', 'member', 'pending', now() + interval '1 day', 'ann', 'Ned@home.test'),
+          ('another', 'biz', 'zoe@acme.test', 'member', 'pending', now() + interval '1 day', 'ann', 'zoe@home.test');`);
+    await asAnn.remove({ organizationId: 'biz', memberId: 'm-ned' });
+    const { rows } = await pg.query<{ id: string; status: string }>(
+      "SELECT id, status FROM mail0_invitation WHERE id LIKE 'by-%' OR id = 'another'",
+    );
+    expect(Object.fromEntries(rows.map((row) => [row.id, row.status]))).toEqual({
+      'by-address': 'canceled',
+      'by-login': 'canceled',
+      'by-email': 'canceled',
+      another: 'pending',
+    });
+  });
+
+  it.each([
+    [
+      'invite',
+      () =>
+        asAnn.invite({
+          organizationId: 'biz',
+          localPart: 'x',
+          domain: 'acme.test',
+          name: 'X',
+          sendTo: 'x@acme.test',
+          role: 'member',
+        }),
+    ],
+    ['release', () => asAnn.release({ organizationId: 'biz', connectionId: 'none' })],
+    ['reactivateMailbox', () => asAnn.reactivateMailbox({ connectionId: 'none' })],
+    ['accept', () => accept('A-password1!', 'none')],
+  ])('%s decides on nothing Hyperdrive may have cached', async (_name, call) => {
+    await expect(call()).rejects.toThrow();
+    expect(queries.length).toBeGreaterThan(0);
+    expect(cacheable).toEqual([]);
+  });
+
   it('keeps someone made an admin, or given another mailbox, while they were being removed', async () => {
     await reset();
     archive.mockImplementationOnce(() =>
@@ -302,22 +392,28 @@ describe('team.remove', () => {
     await pg.exec("DELETE FROM mail0_connection WHERE id = 'bo-new'");
   });
 
-  it('changes a role in Zitadel first, and not at all if that fails', async () => {
+  it('changes a role here and in Zitadel, or neither, while a sign-in waits', async () => {
     await reset();
     await pg.exec("UPDATE mail0_member SET role = 'owner' WHERE user_id = 'ann'");
     const change = () =>
       asAnn.updateRole({ organizationId: 'biz', memberId: 'm-bo', role: 'admin' });
     answer = () => Response.json({ message: 'down' }, { status: 503 });
     await expect(change()).rejects.toThrow('503');
-    expect(updateMemberRole).not.toHaveBeenCalled();
+    expect(await roleOfBo()).toBe('member');
     answer = zitadelRoles;
+    queries.length = 0;
     await change();
     expect(zitadelCalls.at(-1)).toMatchObject({
       url: expect.stringMatching(/UpdateAuthorization$/),
       body: { id: 'grant', roleKeys: ['admin'] },
     });
-    expect(updateMemberRole).toHaveBeenCalledOnce();
-    await pg.exec("UPDATE mail0_member SET role = 'admin' WHERE user_id = 'ann'");
+    expect(await roleOfBo()).toBe('admin');
+    const locked = queries.findIndex((q) => /"mail0_organization".* for update/.test(q));
+    const changed = queries.findIndex((q) => q.startsWith('update "mail0_member"'));
+    expect(locked).toBeGreaterThan(-1);
+    expect(locked).toBeLessThan(changed);
+    await pg.exec(`UPDATE mail0_member SET role = 'member' WHERE user_id = 'bo';
+      UPDATE mail0_member SET role = 'admin' WHERE user_id = 'ann'`);
   });
 
   it("clears the released account's archived chats", async () => {
@@ -419,6 +515,25 @@ describe('deleting an account in a business', async () => {
     expect((await boxes())['cy-box']).toBe('cy');
   });
 
+  it("gives no mailbox away when their role in the business couldn't be taken", async () => {
+    await pg.exec(`${person('jo', 'member')} ${box('jo-box', 'jo', 'jo@acme.test')}
+      INSERT INTO mail0_account (id, account_id, provider_id, user_id, created_at, updated_at)
+        VALUES ('acc-jo', 'z-jo', 'zitadel', 'jo', now(), now());`);
+    // Zitadel doesn't show us the business, then refuses our token.
+    for (const [response, error] of [
+      [() => Response.json({}), 'does not manage organization zorg'],
+      [() => Response.json({}, { status: 401 }), '401'],
+    ] as const) {
+      answer = response;
+      await expect(leaveAndDelete('jo')).rejects.toThrow(error);
+      expect((await boxes())['jo-box']).toBe('jo');
+      expect(archive).not.toHaveBeenCalled();
+    }
+    answer = managed;
+    await leaveAndDelete('jo');
+    expect((await boxes())['jo-box']).toBe('ann');
+  });
+
   it('keeps a mailbox handed to the leaver while they were being deleted', async () => {
     await role('cy', 'admin');
     await pg.exec(person('eve', 'member') + box('eve-box', 'eve', 'eve@acme.test'));
@@ -454,6 +569,9 @@ describe('deleting an account in a business', async () => {
         VALUES ('fay', 'Fay', 'fay@home.test', true, now(), now()), ('gus', 'Gus', 'gus@home.test', true, now(), now());
       INSERT INTO mail0_member (id, organization_id, user_id, role, created_at)
         VALUES ('m-fay', 'solo', 'fay', 'owner', now()), ('m-gus', 'solo', 'gus', 'member', now());
+      INSERT INTO mail0_zitadel_organization (zitadel_org_id, organization_id) VALUES ('zsolo', 'solo');
+      INSERT INTO mail0_account (id, account_id, provider_id, user_id, created_at, updated_at)
+        VALUES ('acc-fay', 'z-fay', 'zitadel', 'fay', now(), now()), ('acc-gus', 'z-gus', 'zitadel', 'gus', now(), now());
       INSERT INTO mail0_session (id, token, user_id, expires_at, created_at, updated_at) VALUES ('s', 't', 'fay', now(), now(), now());
       ${box('fay-box', 'fay', 'fay@solo.test')}
       INSERT INTO mail0_cloudflare_mail_domain (domain, user_id, state, created_at, updated_at)
@@ -463,7 +581,21 @@ describe('deleting an account in a business', async () => {
       expect((await pg.query("SELECT 1 FROM mail0_user WHERE id = 'gus'")).rows).toEqual([]);
       throw new Error('r2 down');
     });
+    // Fay is still here, so Gus's role goes, or a sign-in would let him in again; a failure keeps him.
+    const holding = (url: string) =>
+      url.endsWith('/ListAuthorizations')
+        ? Response.json({ authorizations: [{ id: 'grant' }] })
+        : managed(url);
+    answer = (url) =>
+      url.endsWith('/DeleteAuthorization') ? Response.json({}, { status: 503 }) : holding(url);
+    await expect(leaveAndDelete('gus')).rejects.toThrow('503');
+    expect((await pg.query("SELECT 1 FROM mail0_user WHERE id = 'gus'")).rows).toHaveLength(1);
+    answer = holding;
     await leaveAndDelete('gus');
+    expect(zitadelCalls.at(-1)).toMatchObject({
+      url: expect.stringMatching(/DeleteAuthorization$/),
+      body: { id: 'grant' },
+    });
     expect(clearChatArchive).toHaveBeenCalledWith('gus');
     expect(await domains()).toEqual(['solo.test']);
     // Gus connected it: the business's domain keeps its setup, and his own claim goes with him.
@@ -481,7 +613,10 @@ describe('deleting an account in a business', async () => {
     expect(
       (await pg.query("SELECT 1 FROM mail0_organization_domain WHERE domain = 'held.test'")).rows,
     ).toHaveLength(1);
+    // The last one out keeps theirs: no one else could let anyone in again.
+    zitadelCalls.length = 0;
     await leaveAndDelete('fay');
+    expect(zitadelCalls).toEqual([]);
     expect(await setups()).toEqual([]);
     expect(await domains()).toEqual([]);
     expect((await boxes())['fay-box']).toBeUndefined();
@@ -553,5 +688,92 @@ describe('team.accept of a held mailbox', () => {
     await hold('made2');
     await accept('A-password1!', 'inv2').catch(() => {});
     expect(archive).not.toHaveBeenCalled();
+  });
+});
+
+describe('signing in to a business', async () => {
+  const { signInBusiness } = await import('../../lib/zitadel');
+  const segment = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const token = (org: string, role: string) =>
+    `${segment({ alg: 'none' })}.${segment({
+      sub: 'z-ola',
+      email: 'ola@home.test',
+      email_verified: true,
+      'urn:zitadel:iam:user:resourceowner:id': org,
+      'urn:zitadel:iam:org:project:roles': { [role]: { [org]: 'd' } },
+    })}.`;
+  /** Signs Ola in with a token from before whatever Zitadel answers now. */
+  const signIn = async (role = 'admin', org = 'zorg') => {
+    await pg.query("UPDATE mail0_account SET id_token = $1 WHERE id = 'acc-ola'", [
+      token(org, role),
+    ]);
+    return signInBusiness(db, 'ola', 'Mail');
+  };
+  const holds = (...keys: string[]) => {
+    answer = (url) =>
+      url.endsWith('/ListAuthorizations')
+        ? Response.json({
+            authorizations: keys.length ? [{ id: 'g', roles: keys.map((key) => ({ key })) }] : [],
+          })
+        : managed(url);
+  };
+  const role = async () =>
+    (await pg.query<{ role: string }>("SELECT role FROM mail0_member WHERE user_id = 'ola'"))
+      .rows[0]?.role;
+
+  beforeAll(() =>
+    pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
+        VALUES ('ola', 'Ola', 'ola@home.test', true, now(), now());
+      INSERT INTO mail0_account (id, account_id, provider_id, user_id, created_at, updated_at)
+        VALUES ('acc-ola', 'z-ola', 'zitadel', 'ola', now(), now());`),
+  );
+
+  it('refuses someone whose role was taken after their token was made', async () => {
+    holds();
+    await expect(signIn()).rejects.toMatchObject({ body: { code: 'zitadel_no_role' } });
+    expect(await role()).toBeUndefined();
+  });
+
+  it('gives the role held now, not the one in the token, read once a removal is through', async () => {
+    holds('member');
+    expect(await signIn('admin')).toBe('biz');
+    expect(await role()).toBe('member');
+    const locked = queries.findIndex((q) => /"mail0_organization".* for update/.test(q));
+    const joined = queries.findIndex((q) => q.startsWith('insert into "mail0_member"'));
+    expect(locked).toBeGreaterThan(-1);
+    expect(locked).toBeLessThan(joined);
+    // The token and the business it names, past Hyperdrive's cache.
+    for (const table of ['mail0_account', 'mail0_zitadel_organization'])
+      expect(queries.find((q) => q.includes(`from "${table}"`))).toContain('now()');
+  });
+
+  it("takes the token's role, and logs it, where Zitadel doesn't show us the business", async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    answer = () => Response.json({});
+    await signIn('admin');
+    expect(await role()).toBe('admin');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('role taken from the token'));
+    warn.mockRestore();
+  });
+
+  it('refuses with its own code, and changes no role, when Zitadel refuses our token', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const before = await role();
+    answer = () => Response.json({ code: 'unauthenticated' }, { status: 401 });
+    await expect(signIn('owner')).rejects.toMatchObject({
+      body: { code: 'role_check_unavailable' },
+    });
+    expect(await role()).toBe(before);
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining('sign-in refused'),
+      expect.objectContaining({ message: expect.stringContaining('401') }),
+    );
+    logged.mockRestore();
+  });
+
+  it('makes a new business for its owner without asking Zitadel again', async () => {
+    holds();
+    expect(await signIn('owner', 'znew')).not.toBe('biz');
+    expect(zitadelCalls).toEqual([]);
   });
 });

@@ -13,6 +13,7 @@ import { untrustedBlock } from '../untrusted';
 import { memberBusiness } from '../../teams';
 import { contextConfig, type Db } from '.';
 import type { AiScope } from '../scope';
+import { uncached } from '../../../db';
 import { z } from 'zod';
 
 /** Providers whose mail AI memory can recall: only their mailboxes are read across or shared. */
@@ -40,6 +41,7 @@ export const otherMailboxes = (db: Db, open: AiScope) => {
         eq(connection.userId, scope.userId),
         ne(connection.id, scope.connectionId),
         inArray(connection.providerId, recallProviders()),
+        uncached,
       ),
     );
 };
@@ -75,7 +77,10 @@ export const orgShareStore = (db: Db, open: AiScope) => {
         .select({ id: connection.id })
         .from(connection)
         .where(
-          and(eq(connection.id, scope.connectionId), inArray(connection.providerId, recallProviders())),
+          and(
+            eq(connection.id, scope.connectionId),
+            inArray(connection.providerId, recallProviders()),
+          ),
         );
       // A share the business's AI could never recall would only mislead.
       if (!box) throw new ReasonError('mailboxLacksFeature');

@@ -1,15 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { and, eq, or, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import * as schema from '../db/schema';
 
 const env: Record<string, unknown> = { HYPERDRIVE: { connectionString: '' } };
 const execute = vi.fn(async () => 'done');
 const findUser = vi.fn();
 vi.mock('../env', () => ({ env }));
-vi.mock('../db', () => ({
+const findConnection = vi.fn(async (_query: unknown) => ({ id: 'conn-1' }));
+vi.mock('../db', async (actual) => ({
+  ...(await actual<typeof import('../db')>()),
   createDb: () => ({
     db: {
       query: {
         user: { findFirst: findUser },
-        connection: { findFirst: async () => ({ id: 'conn-1' }) },
+        connection: { findFirst: findConnection },
       },
     },
     conn: { end: async () => {} },
@@ -62,6 +67,16 @@ describe('voice routes', () => {
     env.DISABLE_CALLS = '';
     execute.mockClear();
     findUser.mockReset().mockResolvedValue({ id: 'u1', defaultConnectionId: 'conn-1' });
+  });
+
+  it('finds the caller and their mailbox past the database cache', async () => {
+    await post('/do/getThread', { 'X-Voice-Secret': 'voice-secret' });
+    const where = (find: typeof findUser | typeof findConnection, table: object) => {
+      const [query] = find.mock.lastCall as [{ where: (table: object, ops: object) => SQL }];
+      return new PgDialect().sqlToQuery(query.where(table, { and, eq, or })).sql;
+    };
+    expect(where(findUser, schema.user)).toContain('now()');
+    expect(where(findConnection, schema.connection)).toContain('now()');
   });
 
   it('refuses every call while the secret is unset', async () => {

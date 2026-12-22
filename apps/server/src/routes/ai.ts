@@ -1,15 +1,15 @@
 import { AI_DISABLED_MESSAGE, isAiEnabledForUser, aiWorkOf, limitAi } from '../lib/ai-access';
 import { systemPrompt } from '../services/call-service/system-prompt';
-import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { executeTool, unattendedTools } from '../lib/execute-tool';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { sameSecret } from '../lib/same-secret';
 import { generateText, isStepCount } from 'ai';
 import { logError } from '../lib/log-error';
 import { modelFor } from '../lib/ai-models';
+import { createDb, uncached } from '../db';
 import type { HonoContext } from '../ctx';
 import { tools } from './agent/tools';
 import { Tools } from '../types';
-import { createDb } from '../db';
 import { env } from '../env';
 import { z } from 'zod';
 
@@ -52,19 +52,27 @@ const callerMailbox = async (c: Context<HonoContext>) => {
   try {
     const user = await db.query.user.findFirst({
       where: (user, { eq, and }) =>
-        and(eq(user.phoneNumber, caller), eq(user.phoneNumberVerified, true)),
+        and(eq(user.phoneNumber, caller), eq(user.phoneNumberVerified, true), uncached),
     });
     if (!user) return c.json({ success: false, error: 'Unauthorized' }, 401);
     const connection = await db.query.connection.findFirst({
-      where: (connection, { eq, or }) =>
-        or(eq(connection.id, user.defaultConnectionId!), eq(connection.userId, user.id)),
+      where: (connection, { and, eq, or }) =>
+        and(
+          or(eq(connection.id, user.defaultConnectionId!), eq(connection.userId, user.id)),
+          uncached,
+        ),
     });
     if (!connection) return c.json({ success: false, error: 'Unauthorized' }, 401);
     if (!(await isAiEnabledForUser(user.id)))
       return c.json({ success: false, error: AI_DISABLED_MESSAGE }, 403);
     const work = await aiWorkOf(db, connection);
     // limitAi refuses only with `rateLimited`.
-    if (await limitAi(work).then(() => false, () => true))
+    if (
+      await limitAi(work).then(
+        () => false,
+        () => true,
+      )
+    )
       return c.json({ success: false, error: 'Too many requests' }, 429);
     return work.scope;
   } finally {

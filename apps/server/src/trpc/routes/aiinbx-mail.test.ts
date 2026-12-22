@@ -18,6 +18,7 @@ vi.mock('../../lib/server-utils', () => ({
   getZeroDB: async () => ({ findUser: async () => ({ defaultConnectionId: null }), updateUser }),
   getZeroAgent: async () => ({ retryMailboxSync, deliverMail }),
   withDb: (run: (db: unknown) => unknown) => run('db'),
+  withFreshDb: (run: (db: unknown) => unknown) => run('fresh'),
 }));
 vi.mock('../../lib/teams', () => ({
   memberBusiness: (db: unknown, mailbox: unknown) => memberBusiness(db, mailbox),
@@ -49,9 +50,11 @@ describe('connections.aiinbx.createMailbox', () => {
       name: 'Sales',
       providerId: 'aiinbx',
     });
-    expect(memberBusiness).toHaveBeenCalledWith('db', {
+    // Read past the cache, and not for a plain member.
+    expect(memberBusiness).toHaveBeenCalledWith('fresh', {
       userId: 'user-1',
       email: 'sales@cold.test',
+      roles: ['owner', 'admin'],
     });
     expect(updateUser).toHaveBeenCalledWith({ defaultConnectionId: 'conn-1' });
     expect(retryMailboxSync).toHaveBeenCalled();
@@ -66,7 +69,7 @@ describe('connections.aiinbx.createMailbox', () => {
     expect(createHostedMailbox).not.toHaveBeenCalled();
   });
 
-  it("refuses a user who is not a member of the domain's business", async () => {
+  it("refuses a user who doesn't run the domain's business", async () => {
     memberBusiness.mockResolvedValueOnce([]);
     await expect(
       caller.createMailbox({ localPart: 'sales', domain: 'cold.test' }),

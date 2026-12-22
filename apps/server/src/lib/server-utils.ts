@@ -19,7 +19,7 @@ export const withDb = async <T>(run: (db: DB) => Promise<T>) => {
 
 /**
  * As `withDb`, for reads that decide who may do what: Hyperdrive answers a plain read from its cache
- * for up to 75 seconds, and caches nothing inside a transaction.
+ * for up to 75 seconds, and caches nothing inside a transaction. For a single read, `uncached` is less.
  */
 export const withFreshDb = <T>(run: (db: DB) => Promise<T>) =>
   // A transaction has all of a DB's queries; only the raw client is missing.

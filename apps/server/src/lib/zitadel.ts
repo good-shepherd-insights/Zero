@@ -3,8 +3,10 @@ import { authorizationCodeRequest, getOAuth2Tokens } from 'better-auth/oauth2';
 import { createRemoteJWKSet, customFetch, decodeJwt, jwtVerify } from 'jose';
 import { genericOAuth } from 'better-auth/plugins';
 import { APIError } from 'better-auth/api';
+import { uncached, type DB } from '../db';
+import { lockBusinesses } from './teams';
 import { and, eq } from 'drizzle-orm';
-import type { DB } from '../db';
+import { env } from '../env';
 import { z } from 'zod';
 
 /** Better Auth's provider id for Zitadel; its callback is /api/auth/callback/zitadel. */
@@ -16,6 +18,7 @@ const ROLES = 'urn:zitadel:iam:org:project:roles';
 const BUSINESS_NAME = 'business_name';
 // 0mail's organization roles, strongest first; the Zitadel project grants the same keys.
 const ROLES_BY_RANK = ['owner', 'admin', 'member'] as const;
+const strongest = (has: (role: string) => boolean) => ROLES_BY_RANK.find(has) ?? null;
 
 export type ZitadelEnv = {
   ZITADEL_ISSUER?: string;
@@ -74,7 +77,7 @@ export function readPerson(raw: unknown) {
   const parsed = claims.safeParse(raw);
   if (!parsed.success) return null;
   const { sub, email, name, [ORG_ID]: orgId, [ROLES]: granted } = parsed.data;
-  const role = ROLES_BY_RANK.find((key) => granted[key]?.[orgId] !== undefined) ?? null;
+  const role = strongest((key) => granted[key]?.[orgId] !== undefined);
   return {
     sub,
     email,
@@ -153,7 +156,7 @@ export async function personOf(db: DB, userId: string) {
   const rows = await db
     .select({ idToken: account.idToken })
     .from(account)
-    .where(and(eq(account.userId, userId), eq(account.providerId, ZITADEL)))
+    .where(and(eq(account.userId, userId), eq(account.providerId, ZITADEL), uncached))
     .limit(2);
   // Linking a second Zitadel login is off, so two rows mean something is wrong: no identity.
   const idToken = rows.length === 1 ? rows[0]?.idToken : null;
@@ -179,13 +182,13 @@ export async function signInBusiness(
 ) {
   const person = await personOf(db, userId);
   if (!person) throw refuse('zitadel_identity_invalid', 'Sign in again.');
-  const { role } = person;
-  if (!role)
-    throw refuse('zitadel_no_role', `Your business hasn't given you ${productName} access.`);
+  const noRole = () =>
+    refuse('zitadel_no_role', `Your business hasn't given you ${productName} access.`);
+  if (!person.role) throw noRole();
   const mapped = async () =>
     (
       await db.query.zitadelOrganization.findFirst({
-        where: eq(zitadelOrganization.zitadelOrgId, person.orgId),
+        where: and(eq(zitadelOrganization.zitadelOrgId, person.orgId), uncached),
       })
     )?.organizationId;
   await linkBilling?.(person.idToken).catch((error: unknown) => {
@@ -193,8 +196,9 @@ export async function signInBusiness(
     throw refuse('billing_unavailable', 'Billing is unavailable. Try again shortly.');
   });
   let organizationId = await mapped();
+  const isNew = !organizationId;
   if (!organizationId) {
-    if (role !== 'owner')
+    if (person.role !== 'owner')
       throw refuse('zitadel_owner_first', "Ask your business's owner to sign in first.");
     // The business and its mapping land together; the slug means nothing here, the mapping is the join key.
     const id = crypto.randomUUID();
@@ -214,12 +218,33 @@ export async function signInBusiness(
     organizationId = await mapped();
     if (!organizationId) throw new Error(`No business for Zitadel organization ${person.orgId}`);
   }
-  // Membership follows the Zitadel role at every sign-in.
-  await db
-    .insert(member)
-    .values({ id: crypto.randomUUID(), organizationId, userId, role, createdAt: new Date() })
-    .onConflictDoUpdate({ target: [member.organizationId, member.userId], set: { role } });
-  return organizationId;
+  const id = organizationId;
+  // Membership follows the Zitadel role at every sign-in: the one held now, not the token's, or a
+  // removal or demotion since the token would be undone. Under the lock those take, so one waits.
+  await db.transaction(async (tx) => {
+    await lockBusinesses(tx, [id]);
+    // No one has been in a new business to be removed from it.
+    const held = isNew
+      ? undefined
+      : await rolesOf(zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
+          logins: [person.sub],
+          orgId: person.orgId,
+        }).catch((error: unknown) => {
+          // E.g. an expired service token. Refused, as the token's role may be gone since.
+          console.error('[zitadel] sign-in refused: the current role could not be read', error);
+          throw refuse('role_check_unavailable', 'Sign-in is unavailable. Try again shortly.');
+        });
+    // Where Zitadel hides its roles from us, setRole fails too, so no one is removed there.
+    if (!isNew && !held)
+      console.warn('[zitadel] role taken from the token: organization not managed');
+    const role = held ? strongest((key) => held.some((h) => h.keys.includes(key))) : person.role;
+    if (!role) throw noRole();
+    await tx
+      .insert(member)
+      .values({ id: crypto.randomUUID(), organizationId: id, userId, role, createdAt: new Date() })
+      .onConflictDoUpdate({ target: [member.organizationId, member.userId], set: { role } });
+  });
+  return id;
 }
 
 /** Where sign-out ends the Zitadel session too, or the next sign-in would silently reuse it. */
@@ -273,37 +298,104 @@ const serviceCall =
   };
 
 const AUTHORIZATIONS = '/zitadel.authorization.v2.AuthorizationService';
+const USERS = '/zitadel.user.v2.UserService';
+
+/**
+ * The 0mail roles these logins hold in a Zitadel organization, by grant. Undefined where the service
+ * user isn't a manager: Zitadel answers it with an empty list there, not a refusal.
+ */
+async function rolesOf(
+  config: Config,
+  serviceToken: string,
+  { logins, orgId }: { logins: string[]; orgId: string },
+) {
+  const call = serviceCall(config, serviceToken);
+  // Needs user.grant.read.
+  const { authorizations } = z
+    .object({
+      authorizations: z
+        .array(
+          z.object({
+            id: z.string().min(1),
+            roles: z.array(z.object({ key: z.string() })).default([]),
+          }),
+        )
+        .default([]),
+    })
+    .parse(
+      await call(`${AUTHORIZATIONS}/ListAuthorizations`, {
+        filters: [
+          { inUserIds: { ids: logins } },
+          { organizationId: { id: orgId } },
+          { projectId: { id: config.projectId } },
+        ],
+      }),
+    );
+  if (authorizations.length)
+    return authorizations.map(({ id, roles }) => ({ id, keys: roles.map((role) => role.key) }));
+  // Every organization has someone in it, so seeing no one means not being allowed to look.
+  const { result } = z.object({ result: z.array(z.unknown()).default([]) }).parse(
+    await call(`${USERS}/ListUsers`, {
+      query: { limit: 1 },
+      queries: [{ organizationIdQuery: { organizationId: orgId } }],
+    }),
+  );
+  return result.length ? [] : undefined;
+}
+
+/** As `rolesOf`, but throws where it can't tell: a change made there would look done. */
+async function visibleRoles(...[config, serviceToken, who]: Parameters<typeof rolesOf>) {
+  const held = await rolesOf(config, serviceToken, who);
+  if (!held) throw new Error(`The Zitadel service user does not manage organization ${who.orgId}`);
+  return held;
+}
+
+/**
+ * `userId`'s logins and the Zitadel organization of a business. Undefined without either: no one
+ * comes back to the business by a Zitadel role.
+ */
+const loginsIn = async (
+  db: Pick<DB, 'select'>,
+  { userId, organizationId }: { userId: string; organizationId: string },
+) => {
+  const rows = await db
+    .select({ id: account.accountId })
+    .from(account)
+    .where(and(eq(account.userId, userId), eq(account.providerId, ZITADEL)));
+  const orgId = await findZitadelOrg(db, organizationId);
+  return rows.length && orgId ? { logins: rows.map((row) => row.id), orgId } : undefined;
+};
+
+/** Throws where `setRole` would for want of access, before anything that comes ahead of it. */
+export async function assertRoleVisible(
+  db: Pick<DB, 'select'>,
+  config: Config,
+  serviceToken: string,
+  person: { userId: string; organizationId: string },
+) {
+  const who = await loginsIn(db, person);
+  if (who) await visibleRoles(config, serviceToken, who);
+}
 
 /**
  * Makes the 0mail role `userId` has in a business's Zitadel organization `role`, or takes it away
  * (null): every sign-in copies it to their membership, so a change made only here would come back.
- * Their login and their roles in other products stay. Safe to retry.
+ * Their login and their roles in other products stay. Safe to retry. Throws where the service user
+ * can't see the business.
  */
 export async function setRole(
   db: Pick<DB, 'select'>,
   config: Config,
   serviceToken: string,
-  { userId, organizationId, role }: { userId: string; organizationId: string; role: string | null },
+  { role, ...person }: { userId: string; organizationId: string; role: string | null },
 ) {
-  const logins = await db
-    .select({ id: account.accountId })
-    .from(account)
-    .where(and(eq(account.userId, userId), eq(account.providerId, ZITADEL)));
-  if (!logins.length) return;
+  const who = await loginsIn(db, person);
+  if (!who) return;
+  const held = await visibleRoles(config, serviceToken, who);
+  if (!held.length) console.warn('[zitadel] no role to change', { orgId: who.orgId, role });
   const call = serviceCall(config, serviceToken);
-  // Needs user.grant.read; the update user.grant.write and the delete user.grant.delete.
-  const { authorizations } = z
-    .object({ authorizations: z.array(z.object({ id: z.string().min(1) })).default([]) })
-    .parse(
-      await call(`${AUTHORIZATIONS}/ListAuthorizations`, {
-        filters: [
-          { inUserIds: { ids: logins.map((login) => login.id) } },
-          { organizationId: { id: await zitadelOrgOf(db, organizationId) } },
-          { projectId: { id: config.projectId } },
-        ],
-      }),
-    );
-  for (const { id } of authorizations)
+  // The update needs user.grant.write and the delete user.grant.delete.
+  for (const { id } of held)
     if (role) await call(`${AUTHORIZATIONS}/UpdateAuthorization`, { id, roleKeys: [role] });
     else await call(`${AUTHORIZATIONS}/DeleteAuthorization`, { id });
 }
@@ -329,7 +421,7 @@ export async function addPerson(
   // Zitadel needs both names; the invite asks for one.
   const [givenName = person.name, ...rest] = person.name.split(' ');
   // Connect paths, as the login fork calls them. user/v2 CreateUser (user.write).
-  await call('/zitadel.user.v2.UserService/CreateUser', {
+  await call(`${USERS}/CreateUser`, {
     organizationId: person.orgId,
     userId: person.id,
     username: person.username,

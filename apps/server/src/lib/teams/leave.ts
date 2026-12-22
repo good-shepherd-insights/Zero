@@ -6,8 +6,9 @@ import {
   lockBusinesses,
   memberBusiness,
 } from '.';
-import { connection, invitation, member, organizationDomain, user } from '../../db/schema';
-import { and, eq, exists, inArray, ne, notExists, sql } from 'drizzle-orm';
+import { account, connection, invitation, member, organizationDomain, user } from '../../db/schema';
+import { assertRoleVisible, setRole, ZITADEL, zitadelConfig } from '../zitadel';
+import { and, eq, exists, inArray, ne, notExists, or, sql } from 'drizzle-orm';
 import { clearChatArchive, moveWithoutChats } from '../chat-attachments';
 import { findMailProvider, mailProviders } from '../mail-providers';
 import { removeMailboxesAndPlans } from '../remove-mailbox-plans';
@@ -16,6 +17,7 @@ import { profilesPassed } from '../mailbox-profile';
 import { ReasonError } from '../error-reasons';
 import { logError } from '../log-error';
 import type { DB } from '../../db';
+import { env } from '../../env';
 
 /** The mailboxes `userId` holds; in a transaction that moves or deletes them, `lock` keeps them so. */
 const heldBy = (db: Pick<DB, 'select'>, userId: string, lock = false) => {
@@ -125,13 +127,36 @@ export const handOverMailboxes = async (
           .update(user)
           .set({ defaultConnectionId: null })
           .where(and(eq(user.id, userId), inArray(user.defaultConnectionId, connectionIds)));
-      // Their invite can't reopen once the mailbox is gone.
-      const address = (await tx.query.user.findFirst({ where: eq(user.id, userId) }))?.email;
-      if (address)
-        await tx
-          .update(invitation)
-          .set({ status: 'canceled' })
-          .where(and(eq(invitation.organizationId, organizationId), eq(invitation.email, address)));
+      // No old invite lets them back in: not one to a mailbox's address, nor one sent to their own
+      // email, nor the one they came in by, whose id is their login's.
+      await tx
+        .update(invitation)
+        .set({ status: 'canceled' })
+        .where(
+          and(
+            eq(invitation.organizationId, organizationId),
+            or(
+              inArray(
+                sql`lower(${invitation.email})`,
+                still.map((c) => c.email.toLowerCase()),
+              ),
+              inArray(
+                sql`lower(${invitation.sendTo})`,
+                tx
+                  .select({ email: sql`lower(${user.email})` })
+                  .from(user)
+                  .where(eq(user.id, userId)),
+              ),
+              inArray(
+                invitation.id,
+                tx
+                  .select({ id: account.accountId })
+                  .from(account)
+                  .where(and(eq(account.userId, userId), eq(account.providerId, ZITADEL))),
+              ),
+            ),
+          ),
+        );
       return true;
     }),
   );
@@ -170,12 +195,28 @@ export const mailboxHeirs = async (db: DB, userId: string) => {
   return heirs;
 };
 
+/** The businesses `userId` is in that someone else is in too. */
+const sharedBusinesses = (db: Pick<DB, 'select' | 'selectDistinct'>, userId: string) =>
+  db
+    .selectDistinct({ organizationId: member.organizationId })
+    .from(member)
+    .where(
+      and(
+        ne(member.userId, userId),
+        inArray(
+          member.organizationId,
+          db.select({ id: member.organizationId }).from(member).where(eq(member.userId, userId)),
+        ),
+      ),
+    );
+
 /**
  * Deletes `userId` with the mailboxes `connectionIds`, and all the database keeps under them. False,
  * with nothing deleted, if they hold another mailbox by now: deleting them would delete it too, and
  * it may be one a business just handed them. A business they were the last person in, with no
  * mailbox of its left in anyone else's hands, lets go of its domains, so whoever owns them can bring
- * them again.
+ * them again. One with others still in it takes back their Zitadel role, which would let them in
+ * again; the last person keeps theirs, or no one could.
  */
 export const deleteAccount = (db: DB, userId: string, connectionIds: string[]) =>
   db.transaction(async (tx) => {
@@ -225,6 +266,13 @@ export const deleteAccount = (db: DB, userId: string, connectionIds: string[]) =
     const domains = released.map((d) => d.domain);
     // Before the user goes: their own claims are found by them.
     for (const provider of mailProviders) await provider.dropDomains?.(tx, { userId, domains });
+    // Last, and before the commit: if it fails nothing is deleted, and it can be tried again.
+    for (const { organizationId } of await sharedBusinesses(tx, userId))
+      await setRole(tx, zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
+        userId,
+        organizationId,
+        role: null,
+      });
     await tx.delete(user).where(eq(user.id, userId));
     return true;
   });
@@ -235,9 +283,19 @@ export const dropChatArchive = (userId: string) =>
     logError('chat archive of a deleted account', error, undefined, { id: userId }),
   );
 
-/** Refuses, before anything changes, an account whose paid plan nobody could cancel once it is gone. */
+/**
+ * Refuses, before anything changes, an account whose paid plan nobody could cancel once it is gone,
+ * or whose role in a business others stay in we couldn't take: its mailboxes would move first.
+ */
 export const assertCanLeave = async (userId: string) => {
   for (const provider of mailProviders) await provider.assertCanLeave?.(userId);
+  await withFreshDb(async (db) => {
+    for (const { organizationId } of await sharedBusinesses(db, userId))
+      await assertRoleVisible(db, zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
+        userId,
+        organizationId,
+      });
+  });
 };
 
 /** Tries at deleting an account while mailboxes keep being handed to it. */

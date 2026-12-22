@@ -65,6 +65,10 @@ describe('reading another of my mailboxes', () => {
     expect(await otherMailboxes(db, bo)).toMatchObject([{ always: false }]);
   });
 
+  it('reads who holds them past the database cache', () => {
+    expect(otherMailboxes(db, bo).toSQL().sql).toContain('now()');
+  });
+
   it('never grants a mailbox someone else holds', async () => {
     await expect(setMailboxGrant(db, bo, 'ann-box', true)).rejects.toThrow();
     expect((await pg.query('SELECT * FROM mail0_mailbox_grant')).rows).toEqual([]);

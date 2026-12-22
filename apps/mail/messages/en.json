@@ -1517,7 +1517,7 @@
     "domainNotLive": "This domain is not set up yet",
     "domainNotBusiness": "That domain isn't this business's",
     "notAiInbxDomain": "Not an AI Inbx domain",
-    "notDomainMember": "Only members of the business that owns this domain can create addresses on it",
+    "notDomainMember": "Only owners and admins of the business that owns this domain can create addresses on it",
     "templateNameTooLong": "Template name must be at most {max} characters",
     "templateSubjectTooLong": "Template subject must be at most {max} characters",
     "templateBodyTooLong": "Template body must be at most {max} characters",

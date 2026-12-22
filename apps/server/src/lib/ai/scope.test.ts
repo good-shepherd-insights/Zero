@@ -7,7 +7,9 @@ import type { DB } from '../../db';
 vi.mock('../../env', () => ({ env: {} }));
 
 const pg = new PGlite();
-const db = drizzle(pg, { schema }) as unknown as DB;
+const queries: string[] = [];
+const logger = { logQuery: (query: string) => void queries.push(query) };
+const db = drizzle(pg, { schema, logger }) as unknown as DB;
 const { AiScopeError, ownerAiScope, resolveAiScope } = await import('./scope');
 
 beforeAll(async () => {
@@ -32,6 +34,12 @@ describe('resolveAiScope', () => {
       connectionId: 'bo-box',
       userId: 'bo',
     });
+  });
+
+  it('reads who holds the mailbox past the database cache', async () => {
+    queries.length = 0;
+    await resolveAiScope(db, 'bo', 'bo-box');
+    expect(queries.find((q) => q.includes('from "mail0_connection"'))).toContain('now()');
   });
 
   it('gives no org for a mailbox off any business domain', async () => {

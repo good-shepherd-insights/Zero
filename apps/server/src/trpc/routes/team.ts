@@ -9,6 +9,7 @@ import {
   findBusiness,
   deleteAccountWithoutMail,
   inviteOpen,
+  lockBusinesses,
   memberBusiness,
   takeOverMailbox,
 } from '../../lib/teams';
@@ -98,7 +99,7 @@ const onAddress = async (db: DB, address: string) => {
 
 /** An invite with its business and inviter, if its address is on one of the business's domains. */
 const findInvite = (id: string) =>
-  withDb(async (db) => {
+  withFreshDb(async (db) => {
     const [row] = await db
       .select({ invite: invitation, business: organization, inviter: user.name })
       .from(invitation)
@@ -237,7 +238,7 @@ export const teamRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { business, address, from } = await withDb(async (db) => {
+      const { business, address, from } = await withFreshDb(async (db) => {
         // Before the address check, so it tells nothing to people who can't invite.
         const business = await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
         const at = await findBusiness(db, input.domain);
@@ -373,7 +374,7 @@ export const teamRouter = router({
   release: privateProcedure
     .input(z.object({ organizationId: z.string(), connectionId: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const removed = await withDb(async (db) => {
+      const removed = await withFreshDb(async (db) => {
         await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
         const held = await db.query.handover.findFirst({
           where: and(
@@ -397,8 +398,8 @@ export const teamRouter = router({
    */
   reactivateMailbox: privateProcedure
     .input(z.object({ connectionId: z.string() }))
-    .mutation(({ ctx, input }) =>
-      withDb(async (db) => {
+    .mutation(async ({ ctx, input }) => {
+      const reactivate = await withFreshDb(async (db) => {
         const mailbox = await db.query.connection.findFirst({
           where: eq(connection.id, input.connectionId),
         });
@@ -411,9 +412,10 @@ export const teamRouter = router({
         const reactivate = findMailProvider(mailbox.providerId)?.reactivate;
         if (!reactivate || !businessMailboxes([mailbox], domains, findMailProvider).length)
           throw new TRPCError({ code: 'FORBIDDEN' });
-        return reactivate(input.connectionId);
-      }),
-    ),
+        return reactivate;
+      });
+      return reactivate(input.connectionId);
+    }),
 
   /** Makes a member an admin or back: the owner only (ownerOnly), and never the owner's own role. */
   updateRole: privateProcedure
@@ -427,21 +429,25 @@ export const teamRouter = router({
     .mutation(async ({ ctx, input }) => {
       const target = await findMember(input.organizationId, input.memberId);
       if (target.role === 'owner') throw new TRPCError({ code: 'FORBIDDEN' });
-      const business = await withFreshDb((db) =>
-        findAdminBusiness(db, input.organizationId, ctx.sessionUser.id),
-      );
-      if (target.role !== 'member' || input.role !== 'member') ownerOnly(business);
-      // First: if it fails nothing has changed, and if the next step does, a retry finishes it.
-      await withDb((db) =>
-        setRole(db, zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
+      // Not by the plugin: it would run outside this transaction, whose lock makes a sign-in wait
+      // rather than bring the old role back.
+      await withFreshDb(async (tx) => {
+        await lockBusinesses(tx, [input.organizationId]);
+        const business = await findAdminBusiness(tx, input.organizationId, ctx.sessionUser.id);
+        if (target.role !== 'member' || input.role !== 'member') ownerOnly(business);
+        const [changed] = await tx
+          .update(member)
+          .set({ role: input.role })
+          .where(and(eq(member.id, target.id), eq(member.role, target.role)))
+          .returning({ id: member.id });
+        if (!changed) throw new TRPCError({ code: 'CONFLICT' });
+        // Before the commit: if it fails nothing has changed here, and a retry finishes it.
+        await setRole(tx, zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
           userId: target.userId,
           organizationId: business.id,
           role: input.role,
-        }),
-      );
-      await ctx.c.var.auth.api
-        .updateMemberRole({ headers: ctx.c.req.raw.headers, body: input })
-        .catch(toTrpc(ctx.c.var.auth));
+        });
+      });
     }),
 
   /** Cancels an invite. The plugin checks the caller may, in the invite's own business. */

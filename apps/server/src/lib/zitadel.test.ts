@@ -1,16 +1,23 @@
-import { describe, expect, it } from 'vitest';
-import { isZitadelCallback, readPerson, zitadelConfig } from './zitadel';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../env', () => ({ env: {} }));
+const { isZitadelCallback, readPerson, zitadelConfig } = await import('./zitadel');
 
 const claims = (roles: object, more: object = {}) => ({
-  sub: 'u1', email: 'a@b.test', email_verified: true,
-  'urn:zitadel:iam:user:resourceowner:id': 'o1', business_name: 'Acme',
-  'urn:zitadel:iam:org:project:roles': roles, ...more,
+  sub: 'u1',
+  email: 'a@b.test',
+  email_verified: true,
+  'urn:zitadel:iam:user:resourceowner:id': 'o1',
+  business_name: 'Acme',
+  'urn:zitadel:iam:org:project:roles': roles,
+  ...more,
 });
 
 describe('readPerson', () => {
   it('takes the strongest role granted in their own business', () => {
-    expect(readPerson(claims({ member: { o1: 'd' }, admin: { o1: 'd' }, owner: { o2: 'd' } })))
-      .toMatchObject({ sub: 'u1', orgId: 'o1', orgName: 'Acme', role: 'admin' });
+    expect(
+      readPerson(claims({ member: { o1: 'd' }, admin: { o1: 'd' }, owner: { o2: 'd' } })),
+    ).toMatchObject({ sub: 'u1', orgId: 'o1', orgName: 'Acme', role: 'admin' });
   });
   it('has no role when none is granted there', () => {
     expect(readPerson(claims({ owner: { o2: 'd' } }))?.role).toBeNull();
@@ -22,7 +29,16 @@ describe('readPerson', () => {
 
 describe('zitadelConfig', () => {
   it('fails startup on a missing value', () => {
-    const env = { ZITADEL_ISSUER: 'https://id.test', ZITADEL_CLIENT_ID: 'c', ZITADEL_CLIENT_SECRET: '', ZITADEL_PROJECT_ID: 'p', ZITADEL_CLOCK_SKEW_SECONDS: '5', ZITADEL_SESSION_SECONDS: '43200', ZITADEL_SERVICE_TOKEN: 't', ZITADEL_PRIVATE: { fetch } };
+    const env = {
+      ZITADEL_ISSUER: 'https://id.test',
+      ZITADEL_CLIENT_ID: 'c',
+      ZITADEL_CLIENT_SECRET: '',
+      ZITADEL_PROJECT_ID: 'p',
+      ZITADEL_CLOCK_SKEW_SECONDS: '5',
+      ZITADEL_SESSION_SECONDS: '43200',
+      ZITADEL_SERVICE_TOKEN: 't',
+      ZITADEL_PRIVATE: { fetch },
+    };
     expect(() => zitadelConfig(env)).toThrow();
   });
 });

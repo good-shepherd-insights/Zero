@@ -1,7 +1,7 @@
 import { and, eq, type SQL } from 'drizzle-orm';
-import { memberBusiness } from '../teams';
 import { connection } from '../../db/schema';
-import type { DB } from '../../db';
+import { uncached, type DB } from '../../db';
+import { memberBusiness } from '../teams';
 
 /**
  * Whose AI data a call may touch: one mailbox, the user holding it, and that user's business
@@ -34,7 +34,7 @@ const scopeWhere = async (db: Pick<DB, 'select'>, where: SQL | undefined) => {
   const [mailbox] = await db
     .select({ id: connection.id, userId: connection.userId, email: connection.email })
     .from(connection)
-    .where(where);
+    .where(and(where, uncached));
   if (!mailbox) throw new AiScopeError();
   return mailboxScope(db, mailbox);
 };

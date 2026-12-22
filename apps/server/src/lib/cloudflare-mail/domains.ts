@@ -175,6 +175,8 @@ const removeRoutingRules = async (
   taken: () => Promise<boolean>,
 ) => {
   const { token, zoneId } = await mailZone(env, domain);
+  // Gone, or the token lost sight of it: the two look the same, so it is left in the logs.
+  if (!zoneId) console.warn('[domains] no zone found to clean up', { inZone });
   if (!zoneId || (inZone && zoneId !== inZone)) return;
   const rules = rulesOf(zoneId);
   const rule = z.object({

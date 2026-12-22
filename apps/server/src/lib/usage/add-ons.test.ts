@@ -71,6 +71,13 @@ vi.mock('../services', () => ({
     },
   }),
 }));
+// Its calls are team-accept.test.ts's.
+vi.mock('../zitadel', async (actual) => ({
+  ...(await actual<typeof import('../zitadel')>()),
+  assertRoleVisible: async () => undefined,
+  setRole: async () => undefined,
+  zitadelConfig: () => ({}),
+}));
 vi.mock('../server-utils', () => ({
   getZeroAgent: async () => ({ scheduleWipe: async () => undefined }),
   getZeroDB: vi.fn(),
