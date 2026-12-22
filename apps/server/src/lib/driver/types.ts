@@ -451,6 +451,9 @@ export type SendRefusal = {
   notSent:
     | Exclude<NotSentReason, 'reconnect' | 'refused'>
     | 'connectionExpired'
+    | 'notThisMailbox'
+    | 'ownersAndAdminsOnly'
+    | 'pacingRulesFull'
     | 'providerRefused'
     | 'rateLimited'
     | 'signaturesUnavailable'
@@ -492,3 +495,15 @@ export class MailSendError extends Error {
     return { notSent: 'providerRefused', detail: message };
   }
 }
+
+/**
+ * An outreach call's answer: its result, or the refusal the app explains, with the provider's own
+ * words for the log. A value, like SendRefusal, because an error loses its fields over RPC.
+ */
+export type OutreachAnswer<T> = { done: T } | { refused: SendRefusal['notSent']; message: string };
+
+/** A provider's refusal of an outreach call, when it certainly did nothing; null otherwise. */
+export const outreachRefusal = (error: unknown) => {
+  const refusal = error instanceof MailSendError && error.refusal;
+  return refusal ? { refused: refusal.notSent, message: error.message } : null;
+};

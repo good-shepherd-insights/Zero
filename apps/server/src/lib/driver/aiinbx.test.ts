@@ -5,11 +5,11 @@ import {
   aiInbxTransport,
   type AiInbxEmail,
 } from './aiinbx';
+import { MailSendError, outreachRefusal } from './types';
 import type { LabelStorage } from '../mail-label-store';
 import { parseRawMessage } from '../imap/message';
 import { describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import { MailSendError } from './types';
 
 const storage = (): LabelStorage => {
   const db = new DatabaseSync(':memory:');
@@ -344,6 +344,13 @@ describe('AiInbxMailManager', () => {
   });
 });
 
+/** The reason the app shows for a failed outreach call; undefined when it doesn't fail. */
+const reasonOf = (call: Promise<unknown>) =>
+  call.then(
+    () => undefined,
+    (error: unknown) => outreachRefusal(error)?.refused,
+  );
+
 /** An AI Inbx stand-in for one business space holding mail of two mailboxes. */
 const outreachApi = (atCap = false) =>
   fakeFetch((url, init) => {
@@ -579,8 +586,8 @@ describe('aiInbxSending', () => {
   it("refuses another mailbox's email and another space's rule", async () => {
     const { fetcher, calls } = outreachApi();
     const sending = open(fetcher);
-    await expect(sending.cancel('eml_b')).rejects.toThrow(/Not this mailbox/);
-    await expect(sending.deleteRule('pace_other', true)).rejects.toThrow(/Not this business/);
+    expect(await reasonOf(sending.cancel('eml_b'))).toBe('notThisMailbox');
+    expect(await reasonOf(sending.deleteRule('pace_other', true))).toBe('notThisMailbox');
     expect(calls.some((c) => c.init?.method === 'DELETE' || c.url.endsWith('/cancel'))).toBe(false);
   });
 
@@ -598,7 +605,7 @@ describe('aiInbxSending', () => {
       limit: { scope: 'from_address', amount: 20, per_seconds: 3600 },
     });
     const business = { kind: 'limit', scope: 'to_domain', amount: 2, perSeconds: 86400 } as const;
-    await expect(sending.saveRule(business, false)).rejects.toThrow(/Only owners and admins/);
+    expect(await reasonOf(sending.saveRule(business, false))).toBe('ownersAndAdminsOnly');
     await sending.saveRule(business, true);
     expect(calls.filter((c) => c.url.endsWith('/pacing-rules')).at(-1)?.body).toMatchObject({
       match: [{ field: 'from', pattern: '*' }],
@@ -612,14 +619,26 @@ describe('aiInbxSending', () => {
       fetcher,
       host(async () => raw),
     );
-    await expect(sending.attachmentText('m1', '0')).rejects.toThrow(/Not this mailbox/);
+    expect(await reasonOf(sending.attachmentText('m1', '0'))).toBe('notThisMailbox');
   });
 
   it('explains the plan rule cap', async () => {
     const { fetcher } = outreachApi(true);
-    const sending = aiInbxSending({ ...settings, ruleLimit: 100 }, storage(), host(), fetcher);
-    await expect(
-      sending.saveRule({ kind: 'limit', scope: 'from_address', amount: 1, perSeconds: 60 }, false),
-    ).rejects.toThrow(/every one of the 100 pace rules/);
+    const rule = { kind: 'limit', scope: 'from_address', amount: 1, perSeconds: 60 } as const;
+    expect(await reasonOf(open(fetcher).saveRule(rule, false))).toBe('pacingRulesFull');
+  });
+
+  it("shows the general refusal for one it doesn't know, and only refusals", async () => {
+    const answering = (status: number) =>
+      fakeFetch(() => json({ code: 'something_new', detail: 'raw words' }, status)).fetcher;
+    expect(await reasonOf(open(answering(422)).rules())).toBe('providerRefused');
+    expect(await reasonOf(open(answering(429)).rules())).toBe('rateLimited');
+    expect(outreachRefusal(new TypeError('fetch failed'))).toBeNull();
+    // A server error may come after the mail went: never shown as a refusal.
+    const failed = await open(answering(500))
+      .sendNow(['eml_a'])
+      .catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(MailSendError);
+    expect(outreachRefusal(failed)).toBeNull();
   });
 });

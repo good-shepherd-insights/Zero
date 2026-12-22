@@ -36,8 +36,6 @@ declare module './types' {
     AIINBX_ATTACHMENT_HOSTS?: string;
     /** Comma-separated AI Inbx domains AI Inbx mailboxes can be created on. */
     AIINBX_MAIL_DOMAINS?: string;
-    /** Active custom pace rules the AI Inbx plan allows, named when a new rule is refused. */
-    AIINBX_PACING_RULE_LIMIT?: string;
     /** Held mail read per queue snapshot, 1–2000 (default 2000). */
     AIINBX_QUEUE_SAMPLE?: string;
     /** Items per page when listing scheduled mail, rules and opt-outs, 1–100 (default 100). */
@@ -122,7 +120,6 @@ export const openAiInbx = async (
       apiKey,
       spaceKey: spaceKey ?? null,
       linked: !!linked,
-      ruleLimit: envInt(env.AIINBX_PACING_RULE_LIMIT, 0) || undefined,
       limits: {
         queueSample: envInt(env.AIINBX_QUEUE_SAMPLE, 2000, { max: 2000 }),
         pageSize: envInt(env.AIINBX_PAGE_SIZE, 100, { max: 100 }),

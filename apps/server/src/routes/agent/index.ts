@@ -86,6 +86,7 @@ import {
 } from '../../lib/memory/recall';
 import { getZeroAgent, getZeroSocketAgent, withDb, withFreshDb } from '../../lib/server-utils';
 import { findMailProvider, mailProvider, type RoutedMailbox } from '../../lib/mail-providers';
+import { MailSendError, outreachRefusal, type OutreachAnswer } from '../../lib/driver/types';
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
 import { htmlToText, threadToXML } from '../../thread-workflow-utils/workflow-utils';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
@@ -116,7 +117,6 @@ import { namedMailbox } from '../../lib/mailbox-profile';
 import { FactQueue } from '../../lib/memory/fact-queue';
 import { withRetry } from '../../lib/gmail-rate-limit';
 import { forgetMemory } from '../../lib/memory/forget';
-import { MailSendError } from '../../lib/driver/types';
 import { ReasonError } from '../../lib/error-reasons';
 import { wipeMailbox } from '../../lib/wipe-mailbox';
 import { ConversationStore } from './conversations';
@@ -2885,11 +2885,17 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   async outreach<K extends keyof OutreachSending>(
     method: K,
     ...args: Parameters<OutreachSending[K]>
-  ): Promise<Awaited<ReturnType<OutreachSending[K]>>> {
+  ): Promise<OutreachAnswer<Awaited<ReturnType<OutreachSending[K]>>>> {
     if (!this.driver) await this.setupAuth();
     const sending: OutreachMethods | undefined = this.driver?.sending;
     if (!sending) throw new Error('This mailbox has no outreach sending');
-    return await sending[method](...args);
+    try {
+      return { done: await sending[method](...args) };
+    } catch (error) {
+      const refused = outreachRefusal(error);
+      if (!refused) throw error;
+      return refused;
+    }
   }
 
   /**

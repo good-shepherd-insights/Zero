@@ -25,6 +25,7 @@ export const ERROR_REASONS = {
   ruleUnsupported: 'BAD_REQUEST',
   notThisMailbox: 'NOT_FOUND',
   ownersAndAdminsOnly: 'FORBIDDEN',
+  pacingRulesFull: 'FORBIDDEN',
   providerRefused: 'BAD_REQUEST',
   outboxFull: 'FORBIDDEN',
   outboxTooLarge: 'FORBIDDEN',

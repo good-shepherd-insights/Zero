@@ -9,7 +9,7 @@ const mailbox = () => ({
           ? null
           : false,
   ),
-  outreach: vi.fn(async () => {}),
+  outreach: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ done: undefined })),
   deleteDraft: vi.fn(async (): Promise<unknown> => undefined),
   createDraft: vi.fn(async (): Promise<unknown> => undefined),
   create: vi.fn(async (): Promise<unknown> => undefined),
@@ -94,6 +94,19 @@ describe('what a mailbox can hold before sending', () => {
     expect(boxes.active.outbox).toHaveBeenCalledExactlyOnceWith('has', 'held-1');
     await sendingRouter.createCaller(ctx).reschedule({ id: 'eml_1', at });
     expect(boxes.active.outreach).toHaveBeenCalledWith('reschedule', 'eml_1', at);
+  });
+
+  it("shows the reason a provider refused for, and keeps the provider's words for the log", async () => {
+    providerId = 'aiinbx';
+    const message = 'AI Inbx POST /pacing-rules failed (402): no rules left';
+    boxes.active.outreach.mockResolvedValueOnce({ refused: 'pacingRulesFull', message });
+    await expect(sendingRouter.createCaller(ctx).rules()).rejects.toMatchObject({
+      reason: 'pacingRulesFull',
+      detail: undefined,
+      cause: { message },
+    });
+    boxes.active.outreach.mockResolvedValueOnce({ done: [] });
+    expect(await sendingRouter.createCaller(ctx).rules()).toEqual([]);
   });
 });
 

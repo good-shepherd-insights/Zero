@@ -20,6 +20,7 @@ import {
   type OutreachSending,
   type SendingRule,
   type SendingRuleInput,
+  type SendRefusal,
 } from './types';
 import {
   CloudflareMailManager,
@@ -39,8 +40,6 @@ const AIINBX_API = 'https://api.aiinbx.com/api/v2';
 interface AiInbxMailboxSettings extends HostedMailboxSettings {
   /** A `sending` (or `full`) scope key of the AI Inbx workspace that owns the address. */
   apiKey: string;
-  /** Active custom pace rules the AI Inbx plan allows (config), for the message at the cap. */
-  ruleLimit?: number;
   /** Held mail read per queue snapshot (AI Inbx allows 1–2000), items per list page (1–100). */
   limits: {
     queueSample: number;
@@ -148,6 +147,10 @@ export const aiInbxApi = async <T>(
   init: RequestInit = {},
   fetcher: Fetch = fetch,
 ) => (await respond(apiKey, path, init, fetcher)).json() as Promise<T>;
+
+/** A refusal of an outreach call, with the reason the app explains it by. */
+const refused = (message: string, code: string, reason: SendRefusal['notSent']) =>
+  new MailSendError(message, code, NOT_SENT, [], { reason });
 
 /** Statuses AI Inbx answers before sending anything. */
 const REFUSED_STATUSES = new Set([400, 401, 402, 403, 413, 422]);
@@ -439,10 +442,7 @@ const addressIn = (value: string) => (value.match(/<([^>]+)>/)?.[1] ?? value).tr
  * Whatever is read or changed is checked to be this mailbox's mail or this space's rule first.
  */
 export const aiInbxSending = (
-  settings: Pick<
-    AiInbxMailboxSettings,
-    'apiKey' | 'spaceKey' | 'address' | 'ruleLimit' | 'limits' | 'linked'
-  >,
+  settings: Pick<AiInbxMailboxSettings, 'apiKey' | 'spaceKey' | 'address' | 'limits' | 'linked'>,
   storage: LabelStorage,
   host: {
     readRaw: (messageId: string) => Promise<Uint8Array | undefined>;
@@ -502,7 +502,7 @@ export const aiInbxSending = (
   const openSpace = async () => {
     const key = settings.spaceKey;
     if (!key)
-      throw new MailSendError('Not this mailbox: it belongs to no business', 'not_found', NOT_SENT);
+      throw refused('Not this mailbox: it belongs to no business', 'not_found', 'notThisMailbox');
     const id = await aiInbxSpace(settings.apiKey, key, fetcher);
     if (settings.linked) return id;
     const assigned = await api<Page<{ space_id: string | null }>>(
@@ -512,10 +512,10 @@ export const aiInbxSending = (
     // Assign once; an address already in another space is never moved.
     if (current === null) await post('/addresses', { address, space_id: id });
     else if (current !== id)
-      throw new MailSendError(
+      throw refused(
         'Not this mailbox: its address is in another space',
         'not_found',
-        NOT_SENT,
+        'notThisMailbox',
       );
     return id;
   };
@@ -533,7 +533,7 @@ export const aiInbxSending = (
       space_id: string | null;
     }>(`/emails/${encodeURIComponent(id)}`);
     if (!ours(email.from.address) || email.space_id !== (await space()))
-      throw new MailSendError('Not this mailbox’s email', 'not_found', NOT_SENT);
+      throw refused('Not this mailbox’s email', 'not_found', 'notThisMailbox');
     return email;
   };
   /** Rules of the business's space: its whole mail (`*`), or one mailbox's (its address). */
@@ -548,27 +548,23 @@ export const aiInbxSending = (
     rule.kind === 'limit' && rule.scope === 'from_address' ? 'mailbox' : 'business';
   const mayChange = (reachOfRule: 'business' | 'mailbox', managesBusiness: boolean) => {
     if (reachOfRule === 'business' && !managesBusiness)
-      throw new MailSendError(
+      throw refused(
         'Only owners and admins change sending for the whole business',
         'forbidden',
-        NOT_SENT,
+        'ownersAndAdminsOnly',
       );
   };
   const ownRule = async (id: string, managesBusiness: boolean) => {
     const rule = await api<AiInbxRule>(`/pacing-rules/${encodeURIComponent(id)}`);
     const reached = reach(rule);
     if (rule.space_id !== (await space()) || rule.builtin || !reached)
-      throw new MailSendError('Not this business’s rule', 'not_found', NOT_SENT);
+      throw refused('Not this business’s rule', 'not_found', 'notThisMailbox');
     mayChange(reached, managesBusiness);
   };
-  /** At the plan's rule cap AI Inbx answers 402 `allowance_reached`: say what that means. */
+  /** At the plan's rule cap AI Inbx answers 402 `allowance_reached`. */
   const atCap = (error: unknown): never => {
     if (error instanceof MailSendError && error.code === 'allowance_reached')
-      throw new MailSendError(
-        `Rules refused (402): every one of the ${settings.ruleLimit ?? 'allowed'} pace rules your sending plan allows is in use. Remove a rule, or ask for a larger plan.`,
-        error.code,
-        NOT_SENT,
-      );
+      throw refused(error.message, error.code, 'pacingRulesFull');
     throw error;
   };
 
@@ -803,7 +799,7 @@ export const aiInbxSending = (
       // The header is ours, but the key reads every space: check the email is this mailbox's.
       const people = [email.from.address, ...email.to, ...email.cc].map(addressIn);
       if (email.space_id !== (await space()) || !people.includes(address))
-        throw new MailSendError('Not this mailbox’s email', 'not_found', NOT_SENT);
+        throw refused('Not this mailbox’s email', 'not_found', 'notThisMailbox');
       const sameName = parsed.attachments
         .slice(0, Number(attachmentId))
         .filter((a) => a.filename === attachment.filename).length;

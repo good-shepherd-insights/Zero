@@ -22,6 +22,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   ruleUnsupported: m['errors.ruleUnsupported'],
   notThisMailbox: m['errors.notThisMailbox'],
   ownersAndAdminsOnly: m['errors.ownersAndAdminsOnly'],
+  pacingRulesFull: m['errors.pacingRulesFull'],
   providerRefused: m['errors.providerRefused'],
   outboxFull: m['errors.outboxFull'],
   outboxTooLarge: m['errors.outboxTooLarge'],

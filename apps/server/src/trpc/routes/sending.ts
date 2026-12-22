@@ -9,9 +9,9 @@ import {
   type SendingCapabilities,
 } from '../../lib/mail-providers/types';
 import { notHeld, type Canceled, type DraftSource, type HeldEmail } from '../../lib/outbox';
+import type { OutreachAnswer, ScheduledSend } from '../../lib/driver/types';
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
 import { findMailProvider } from '../../lib/mail-providers';
-import type { ScheduledSend } from '../../lib/driver/types';
 import { hostedMailbox, member } from '../../db/schema';
 import { activeDriverProcedure, router } from '../trpc';
 import { outboxConfig } from '../../lib/outbox-config';
@@ -62,28 +62,10 @@ const capable = (need: (sending: SendingCapabilities) => unknown) =>
 const schedules = (ctx: { activeConnection: { providerId: string } }) =>
   !!findMailProvider(ctx.activeConnection.providerId)?.capabilities.sending?.schedule;
 
-/** The provider's refusal (`… failed (403): detail`), shown as it gave it; anything else rethrown. */
-const refusal = (error: unknown): never => {
-  const message = error instanceof Error ? error.message : String(error);
-  const match = /(?:failed|refused) \((\d{3})\): ([\s\S]*)$/.exec(message);
-  if (match) {
-    const status = Number(match[1]);
-    throw new ReasonError('providerRefused', {
-      code:
-        status === 404
-          ? 'NOT_FOUND'
-          : status === 402 || status === 403
-            ? 'FORBIDDEN'
-            : 'BAD_REQUEST',
-      detail: match[2]!,
-      cause: error,
-    });
-  }
-  if (/^Not this (mailbox|business)/.test(message))
-    throw new ReasonError('notThisMailbox', { cause: error });
-  if (/^Only owners and admins/.test(message))
-    throw new ReasonError('ownersAndAdminsOnly', { cause: error });
-  throw error;
+/** The provider's answer; a refusal becomes the reason the app shows, its own words only logged. */
+const answered = <T>(answer: OutreachAnswer<T>) => {
+  if ('done' in answer) return answer.done;
+  throw new ReasonError(answer.refused, { cause: new Error(answer.message) });
 };
 
 type Mailbox = Awaited<ReturnType<typeof getZeroAgent>>;
@@ -211,19 +193,19 @@ const managesBusiness = (ctx: {
 
 export const sendingRouter = router({
   held: capable((s) => s.queue).query(async ({ ctx }) =>
-    (await agentOf(ctx)).outreach('held').catch(refusal),
+    (await agentOf(ctx)).outreach('held').then(answered),
   ),
   sendNow: capable((s) => s.queue)
     .input(z.object({ ids: z.array(z.string()).min(1).max(500) }))
     .mutation(async ({ ctx, input }) =>
-      (await agentOf(ctx)).outreach('sendNow', input.ids).catch(refusal),
+      (await agentOf(ctx)).outreach('sendNow', input.ids).then(answered),
     ),
   /** Mail set for later: what the provider schedules, and what the mailbox's outbox holds. */
   scheduled: activeDriverProcedure.query(async ({ ctx }): Promise<ScheduledSend[]> => {
     const agent = await outboxOf(ctx.activeConnection);
     const [held, provider] = await Promise.all([
       agent.outbox('scheduled'),
-      schedules(ctx) ? agent.outreach('scheduled').catch(refusal) : [],
+      schedules(ctx) ? agent.outreach('scheduled').then(answered) : [],
     ]);
     return [...held, ...provider];
   }),
@@ -238,7 +220,7 @@ export const sendingRouter = router({
     .mutation(async ({ ctx, input }) => {
       const agent = await outboxOf(ctx.activeConnection);
       if (schedules(ctx) && !(await agent.outbox('has', input.id)))
-        return agent.outreach('reschedule', input.id, input.at).catch(refusal);
+        return agent.outreach('reschedule', input.id, input.at).then(answered);
       checkHolds(ctx.activeConnection.providerId, 'later');
       checkSendTime(ctx.activeConnection.providerId, input.at);
       await resend(agent, input.id, Date.parse(input.at));
@@ -262,7 +244,7 @@ export const sendingRouter = router({
         if (!canceled) throw new ReasonError('heldEmailNotFound');
         return { draftMailbox: mailbox.id, ...canceled };
       }
-      await agent.outreach('cancel', input.id).catch(refusal);
+      await agent.outreach('cancel', input.id).then(answered);
       return { stopped: true, draftId: null, draftMailbox: mailbox.id };
     }),
   /** Sends still in their undo time, and all that need the person, for an app opened again. */
@@ -277,7 +259,7 @@ export const sendingRouter = router({
     return (await outboxOf(mailbox)).outbox('status', input.id);
   }),
   rules: capable((s) => s.sendingHours || s.rateLimits).query(async ({ ctx }) =>
-    (await agentOf(ctx)).outreach('rules').catch(refusal),
+    (await agentOf(ctx)).outreach('rules').then(answered),
   ),
   saveRule: capable((s) => s.sendingHours || s.rateLimits)
     .input(ruleSchema)
@@ -291,23 +273,23 @@ export const sendingRouter = router({
         throw new ReasonError('ruleUnsupported');
       return (await agentOf(ctx))
         .outreach('saveRule', input, await managesBusiness(ctx))
-        .catch(refusal);
+        .then(answered);
     }),
   deleteRule: capable((s) => s.sendingHours || s.rateLimits)
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) =>
       (await agentOf(ctx))
         .outreach('deleteRule', input.id, await managesBusiness(ctx))
-        .catch(refusal),
+        .then(answered),
     ),
   optOuts: capable((s) => s.suppressions).query(async ({ ctx }) =>
-    (await agentOf(ctx)).outreach('optOuts').catch(refusal),
+    (await agentOf(ctx)).outreach('optOuts').then(answered),
   ),
   attachmentText: capable((s) => s.attachmentText)
     .input(z.object({ messageId: z.string(), attachmentId: z.string() }))
     .query(async ({ ctx, input }) =>
       (await agentOf(ctx))
         .outreach('attachmentText', input.messageId, input.attachmentId)
-        .catch(refusal),
+        .then(answered),
     ),
 });

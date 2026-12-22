@@ -1782,6 +1782,7 @@
     "ruleUnsupported": "This mailbox does not offer this rule",
     "notThisMailbox": "That isn't in this mailbox",
     "ownersAndAdminsOnly": "Only owners and admins can change sending for the whole business",
+    "pacingRulesFull": "Every pace rule your sending plan allows is in use. Remove a rule, or ask for a larger plan.",
     "providerRefused": "The mail provider refused this",
     "outboxFull": "This mailbox already has {max} scheduled emails. Cancel one to add another.",
     "outboxTooLarge": "The emails waiting in this mailbox take up too much space. Cancel one to add another.",
