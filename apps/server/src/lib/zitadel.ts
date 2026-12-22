@@ -277,6 +277,7 @@ const TIMEOUT_MS = 10_000;
 /**
  * Calls Zitadel's API as the 0mail invites service user, whose token `serviceToken` is:
  * ORG_USER_MANAGER in each org that holds 0mail only (the login fork's products.json "manager").
+ * Undefined when what it makes is already there (409).
  */
 const serviceCall =
   (config: Config, serviceToken: string) =>
@@ -289,11 +290,12 @@ const serviceCall =
     });
     if (response.ok) return response.json();
     if (response.status === 409) return;
-    const { message } = z
-      .object({ message: z.string().default('') })
-      .catch({ message: '' })
+    const { code, message } = z
+      .object({ code: z.string().default(''), message: z.string().default('') })
+      .catch({ code: '', message: '' })
       .parse(await response.json().catch(() => ({})));
-    if (response.status === 400) throw new ZitadelRejected(message);
+    // Only this 400 is about what was typed; failed_precondition, for one, is about Zitadel's state.
+    if (code === 'invalid_argument') throw new ZitadelRejected(message);
     throw new Error(`Zitadel ${path} returned ${response.status}: ${message}`);
   };
 
@@ -347,6 +349,7 @@ async function rolesOf(
 async function visibleRoles(...[config, serviceToken, who]: Parameters<typeof rolesOf>) {
   const held = await rolesOf(config, serviceToken, who);
   if (!held) throw new Error(`The Zitadel service user does not manage organization ${who.orgId}`);
+  if (!held.length) console.warn('[zitadel] no role held', { orgId: who.orgId });
   return held;
 }
 
@@ -377,6 +380,20 @@ export async function assertRoleVisible(
   if (who) await visibleRoles(config, serviceToken, who);
 }
 
+/** Makes these grants of `rolesOf`, all of one person, the 0mail role `role`, or takes them (null). */
+async function changeRole(
+  config: Config,
+  serviceToken: string,
+  held: { id: string }[],
+  role: string | null,
+) {
+  const call = serviceCall(config, serviceToken);
+  // The update needs user.grant.write and the delete user.grant.delete.
+  for (const { id } of held)
+    if (role) await call(`${AUTHORIZATIONS}/UpdateAuthorization`, { id, roleKeys: [role] });
+    else await call(`${AUTHORIZATIONS}/DeleteAuthorization`, { id });
+}
+
 /**
  * Makes the 0mail role `userId` has in a business's Zitadel organization `role`, or takes it away
  * (null): every sign-in copies it to their membership, so a change made only here would come back.
@@ -392,19 +409,19 @@ export async function setRole(
   const who = await loginsIn(db, person);
   if (!who) return;
   const held = await visibleRoles(config, serviceToken, who);
-  if (!held.length) console.warn('[zitadel] no role to change', { orgId: who.orgId, role });
-  const call = serviceCall(config, serviceToken);
-  // The update needs user.grant.write and the delete user.grant.delete.
-  for (const { id } of held)
-    if (role) await call(`${AUTHORIZATIONS}/UpdateAuthorization`, { id, roleKeys: [role] });
-    else await call(`${AUTHORIZATIONS}/DeleteAuthorization`, { id });
+  await changeRole(config, serviceToken, held, role);
 }
 
+/** The invited address already signs in as someone the invite wasn't sent to. */
+export class LoginTaken extends Error {}
+
 /**
- * Invites: makes the invitee's Zitadel login in their business's org with its 0mail role. The
- * user id is the invite's, so a retried accept finds it made (409) instead of a second.
+ * Invites: the id of the invitee's Zitadel login in their business's org, made if it isn't there.
+ * One that is (a retried accept, or someone removed and invited back) is theirs only when both its
+ * username and its verified email are the invite's and it isn't deactivated. Nothing on it changes, its
+ * password included.
  */
-export async function addPerson(
+export async function loginFor(
   config: Config,
   serviceToken: string,
   person: {
@@ -414,14 +431,49 @@ export async function addPerson(
     email: string;
     name: string;
     password: string;
-    role: string;
   },
 ) {
   const call = serviceCall(config, serviceToken);
+  // Connect paths, as the login fork calls them. user/v2 ListUsers (user.read).
+  const method = 'TEXT_QUERY_METHOD_EQUALS';
+  const { result } = z
+    .object({
+      result: z
+        .array(
+          z.object({
+            userId: z.string().min(1),
+            username: z.string(),
+            state: z.string(),
+            human: z
+              .object({
+                email: z.object({ email: z.string(), isVerified: z.boolean().default(false) }),
+              })
+              .optional(),
+          }),
+        )
+        .default([]),
+    })
+    .parse(
+      await call(`${USERS}/ListUsers`, {
+        queries: [
+          { organizationIdQuery: { organizationId: person.orgId } },
+          { userNameQuery: { userName: person.username, method } },
+          { emailQuery: { emailAddress: person.email, method } },
+        ],
+      }),
+    );
+  const theirs = result.find(
+    ({ username, state, human }) =>
+      state === 'USER_STATE_ACTIVE' &&
+      username === person.username &&
+      human?.email.email === person.email &&
+      human.email.isVerified,
+  );
+  if (theirs) return theirs.userId;
   // Zitadel needs both names; the invite asks for one.
   const [givenName = person.name, ...rest] = person.name.split(' ');
-  // Connect paths, as the login fork calls them. user/v2 CreateUser (user.write).
-  await call(`${USERS}/CreateUser`, {
+  // user/v2 CreateUser (user.write).
+  const made = await call(`${USERS}/CreateUser`, {
     organizationId: person.orgId,
     userId: person.id,
     username: person.username,
@@ -431,11 +483,26 @@ export async function addPerson(
       password: { password: person.password, changeRequired: false },
     },
   });
+  if (!made) throw new LoginTaken();
+  return person.id;
+}
+
+/** Invites: gives a login its 0mail role in a Zitadel organization, in place of any but owner. */
+export async function grantRole(
+  config: Config,
+  serviceToken: string,
+  { login, orgId, role }: { login: string; orgId: string; role: string },
+) {
   // authorization/v2 CreateAuthorization (user.grant.write).
-  await call(`${AUTHORIZATIONS}/CreateAuthorization`, {
-    userId: person.id,
+  const made = await serviceCall(config, serviceToken)(`${AUTHORIZATIONS}/CreateAuthorization`, {
+    userId: login,
     projectId: config.projectId,
-    organizationId: person.orgId,
-    roleKeys: [person.role],
+    organizationId: orgId,
+    roleKeys: [role],
   });
+  if (made) return;
+  const held = await visibleRoles(config, serviceToken, { logins: [login], orgId });
+  // No invite makes an owner less than one: the business could be left without any.
+  if (held.some(({ keys }) => keys.includes('owner'))) return;
+  await changeRole(config, serviceToken, held, role);
 }

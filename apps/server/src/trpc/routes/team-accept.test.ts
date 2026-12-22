@@ -27,9 +27,10 @@ const photos = {
   delete: vi.fn(async (_keys: string[]) => {}),
 };
 const readSenderName = vi.fn(async () => {});
-/** Zitadel for a service user who manages the business: it sees people there. */
-const managed = (url: string) => Response.json(url.endsWith('/ListUsers') ? { result: [{}] } : {});
-let answer: (url: string) => Response = managed;
+/** Zitadel for a service user who manages the business: asked for anyone there, it shows someone. */
+const managed = (url: string, body: { query?: { limit?: number } }) =>
+  Response.json(url.endsWith('/ListUsers') && body.query?.limit === 1 ? { result: [{}] } : {});
+let answer: (...call: Parameters<typeof managed>) => Response = managed;
 vi.mock('../../env', () => ({
   env: {
     THREADS_BUCKET: photos,
@@ -42,12 +43,9 @@ vi.mock('../../env', () => ({
     ZITADEL_SERVICE_TOKEN: 'invites-token',
     ZITADEL_PRIVATE: {
       fetch: async (url: string, init: RequestInit) => {
-        zitadelCalls.push({
-          url,
-          body: JSON.parse(String(init.body)),
-          auth: new Headers(init.headers).get('authorization'),
-        });
-        return answer(url);
+        const body = JSON.parse(String(init.body));
+        zitadelCalls.push({ url, body, auth: new Headers(init.headers).get('authorization') });
+        return answer(url, body);
       },
     },
   },
@@ -149,6 +147,30 @@ beforeEach(() => {
 afterAll(() => pg.close());
 
 describe('team.accept', () => {
+  const called = () => zitadelCalls.map((c) => c.url.split('/').pop());
+  const reopen = () => pg.exec("UPDATE mail0_invitation SET status = 'pending' WHERE id = 'inv'");
+  const login = (
+    userId: string,
+    email = {},
+    username = 'new@acme.test',
+    state = 'USER_STATE_ACTIVE',
+  ) => ({
+    userId,
+    username,
+    state,
+    human: { email: { email: 'new@home.test', isVerified: true, ...email } },
+  });
+  const taken = () => Response.json({ code: 'already_exists' }, { status: 409 });
+  /** Zitadel holding these logins, where the invited username is taken. */
+  const zitadelWith =
+    (...result: unknown[]) =>
+    (url: string) =>
+      url.endsWith('/ListUsers')
+        ? Response.json({ result })
+        : url.endsWith('/CreateUser')
+          ? taken()
+          : Response.json({});
+
   it("refuses a password Zitadel rejects, with Zitadel's reason, before anything is made", async () => {
     answer = () =>
       Response.json(
@@ -166,11 +188,12 @@ describe('team.accept', () => {
   it("makes the Zitadel login in the business's organization with the invite's role, then the account it signs in to", async () => {
     expect(await accept()).toEqual({ address: 'new@acme.test' });
     expect(zitadelCalls.map((c) => c.url)).toEqual([
+      'http://id.test/zitadel.user.v2.UserService/ListUsers',
       'http://id.test/zitadel.user.v2.UserService/CreateUser',
       'http://id.test/zitadel.authorization.v2.AuthorizationService/CreateAuthorization',
     ]);
     expect(zitadelCalls.every((c) => c.auth === 'Bearer invites-token')).toBe(true);
-    expect(zitadelCalls[0]?.body).toMatchObject({
+    expect(zitadelCalls[1]?.body).toMatchObject({
       organizationId: 'zorg',
       userId: 'inv',
       username: 'new@acme.test',
@@ -179,7 +202,7 @@ describe('team.accept', () => {
         profile: { givenName: 'New', familyName: 'Person' },
       },
     });
-    expect(zitadelCalls[1]?.body).toEqual({
+    expect(zitadelCalls[2]?.body).toEqual({
       userId: 'inv',
       projectId: 'project',
       organizationId: 'zorg',
@@ -200,11 +223,98 @@ describe('team.accept', () => {
   });
 
   it('a retry after a failure part way reuses the login and account already made', async () => {
-    await pg.exec("UPDATE mail0_invitation SET status = 'pending' WHERE id = 'inv'");
-    answer = () => Response.json({ code: 'already_exists' }, { status: 409 });
+    await reopen();
+    answer = zitadelWith(login('inv'));
     await accept();
+    expect(called()).toEqual(['ListUsers', 'CreateAuthorization']);
     expect(internalAdapter.createUser).not.toHaveBeenCalled();
     expect(openMailbox).toHaveBeenCalledWith(expect.objectContaining({ userId: 'made' }));
+  });
+
+  it('gives someone invited back the login they had, in place of any role left on it, and never touches its password', async () => {
+    await reopen();
+    await pg.exec("UPDATE mail0_account SET account_id = 'old-login' WHERE id = 'acc'");
+    const answers = zitadelWith(login('old-login'));
+    answer = (url) =>
+      url.endsWith('/CreateAuthorization')
+        ? taken()
+        : url.endsWith('/ListAuthorizations')
+          ? Response.json({ authorizations: [{ id: 'left-over' }] })
+          : answers(url);
+    await accept('Another-password1!');
+    expect(zitadelCalls[0]?.body).toEqual({
+      queries: [
+        { organizationIdQuery: { organizationId: 'zorg' } },
+        { userNameQuery: { userName: 'new@acme.test', method: 'TEXT_QUERY_METHOD_EQUALS' } },
+        { emailQuery: { emailAddress: 'new@home.test', method: 'TEXT_QUERY_METHOD_EQUALS' } },
+      ],
+    });
+    expect(called()).toEqual([
+      'ListUsers',
+      'CreateAuthorization',
+      'ListAuthorizations',
+      'UpdateAuthorization',
+    ]);
+    expect(zitadelCalls[1]?.body).toMatchObject({ userId: 'old-login', roleKeys: ['admin'] });
+    expect(zitadelCalls[3]?.body).toEqual({ id: 'left-over', roleKeys: ['admin'] });
+    expect(JSON.stringify(zitadelCalls)).not.toContain('Another-password1!');
+    expect(openMailbox).toHaveBeenCalledWith(expect.objectContaining({ userId: 'made' }));
+  });
+
+  it("leaves an owner's role in Zitadel as it is", async () => {
+    await reopen();
+    const answers = zitadelWith(login('old-login'));
+    answer = (url) =>
+      url.endsWith('/CreateAuthorization')
+        ? taken()
+        : url.endsWith('/ListAuthorizations')
+          ? Response.json({ authorizations: [{ id: 'g', roles: [{ key: 'owner' }] }] })
+          : answers(url);
+    await accept();
+    expect(called()).toEqual(['ListUsers', 'CreateAuthorization', 'ListAuthorizations']);
+  });
+
+  it('finishes when tried again after a failure once the role is given', async () => {
+    await reopen();
+    answer = zitadelWith(login('old-login'));
+    openMailbox.mockRejectedValueOnce(new Error('mailbox down'));
+    await expect(accept()).rejects.toThrow('mailbox down');
+    expect(called()).toContain('CreateAuthorization');
+    expect(await accept()).toEqual({ address: 'new@acme.test' });
+    expect(internalAdapter.createUser).not.toHaveBeenCalled();
+  });
+
+  it('keeps the role of someone already in the business', async () => {
+    await reopen();
+    await pg.exec(`INSERT INTO mail0_member (id, organization_id, user_id, role, created_at)
+      VALUES ('m-made', 'biz', 'made', 'owner', now())`);
+    answer = zitadelWith(login('old-login'));
+    await accept();
+    expect(called()).toEqual(['ListUsers']);
+    await pg.exec("DELETE FROM mail0_member WHERE id = 'm-made'");
+  });
+
+  it.each([
+    ['no login matches', []],
+    ['its email is another', [login('other', { email: 'else@home.test' })]],
+    ['its email is unverified', [login('other', { isVerified: false })]],
+    ['its username is another', [login('other', {}, 'else@acme.test')]],
+    ['it is deactivated', [login('other', {}, undefined, 'USER_STATE_INACTIVE')]],
+  ])('refuses an address already taken when %s, and gives no one a role', async (_why, found) => {
+    await reopen();
+    answer = zitadelWith(...found);
+    await expect(accept()).rejects.toMatchObject({ reason: 'inviteAddressRegistered' });
+    expect(called()).toEqual(['ListUsers', 'CreateUser']);
+    expect(openMailbox).not.toHaveBeenCalled();
+  });
+
+  it("doesn't blame the password for a refusal that isn't about it", async () => {
+    await reopen();
+    answer = (url) =>
+      url.endsWith('/CreateUser')
+        ? Response.json({ code: 'failed_precondition', message: 'no' }, { status: 400 })
+        : Response.json({});
+    await expect(accept()).rejects.toThrow('returned 400: no');
   });
 });
 
@@ -582,12 +692,14 @@ describe('deleting an account in a business', async () => {
       throw new Error('r2 down');
     });
     // Fay is still here, so Gus's role goes, or a sign-in would let him in again; a failure keeps him.
-    const holding = (url: string) =>
+    const holding: typeof answer = (url, body) =>
       url.endsWith('/ListAuthorizations')
         ? Response.json({ authorizations: [{ id: 'grant' }] })
-        : managed(url);
-    answer = (url) =>
-      url.endsWith('/DeleteAuthorization') ? Response.json({}, { status: 503 }) : holding(url);
+        : managed(url, body);
+    answer = (url, body) =>
+      url.endsWith('/DeleteAuthorization')
+        ? Response.json({}, { status: 503 })
+        : holding(url, body);
     await expect(leaveAndDelete('gus')).rejects.toThrow('503');
     expect((await pg.query("SELECT 1 FROM mail0_user WHERE id = 'gus'")).rows).toHaveLength(1);
     answer = holding;
@@ -710,12 +822,12 @@ describe('signing in to a business', async () => {
     return signInBusiness(db, 'ola', 'Mail');
   };
   const holds = (...keys: string[]) => {
-    answer = (url) =>
+    answer = (url, body) =>
       url.endsWith('/ListAuthorizations')
         ? Response.json({
             authorizations: keys.length ? [{ id: 'g', roles: keys.map((key) => ({ key })) }] : [],
           })
-        : managed(url);
+        : managed(url, body);
   };
   const role = async () =>
     (await pg.query<{ role: string }>("SELECT role FROM mail0_member WHERE user_id = 'ola'"))

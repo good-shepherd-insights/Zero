@@ -14,7 +14,9 @@ import {
   takeOverMailbox,
 } from '../../lib/teams';
 import {
-  addPerson,
+  grantRole,
+  loginFor,
+  LoginTaken,
   setRole,
   ZITADEL,
   ZitadelRejected,
@@ -496,9 +498,10 @@ export const teamRouter = router({
 
   /**
    * Joins: makes the invitee's Zitadel login (in the business's Zitadel organization, with the
-   * invite's role) and its 0mail account, then opens their mailbox through the domain's mail
-   * provider. They then sign in with Zitadel; the role becomes their membership there. Each step
-   * finds what a retry after a failure part way already made.
+   * invite's role; someone invited back keeps the login they had, and its password) and its 0mail
+   * account, then opens their mailbox through the domain's mail provider. They then sign in with
+   * Zitadel; the role becomes their membership there. Each step finds what a retry after a failure
+   * part way already made.
    */
   accept: publicProcedure
     .use(invitePageLimit)
@@ -523,25 +526,38 @@ export const teamRouter = router({
       const email = invite.sendTo;
       if (!email) throw gone;
       const orgId = await withDb((db) => zitadelOrgOf(db, business.id));
-      await addPerson(zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
+      const login = await loginFor(zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
         id: invite.id,
         orgId,
         username: invite.email,
         email,
         name: input.name,
         password: input.password,
-        role: invite.role === 'admin' ? 'admin' : 'member',
       }).catch((error: unknown) => {
+        if (error instanceof LoginTaken) throw new ReasonError('inviteAddressRegistered');
         throw error instanceof ZitadelRejected
           ? new ReasonError('passwordRejected', { detail: error.message })
           : error;
       });
-      // The 0mail account the Zitadel login (its id is the invite's) signs in to.
-      const linked = await withDb((db) =>
-        db.query.account.findFirst({
-          where: and(eq(account.providerId, ZITADEL), eq(account.accountId, invite.id)),
-        }),
-      );
+      // The 0mail account the Zitadel login signs in to, and whether it is in the business already.
+      const linked = await withFreshDb(async (db) => {
+        const [found] = await db
+          .select({ userId: account.userId, memberId: member.id })
+          .from(account)
+          .leftJoin(
+            member,
+            and(eq(member.userId, account.userId), eq(member.organizationId, business.id)),
+          )
+          .where(and(eq(account.providerId, ZITADEL), eq(account.accountId, login)));
+        return found;
+      });
+      // An invite brings people in; someone already in keeps the role they have.
+      if (!linked?.memberId)
+        await grantRole(zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
+          login,
+          orgId,
+          role: invite.role === 'admin' ? 'admin' : 'member',
+        });
       let userId = linked?.userId;
       if (!userId) {
         const auth = await ctx.c.var.auth.$context;
@@ -553,7 +569,7 @@ export const teamRouter = router({
         await auth.internalAdapter.linkAccount({
           userId: made.id,
           providerId: ZITADEL,
-          accountId: invite.id,
+          accountId: login,
         });
         userId = made.id;
       }
