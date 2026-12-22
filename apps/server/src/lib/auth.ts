@@ -1,13 +1,4 @@
 import {
-  AIWritingAssistantEmail,
-  AutoLabelingEmail,
-  CategoriesEmail,
-  Mail0ProEmail,
-  ShortcutsEmail,
-  SuperSearchEmail,
-  WelcomeEmail,
-} from './react-emails/email-sequences';
-import {
   type Account,
   betterAuth,
   type BetterAuthOptions,
@@ -30,7 +21,6 @@ import { getAuthRecoveryURL } from './auth-recovery';
 import { redis, resend, twilio } from './services';
 import { getContext } from 'hono/context-storage';
 import { teamsGuard, teamsPlugin } from './teams';
-import type { CreateEmailOptions } from 'resend';
 import { mailProvider } from './mail-providers';
 import { defaultUserSettings } from './schemas';
 import { leaveAndDelete } from './teams/leave';
@@ -40,76 +30,9 @@ import { logError } from './log-error';
 import { billing } from './billing';
 import { createDb } from '../db';
 import { brand } from './brand';
-import { Effect } from 'effect';
 import { env } from '../env';
 
 const accountMailFrom = `${brand.name} <${brand.mailFrom}>`;
-
-const scheduleCampaign = (userInfo: { address: string; name: string }) =>
-  Effect.gen(function* () {
-    const name = userInfo.name || 'there';
-    const resendService = resend();
-
-    const sendEmail = (
-      subject: string,
-      react: ReturnType<typeof WelcomeEmail>,
-      scheduledAt?: string,
-    ) =>
-      Effect.promise(() =>
-        resendService.emails
-          .send({
-            from: accountMailFrom,
-            to: userInfo.address,
-            subject,
-            react: react as unknown as CreateEmailOptions['react'],
-            ...(scheduledAt && { scheduledAt }),
-          })
-          .then(() => void 0),
-      );
-
-    const emails = [
-      {
-        subject: `Welcome to ${brand.name}`,
-        react: WelcomeEmail({ name }),
-        scheduledAt: undefined,
-      },
-      {
-        subject: 'Mail0 Pro is here 🚀💼',
-        react: Mail0ProEmail({ name }),
-        scheduledAt: 'in 1 day',
-      },
-      {
-        subject: 'Auto-labeling is here 🎉📥',
-        react: AutoLabelingEmail({ name }),
-        scheduledAt: 'in 2 days',
-      },
-      {
-        subject: 'AI Writing Assistant is here 🤖💬',
-        react: AIWritingAssistantEmail({ name }),
-        scheduledAt: 'in 3 days',
-      },
-      {
-        subject: 'Shortcuts are here 🔧🚀',
-        react: ShortcutsEmail({ name }),
-        scheduledAt: 'in 4 days',
-      },
-      {
-        subject: 'Categories are here 📂🔍',
-        react: CategoriesEmail({ name }),
-        scheduledAt: 'in 5 days',
-      },
-      {
-        subject: 'Super Search is here 🔍🚀',
-        react: SuperSearchEmail({ name }),
-        scheduledAt: 'in 6 days',
-      },
-    ];
-
-    yield* Effect.all(
-      emails.map((email) => sendEmail(email.subject, email.react, email.scheduledAt)),
-      { concurrency: 'unbounded' },
-    );
-  });
 
 const connectionHandlerHook = async (stored: Account, ctx: GenericEndpointContext | null) => {
   // The Zitadel sign-in is not a mail connection; mailboxes are added after sign-in.
@@ -176,15 +99,6 @@ const connectionHandlerHook = async (stored: Account, ctx: GenericEndpointContex
     await (await getZeroAgent(result.id, { initializeAuth: false })).retryMailboxSync();
   } catch (error) {
     logError('mailbox restart after sign-in', error, undefined, { id: result.id, level: 'warn' });
-  }
-
-  if (env.NODE_ENV === 'production' && brand.welcomeEmails) {
-    await Effect.runPromise(
-      scheduleCampaign({ address: userInfo.address, name: userInfo.name || 'there' }),
-    ).catch((error) => {
-      // Marketing email is optional; the saved connection and OAuth login must still succeed.
-      console.error('Failed to schedule onboarding emails', error);
-    });
   }
 
   if (env.GOOGLE_S_ACCOUNT && env.GOOGLE_S_ACCOUNT !== '{}') {
