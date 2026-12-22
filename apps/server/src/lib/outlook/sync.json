@@ -1,0 +1,7 @@
+{
+  "days": 90,
+  "listedMax": 5000,
+  "pageSize": 100,
+  "pagesPerPass": 10,
+  "foldersEvery": 15
+}

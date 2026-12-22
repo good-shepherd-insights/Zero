@@ -52,6 +52,29 @@ const add = (
   flags: string[] = [],
 ) => store.upsertMessage({ folder, uidValidity: 1, uid: nextUid++, flags, headers: headers(h) });
 
+describe("a provider's own conversations", () => {
+  it('decide the thread where there are any; other mail is threaded by its headers', () => {
+    const store = fixture();
+    const file = (h: Partial<ParsedHeaders>, conversationId?: string) =>
+      store.upsertMessage({
+        folder: 'INBOX',
+        uidValidity: 1,
+        uid: nextUid++,
+        flags: [],
+        headers: headers(h),
+        conversationId,
+      }).threadId;
+    const one = file({ messageId: 'a@x' }, 'one');
+    expect(file({ messageId: 'b@x' }, 'one')).toBe(one);
+    expect(file({ messageId: 'c@x', references: ['a@x'], subject: 'Re: Hello' }, 'two')).not.toBe(
+      one,
+    );
+    const plain = file({ messageId: 'd@x', subject: 'Other' });
+    expect(file({ messageId: 'e@x', inReplyTo: 'd@x', subject: 'Re: Other' })).toBe(plain);
+    expect(plain).not.toBe(one);
+  });
+});
+
 describe('ImapIndexStore sent mail', () => {
   it('marks mail filed in Sent as sent wherever it moves, and marks older rows once', () => {
     const db = new DatabaseSync(':memory:');

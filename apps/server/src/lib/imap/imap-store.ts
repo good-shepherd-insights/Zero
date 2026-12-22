@@ -497,6 +497,8 @@ export class ImapIndexStore {
     /** Indexed for search when given; also fills them in on a message indexed without. */
     search?: SearchIndexFields;
     fullText?: FullTextFields;
+    /** The provider's own conversation; without one, the thread comes from the headers. */
+    conversationId?: string;
   }): { key: string; threadId: string; created: boolean; category: MailCategory | null } {
     const { folder, uid, headers } = input;
     const key = headers.messageId
@@ -515,7 +517,9 @@ export class ImapIndexStore {
       let threadId = this.threadOf(key);
       const created = !threadId;
       if (!threadId) {
-        threadId = this.assignThread(key, headers);
+        threadId = input.conversationId
+          ? stableId('t', input.conversationId)
+          : this.assignThread(key, headers);
         const date = headers.date ?? input.internalDate ?? Date.now();
         this.storage.exec(
           `INSERT INTO imap_messages (key, message_id, thread_id, subject, subject_norm, date)
