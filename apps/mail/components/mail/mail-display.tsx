@@ -40,6 +40,7 @@ import { AttachmentText } from '@/components/outreach/attachment-text';
 import { useOptimisticThreadState } from './optimistic-thread-state';
 import { formatDateTime, useDisplayTimezone } from '@/lib/timezones';
 import type { Sender, ParsedMessage, Attachment } from '@/types';
+import { usePrintMessages } from '@/hooks/use-print-messages';
 import { useActiveConnection } from '@/hooks/use-connections';
 import { useAttachments } from '@/hooks/use-attachments';
 import { useAiEnabled } from '@/hooks/use-ai-enabled';
@@ -55,7 +56,6 @@ import { BimiAvatar } from '../ui/bimi-avatar';
 import { RenderLabels } from './render-labels';
 import { errorText } from '@/lib/error-text';
 import { MailContent } from './mail-content';
-import { PRINT_CSS } from '@/lib/print-css';
 import { ThreadMemory } from '../ai-memory';
 import { m } from '@/paraglide/messages';
 import { useParams } from 'react-router';
@@ -63,14 +63,6 @@ import { FileText } from 'lucide-react';
 import { useQueryState } from 'nuqs';
 import { Badge } from '../ui/badge';
 import { toast } from 'sonner';
-
-// HTML escaping function to prevent XSS attacks
-function escapeHtml(text: string): string {
-  if (!text) return text;
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
-}
 
 // Add formatFileSize utility function
 const formatFileSize = (size: number) => {
@@ -833,191 +825,17 @@ const MailDisplay = ({
     toast.success(m['common.mailDisplay.copied']());
   }, []);
 
-  // email printing
-  const printMail = () => {
-    try {
-      // Create a hidden iframe for printing
-      const printFrame = document.createElement('iframe');
-      printFrame.style.position = 'absolute';
-      printFrame.style.top = '-9999px';
-      printFrame.style.left = '-9999px';
-      printFrame.style.width = '0px';
-      printFrame.style.height = '0px';
-      printFrame.style.border = 'none';
-
-      document.body.appendChild(printFrame);
-
-      // Generate clean, simple HTML content for printing
-      const printContent = `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <meta charset="utf-8">
-          <title>${m['common.mailDisplay.printTitle']({ subject: emailData.subject || m['common.mailDisplay.noSubject']() })}</title>
-          <style>${PRINT_CSS}</style>
-        </head>
-        <body>
-          <div class="email-container">
-            <!-- Email Header -->
-            <div class="email-header">
-              <h1 class="email-title">${emailData.subject || m['common.mailDisplay.noSubject']()}</h1>
-
-              ${
-                emailData?.tags && emailData.tags.length > 0
-                  ? `
-                <div class="labels-section">
-                  ${emailData.tags
-                    .map((tag) => `<span class="label-badge">${tag.name}</span>`)
-                    .join('')}
-                </div>
-              `
-                  : ''
-              }
-
-              <div class="email-meta">
-                <div class="meta-row">
-                  <span class="meta-label">${m['common.mailDisplay.from']()}:</span>
-                  <span class="meta-value">
-                    ${cleanNameDisplay(emailData.sender?.name)}
-                    ${emailData.sender?.email ? `&lt;${emailData.sender.email}&gt;` : ''}
-                  </span>
-                </div>
-
-                ${
-                  emailData.to && emailData.to.length > 0
-                    ? `
-                  <div class="meta-row">
-                    <span class="meta-label">${m['common.mailDisplay.to']()}:</span>
-                    <span class="meta-value">
-                      ${emailData.to
-                        .map(
-                          (recipient) =>
-                            `${cleanNameDisplay(recipient.name)} &lt;${recipient.email}&gt;`,
-                        )
-                        .join(', ')}
-                    </span>
-                  </div>
-                `
-                    : ''
-                }
-
-                ${
-                  emailData.cc && emailData.cc.length > 0
-                    ? `
-                  <div class="meta-row">
-                    <span class="meta-label">${m['common.mailDisplay.cc']().toUpperCase()}:</span>
-                    <span class="meta-value">
-                      ${emailData.cc
-                        .map(
-                          (recipient) =>
-                            `${cleanNameDisplay(recipient.name)} &lt;${recipient.email}&gt;`,
-                        )
-                        .join(', ')}
-                    </span>
-                  </div>
-                `
-                    : ''
-                }
-
-                ${
-                  emailData.bcc && emailData.bcc.length > 0
-                    ? `
-                  <div class="meta-row">
-                    <span class="meta-label">${m['common.mailDisplay.bcc']().toUpperCase()}:</span>
-                    <span class="meta-value">
-                      ${emailData.bcc
-                        .map(
-                          (recipient) =>
-                            `${cleanNameDisplay(recipient.name)} &lt;${recipient.email}&gt;`,
-                        )
-                        .join(', ')}
-                    </span>
-                  </div>
-                `
-                    : ''
-                }
-
-                <div class="meta-row">
-                  <span class="meta-label">${m['common.mailDisplay.date']()}:</span>
-                  <span class="meta-value">${formatDate(emailData.receivedOn)}</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="separator"></div>
-
-            <!-- Email Body -->
-            <div class="email-body">
-              <div class="email-content">
-                ${escapeHtml(emailData?.decodedBody || '') || `<p><em>${escapeHtml(m['common.mailDisplay.printNoContent']())}</em></p>`}
-              </div>
-            </div>
-
-            <!-- Attachments -->
-            ${
-              messageAttachments && messageAttachments.length > 0
-                ? `
-              <div class="attachments-section">
-                <h2 class="attachments-title">Attachments (${messageAttachments.length})</h2>
-                ${messageAttachments
-                  .map(
-                    (attachment) => `
-                  <div class="attachment-item">
-                    <span class="attachment-name">${attachment.filename}</span>
-                    ${formatFileSize(attachment.size) ? ` - <span class="attachment-size">${formatFileSize(attachment.size)}</span>` : ''}
-                  </div>
-                `,
-                  )
-                  .join('')}
-              </div>
-            `
-                : ''
-            }
-          </div>
-        </body>
-      </html>
-    `;
-
-      if (printFrame.contentWindow) {
-        // Write content to the iframe
-        const iframeDoc = printFrame.contentDocument || printFrame.contentWindow.document;
-        iframeDoc.open();
-        iframeDoc.write(printContent);
-        iframeDoc.close();
-
-        // Wait for content to load, then print
-        printFrame.onload = function () {
-          setTimeout(() => {
-            try {
-              if (!printFrame.contentWindow) {
-                console.error('Failed to get iframe window');
-                return;
-              }
-              // Focus the iframe and print
-              printFrame.contentWindow.focus();
-              printFrame.contentWindow.print();
-
-              // Clean up - remove the iframe after a delay
-              setTimeout(() => {
-                if (printFrame && printFrame.parentNode) {
-                  document.body.removeChild(printFrame);
-                }
-              }, 1000);
-            } catch (error) {
-              console.error('Error during print:', error);
-              // Clean up on error
-              if (printFrame && printFrame.parentNode) {
-                document.body.removeChild(printFrame);
-              }
-            }
-          }, 500);
-        };
-      }
-    } catch (error) {
+  const printMessages = usePrintMessages();
+  const printMail = () =>
+    printMessages(
+      m['common.mailDisplay.printTitle']({
+        subject: emailData.subject || m['common.mailDisplay.noSubject'](),
+      }),
+      [{ ...emailData, attachments: messageAttachments ?? emailData.attachments }],
+    ).catch((error) => {
       console.error('Error printing email:', error);
       toast.error(m['common.mailDisplay.printFailed']());
-    }
-  };
+    });
 
   const renderPerson = useCallback(
     (person: Sender) => (

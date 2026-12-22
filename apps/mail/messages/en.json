@@ -322,7 +322,8 @@
       "printTitle": "Print Email - {subject}",
       "noSubject": "No Subject",
       "download": "Download",
-      "openAttachment": "Open"
+      "openAttachment": "Open",
+      "attachmentsCount": "Attachments ({count})"
     },
     "threadDisplay": {
       "exitFullscreen": "Exit fullscreen",
