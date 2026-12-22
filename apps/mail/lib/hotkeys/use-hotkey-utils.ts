@@ -4,6 +4,12 @@ import { getKeyCodeFromKey } from '@/utils/keyboard-utils';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useCallback, useMemo } from 'react';
 
+/**
+ * For `ignoreEventWhen`: Escape that has already closed a menu, list or dialog on top. Not written
+ * inline: a new function on every render makes useHotkeys render forever.
+ */
+export const alreadyUsed = (event: KeyboardEvent) => event.defaultPrevented;
+
 export const isMac =
   typeof window !== 'undefined' &&
   (/macintosh|mac os x/i.test(navigator.userAgent) ||

@@ -28,6 +28,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useSt
 import { focusedIndexAtom, mailNavigationCommandAtom } from '@/hooks/use-mail-navigation';
 import { useOptimisticThreadState } from '@/components/mail/optimistic-thread-state';
 import { useOptimisticActions } from '@/hooks/use-optimistic-actions';
+import { alreadyUsed } from '@/lib/hotkeys/use-hotkey-utils';
 import { useHotkeys } from 'react-hotkeys-hook';
 
 import { loadReplyComposer, ThreadDraftCard, useThreadDraftTimeline } from './thread-draft-card';
@@ -328,7 +329,11 @@ export function ThreadDisplay() {
   }, [navigationCommand, handleNext, handlePrevious, setNavigationCommand]);
 
   const threadHotkeysEnabled = !!id && !isComposeOpen && !isCommandPaletteOpen;
-  useHotkeys('escape', handleClose, { scopes: ['thread-display'], enabled: threadHotkeysEnabled });
+  useHotkeys('escape', handleClose, {
+    scopes: ['thread-display'],
+    enabled: threadHotkeysEnabled,
+    ignoreEventWhen: alreadyUsed,
+  });
   useHotkeys('up', handlePrevious, {
     scopes: ['thread-display'],
     enabled: threadHotkeysEnabled,

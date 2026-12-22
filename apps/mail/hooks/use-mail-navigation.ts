@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useOptimisticActions } from './use-optimistic-actions';
+import { alreadyUsed } from '@/lib/hotkeys/use-hotkey-utils';
 import { useMail } from '@/components/mail/use-mail';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { atom, useAtom } from 'jotai';
@@ -204,7 +205,11 @@ export function useMailNavigation({ items, containerRef, onNavigate }: UseMailNa
   useHotkeys('j', handleArrowDown, { enabled: !isCommandPaletteOpen });
   useHotkeys('k', handleArrowUp, { enabled: !isCommandPaletteOpen });
   useHotkeys('Enter', handleEnter, { preventDefault: true, enabled: !isCommandPaletteOpen });
-  useHotkeys('Escape', handleEscape, { preventDefault: true, enabled: !isCommandPaletteOpen });
+  useHotkeys('Escape', handleEscape, {
+    enabled: !isCommandPaletteOpen,
+    // No preventDefault: the open thread listens for the same Escape.
+    ignoreEventWhen: alreadyUsed,
+  });
 
   const handleMouseEnter = useCallback(
     (threadId: string) => {
