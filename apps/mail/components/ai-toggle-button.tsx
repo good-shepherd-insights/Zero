@@ -4,16 +4,21 @@ import { BrandLogo } from '@/components/brand-logo';
 import { useAISidebar } from './ui/ai-sidebar';
 import { m } from '@/paraglide/messages';
 import { Button } from './ui/button';
+import { useQueryState } from 'nuqs';
+import { cn } from '@/lib/utils';
 
 // AI Toggle Button Component
 const AIToggleButton = () => {
   const { toggleOpen: toggleAISidebar, open: isSidebarOpen } = useAISidebar();
   const aiEnabled = useAiEnabled();
+  const [threadId] = useQueryState('threadId');
+  const [replying] = useQueryState('mode');
 
   return (
     aiEnabled &&
     !isSidebarOpen && (
-      <div className="fixed bottom-4 right-4 z-50">
+      // On a phone it would cover the buttons of an open reply.
+      <div className={cn('fixed bottom-4 right-4 z-50', threadId && replying && 'max-md:hidden')}>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

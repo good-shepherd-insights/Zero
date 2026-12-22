@@ -1304,12 +1304,12 @@ export function EmailComposer({
       {/* Bottom Actions */}
       <div
         inert={isSending}
-        className="bg-surface outline-hairline/5 dark:bg-raised inline-flex w-full shrink-0 items-end justify-between self-stretch rounded-b-2xl px-3 py-3"
+        className="bg-surface outline-hairline/5 dark:bg-raised inline-flex w-full shrink-0 items-end justify-between gap-y-2 self-stretch rounded-b-2xl px-3 py-3 max-md:flex-wrap"
       >
         <div className="flex flex-col items-start justify-start gap-2">
           {!phone && sendProblem}
           {toggleToolbar && <Toolbar editor={editor} />}
-          <div className="flex items-center justify-start gap-2">
+          <div className="flex items-center justify-start gap-2 max-md:flex-wrap">
             {!phone && sendButtons}
             <SendingNote fromEmail={fromEmail} />
             <Button
@@ -1498,7 +1498,7 @@ export function EmailComposer({
             />
           </div>
         </div>
-        <div className="flex items-center justify-start gap-2">
+        <div className="ml-auto flex items-center justify-start gap-2">
           <span
             className="text-muted-foreground hidden text-xs tabular-nums sm:inline"
             aria-live="polite"
