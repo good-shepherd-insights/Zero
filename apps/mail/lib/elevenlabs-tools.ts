@@ -102,6 +102,7 @@ export const toolExecutors = {
         subject: params.subject,
         message: params.message,
         threadId: params.threadId,
+        serverSigns: true,
       });
       return { success: true, message: 'Email sent successfully' };
     } catch (error) {

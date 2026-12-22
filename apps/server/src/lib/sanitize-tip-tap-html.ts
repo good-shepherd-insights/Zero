@@ -8,6 +8,31 @@ import React from 'react';
 /** Domain part of inline image Content-IDs. */
 const CID_DOMAIN = new URL(brand.url).hostname;
 
+/** One to four CSS lengths; never negative, which would move an image over other content. */
+const LENGTHS = /^(?:(?:auto|\d+(?:\.\d+)?(?:px|em|rem|%)?)(?: |$)){1,4}$/;
+
+/** Mail HTML with only the tags, attributes and styles we send. */
+export const cleanMailHtml = (html: string) =>
+  sanitizeHtml(html, {
+    allowedTags: sanitizeHtml.defaults.allowedTags.concat(['img']),
+    allowedAttributes: {
+      ...sanitizeHtml.defaults.allowedAttributes,
+      img: ['src', 'alt', 'width', 'height', 'style'],
+      p: ['style'],
+      div: ['style'],
+    },
+    // The spacing of signatures (lib/signature), and how large an image is.
+    allowedStyles: {
+      p: { margin: [/^0$/] },
+      div: { 'margin-top': [/^\d+px$/] },
+      img: Object.fromEntries(
+        ['width', 'height', 'max-width', 'max-height', 'margin'].map((name) => [name, [LENGTHS]]),
+      ),
+    },
+    allowedSchemes: ['http', 'https', 'mailto', 'tel'],
+    allowedSchemesByTag: { img: ['http', 'https', 'cid', 'data'] },
+  });
+
 interface InlineImage {
   cid: string;
   data: string;
@@ -33,14 +58,7 @@ export const sanitizeTipTapHtml = async (
     },
   );
 
-  const clean = sanitizeHtml(processedHtml, {
-    allowedTags: sanitizeHtml.defaults.allowedTags.concat(['img']),
-    allowedAttributes: {
-      ...sanitizeHtml.defaults.allowedAttributes,
-      img: ['src', 'alt', 'width', 'height', 'style'],
-    },
-    allowedSchemes: ['http', 'https', 'cid', 'data'],
-  });
+  const clean = cleanMailHtml(processedHtml);
 
   const renderedHtml = await render(
     React.createElement(

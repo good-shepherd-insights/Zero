@@ -125,6 +125,7 @@ import { otherMailboxTools, tools } from './tools';
 import type { gmail_v1 } from '@googleapis/gmail';
 import { Agent, type Connection } from 'agents';
 import { env, type ZeroEnv } from '../../env';
+import { signed } from '../../lib/sign-mail';
 import { isV4Message } from './v4-messages';
 import { createDb } from '../../db';
 import { DriverRpcDO } from './rpc';
@@ -1430,9 +1431,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     if (!this.driver) {
       throw new Error('No driver available');
     }
+    const mail = await signed(this.name, data);
     const result: { id?: string | null; threadId?: string | null } | void = await (draftId
-      ? this.driver.sendDraft(draftId, data)
-      : this.driver.create(data));
+      ? this.driver.sendDraft(draftId, mail)
+      : this.driver.create(mail));
     try {
       if (draftId) this.invalidateDrafts();
       this.invalidateSearches();

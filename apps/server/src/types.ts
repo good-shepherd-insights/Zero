@@ -221,6 +221,13 @@ export interface IOutgoingMessage {
   skip?: string[];
   /** Send at this ISO time instead of now; only where `capabilities.sending.schedule` allows. */
   scheduledAt?: string;
+  /**
+   * The person's signature for this email: its id, null for none, or their pick for the mailbox
+   * when left out. false is for mail the app writes itself, which gets no signature at all.
+   */
+  signatureId?: string | null | false;
+  /** The message before lib/sign-mail signed it, for a draft that has to be put back. */
+  unsigned?: string;
 }
 export interface DeleteAllSpamResponse {
   success: boolean;

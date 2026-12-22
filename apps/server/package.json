@@ -22,7 +22,8 @@
     "./auth": "./src/lib/auth.ts",
     "./auth-providers": "./src/lib/auth-providers.ts",
     "./schemas": "./src/lib/schemas.ts",
-    "./brand": "./src/lib/brand.ts"
+    "./brand": "./src/lib/brand.ts",
+    "./signature": "./src/lib/signature.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.141",

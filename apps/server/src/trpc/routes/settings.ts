@@ -1,12 +1,22 @@
 import {
   defaultUserSettings,
   readUserSettings,
+  signatureSchema,
+  signaturesSchema,
   userSettingsPatchSchema,
   userSettingsSchema,
   type UserSettings,
 } from '../../lib/schemas';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
+import { cleanMailHtml } from '../../lib/sanitize-tip-tap-html';
+import { ReasonError } from '../../lib/error-reasons';
 import { getZeroDB } from '../../lib/server-utils';
+import { z } from 'zod';
+
+// Signatures are measured after they are cleaned, which can make them longer.
+const saveSchema = userSettingsPatchSchema.extend({
+  signatures: z.array(signatureSchema.extend({ html: z.string() })).optional(),
+});
 
 export const settingsRouter = router({
   get: publicProcedure.use(createRateLimiterMiddleware('get-settings')).query(async ({ ctx }) => {
@@ -24,9 +34,13 @@ export const settingsRouter = router({
     return { settings };
   }),
 
-  save: privateProcedure.input(userSettingsPatchSchema).mutation(async ({ ctx, input }) => {
+  save: privateProcedure.input(saveSchema).mutation(async ({ ctx, input }) => {
     const { sessionUser } = ctx;
     const db = await getZeroDB(sessionUser.id);
+    for (const signature of input.signatures ?? []) signature.html = cleanMailHtml(signature.html);
+    // Settings that do not fit their schema can't be read back.
+    if (input.signatures && !signaturesSchema.safeParse(input.signatures).success)
+      throw new ReasonError('signaturesTooLarge');
     const existingSettings = await db.findUserSettings();
 
     if (existingSettings) {

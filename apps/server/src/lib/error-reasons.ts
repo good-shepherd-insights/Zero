@@ -37,6 +37,8 @@ export const ERROR_REASONS = {
   alreadySent: 'CONFLICT',
   scheduleOutOfRange: 'BAD_REQUEST',
   forwardAttachmentsMissing: 'PRECONDITION_FAILED',
+  signaturesUnavailable: 'SERVICE_UNAVAILABLE',
+  signaturesTooLarge: 'PAYLOAD_TOO_LARGE',
   invalidEmailAddress: 'BAD_REQUEST',
   addressTaken: 'CONFLICT',
   addressAlreadyYours: 'CONFLICT',

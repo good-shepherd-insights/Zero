@@ -211,6 +211,34 @@ export const themeSchema = z.object({
     ),
 });
 
+// shortcut: images sit inside the signature, so inside the settings row; move them to storage if
+// people need more or larger ones.
+export const signatureBodySchema = z.string().max(200_000);
+
+export const signatureSchema = z.object({
+  id: z.string().min(1).max(40),
+  name: z.string().trim().min(1).max(60),
+  html: signatureBodySchema,
+});
+
+export type Signature = z.infer<typeof signatureSchema>;
+
+export const MAX_SIGNATURES = 10;
+
+/** All of them together: they are read with the settings on every page and every send. */
+const MAX_SIGNATURES_HTML = 500_000;
+
+export const signaturesSchema = z
+  .array(signatureSchema)
+  .max(MAX_SIGNATURES)
+  .refine((all) => new Set(all.map((s) => s.id)).size === all.length, 'Ids must be unique')
+  .refine(
+    (all) => all.reduce((size, s) => size + s.html.length, 0) <= MAX_SIGNATURES_HTML,
+    'Too large',
+  );
+
+const signaturePick = signatureSchema.shape.id.nullable().optional();
+
 export const userSettingsSchema = z.object({
   language: z.string(),
   timezone: z.string(),
@@ -241,7 +269,13 @@ export const userSettingsSchema = z.object({
   // Home screen (no email open): quieted to an empty pane.
   homeQuiet: z.boolean().default(false),
   ai: aiSettingsSchema.default(defaultAiSettings),
-  /** Lines added under mail the user writes, and a logo above them; built at sign-up. */
+  /** The person's signatures (lib/signature); until they save here, the sign-up one below is used. */
+  signatures: signaturesSchema.optional(),
+  /** By mailbox: the signature on new emails and on replies. null is none, missing is the first. */
+  signaturePicks: z
+    .record(z.string().max(64), z.object({ new: signaturePick, reply: signaturePick }))
+    .optional(),
+  /** The signature made at sign-up: its lines, and a logo under them. */
   signature: z
     .object({
       lines: z.array(z.string().max(200)).max(6),

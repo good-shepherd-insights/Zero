@@ -11,6 +11,7 @@ import { withThreadListSummaries } from '../../lib/thread-list-page';
 import { isConnectionActive } from '../../lib/connection-status';
 import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
 import { processEmailHtml } from '../../lib/email-processor';
+import { SIGNATURES_UNAVAILABLE } from '../../lib/sign-mail';
 import { notHeld, type DraftSource } from '../../lib/outbox';
 import { withServerTiming } from '../../lib/server-timing';
 import { defaultPageSize, FOLDERS } from '../../lib/utils';
@@ -503,6 +504,13 @@ export const mailRouter = router({
         draftId: z.string().optional(),
         isForward: z.boolean().optional(),
         originalMessage: z.string().optional(),
+        /** One of the person's signatures, or null for none; their pick for the mailbox when left out. */
+        signatureId: z.string().nullable().optional(),
+        /**
+         * The app leaves signing to the server. shortcut: a tab open since before that puts the
+         * person's own signature in `message` itself; drop this once none are left.
+         */
+        serverSigns: z.boolean().default(false),
         replyToMessageId: z.string().optional(),
         /** Original attachments to carry over on a forward, matched by file name and size. */
         forwardAttachments: z
@@ -517,7 +525,9 @@ export const mailRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { draftId, forwardAttachments, connectionId, undo, sendId, ...mail } = input;
+      const { draftId, forwardAttachments, connectionId, undo, sendId, serverSigns, ...mail } =
+        input;
+      if (!serverSigns) mail.signatureId = null;
       const sendFrom = await ownMailbox(ctx, connectionId);
       if (!isConnectionActive(sendFrom)) throw new ReasonError('mailboxNotFound');
       if (mail.scheduledAt) checkSendTime(sendFrom.providerId, mail.scheduledAt);
@@ -545,6 +555,11 @@ export const mailRouter = router({
         ];
       }
 
+      const failed = (error: unknown): never => {
+        throw error instanceof Error && error.message === SIGNATURES_UNAVAILABLE
+          ? new ReasonError('signaturesUnavailable')
+          : error;
+      };
       // A draft lives in the active mailbox; sending it from another one sends a copy.
       const ownDraft = sendFrom === ctx.activeConnection ? draftId : undefined;
       const deliver = async (source?: DraftSource) => {
@@ -555,15 +570,16 @@ export const mailRouter = router({
         return null;
       };
       // Only a held email can be asked for again: any other try is a send of its own.
-      const held =
+      const held = await (
         draftId && !ownDraft
-          ? await sendFromElsewhere(
+          ? sendFromElsewhere(
               agent,
               { mailboxId: ctx.activeConnection.id, draftId },
               holds ? sendId : undefined,
               deliver,
             )
-          : await deliver();
+          : deliver()
+      ).catch(failed);
 
       // Held mail is learned from once it went (the mailbox's outbox).
       if (!held) ctx.c.executionCtx.waitUntil(learnWritingStyle(sendFrom, mail.message));

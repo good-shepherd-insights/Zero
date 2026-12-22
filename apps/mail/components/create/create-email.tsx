@@ -13,7 +13,6 @@ import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
 import { useEffect, useState } from 'react';
 
-import { signatureHtml } from '@/lib/signature';
 import { sendWithUndo } from '@/lib/undo-send';
 import type { Attachment } from '@/types';
 import { useQueryState } from 'nuqs';
@@ -81,7 +80,7 @@ export function CreateEmail({
   const [, setActiveReplyId] = useQueryState('activeReplyId');
   const { data: activeConnection } = useActiveConnection();
   const { data: connections } = useConnections();
-  const { data: settings, isLoading: settingsLoading } = useSettings();
+  const { isLoading: settingsLoading } = useSettings();
   // If there was an error loading the draft, set the failed state
   useEffect(() => {
     if (draftError) {
@@ -113,12 +112,13 @@ export function CreateEmail({
       cc: data.cc?.map((email) => ({ email, name: email?.split('@')[0] || email })),
       bcc: data.bcc?.map((email) => ({ email, name: email?.split('@')[0] || email })),
       subject: data.subject,
-      message: data.message + signatureHtml(settings?.settings.signature),
+      message: data.message,
       attachments: await serializeFiles(data.attachments),
       fromEmail: fromName.trim() ? `${fromName.replace(/[<>]/g, '')} <${fromEmail}>` : fromEmail,
       connectionId: sendFrom?.id,
       // The composer passes its own draft id; ours may be stale.
       draftId: data.draftId ?? draftId ?? undefined,
+      serverSigns: true,
       scheduledAt: data.scheduledAt,
     };
     void setDraftId(null);

@@ -1513,6 +1513,8 @@
     "alreadySent": "Too late: the email was already sent",
     "scheduleOutOfRange": "Pick a time in the next {days} days",
     "forwardAttachmentsMissing": "Some attachments of the original message could not be loaded",
+    "signaturesUnavailable": "Your signatures could not be loaded, so the email was not sent. Try again.",
+    "signaturesTooLarge": "Your signatures are too large to save. Use smaller images.",
     "invalidEmailAddress": "That email address isn't valid",
     "addressTaken": "This address is already taken",
     "addressAlreadyYours": "This address is already connected to your account",

@@ -630,11 +630,23 @@ export class OutlookMailManager implements MailManager {
           }
 
           // The saved draft can be up to one autosave behind; send exactly what the user sees.
-          await this.fillDraft(draftId, data, { keepExistingInline: !!data.isForward });
-          await this.graphClient
-            .api(`/me/messages/${draftId}/send`)
-            .middlewareOptions(ONCE)
-            .post({});
+          const options = { keepExistingInline: !!data.isForward };
+          try {
+            await this.fillDraft(draftId, data, options);
+            await this.graphClient
+              .api(`/me/messages/${draftId}/send`)
+              .middlewareOptions(ONCE)
+              .post({});
+          } catch (error) {
+            // Exchange sends the draft itself: left signed, it would be signed again next time. One
+            // that may be on its way must keep its signatures.
+            if (data.unsigned !== undefined && graphFate(error).is !== 'maybeSent')
+              await this.fillDraft(draftId, { ...data, message: data.unsigned }, options).catch(
+                (failed: unknown) =>
+                  console.warn('Failed to take the signature off a draft', failed),
+              );
+            throw error;
+          }
         },
         { draftId, data },
       ),

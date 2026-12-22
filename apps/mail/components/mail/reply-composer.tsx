@@ -24,7 +24,6 @@ import { useSettings } from '@/hooks/use-settings';
 import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { useThread } from '@/hooks/use-threads';
-import { signatureHtml } from '@/lib/signature';
 import { useSession } from '@/lib/auth-client';
 import { sendWithUndo } from '@/lib/undo-send';
 import { serializeFiles } from '@/lib/schemas';
@@ -205,7 +204,7 @@ function ReplyComposerBody({
   const trpc = useTRPC();
   const { mutateAsync: sendEmail } = useMutation(trpc.mail.send.mutationOptions());
   const { data: activeConnection } = useActiveConnection();
-  const { data: settings, isLoading: settingsLoading } = useSettings();
+  const { isLoading: settingsLoading } = useSettings();
   const { data: session } = useSession();
 
   const ownAddresses = useMemo(
@@ -400,10 +399,11 @@ function ReplyComposerBody({
       cc: data.cc?.map((email) => toSender(email, names)),
       bcc: data.bcc?.map((email) => toSender(email, names)),
       subject: data.subject,
-      message: data.message + signatureHtml(settings?.settings.signature),
+      message: data.message,
       attachments: await serializeFiles(data.attachments),
       fromEmail,
       draftId: data.draftId ?? undefined,
+      serverSigns: true,
       scheduledAt: data.scheduledAt,
       headers: {
         'In-Reply-To': original.messageId ?? '',

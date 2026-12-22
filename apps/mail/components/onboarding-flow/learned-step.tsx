@@ -1,4 +1,4 @@
-import { signatureLines } from '@/lib/signature';
+import { signatureLines } from '@zero/server/signature';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { signupButton } from '@/lib/row-styles';

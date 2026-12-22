@@ -1,0 +1,1 @@
+ALTER TABLE "mail0_organization" ADD COLUMN "signature" text;

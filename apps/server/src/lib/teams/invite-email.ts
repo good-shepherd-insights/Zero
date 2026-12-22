@@ -28,5 +28,6 @@ export const inviteEmail = (invite: {
     ].join(''),
     attachments: [],
     headers: {},
+    signatureId: false,
   };
 };

@@ -11,6 +11,7 @@ import {
   inviteOpen,
   lockBusinesses,
   memberBusiness,
+  organizationSignatures,
   takeOverMailbox,
 } from '../../lib/teams';
 import {
@@ -36,11 +37,12 @@ import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router 
 import { getZeroAgent, getZeroDB, withDb, withFreshDb } from '../../lib/server-utils';
 import { findMailProvider, mailProviders } from '../../lib/mail-providers';
 import { dropChatArchive, handOverMailboxes } from '../../lib/teams/leave';
+import { localPartSchema, signatureBodySchema } from '../../lib/schemas';
 import { moveWithoutChats } from '../../lib/chat-attachments';
+import { cleanMailHtml } from '../../lib/sanitize-tip-tap-html';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { profilesPassed } from '../../lib/mailbox-profile';
 import { ReasonError } from '../../lib/error-reasons';
-import { localPartSchema } from '../../lib/schemas';
 import { and, eq, inArray, lt } from 'drizzle-orm';
 import { logError } from '../../lib/log-error';
 import { poolReport } from '../../lib/usage';
@@ -226,6 +228,29 @@ export const teamRouter = router({
             ),
     };
   }),
+
+  /** The signature of each organization the person's mailboxes belong to, by mailbox. */
+  signatures: privateProcedure.query(async ({ ctx }) =>
+    (
+      await withFreshDb((db) => organizationSignatures(db, eq(connection.userId, ctx.sessionUser.id)))
+    ).map(({ role, ...signature }) => ({ ...signature, canEdit: role !== 'member' })),
+  ),
+
+  /** Sets the signature under all mail from the organization's mailboxes; an empty one is none. */
+  setSignature: privateProcedure
+    .input(z.object({ organizationId: z.string(), html: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const html = cleanMailHtml(input.html);
+      if (!signatureBodySchema.safeParse(html).success) throw new ReasonError('signaturesTooLarge');
+      const blank = !html.includes('<img') && !html.replace(/<[^>]*>|&nbsp;/g, '').trim();
+      await withFreshDb(async (db) => {
+        const { id } = await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
+        await db
+          .update(organization)
+          .set({ signature: blank ? null : html })
+          .where(eq(organization.id, id));
+      });
+    }),
 
   /** Invites someone to `localPart@domain`, emailed from the inviter's own address there. */
   invite: privateProcedure

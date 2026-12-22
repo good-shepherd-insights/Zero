@@ -30,7 +30,7 @@ const status = async () =>
   ).rows[0];
 
 beforeAll(async () => {
-  await pg.exec(`CREATE TABLE mail0_organization (id text PRIMARY KEY, name text NOT NULL, slug text NOT NULL, logo text, metadata text, created_at timestamp NOT NULL DEFAULT now());
+  await pg.exec(`CREATE TABLE mail0_organization (id text PRIMARY KEY, name text NOT NULL, slug text NOT NULL, logo text, metadata text, signature text, created_at timestamp NOT NULL DEFAULT now());
     CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
     CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
     CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, name text, picture text, access_token text, refresh_token text, scope text NOT NULL DEFAULT '', provider_id text NOT NULL, expires_at timestamp NOT NULL DEFAULT now(), created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
@@ -115,5 +115,51 @@ describe('team.remove', () => {
     await expect(
       as('ann').updateRole({ organizationId: 'biz', memberId: '3', role: 'admin' }),
     ).rejects.toMatchObject(owner);
+  });
+});
+
+describe('the organization signature', () => {
+  const saved = async () =>
+    (
+      await pg.query<{ id: string; signature: string | null }>(
+        'SELECT id, signature FROM mail0_organization ORDER BY id',
+      )
+    ).rows.map((row) => row.signature);
+
+  it('is written by an owner or admin, cleaned, and only for their own organization', async () => {
+    for (const user of ['bo', 'dee', 'stranger'])
+      await expect(
+        as(user).setSignature({ organizationId: 'biz', html: '<p>Mine</p>' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(await saved()).toEqual([null, null]);
+
+    await as('oz').setSignature({ organizationId: 'biz', html: '<p>Owner</p>' });
+    await as('ann').setSignature({
+      organizationId: 'biz',
+      html: '<p style="margin:0;color:red">Acme</p><script>alert(1)</script>',
+    });
+    // Measured once cleaned: each & is written as &amp;
+    await expect(
+      as('ann').setSignature({ organizationId: 'biz', html: '&'.repeat(60_000) }),
+    ).rejects.toMatchObject({ reason: 'signaturesTooLarge' });
+    expect(await saved()).toEqual(['<p style="margin:0">Acme</p>', null]);
+  });
+
+  it('is shown to members of the mailbox’s organization, who cannot edit it', async () => {
+    expect(await as('bo').signatures()).toEqual([
+      {
+        connectionId: 'bo-box',
+        organizationId: 'biz',
+        name: 'acme.test',
+        html: '<p style="margin:0">Acme</p>',
+        canEdit: false,
+      },
+    ]);
+    expect(await as('dee').signatures()).toEqual([]);
+  });
+
+  it('is none again once emptied', async () => {
+    await as('ann').setSignature({ organizationId: 'biz', html: '<p style="margin:0"></p>' });
+    expect(await saved()).toEqual([null, null]);
   });
 });

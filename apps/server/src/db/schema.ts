@@ -261,6 +261,8 @@ export const organization = createTable('organization', {
   slug: text('slug').notNull().unique(),
   logo: text('logo'),
   metadata: text('metadata'),
+  /** Put under every email from the organization's mailboxes, as HTML; null until one is written. */
+  signature: text('signature'),
   createdAt: timestamp('created_at').notNull(),
 });
 

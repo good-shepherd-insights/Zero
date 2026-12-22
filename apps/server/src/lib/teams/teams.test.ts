@@ -218,7 +218,7 @@ describe('teams', () => {
 
   it('gives every domain a user brings to the one business they run', async () => {
     const pg = new PGlite();
-    await pg.exec(`CREATE TABLE mail0_organization (id text PRIMARY KEY, name text NOT NULL, slug text NOT NULL UNIQUE, logo text, metadata text, created_at timestamp NOT NULL DEFAULT now());
+    await pg.exec(`CREATE TABLE mail0_organization (id text PRIMARY KEY, name text NOT NULL, slug text NOT NULL UNIQUE, logo text, signature text, metadata text, created_at timestamp NOT NULL DEFAULT now());
       CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL REFERENCES mail0_organization(id), user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL);
       CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL REFERENCES mail0_organization(id) ON DELETE CASCADE, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());`);
     const db = drizzle(pg, { schema }) as unknown as DB;

@@ -146,6 +146,23 @@ describe('provider draft safety', () => {
     expect(state.graphDelete).not.toHaveBeenCalled();
   });
 
+  it('takes the signature off an Outlook draft that could not be sent', async () => {
+    state.graphGet.mockResolvedValue({ value: [] });
+    state.graphPost.mockRejectedValueOnce(new Error('Exchange is down'));
+    await expect(
+      new OutlookMailManager(config).sendDraft('saved', {
+        to: [{ email: 'recipient@example.com' }],
+        subject: 'Hi',
+        message: '<p>Hello</p><p>SIGNED</p>',
+        unsigned: '<p>Hello</p>',
+        attachments: [],
+        headers: {},
+      }),
+    ).rejects.toThrow();
+    const bodies = state.graphPatch.mock.calls.map(([, message]) => message.body.content);
+    expect(bodies).toEqual(['<p>Hello</p><p>SIGNED</p>', '<p>Hello</p>']);
+  });
+
   it('does not treat a sent Outlook message as a draft', async () => {
     state.graphGet.mockResolvedValueOnce({
       id: 'sent',

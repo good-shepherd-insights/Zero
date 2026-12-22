@@ -225,6 +225,24 @@ export const memberBusiness = (
       ),
     );
 
+/** The organization of each mailbox `where` finds, with its signature; none for a personal mailbox. */
+export const organizationSignatures = (db: Pick<DB, 'select'>, where: SQL) =>
+  db
+    .select({
+      connectionId: connection.id,
+      organizationId: organizationTable.id,
+      name: organizationTable.name,
+      html: organizationTable.signature,
+      role: member.role,
+    })
+    .from(connection)
+    .innerJoin(organizationTable, inArray(organizationTable.id, memberBusiness(db, connection)))
+    .innerJoin(
+      member,
+      and(eq(member.organizationId, organizationTable.id), eq(member.userId, connection.userId)),
+    )
+    .where(where);
+
 /**
  * The people a business mailbox can write to as colleagues: everyone else with a mailbox on the
  * domains of the business that `mailbox` belongs to, from `providerIds` (`businessProviders`).
