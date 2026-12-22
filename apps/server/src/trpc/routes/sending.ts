@@ -31,11 +31,13 @@ const ruleSchema = z.discriminatedUnion('kind', [
     timezone: z.string().min(1).max(64),
     windows: z
       .array(
-        z.object({
-          days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
-          startMinute: minute,
-          endMinute: minute,
-        }),
+        z
+          .object({
+            days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+            startMinute: minute,
+            endMinute: minute,
+          })
+          .refine((w) => w.endMinute > w.startMinute),
       )
       .min(1)
       .max(14),
