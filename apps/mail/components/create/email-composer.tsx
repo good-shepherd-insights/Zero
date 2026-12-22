@@ -503,6 +503,11 @@ export function EmailComposer({
     editor.commands.focus('end');
   }, [editor, initialMessage]);
 
+  // Text the editor starts with counts too; it reports a length only for changes.
+  useEffect(() => {
+    if (editor) setMessageLength(editor.getText().length);
+  }, [editor, initialMessage]);
+
   // Add effect to focus editor when component mounts
   useEffect(() => {
     if (autofocus && editor) {
@@ -1565,6 +1570,7 @@ export function EmailComposer({
                     : 'text-muted-foreground border-transparent',
                 )}
                 data-tip="draft"
+                aria-label={m['common.composer.generate']()} // the word is hidden on phones
                 onClick={async () => {
                   if (!subjectInput.trim()) {
                     await handleGenerateSubject();
