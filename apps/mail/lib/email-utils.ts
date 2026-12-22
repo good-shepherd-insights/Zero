@@ -216,8 +216,9 @@ export const cleanHtml = (html: string) => {
   if (!html) return `<p><em>${m['common.mailDisplay.printNoContent']()}</em></p>`;
 
   try {
-    // FORCE_BODY keeps a leading <style> (the processed body starts with the theme's).
-    return DOMPurify.sanitize(html, { FORCE_BODY: true });
+    // FORCE_BODY keeps a leading <style> (the processed body starts with the theme's); target keeps
+    // links opening in a new tab (the server already set rel="noopener noreferrer").
+    return DOMPurify.sanitize(html, { FORCE_BODY: true, ADD_ATTR: ['target'] });
   } catch (error) {
     console.warn('DOMPurify Failed or not Available, falling back to Default HTML ', error);
     return `<p><em>${m['common.mailDisplay.printNoContent']()}</em></p>`;

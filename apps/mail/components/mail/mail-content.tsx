@@ -6,8 +6,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { markThreadBodyPainted, markThreadContentCache } from '@/lib/perf';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { cleanHtml, fixNonReadableColors } from '@/lib/email-utils';
 import { useSettings, useTrustSender } from '@/hooks/use-settings';
-import { fixNonReadableColors } from '@/lib/email-utils';
 import { useTRPC } from '@/providers/query-provider';
 import { m } from '@/paraglide/messages';
 import { useTheme } from 'next-themes';
@@ -77,7 +77,8 @@ export function MailContent({ id, html, senderEmail, threadId }: MailContentProp
   useEffect(() => {
     if (!shadowRootRef.current || !processedData) return;
 
-    shadowRootRef.current.innerHTML = processedData.html;
+    // The server already sanitized it; this second pass keeps one server mistake from running code.
+    shadowRootRef.current.innerHTML = cleanHtml(processedData.html);
     markThreadBodyPainted(threadId);
   }, [processedData, threadId]);
 
