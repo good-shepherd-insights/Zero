@@ -1,6 +1,7 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "common": {
+    "usageMeter": "{name}: {used} of {limit}",
     "actions": {
       "logout": "Logout",
       "back": "Back",

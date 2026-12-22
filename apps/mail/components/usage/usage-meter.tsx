@@ -1,3 +1,4 @@
+import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 
 /** One sending limit: what was used of it, as a thin bar; amber once it is used up. */
@@ -26,7 +27,11 @@ export function UsageMeter({
       </div>
       <div
         role="meter"
-        aria-label={`${aria}: ${used} of ${limit}`}
+        aria-label={m['common.usageMeter']({
+          name: aria,
+          used: used.toLocaleString(),
+          limit: limit.toLocaleString(),
+        })}
         aria-valuemin={0}
         aria-valuemax={limit}
         aria-valuenow={used}
