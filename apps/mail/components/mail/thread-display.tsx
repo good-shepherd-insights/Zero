@@ -394,7 +394,7 @@ export function ThreadDisplay() {
       <html>
         <head>
           <meta charset="utf-8">
-          <title>Print Thread - ${emailData?.latest?.subject || 'No Subject'}</title>
+          <title>${m['common.threadDisplay.printTitle']({ subject: emailData?.latest?.subject || m['common.mailDisplay.noSubject']() })}</title>
           <style>${PRINT_CSS}</style>
         </head>
         <body>
@@ -403,7 +403,7 @@ export function ThreadDisplay() {
               (message, index) => `
             <div class="email-container">
               <div class="email-header">
-                ${index === 0 ? `<h1 class="email-title">${message.subject || 'No Subject'}</h1>` : ''}
+                ${index === 0 ? `<h1 class="email-title">${message.subject || m['common.mailDisplay.noSubject']()}</h1>` : ''}
 
 
                 ${
@@ -421,7 +421,7 @@ export function ThreadDisplay() {
 
                 <div class="email-meta">
                   <div class="meta-row">
-                    <span class="meta-label">From:</span>
+                    <span class="meta-label">${m['common.mailDisplay.from']()}:</span>
                     <span class="meta-value">
                       ${cleanNameDisplay(message.sender?.name)}
                       ${message.sender?.email ? `<${message.sender.email}>` : ''}
@@ -433,7 +433,7 @@ export function ThreadDisplay() {
                     message.to && message.to.length > 0
                       ? `
                     <div class="meta-row">
-                      <span class="meta-label">To:</span>
+                      <span class="meta-label">${m['common.mailDisplay.to']()}:</span>
                       <span class="meta-value">
                         ${message.to
                           .map(
@@ -452,7 +452,7 @@ export function ThreadDisplay() {
                     message.cc && message.cc.length > 0
                       ? `
                     <div class="meta-row">
-                      <span class="meta-label">CC:</span>
+                      <span class="meta-label">${m['common.mailDisplay.cc']().toUpperCase()}:</span>
                       <span class="meta-value">
                         ${message.cc
                           .map(
@@ -471,7 +471,7 @@ export function ThreadDisplay() {
                     message.bcc && message.bcc.length > 0
                       ? `
                     <div class="meta-row">
-                      <span class="meta-label">BCC:</span>
+                      <span class="meta-label">${m['common.mailDisplay.bcc']().toUpperCase()}:</span>
                       <span class="meta-value">
                         ${message.bcc
                           .map(
@@ -487,7 +487,7 @@ export function ThreadDisplay() {
 
 
                   <div class="meta-row">
-                    <span class="meta-label">Date:</span>
+                    <span class="meta-label">${m['common.mailDisplay.date']()}:</span>
                     <span class="meta-value">${formatDateTime(message.receivedOn, { dateStyle: 'medium', timeStyle: 'short' })}</span>
                   </div>
                 </div>
@@ -635,7 +635,7 @@ export function ThreadDisplay() {
               <div className="flex flex-col items-center justify-center gap-2 text-center">
                 <EmptyStateIcon width={200} height={200} />
                 <div className="mt-4">
-                  <p className="text-lg">It&apos;s empty here</p>
+                  <p className="text-lg">{m['common.threadDisplay.emptyHere']()}</p>
                   <p className="text-md text-muted-foreground">
                     {m['common.threadDisplay.chooseEmail']()}
                   </p>
@@ -709,13 +709,13 @@ export function ThreadDisplay() {
                   <X className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
                 </ThreadBarButton>
                 <ThreadBarButton
-                  label="Previous email"
+                  label={m['common.threadDisplay.previousEmail']()}
                   onClick={handlePrevious}
                   disabled={currentIndex <= 0}
                 >
                   <ChevronLeft className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
                 </ThreadBarButton>
-                <ThreadBarButton label="Next email" onClick={handleNext}>
+                <ThreadBarButton label={m['common.threadDisplay.nextEmail']()} onClick={handleNext}>
                   <ChevronRight className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
                 </ThreadBarButton>
                 <div className="flex-1" />

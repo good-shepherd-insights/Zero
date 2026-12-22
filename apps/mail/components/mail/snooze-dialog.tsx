@@ -55,14 +55,12 @@ export function SnoozeDialog({
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Snooze until…</DialogTitle>
-          <DialogDescription>
-            Select date and time you&apos;d like this email to return.
-          </DialogDescription>
+          <DialogTitle>{m['common.snooze.title']()}</DialogTitle>
+          <DialogDescription>{m['common.snooze.description']()}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4 py-2">
           <label className="text-sm font-medium">
-            Date
+            {m['common.mailDisplay.date']()}
             <Input
               type="date"
               min={defaultDate}
@@ -71,16 +69,16 @@ export function SnoozeDialog({
             />
           </label>
           <label className="text-sm font-medium">
-            Time{' '}
+            {m['common.snooze.time']()}{' '}
             <span className="text-muted-foreground text-xs font-normal">({displayTimezone()})</span>
             <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
           </label>
         </div>
         <DialogFooter className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setOpen(false)}>
-            Cancel
+            {m['common.actions.cancel']()}
           </Button>
-          <Button onClick={handleSubmit}>Snooze</Button>
+          <Button onClick={handleSubmit}>{m['common.snooze.confirm']()}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

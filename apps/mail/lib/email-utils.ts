@@ -1,4 +1,5 @@
 import * as emailAddresses from 'email-addresses';
+import { m } from '@/paraglide/messages';
 import { textOn } from '@/lib/themes';
 import type { Sender } from '@/types';
 import DOMPurify from 'dompurify';
@@ -212,12 +213,12 @@ export const wasSentWithTLS = (receivedHeaders: string[]) => {
 
 // cleans up html string for xss attacks and returns html
 export const cleanHtml = (html: string) => {
-  if (!html) return '<p><em>No email content available</em></p>';
+  if (!html) return `<p><em>${m['common.mailDisplay.printNoContent']()}</em></p>`;
 
   try {
     return DOMPurify.sanitize(html);
   } catch (error) {
     console.warn('DOMPurify Failed or not Available, falling back to Default HTML ', error);
-    return '<p><em>No email content available</em></p>';
+    return `<p><em>${m['common.mailDisplay.printNoContent']()}</em></p>`;
   }
 };

@@ -39,13 +39,13 @@ const AttachmentDialog = ({ selectedAttachment, setSelectedAttachment }: Props) 
                   rel="noopener noreferrer"
                 >
                   <Download className="mr-1 h-4 w-4" />
-                  Download
+                  {m['common.mailDisplay.download']()}
                 </a>
               </Button>
               <Button variant="outline" size="sm" asChild>
                 <a href={selectedAttachment?.url} target="_blank" rel="noopener noreferrer">
                   <ExternalLink className="mr-1 h-4 w-4" />
-                  Open
+                  {m['common.mailDisplay.openAttachment']()}
                 </a>
               </Button>
             </div>

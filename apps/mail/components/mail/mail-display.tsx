@@ -853,14 +853,14 @@ const MailDisplay = ({
       <html>
         <head>
           <meta charset="utf-8">
-          <title>Print Email - ${emailData.subject || 'No Subject'}</title>
+          <title>${m['common.mailDisplay.printTitle']({ subject: emailData.subject || m['common.mailDisplay.noSubject']() })}</title>
           <style>${PRINT_CSS}</style>
         </head>
         <body>
           <div class="email-container">
             <!-- Email Header -->
             <div class="email-header">
-              <h1 class="email-title">${emailData.subject || 'No Subject'}</h1>
+              <h1 class="email-title">${emailData.subject || m['common.mailDisplay.noSubject']()}</h1>
 
               ${
                 emailData?.tags && emailData.tags.length > 0
@@ -876,7 +876,7 @@ const MailDisplay = ({
 
               <div class="email-meta">
                 <div class="meta-row">
-                  <span class="meta-label">From:</span>
+                  <span class="meta-label">${m['common.mailDisplay.from']()}:</span>
                   <span class="meta-value">
                     ${cleanNameDisplay(emailData.sender?.name)}
                     ${emailData.sender?.email ? `&lt;${emailData.sender.email}&gt;` : ''}
@@ -887,7 +887,7 @@ const MailDisplay = ({
                   emailData.to && emailData.to.length > 0
                     ? `
                   <div class="meta-row">
-                    <span class="meta-label">To:</span>
+                    <span class="meta-label">${m['common.mailDisplay.to']()}:</span>
                     <span class="meta-value">
                       ${emailData.to
                         .map(
@@ -905,7 +905,7 @@ const MailDisplay = ({
                   emailData.cc && emailData.cc.length > 0
                     ? `
                   <div class="meta-row">
-                    <span class="meta-label">CC:</span>
+                    <span class="meta-label">${m['common.mailDisplay.cc']().toUpperCase()}:</span>
                     <span class="meta-value">
                       ${emailData.cc
                         .map(
@@ -923,7 +923,7 @@ const MailDisplay = ({
                   emailData.bcc && emailData.bcc.length > 0
                     ? `
                   <div class="meta-row">
-                    <span class="meta-label">BCC:</span>
+                    <span class="meta-label">${m['common.mailDisplay.bcc']().toUpperCase()}:</span>
                     <span class="meta-value">
                       ${emailData.bcc
                         .map(
@@ -938,7 +938,7 @@ const MailDisplay = ({
                 }
 
                 <div class="meta-row">
-                  <span class="meta-label">Date:</span>
+                  <span class="meta-label">${m['common.mailDisplay.date']()}:</span>
                   <span class="meta-value">${formatDate(emailData.receivedOn)}</span>
                 </div>
               </div>

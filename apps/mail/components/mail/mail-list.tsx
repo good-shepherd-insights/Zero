@@ -410,7 +410,11 @@ const Thread = memo(
             )}
           >
             <button
-              aria-label={isMailBulkSelected ? 'Deselect email' : 'Select email'}
+              aria-label={
+                isMailBulkSelected
+                  ? m['common.mail.deselectEmail']()
+                  : m['common.mail.selectEmail']()
+              }
               aria-pressed={isMailBulkSelected}
               className="flex h-5 w-5 shrink-0 items-center justify-center"
               onClick={(event) => {
@@ -751,7 +755,7 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
                     )}
                   >
                     <span onMouseEnter={titleIfCut} className="min-w-0 truncate text-sm">
-                      {cleanNameDisplay(draft?.to?.[0] || 'No Recipient') || ''}
+                      {cleanNameDisplay(draft?.to?.[0] || m['common.mail.noRecipient']()) || ''}
                     </span>
                   </span>
                 </div>

@@ -124,7 +124,10 @@ export function useOptimisticActions() {
     optimisticActionsManager.pendingActions.set(pendingActionId, pendingAction as PendingAction);
 
     const itemCount = threadIds.length;
-    const bulkActionMessage = itemCount > 1 ? `${toastMessage} (${itemCount} items)` : toastMessage;
+    const bulkActionMessage =
+      itemCount > 1
+        ? m['common.actions.bulkCount']({ message: toastMessage, count: itemCount })
+        : toastMessage;
 
     let started = false;
     async function doAction() {
@@ -172,7 +175,7 @@ export function useOptimisticActions() {
         console.error('Action failed:', error);
         removeOptimisticAction(optimisticId);
         optimisticActionsManager.settleAction(pendingActionId);
-        toast.error('Action failed');
+        toast.error(m['common.actions.failed']());
       }
     }
 
@@ -185,7 +188,7 @@ export function useOptimisticActions() {
           doAction();
         },
         action: {
-          label: 'Undo',
+          label: m['contacts.undo'](),
           onClick: () => {
             undo();
             optimisticActionsManager.settleAction(pendingActionId);
@@ -225,7 +228,7 @@ export function useOptimisticActions() {
         undo: () => {
           removeOptimisticAction(optimisticId);
         },
-        toastMessage: silent ? '' : 'Marked as read',
+        toastMessage: silent ? '' : m['common.mail.markedAsRead'](),
       });
     },
     [queryClient, addOptimisticAction, removeOptimisticAction, markAsRead, setMail],
@@ -255,7 +258,7 @@ export function useOptimisticActions() {
       undo: () => {
         removeOptimisticAction(optimisticId);
       },
-      toastMessage: 'Marked as unread',
+      toastMessage: m['common.mail.markedAsUnread'](),
     });
   }
 
@@ -422,7 +425,9 @@ export function useOptimisticActions() {
         undo: () => {
           removeOptimisticAction(optimisticId);
         },
-        toastMessage: isImportant ? 'Marked as important' : 'Unmarked as important',
+        toastMessage: isImportant
+          ? m['common.mail.markedAsImportant']()
+          : m['common.actions.unmarkedAsImportant'](),
       });
     },
     [queryClient, addOptimisticAction, removeOptimisticAction, toggleImportant, setMail],
@@ -457,9 +462,14 @@ export function useOptimisticActions() {
       undo: () => {
         removeOptimisticAction(optimisticId);
       },
-      toastMessage: add
-        ? `Label added${threadIds.length > 1 ? ` to ${threadIds.length} threads` : ''}`
-        : `Label removed${threadIds.length > 1 ? ` from ${threadIds.length} threads` : ''}`,
+      toastMessage:
+        threadIds.length > 1
+          ? add
+            ? m['common.actions.labelAddedMany']({ count: threadIds.length })
+            : m['common.actions.labelRemovedMany']({ count: threadIds.length })
+          : add
+            ? m['common.actions.labelAdded']()
+            : m['common.actions.labelRemoved'](),
     });
   }
 
@@ -487,7 +497,9 @@ export function useOptimisticActions() {
       undo: () => {
         removeOptimisticAction(optimisticId);
       },
-      toastMessage: `Snoozed until ${formatDateTime(wakeAt, { dateStyle: 'medium', timeStyle: 'short' })}`,
+      toastMessage: m['common.actions.snoozedUntil']({
+        time: formatDateTime(wakeAt, { dateStyle: 'medium', timeStyle: 'short' }),
+      }),
       folders: [currentFolder, 'snoozed'],
     });
   }
@@ -512,7 +524,7 @@ export function useOptimisticActions() {
       undo: () => {
         removeOptimisticAction(optimisticId);
       },
-      toastMessage: 'Moved to Inbox',
+      toastMessage: m['common.actions.movedToInbox'](),
       folders: [currentFolder, 'inbox'],
     });
   }

@@ -120,14 +120,14 @@ export function ThreadDraftCard({
   const preview = previewOf(draft);
   const edited = draft.receivedOn ? formatDate(draft.receivedOn) : '';
   const canAct = !!draftId;
-  const label = isSuggestion ? `Suggested by ${brand.name}` : 'Draft';
+  const label = isSuggestion
+    ? m['common.draftCard.suggestedBy']({ brand: brand.name })
+    : m['common.mail.draftMark']();
 
   const handleOpen = () => {
     if (!draftId) {
       toast.error(
-        draftIdsLoading
-          ? 'Still loading this draft…'
-          : "Couldn't open this draft. Try again in a moment.",
+        draftIdsLoading ? m['common.draftCard.stillLoading']() : m['common.draftCard.openFailed'](),
       );
       return;
     }
@@ -172,7 +172,7 @@ export function ThreadDraftCard({
         disabled={!canAct}
         onClick={() => void handleOpen()}
       >
-        {isSuggestion ? 'Review & send' : 'Continue'}
+        {isSuggestion ? m['common.draftCard.reviewAndSend']() : m['common.draftCard.continue']()}
       </Button>
       <Button
         type="button"
@@ -182,7 +182,7 @@ export function ThreadDraftCard({
         onClick={handleDiscard}
         className="text-muted-foreground hover:text-attention"
       >
-        {isSuggestion ? 'Dismiss' : 'Discard'}
+        {isSuggestion ? m['common.draftCard.dismiss']() : m['common.composer.discard.confirm']()}
       </Button>
     </>
   );
@@ -204,7 +204,15 @@ export function ThreadDraftCard({
       <button
         type="button"
         onClick={() => void handleOpen()}
-        aria-label={`${isSuggestion ? 'Review suggested reply' : 'Continue draft'}${recipientLabel ? ` to ${recipientLabel}` : ''}`}
+        aria-label={
+          recipientLabel
+            ? isSuggestion
+              ? m['common.draftCard.reviewSuggestedTo']({ recipient: recipientLabel })
+              : m['common.draftCard.continueDraftTo']({ recipient: recipientLabel })
+            : isSuggestion
+              ? m['common.draftCard.reviewSuggested']()
+              : m['common.draftCard.continueDraft']()
+        }
         className="focus-visible:ring-ai/60 absolute inset-0 rounded-xl focus-visible:outline-none focus-visible:ring-2"
       />
 
@@ -303,7 +311,7 @@ function discardWithUndo({
       );
     } catch (error) {
       console.error('Failed to delete draft', error);
-      toast.error("Couldn't discard the draft");
+      toast.error(m['common.draftCard.discardFailed']());
       restore();
       return;
     }
@@ -311,16 +319,21 @@ function discardWithUndo({
     restore();
   }, UNDO_DISCARD_MS);
 
-  toast(isSuggestion ? 'Suggestion dismissed' : 'Draft discarded', {
-    duration: UNDO_DISCARD_MS,
-    action: {
-      label: 'Undo',
-      onClick: () => {
-        clearTimeout(timer);
-        restore();
+  toast(
+    isSuggestion
+      ? m['common.draftCard.suggestionDismissed']()
+      : m['common.composer.draftDiscarded'](),
+    {
+      duration: UNDO_DISCARD_MS,
+      action: {
+        label: m['contacts.undo'](),
+        onClick: () => {
+          clearTimeout(timer);
+          restore();
+        },
       },
     },
-  });
+  );
 }
 
 /**

@@ -66,9 +66,7 @@ export default function MailPage() {
     return (
       <div className="flex h-screen w-full flex-col items-center justify-center">
         <h2 className="text-xl font-semibold">{m['common.mail.folderNotFound']()}</h2>
-        <p className="text-muted-foreground mt-2">
-          The folder you&apos;re looking for doesn&apos;t exist. Redirecting to inbox...
-        </p>
+        <p className="text-muted-foreground mt-2">{m['common.mail.folderNotFoundText']()}</p>
       </div>
     );
   }

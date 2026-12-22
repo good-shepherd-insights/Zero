@@ -219,12 +219,12 @@ export function MailLayout() {
                           <span className={cn('hidden lg:inline-block', searchText)}>
                             {activeFilters.length > 0
                               ? activeFilters.map((f) => f.display).join(', ')
-                              : 'Search'}
+                              : m['common.searchBar.search']()}
                           </span>
                           <span className={cn('inline-block lg:hidden', searchText)}>
                             {activeFilters.length > 0
-                              ? `${activeFilters.length} filter${activeFilters.length > 1 ? 's' : ''}`
-                              : 'Search'}
+                              ? m['common.mail.filterCount']({ count: activeFilters.length })
+                              : m['common.searchBar.search']()}
                           </span>
 
                           <span className="absolute right-[0rem] flex items-center gap-1">
@@ -243,7 +243,7 @@ export function MailLayout() {
                                   clearAllFilters();
                                 }}
                               >
-                                Clear
+                                {m['common.actions.clear']()}
                               </Button>
                             )}
                             <kbd className="bg-muted text-md leading-[0]! sm:@[11rem]:flex dark:bg-raised dark:text-muted-foreground pointer-events-none mr-0.5 hidden h-7 select-none flex-row items-center gap-1 rounded-md border-none px-2 font-medium opacity-100">

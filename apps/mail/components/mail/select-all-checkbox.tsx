@@ -70,30 +70,27 @@ export default function SelectAllCheckbox({ className }: { className?: string })
 
     setMail((prev) => ({ ...prev, bulkSelected: loadedIds }));
 
-    toast(
-      `${loadedIds.length} conversation${loadedIds.length !== 1 ? 's' : ''} on this page selected.`,
-      {
-        action: {
-          label: 'Select all conversations',
-          onClick: async () => {
-            try {
-              if (!allIdsCache.current) {
-                setIsFetchingIds(true);
-                allIdsCache.current = await fetchAllMatchingThreadIds();
-                setIsFetchingIds(false);
-              }
-              const allIds = allIdsCache.current ?? [];
-              setMail((prev) => ({ ...prev, bulkSelected: allIds }));
-            } catch (err) {
-              console.error(err);
+    toast(m['common.mail.pageSelected']({ count: loadedIds.length }), {
+      action: {
+        label: m['common.mail.selectAllConversations'](),
+        onClick: async () => {
+          try {
+            if (!allIdsCache.current) {
+              setIsFetchingIds(true);
+              allIdsCache.current = await fetchAllMatchingThreadIds();
               setIsFetchingIds(false);
-              toast.error(m['common.mail.selectAllFailed']());
             }
-          },
+            const allIds = allIdsCache.current ?? [];
+            setMail((prev) => ({ ...prev, bulkSelected: allIds }));
+          } catch (err) {
+            console.error(err);
+            setIsFetchingIds(false);
+            toast.error(m['common.mail.selectAllFailed']());
+          }
         },
-        className: 'w-auto! whitespace-nowrap',
       },
-    );
+      className: 'w-auto! whitespace-nowrap',
+    });
   }, [isFetchingIds, mail.bulkSelected.length, loadedIds, fetchAllMatchingThreadIds, setMail]);
 
   useEffect(() => {

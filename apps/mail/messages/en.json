@@ -57,7 +57,17 @@
       "errorDeletingSpam": "Failed to delete spam emails",
       "confirmDeleteSpam": "Delete All Spam",
       "confirmDeleteSpamDescription": "Are you sure you want to delete all spam emails? This action cannot be undone.",
-      "confirmDelete": "Delete"
+      "confirmDelete": "Delete",
+      "more": "More",
+      "clear": "Clear",
+      "failed": "Action failed",
+      "bulkCount": "{message} ({count} items)",
+      "labelAdded": "Label added",
+      "labelAddedMany": "Label added to {count} threads",
+      "labelRemoved": "Label removed",
+      "labelRemovedMany": "Label removed from {count} threads",
+      "snoozedUntil": "Snoozed until {time}",
+      "unmarkedAsImportant": "Unmarked as important"
     },
     "themes": {
       "dark": "Dark",
@@ -308,7 +318,11 @@
       "unknown": "Unknown",
       "noEmail": "No email",
       "downloadAll": "Download All Attachments",
-      "you": "You"
+      "you": "You",
+      "printTitle": "Print Email - {subject}",
+      "noSubject": "No Subject",
+      "download": "Download",
+      "openAttachment": "Open"
     },
     "threadDisplay": {
       "exitFullscreen": "Exit fullscreen",
@@ -335,7 +349,11 @@
       "importantFailed": "Failed to mark as important",
       "chooseEmail": "Choose an email to view details",
       "sendEmail": "Send email",
-      "moreActions": "More actions"
+      "moreActions": "More actions",
+      "printTitle": "Print Thread - {subject}",
+      "emptyHere": "It's empty here",
+      "previousEmail": "Previous email",
+      "nextEmail": "Next email"
     },
     "notes": {
       "title": "Notes",
@@ -501,7 +519,35 @@
       "copyData": "Copy email data",
       "markReadFailed": "Failed to mark as read",
       "trustFailed": "Failed to trust sender",
-      "noPreview": "Preview not available"
+      "noPreview": "Preview not available",
+      "noRecipient": "No Recipient",
+      "selectEmail": "Select email",
+      "deselectEmail": "Deselect email",
+      "loadEmailFailed": "Could not load email.",
+      "emailNotAvailable": "This email is not available yet.",
+      "retry": "Retry",
+      "filterCount": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "{count} filter",
+            "countPlural=other": "{count} filters"
+          }
+        }
+      ],
+      "pageSelected": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "{count} conversation on this page selected.",
+            "countPlural=other": "{count} conversations on this page selected."
+          }
+        }
+      ],
+      "selectAllConversations": "Select all conversations",
+      "folderNotFoundText": "The folder you're looking for doesn't exist. Redirecting to inbox..."
     },
     "units": {
       "mb": "{amount} MB"
@@ -634,7 +680,19 @@
     },
     "draftCard": {
       "noRecipients": "No recipients",
-      "empty": "Empty draft"
+      "empty": "Empty draft",
+      "suggestedBy": "Suggested by {brand}",
+      "stillLoading": "Still loading this draft…",
+      "openFailed": "Couldn't open this draft. Try again in a moment.",
+      "reviewAndSend": "Review & send",
+      "continue": "Continue",
+      "dismiss": "Dismiss",
+      "reviewSuggested": "Review suggested reply",
+      "reviewSuggestedTo": "Review suggested reply to {recipient}",
+      "continueDraft": "Continue draft",
+      "continueDraftTo": "Continue draft to {recipient}",
+      "discardFailed": "Couldn't discard the draft",
+      "suggestionDismissed": "Suggestion dismissed"
     },
     "aiChat": {
       "error": "Something went wrong.",
@@ -656,6 +714,12 @@
     "loadFailed": {
       "text": "Couldn't load this.",
       "retry": "Try again"
+    },
+    "snooze": {
+      "title": "Snooze until…",
+      "description": "Select date and time you'd like this email to return.",
+      "time": "Time",
+      "confirm": "Snooze"
     }
   },
   "navigation": {
