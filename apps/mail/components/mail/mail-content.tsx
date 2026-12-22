@@ -171,10 +171,14 @@ export function MailContent({ id, html, senderEmail, threadId }: MailContentProp
           </button>
         </div>
       )}
-      <div
-        ref={hostRef}
-        className={cn('mail-content no-scrollbar w-full flex-1 overflow-scroll px-4')}
-      />
+      {/* contain: paint keeps the email's fixed or absolute boxes inside its own area, so it can't
+          cover the app. It sits outside the shadow root, where the email's CSS (:host) can't undo it. */}
+      <div className="[contain:paint]">
+        <div
+          ref={hostRef}
+          className={cn('mail-content no-scrollbar w-full flex-1 overflow-scroll px-4')}
+        />
+      </div>
     </>
   );
 }

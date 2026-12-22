@@ -216,7 +216,8 @@ export const cleanHtml = (html: string) => {
   if (!html) return `<p><em>${m['common.mailDisplay.printNoContent']()}</em></p>`;
 
   try {
-    return DOMPurify.sanitize(html);
+    // FORCE_BODY keeps a leading <style> (the processed body starts with the theme's).
+    return DOMPurify.sanitize(html, { FORCE_BODY: true });
   } catch (error) {
     console.warn('DOMPurify Failed or not Available, falling back to Default HTML ', error);
     return `<p><em>${m['common.mailDisplay.printNoContent']()}</em></p>`;

@@ -1,6 +1,6 @@
+import { PRINT_BODY_CSS, PRINT_CSS } from '@/lib/print-css';
 import { escapeHtml, formatAddress } from '@/lib/reply';
 import { formatFileSize } from '@/lib/utils';
-import { PRINT_CSS } from '@/lib/print-css';
 import { m } from '@/paraglide/messages';
 import type { Sender } from '@/types';
 
@@ -47,15 +47,17 @@ const messageHtml = (msg: PrintMessage, first: boolean) => {
     row(m['common.mailDisplay.date'](), escapeHtml(msg.date)),
   ].join(
     '',
-  )}</div></div><div class="separator"></div><div class="email-body"><div class="email-content">${
+  )}</div></div><div class="separator"></div><div class="email-body"><div class="email-content"><template shadowrootmode="open"><style>${PRINT_BODY_CSS}</style>${
     msg.bodyHtml || `<p><em>${escapeHtml(m['common.mailDisplay.printNoContent']())}</em></p>`
-  }</div></div>${attachments}</div>`;
+  }</template></div></div>${attachments}</div>`;
 };
 
 /**
  * The page that is printed for one email or a whole thread. Every value from an email is escaped
- * except bodyHtml, which the caller sanitizes. The policy lets nothing load but inline styles and
- * embedded images, plus remote images when the person's image setting allows them.
+ * except bodyHtml, which the caller sanitizes. Each body gets its own shadow root, declared in the
+ * markup so it needs no script, so a body's CSS can't reach the headers or another message. The
+ * policy lets nothing load but inline styles and embedded images, plus remote images when any
+ * message may show them; the server already took them out of the messages that may not.
  */
 export function buildPrintDocument(title: string, messages: PrintMessage[], loadImages: boolean) {
   const imgSrc = loadImages ? 'data: cid: https: http:' : 'data: cid:';

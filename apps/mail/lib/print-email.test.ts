@@ -30,7 +30,8 @@ describe('buildPrintDocument', () => {
     expect(html).toContain('CC:</span><span class="meta-value">Carol &lt;c@x.test&gt;');
     expect(html).toContain('BCC:</span><span class="meta-value">Dan &lt;d@x.test&gt;');
     expect(html).toContain('Attachments (1)');
-    expect(html).toContain('<p>body</p>');
+    expect(html).toContain('<p>body</p></template>');
+    expect(html).toContain('<div class="email-content"><template shadowrootmode="open">');
   });
 
   it('lets remote images load only when the image setting allows them', () => {

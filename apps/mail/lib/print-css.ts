@@ -66,40 +66,21 @@ body {
   margin: 20px 0;
 }
 
+/* contain: paint keeps everything a body draws, fixed or absolute boxes included, inside this box,
+   so it can't cover another message. It sits outside the body's shadow root, where an email's own
+   CSS (:host) can't undo it. */
 .email-body {
   margin: 20px 0;
   background: white;
+  contain: paint;
 }
 
+/* Each body sits in its own shadow root (see PRINT_BODY_CSS). */
 .email-content {
   word-wrap: break-word;
   overflow-wrap: break-word;
   font-size: 12px;
   line-height: 1.6;
-}
-
-.email-content img {
-  max-width: 100% !important;
-  height: auto !important;
-  display: block;
-  margin: 10px 0;
-}
-
-.email-content table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 10px 0;
-}
-
-.email-content td, .email-content th {
-  padding: 6px;
-  text-align: left;
-  font-size: 11px;
-}
-
-.email-content a {
-  color: #0066cc;
-  text-decoration: underline;
 }
 
 .attachments-section {
@@ -163,10 +144,6 @@ body {
     background: #000 !important;
   }
 
-  .email-content a {
-    color: #000 !important;
-  }
-
   .label-badge {
     background: #f0f0f0 !important;
     border: 1px solid #ccc;
@@ -195,5 +172,38 @@ body {
 @page {
   margin: 0.5in;
   size: A4;
+}
+`;
+
+/** Inside each message body's shadow root: the page stylesheet does not reach in there. */
+export const PRINT_BODY_CSS = `
+img {
+  max-width: 100% !important;
+  height: auto !important;
+  display: block;
+  margin: 10px 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0;
+}
+
+td, th {
+  padding: 6px;
+  text-align: left;
+  font-size: 11px;
+}
+
+a {
+  color: #0066cc;
+  text-decoration: underline;
+}
+
+@media print {
+  a {
+    color: #000 !important;
+  }
 }
 `;
