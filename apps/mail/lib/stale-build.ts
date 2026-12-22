@@ -1,13 +1,32 @@
 /**
- * A tab opened before a deploy asks for code files that no longer exist. Load the new build
- * instead of crashing; at most once per 10s, so a truly broken build can't reload forever.
- * Returns false when it won't reload.
+ * A code file failed to load: a tab opened before a deploy asks for a file that's gone, or a page
+ * loaded during a deploy reaches an edge still on the old version for a few seconds. Reload,
+ * waiting 0s, 5s, then 10s before each try; after 3 tries in a minute stop, so a truly broken
+ * build can't reload forever. Text being typed (a composer, a reply, a field) is never thrown
+ * away: it doesn't reload then, also if the typing starts while a reload waits. Returns false
+ * when it won't reload. root.tsx inlines this source into the HTML, so it uses no imports or
+ * outside names.
  */
 export function reloadForNewBuild() {
-  const last = Number(sessionStorage.getItem('chunkReloadAt') ?? 0);
-  if (Date.now() - last < 10_000) return false;
-  sessionStorage.setItem('chunkReloadAt', String(Date.now()));
-  window.location.reload();
+  const page = window as Window & { reloadingForNewBuild?: boolean };
+  if (page.reloadingForNewBuild) return true; // many files fail at once: one reload
+  const typing = () =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[contenteditable="true"], textarea, input:is(:not([type]), [type="text"], [type="email"], [type="tel"], [type="url"], [type="number"], [type="password"])',
+      ),
+    ).some((field) => ('value' in field ? String(field.value) : field.textContent)?.trim());
+  const now = Date.now();
+  const tries = (JSON.parse(sessionStorage.getItem('chunkReloads') ?? '[]') as number[]).filter(
+    (at) => now - at < 60_000,
+  );
+  if (typing() || tries.length >= 3) return false;
+  sessionStorage.setItem('chunkReloads', JSON.stringify([...tries, now]));
+  page.reloadingForNewBuild = true;
+  setTimeout(() => {
+    if (!typing()) return page.location.reload();
+    page.reloadingForNewBuild = false; // a later failure can try again
+  }, tries.length * 5_000);
   return true;
 }
 
