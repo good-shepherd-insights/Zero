@@ -3,8 +3,14 @@
  * the built-in one without touching mail code. Signup only ever calls `start` and `status`;
  * a provider reports "domain is live" by returning `state: 'live'` (and persisting it).
  */
-import { cloudflareMailDomain, connectSession, hostedMailbox } from '../../db/schema';
-import { desc, eq, like, ne, or } from 'drizzle-orm';
+import {
+  cloudflareMailDomain,
+  connection,
+  connectSession,
+  hostedMailbox,
+  organizationDomain,
+} from '../../db/schema';
+import { and, desc, eq, inArray, isNull, like, ne, notExists, or } from 'drizzle-orm';
 import type { ZeroEnv } from '../../env';
 import type { DB } from '../../db';
 import { brand } from '../brand';
@@ -29,13 +35,19 @@ interface DomainStatus {
   since?: Date;
 }
 
+/** Whether an address has a routing rule of its own, and the customer's zone it is in. */
+export const addressRuleSchema = z.object({ needed: z.boolean(), zoneId: z.string().optional() });
+export type AddressRule = z.infer<typeof addressRuleSchema>;
+
 export interface DomainSetupProvider {
   start(domain: string, userId: string): Promise<DomainStatus>;
   status(domain: string): Promise<DomainStatus | null>;
   /** Makes inbound mail for a new address on a live domain reach the mail worker. */
   registerAddress(address: string): Promise<void>;
+  /** What unregisterAddress needs, read before the mailbox and maybe its domain's record go. */
+  addressRule(address: string): Promise<AddressRule>;
   /** Undoes registerAddress once the address's mailbox is gone; idempotent. */
-  unregisterAddress(address: string): Promise<void>;
+  unregisterAddress(address: string, rule: AddressRule): Promise<void>;
   /**
    * Hosted setup that starts before the customer names a domain: the page it returns asks for
    * it, and the provider reports the domain (owned by `userId`) once it is live.
@@ -112,7 +124,7 @@ export const cloudflareApi = async <T>(
  * literal rule to the mail worker. Customer domains are whole zones and use a catch-all,
  * set by whichever provider onboards them.
  */
-const zoneRules = async (env: DomainSetupEnv, domain: string) => {
+const mailZone = async (env: DomainSetupEnv, domain: string) => {
   const token = env.CLOUDFLARE_MAIL_ROUTING_TOKEN;
   const worker = env.CLOUDFLARE_MAIL_WORKER;
   if (!token || !worker)
@@ -127,13 +139,15 @@ const zoneRules = async (env: DomainSetupEnv, domain: string) => {
     );
     zoneId = zones[0]?.id;
   }
-  if (!zoneId) throw new Error('No Cloudflare zone found for the mail domain');
-  return { token, worker, rules: `/zones/${zoneId}/email/routing/rules` };
+  return { token, worker, zoneId };
 };
 
+const rulesOf = (zoneId: string) => `/zones/${zoneId}/email/routing/rules`;
+
 const addRoutingRule = async (env: DomainSetupEnv, domain: string, address: string) => {
-  const { token, worker, rules } = await zoneRules(env, domain);
-  await cloudflareApi(token, rules, z.unknown(), {
+  const { token, worker, zoneId } = await mailZone(env, domain);
+  if (!zoneId) throw new Error('No Cloudflare zone found for the mail domain');
+  await cloudflareApi(token, rulesOf(zoneId), z.unknown(), {
     method: 'POST',
     body: JSON.stringify({
       name: `mailbox ${address}`,
@@ -149,16 +163,20 @@ const RULES_PAGE = 50;
 
 /**
  * Deletes every rule for `address`, repeats a timed-out add left included: rules count toward
- * Cloudflare's 200 per domain. None left counts as done. Nothing is deleted once `taken` says a
- * new mailbox holds the address: its rule looks the same.
+ * Cloudflare's 200 per domain. None left counts as done, and so does a zone that is gone or was
+ * replaced by another than `inZone`: its rules went with it. Nothing is deleted once `taken` says
+ * a new mailbox holds the address: its rule looks the same.
  */
 const removeRoutingRules = async (
   env: DomainSetupEnv,
   domain: string,
   address: string,
+  inZone: string | undefined,
   taken: () => Promise<boolean>,
 ) => {
-  const { token, rules } = await zoneRules(env, domain);
+  const { token, zoneId } = await mailZone(env, domain);
+  if (!zoneId || (inZone && zoneId !== inZone)) return;
+  const rules = rulesOf(zoneId);
   const rule = z.object({
     id: z.string(),
     matchers: z.array(
@@ -203,6 +221,8 @@ export const otherMailHost = (hosts: string[]) =>
   ) ?? null;
 
 export const normalizeDomain = (domain: string) => domain.trim().toLowerCase().replace(/\.$/, '');
+
+const domainOf = (address: string) => normalizeDomain(address.split('@')[1] ?? '');
 
 /** Role addresses (RFC 2142) and other system names: reserved on every shared domain. */
 const ROLE_LOCAL_PARTS = [
@@ -253,13 +273,49 @@ export const isReservedAddress = (
 export const domainList = (value: string | undefined) =>
   (value ?? '').split(',').map(normalizeDomain).filter(Boolean);
 
+/** Of the setup records, those of a domain no business has. */
+const noBusiness = (db: Pick<DB, 'select'>) =>
+  notExists(
+    db
+      .select({ domain: organizationDomain.domain })
+      .from(organizationDomain)
+      .where(eq(organizationDomain.domain, cloudflareMailDomain.domain)),
+  );
+
+/**
+ * Deletes the setup records a departing user leaves behind: of `domains`, which their business let
+ * go of with them, and of the ones only they had. One someone else still has a mailbox on stays.
+ */
+export const dropSetups = (
+  db: Pick<DB, 'delete' | 'select'>,
+  { userId, domains }: { userId: string; domains: string[] },
+) =>
+  db.delete(cloudflareMailDomain).where(
+    and(
+      or(eq(cloudflareMailDomain.userId, userId), inArray(cloudflareMailDomain.domain, domains)),
+      noBusiness(db),
+      notExists(
+        db
+          .select({ id: connection.id })
+          .from(hostedMailbox)
+          .innerJoin(connection, eq(connection.id, hostedMailbox.connectionId))
+          .where(
+            and(
+              eq(hostedMailbox.domain, cloudflareMailDomain.domain),
+              ne(connection.userId, userId),
+            ),
+          ),
+      ),
+    ),
+  );
+
 /**
  * Gives `userId` the pending claim on `domain`, taking over anyone else's: a pending claim proves
- * nothing, so it never locks the real owner out. A live domain is never touched. Going live
- * needs proof (connect's zone, or an operator), and whoever marks a row live must set its
- * userId in the same write.
+ * nothing, so it never locks the real owner out. A live domain is never touched, unless whoever
+ * connected it is gone and no business has it. Going live needs proof (connect's zone, or an
+ * operator), and whoever marks a row live must set its userId in the same write.
  */
-export const claimPending = (db: Pick<DB, 'insert'>, domain: string, userId: string) => {
+export const claimPending = (db: Pick<DB, 'insert' | 'select'>, domain: string, userId: string) => {
   const now = new Date();
   return db
     .insert(cloudflareMailDomain)
@@ -267,7 +323,10 @@ export const claimPending = (db: Pick<DB, 'insert'>, domain: string, userId: str
     .onConflictDoUpdate({
       target: cloudflareMailDomain.domain,
       set: { userId, updatedAt: now },
-      setWhere: ne(cloudflareMailDomain.state, 'live'),
+      setWhere: or(
+        ne(cloudflareMailDomain.state, 'live'),
+        and(isNull(cloudflareMailDomain.userId), noBusiness(db)),
+      ),
     });
 };
 
@@ -284,35 +343,40 @@ export class ManualDomainSetup implements DomainSetupProvider {
   ) {}
 
   async registerAddress(address: string) {
-    const domain = normalizeDomain(address.split('@')[1] ?? '');
-    if (await this.needsRule(domain)) await addRoutingRule(this.env, domain, address);
+    if ((await this.addressRule(address)).needed)
+      await addRoutingRule(this.env, domainOf(address), address);
   }
 
-  async unregisterAddress(address: string) {
-    const domain = normalizeDomain(address.split('@')[1] ?? '');
-    if (await this.needsRule(domain))
-      await removeRoutingRules(this.env, domain, address.toLowerCase(), async () =>
-        Boolean(
-          await this.db.query.hostedMailbox.findFirst({
-            where: eq(hostedMailbox.address, address.toLowerCase()),
-          }),
+  async unregisterAddress(address: string, { needed, zoneId }: AddressRule) {
+    if (!needed) return;
+    const holds = eq(hostedMailbox.address, address.toLowerCase());
+    await removeRoutingRules(
+      this.env,
+      domainOf(address),
+      address.toLowerCase(),
+      zoneId,
+      // In a transaction, as withFreshDb's: a cached answer could miss a new mailbox.
+      () =>
+        this.db.transaction(async (tx) =>
+          Boolean(await tx.query.hostedMailbox.findFirst({ where: holds })),
         ),
-      );
+    );
   }
 
   /**
    * Customer zones route everything with a catch-all, which exists only at a zone's apex: shared
    * domains and a customer's mail subdomain (connect-webhook.ts) need a rule per address.
    */
-  private async needsRule(domain: string) {
-    return this.sharedDomains.includes(domain) || (await this.onSubdomain(domain));
-  }
-
-  private async onSubdomain(domain: string) {
+  async addressRule(address: string): Promise<AddressRule> {
+    const domain = domainOf(address);
+    if (this.sharedDomains.includes(domain)) return { needed: true };
     const row = await this.db.query.cloudflareMailDomain.findFirst({
       where: eq(cloudflareMailDomain.domain, domain),
     });
-    return z.object({ subdomain: z.literal(true) }).safeParse(row?.details).success;
+    const placed = z
+      .object({ subdomain: z.literal(true), zoneId: z.string().optional() })
+      .safeParse(row?.details).data;
+    return placed ? { needed: true, zoneId: placed.zoneId } : { needed: false };
   }
 
   private requiredRecords(domain: string): DnsRecord[] {

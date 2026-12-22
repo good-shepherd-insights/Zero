@@ -428,6 +428,13 @@
       "when": 1797902259109,
       "tag": "0059_user_settings_no_brand_signature",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797904329254,
+      "tag": "0060_keep_domain_setup",
+      "breakpoints": true
     }
   ]
 }

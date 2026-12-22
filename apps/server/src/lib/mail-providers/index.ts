@@ -70,13 +70,14 @@ export const signupStep = (
 /** Undefined for an id no provider registered, e.g. a row left by a removed provider. */
 export const findMailProvider = (id: string) => byId.get(id);
 
-export type RoutedMailbox = { providerId: string; email: string };
+/** A removed mailbox's address, and what its provider kept to stop routing it (addressRoute). */
+export type RoutedMailbox = { providerId: string; email: string; route?: unknown };
 
 /**
  * After a mailbox's row is gone, its address stops routing (unregisterAddress), unless a mailbox
  * opened on it since: that one needs the route.
  */
-export const unrouteMailbox = async ({ providerId, email }: RoutedMailbox) => {
+export const unrouteMailbox = async ({ providerId, email, route }: RoutedMailbox) => {
   const provider = findMailProvider(providerId);
   if (!provider?.unregisterAddress) return;
   const reopened = await withFreshDb((db) =>
@@ -88,7 +89,7 @@ export const unrouteMailbox = async ({ providerId, email }: RoutedMailbox) => {
       ),
     }),
   );
-  if (!reopened) await provider.unregisterAddress(email);
+  if (!reopened) await provider.unregisterAddress(email, route);
 };
 
 export const mailProvider = (id: string): MailProvider => {

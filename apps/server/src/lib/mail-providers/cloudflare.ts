@@ -1,14 +1,19 @@
+import {
+  addressRuleSchema,
+  domainSetup,
+  dropSetups,
+  RESERVED_RECORDS,
+} from '../cloudflare-mail/domains';
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted, tellPool } from './hosted';
 import { cloudflareDomainLive, connectWebhook } from '../cloudflare-mail/connect-webhook';
 import { handleSendingEvent, sendingEventSchema } from '../cloudflare-mail/events';
 import { CloudflareMailManager, hostedRawPrefix } from '../driver/cloudflare';
-import { domainSetup, RESERVED_RECORDS } from '../cloudflare-mail/domains';
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
 import { hostedSettingsFor } from '../cloudflare-mail/mailboxes';
 import { handleInboundEmail } from '../cloudflare-mail/inbound';
 import { openMailbox } from '../cloudflare-mail/open-mailbox';
 import { tokenAuth, type MailProvider } from './types';
-import { withDb } from '../server-utils';
+import { withDb, withFreshDb } from '../server-utils';
 import { logError } from '../log-error';
 import { env } from '../../env';
 
@@ -61,7 +66,10 @@ export const cloudflare = {
     return new CloudflareMailManager({ auth: await tokenAuth(conn), settings, storage });
   },
   openMailbox: (input) => openMailbox(withDb, env, input),
-  unregisterAddress: (address) => withDb((db) => domainSetup(db, env).unregisterAddress(address)),
+  addressRoute: (address) => withFreshDb((db) => domainSetup(db, env).addressRule(address)),
+  unregisterAddress: (address, route) =>
+    withDb((db) => domainSetup(db, env).unregisterAddress(address, addressRuleSchema.parse(route))),
+  dropDomains: dropSetups,
   stores: (conn) => [hostedRawPrefix(conn.id)],
   reactivate: reactivateHosted,
   domainConnect: { reserved: RESERVED_RECORDS, live: cloudflareDomainLive },

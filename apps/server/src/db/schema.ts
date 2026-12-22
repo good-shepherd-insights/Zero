@@ -228,9 +228,8 @@ export const hostedDeliveryEvent = createTable('hosted_delivery_event', {
  */
 export const cloudflareMailDomain = createTable('cloudflare_mail_domain', {
   domain: text('domain').primaryKey(),
-  userId: text('user_id')
-    .notNull()
-    .references(() => user.id, { onDelete: 'cascade' }),
+  /** Who claimed or connected it; null once their account is gone, the domain working on. */
+  userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
   state: text('state').$type<'pending' | 'live' | 'failed'>().notNull().default('pending'),
   /** Provider-specific progress (zone id, required DNS records, last error). */
   details: jsonb('details'),

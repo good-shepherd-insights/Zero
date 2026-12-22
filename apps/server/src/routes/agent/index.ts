@@ -82,12 +82,12 @@ import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/in
 import { htmlToText, threadToXML } from '../../thread-workflow-utils/workflow-utils';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
+import { getZeroSocketAgent, withDb, withFreshDb } from '../../lib/server-utils';
 import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
 import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
 import { gmailDeliveryFailure } from '../../lib/gmail-delivery-failure';
 import { drainFacts, rememberThreadNow } from '../../lib/memory/facts';
 import { compileLabelMatcher } from '../../lib/mail-search-overlay';
-import { getZeroSocketAgent, withDb } from '../../lib/server-utils';
 import { aiErrorReason, startMailboxAi } from '../../lib/ai-access';
 import { scheduleMailContinuation } from '../../lib/mail-schedule';
 import { assistantSystem } from '../../lib/ai/context/assistant';
@@ -1579,16 +1579,21 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     const mailbox = await withDb((db) =>
       db.query.connection.findFirst({ where: eq(connection.id, this.name) }),
     );
-    const prefixes =
-      (mailbox && (await findMailProvider(mailbox.providerId)?.stores?.(mailbox))) ?? [];
-    const route = mailbox && { providerId: mailbox.providerId, email: mailbox.email };
+    const provider = mailbox && findMailProvider(mailbox.providerId);
+    const prefixes = (mailbox && (await provider?.stores?.(mailbox))) ?? [];
+    // Its domain's record may go with it, so what says how it is routed is read now.
+    const route = mailbox && {
+      providerId: mailbox.providerId,
+      email: mailbox.email,
+      route: await provider?.addressRoute?.(mailbox.email),
+    };
     await this.schedule(5 * 60, 'wipeRemoved', { prefixes, route });
   }
 
   /** Deletes all this mailbox holds, once its connection row is gone; retried until it works. */
   async wipeRemoved(left: { prefixes: string[]; route?: RoutedMailbox }) {
     try {
-      const kept = await withDb((db) =>
+      const kept = await withFreshDb((db) =>
         db.query.connection.findFirst({
           columns: { id: true },
           where: eq(connection.id, this.name),

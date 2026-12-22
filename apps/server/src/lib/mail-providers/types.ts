@@ -113,8 +113,21 @@ export interface MailProvider {
    * Must be idempotent: a failure rolls the move back and a retry calls it again.
    */
   transferMailbox?(input: { connectionId: string; toUserId: string }): Promise<void>;
-  /** Stops the provider handling a removed mailbox's address: its route or link. Idempotent. */
-  unregisterAddress?(address: string): Promise<void>;
+  /** What unregisterAddress will need of what goes with the mailbox, read before; kept as JSON. */
+  addressRoute?(address: string): Promise<unknown>;
+  /**
+   * Stops the provider handling a removed mailbox's address: its route or link. `route` is
+   * addressRoute's answer. Idempotent.
+   */
+  unregisterAddress?(address: string, route?: unknown): Promise<void>;
+  /**
+   * Drops the provider's records of `domains`, which no one has any more, and of the domains only
+   * `userId` had, in the transaction that deletes `userId`.
+   */
+  dropDomains?(
+    db: Pick<DB, 'delete' | 'select'>,
+    left: { userId: string; domains: string[] },
+  ): Promise<unknown>;
   /** Ends what a business pays the provider for a person who left it. Idempotent. */
   memberLeft?(input: { userId: string; organizationId: string }): Promise<void>;
   /** Lets a suspended mailbox send again with a clean problem count; false if it was not suspended. */

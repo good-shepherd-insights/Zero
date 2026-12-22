@@ -15,7 +15,7 @@ vi.mock('../server-utils', () => ({
     run({ query: { connection: { findFirst: async () => reopened } } }),
 }));
 const { unrouteMailbox } = await import('.');
-const removed = { providerId: 'cloudflare', email: 'a@x.test' };
+const removed = { providerId: 'cloudflare', email: 'a@x.test', route: { needed: true } };
 
 describe('unrouteMailbox', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -23,7 +23,7 @@ describe('unrouteMailbox', () => {
   it('stops the route, and reports a failure so the wipe retries it', async () => {
     reopened = undefined;
     await unrouteMailbox(removed);
-    expect(unregisterAddress).toHaveBeenCalledWith('a@x.test');
+    expect(unregisterAddress).toHaveBeenCalledWith('a@x.test', { needed: true });
     unregisterAddress.mockRejectedValueOnce(new Error('offline'));
     await expect(unrouteMailbox(removed)).rejects.toThrow('offline');
   });

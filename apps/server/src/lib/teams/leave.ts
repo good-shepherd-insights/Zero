@@ -7,10 +7,10 @@ import {
   memberBusiness,
 } from '.';
 import { connection, invitation, member, organizationDomain, user } from '../../db/schema';
+import { and, eq, exists, inArray, ne, notExists, sql } from 'drizzle-orm';
 import { clearChatArchive, moveWithoutChats } from '../chat-attachments';
-import { and, eq, exists, inArray, notExists, sql } from 'drizzle-orm';
+import { findMailProvider, mailProviders } from '../mail-providers';
 import { withDb, withFreshDb } from '../server-utils';
-import { findMailProvider } from '../mail-providers';
 import { removeMailboxes } from '../remove-mailbox';
 import { ReasonError } from '../error-reasons';
 import { logError } from '../log-error';
@@ -168,8 +168,9 @@ export const mailboxHeirs = async (db: DB, userId: string) => {
 /**
  * Deletes `userId` with the mailboxes `connectionIds`, and all the database keeps under them. False,
  * with nothing deleted, if they hold another mailbox by now: deleting them would delete it too, and
- * it may be one a business just handed them. A business they were the last person in lets go of its
- * domains, so whoever owns them can bring them again.
+ * it may be one a business just handed them. A business they were the last person in, with no
+ * mailbox of its left in anyone else's hands, lets go of its domains, so whoever owns them can bring
+ * them again.
  */
 export const deleteAccount = (db: DB, userId: string, connectionIds: string[]) =>
   db.transaction(async (tx) => {
@@ -179,8 +180,7 @@ export const deleteAccount = (db: DB, userId: string, connectionIds: string[]) =
     await lockBusinesses(tx, mine);
     const held = await heldBy(tx, userId, true);
     if (held.some((c) => !connectionIds.includes(c.id))) return false;
-    await tx.delete(user).where(eq(user.id, userId));
-    await tx
+    const released = await tx
       .delete(organizationDomain)
       .where(
         and(
@@ -189,10 +189,38 @@ export const deleteAccount = (db: DB, userId: string, connectionIds: string[]) =
             tx
               .select({ id: member.id })
               .from(member)
-              .where(eq(member.organizationId, organizationDomain.organizationId)),
+              .where(
+                and(
+                  eq(member.organizationId, organizationDomain.organizationId),
+                  ne(member.userId, userId),
+                ),
+              ),
+          ),
+          notExists(
+            tx
+              .select({ id: connection.id })
+              .from(connection)
+              .where(
+                and(
+                  ne(connection.userId, userId),
+                  eq(
+                    sql`lower(split_part(${connection.email}, '@', 2))`,
+                    organizationDomain.domain,
+                  ),
+                  inArray(
+                    connection.providerId,
+                    mailProviders.filter((p) => p.capabilities.heldByBusiness).map((p) => p.id),
+                  ),
+                ),
+              ),
           ),
         ),
-      );
+      )
+      .returning({ domain: organizationDomain.domain });
+    const domains = released.map((d) => d.domain);
+    // Before the user goes: their own claims are found by them.
+    for (const provider of mailProviders) await provider.dropDomains?.(tx, { userId, domains });
+    await tx.delete(user).where(eq(user.id, userId));
     return true;
   });
 

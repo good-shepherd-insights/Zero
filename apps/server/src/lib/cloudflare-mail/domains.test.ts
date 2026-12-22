@@ -24,6 +24,7 @@ let taken = false;
 
 /** One-table fake of the queries the domain setup providers make. */
 const fakeDb = () => {
+  const hostedMailbox = { findFirst: async () => (taken ? {} : undefined) };
   let row: { domain: string; userId: string; state: string; details: unknown } | undefined;
   const inserted: object[] = [];
   return {
@@ -38,8 +39,9 @@ const fakeDb = () => {
       }),
       query: {
         cloudflareMailDomain: { findFirst: async () => row },
-        hostedMailbox: { findFirst: async () => (taken ? {} : undefined) },
+        hostedMailbox,
       },
+      transaction: (run: (tx: object) => unknown) => run({ query: { hostedMailbox } }),
       insert: () => ({
         values: (v: { domain: string; userId: string; state: string }) => ({
           then: (done: (value: undefined) => void) => done(void inserted.push(v)),
@@ -216,10 +218,16 @@ describe('ManualDomainSetup.unregisterAddress', () => {
       [],
     );
     await setup.start('mail.acme.test', 'u1');
-    await setup.unregisterAddress('Ann@mail.acme.test');
-    expect(fetch).not.toHaveBeenCalled(); // no subdomain flag: the apex catch-all, no rule
+    const noRule = await setup.addressRule('Ann@mail.acme.test');
+    expect(noRule).toEqual({ needed: false }); // no subdomain flag: the apex catch-all, no rule
+    await setup.unregisterAddress('Ann@mail.acme.test', noRule);
+    expect(fetch).not.toHaveBeenCalled();
     row()!.details = { zoneId: 'z1', subdomain: true };
-    await setup.unregisterAddress('Ann@mail.acme.test');
+    const rule1 = await setup.addressRule('Ann@mail.acme.test');
+    expect(rule1).toEqual({ needed: true, zoneId: 'z1' });
+    // By the time of the wipe the domain's record is gone.
+    row()!.details = null;
+    await setup.unregisterAddress('Ann@mail.acme.test', rule1);
     const deleted = fetch.mock.calls
       .filter(([, init]) => init?.method === 'DELETE')
       .map(([url]) => url.split('/').pop());
@@ -227,8 +235,25 @@ describe('ManualDomainSetup.unregisterAddress', () => {
     // Taken again before the deletes: the new mailbox keeps its rule.
     fetch.mockClear();
     taken = true;
-    await setup.unregisterAddress('Ann@mail.acme.test');
+    await setup.unregisterAddress('Ann@mail.acme.test', rule1);
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+  });
+
+  it('is done when the zone is gone or was replaced: its rules went with it', async () => {
+    let zones: { id: string }[] = [];
+    const fetch = vi.fn(async (_url: string) => Response.json({ success: true, result: zones }));
+    vi.stubGlobal('fetch', fetch);
+    const setup = new ManualDomainSetup(
+      fakeDb().db,
+      { CLOUDFLARE_MAIL_ROUTING_TOKEN: 't', CLOUDFLARE_MAIL_WORKER: 'w' },
+      [],
+    );
+    const remove = () =>
+      setup.unregisterAddress('ann@mail.acme.test', { needed: true, zoneId: 'z1' });
+    await remove();
+    zones = [{ id: 'z2' }];
+    await remove();
+    expect(fetch.mock.calls.some(([url]) => url.includes('/rules'))).toBe(false);
   });
 });
 

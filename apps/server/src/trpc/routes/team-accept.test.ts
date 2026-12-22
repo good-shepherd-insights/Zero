@@ -420,6 +420,12 @@ describe('deleting an account in a business', async () => {
   });
 
   it("releases a business's domains with its last person, and not before", async () => {
+    const setups = async () =>
+      (
+        await pg.query<{ domain: string; user_id: string | null }>(
+          'SELECT domain, user_id FROM mail0_cloudflare_mail_domain ORDER BY domain',
+        )
+      ).rows.map((row) => [row.domain, row.user_id]);
     const domains = async () =>
       (
         await pg.query<{ domain: string }>(
@@ -433,7 +439,9 @@ describe('deleting an account in a business', async () => {
       INSERT INTO mail0_member (id, organization_id, user_id, role, created_at)
         VALUES ('m-fay', 'solo', 'fay', 'owner', now()), ('m-gus', 'solo', 'gus', 'member', now());
       INSERT INTO mail0_session (id, token, user_id, expires_at, created_at, updated_at) VALUES ('s', 't', 'fay', now(), now(), now());
-      ${box('fay-box', 'fay', 'fay@solo.test')}`);
+      ${box('fay-box', 'fay', 'fay@solo.test')}
+      INSERT INTO mail0_cloudflare_mail_domain (domain, user_id, state, created_at, updated_at)
+        VALUES ('solo.test', 'gus', 'live', now(), now()), ('gus.test', 'gus', 'pending', now(), now());`);
     // Their archive goes only once the account is gone, and a failure there doesn't undo that.
     clearChatArchive.mockImplementationOnce(async () => {
       expect((await pg.query("SELECT 1 FROM mail0_user WHERE id = 'gus'")).rows).toEqual([]);
@@ -442,7 +450,23 @@ describe('deleting an account in a business', async () => {
     await leaveAndDelete('gus');
     expect(clearChatArchive).toHaveBeenCalledWith('gus');
     expect(await domains()).toEqual(['solo.test']);
+    // Gus connected it: the business's domain keeps its setup, and his own claim goes with him.
+    expect(await setups()).toEqual([['solo.test', null]]);
+    // A business mailbox still in someone else's hands: someone is still here.
+    await pg.exec(
+      `${person('hal', 'member')} ${box('hal-box', 'hal', 'old@held.test')}
+       INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
+         VALUES ('ivy', 'Ivy', 'ivy@home.test', true, now(), now());
+       INSERT INTO mail0_organization (id, name, slug, created_at) VALUES ('held', 'Held', 'held', now());
+       INSERT INTO mail0_organization_domain (domain, organization_id, mail_provider) VALUES ('held.test', 'held', 'cloudflare');
+       INSERT INTO mail0_member (id, organization_id, user_id, role, created_at) VALUES ('m-ivy', 'held', 'ivy', 'owner', now())`,
+    );
+    await leaveAndDelete('ivy');
+    expect(
+      (await pg.query("SELECT 1 FROM mail0_organization_domain WHERE domain = 'held.test'")).rows,
+    ).toHaveLength(1);
     await leaveAndDelete('fay');
+    expect(await setups()).toEqual([]);
     expect(await domains()).toEqual([]);
     expect((await boxes())['fay-box']).toBeUndefined();
     expect((await pg.query('SELECT 1 FROM mail0_session')).rows).toEqual([]);

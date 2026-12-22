@@ -244,6 +244,7 @@ describe('connectWebhook', () => {
     const updates: unknown[] = [];
     const deletes: SQL[] = [];
     const db = {
+      select: () => ({ from: () => ({ where: () => ({}) }) }),
       delete: () => ({ where: async (where: SQL) => void deletes.push(where) }),
       query: {
         connectSession: { findFirst: async () => saved },

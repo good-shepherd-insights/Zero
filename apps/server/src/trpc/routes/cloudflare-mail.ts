@@ -6,22 +6,36 @@ import { connectOrigin, domainList, domainSetup } from '../../lib/cloudflare-mai
 import { openMailbox, openPendingMailbox } from '../../lib/cloudflare-mail/open-mailbox';
 import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
 import { domainSchema, localPartSchema } from '../../lib/schemas';
+import { findBusiness, memberBusiness } from '../../lib/teams';
 import { practiceConfig } from '../../lib/practice/practice';
+import { withDb, withFreshDb } from '../../lib/server-utils';
 import { findMailProvider } from '../../lib/mail-providers';
 import { ReasonError } from '../../lib/error-reasons';
 import { MailboxLimitError } from '../../lib/usage';
 import { privateProcedure, router } from '../trpc';
 import { MAIL_TYPES } from '../../lib/mail-types';
-import { withDb } from '../../lib/server-utils';
+import type { DB } from '../../db';
 import { env } from '../../env';
 import { z } from 'zod';
 
-const visible = (
+/** Who may open addresses on a domain: who runs its business, or before it has one, its owner. */
+const controls = async (
+  db: DB,
+  status: { domain: string; ownerId: string | null },
+  userId: string,
+) =>
+  (await findBusiness(db, status.domain))
+    ? (await memberBusiness(db, { userId, email: `@${status.domain}`, roles: ['owner', 'admin'] }))
+        .length > 0
+    : status.ownerId === userId;
+
+const visible = async (
+  db: DB,
   status: Awaited<ReturnType<ReturnType<typeof domainSetup>['status']>>,
   userId: string,
 ) => {
   if (!status) return null;
-  if (!status.shared && status.ownerId !== userId) {
+  if (!status.shared && !(await controls(db, status, userId))) {
     // Someone else's pending claim is no claim: this user may start setup over it.
     if (status.state !== 'live') return null;
     throw new ReasonError('domainOwnedElsewhere');
@@ -95,6 +109,7 @@ export const cloudflareMailRouter = router({
     .mutation(({ input, ctx }) =>
       withDb(async (db) =>
         visible(
+          db,
           await domainSetup(db, env).start(input.domain, ctx.sessionUser.id),
           ctx.sessionUser.id,
         ),
@@ -110,14 +125,14 @@ export const cloudflareMailRouter = router({
     .input(z.object({ domain: domainSchema }))
     .query(({ input, ctx }) =>
       withDb(async (db) =>
-        visible(await domainSetup(db, env).status(input.domain), ctx.sessionUser.id),
+        visible(db, await domainSetup(db, env).status(input.domain), ctx.sessionUser.id),
       ),
     ),
 
   createMailbox: privateProcedure.input(mailboxInput).mutation(async ({ input, ctx }) => {
     const userId = ctx.sessionUser.id;
-    const status = await withDb(async (db) =>
-      visible(await domainSetup(db, env).status(input.domain), userId),
+    const status = await withFreshDb(async (db) =>
+      visible(db, await domainSetup(db, env).status(input.domain), userId),
     );
     if (status?.state !== 'live') throw new ReasonError('domainNotLive');
     return opening(() =>
@@ -152,7 +167,7 @@ export const cloudflareMailRouter = router({
       const userId = ctx.sessionUser.id;
       // Claims it pending, as startDomain does: a pending claim proves nothing and locks nobody out.
       const status = await withDb(async (db) =>
-        visible(await domainSetup(db, env).start(input.domain, userId), userId),
+        visible(db, await domainSetup(db, env).start(input.domain, userId), userId),
       );
       if (!status || status.shared || status.state !== 'pending')
         throw new ReasonError('domainNotLive');
