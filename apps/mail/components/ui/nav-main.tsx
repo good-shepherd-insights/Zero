@@ -307,7 +307,8 @@ function NavItem(item: NavItemProps & { href: string }) {
           tooltip={state === 'collapsed' ? item.title : undefined}
           className={cn(
             'hover:bg-subtleWhite dark:hover:bg-raised flex items-center',
-            item.isActive && 'bg-subtleWhite text-accent-foreground dark:bg-raised',
+            item.isActive &&
+              'bg-selected hover:bg-selected dark:hover:bg-selected text-accent-foreground',
           )}
           onClick={handleClick}
         >
