@@ -77,10 +77,11 @@ export function Layout({ children }: PropsWithChildren) {
           <script crossOrigin="anonymous" src="//unpkg.com/react-scan/dist/auto.global.js" />
         )}
         {/* Inline in the HTML: if a build file fails to load, entry.client never runs, so its
-            vite:preloadError reload can't either. Same guard. */}
+            vite:preloadError reload can't either. Same guard. Safari reports the failure only on the
+            inline module script that starts the app, which has no address. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `addEventListener('error',e=>{if((e.target.src||e.target.href||'').startsWith(location.origin+'/assets/'))(${reloadForNewBuild})()},true)`,
+            __html: `addEventListener('error',e=>{const t=e.target,u=t.src||t.href;if(u?u.startsWith(location.origin+'/assets/'):t.type==='module')(${reloadForNewBuild})()},true)`,
           }}
         />
         <Links />

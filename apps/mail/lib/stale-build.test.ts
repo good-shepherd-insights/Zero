@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { reloadForNewBuild } from './stale-build';
 
 let fields: object[];
+let text: string;
 const reload = vi.fn();
 const newPage = () => vi.stubGlobal('window', { location: { reload } });
 // root.tsx inlines the function's source into the HTML, where no imports or closures exist.
@@ -11,12 +12,20 @@ beforeEach(() => {
   vi.useFakeTimers();
   reload.mockClear();
   fields = [];
+  text = 'Inbox';
   const store = new Map<string, string>();
   vi.stubGlobal('sessionStorage', {
     getItem: (k: string) => store.get(k) ?? null,
     setItem: (k: string, v: string) => store.set(k, v),
   });
-  vi.stubGlobal('document', { querySelectorAll: () => fields });
+  vi.stubGlobal('document', {
+    querySelectorAll: () => fields,
+    body: {
+      get innerText() {
+        return text;
+      },
+    },
+  });
   newPage();
 });
 afterEach(() => {
@@ -49,6 +58,38 @@ test('runs from its source text alone: one reload a page, 3 tries a minute', () 
   expect(inlined()).toBe(true);
   vi.advanceTimersByTime(0);
   expect(reload).toHaveBeenCalledTimes(4);
+});
+
+test('a blank page tries on every 15s, until it shows something', () => {
+  text = ' ';
+  for (const wait of [0, 5_000, 10_000, ...Array(20).fill(15_000)]) {
+    reload.mockClear();
+    expect(inlined()).toBe(true);
+    if (wait) {
+      vi.advanceTimersByTime(wait - 1);
+      expect(reload).not.toHaveBeenCalled();
+    }
+    vi.advanceTimersByTime(1);
+    expect(reload).toHaveBeenCalledTimes(1);
+    newPage();
+  }
+  reload.mockClear();
+  expect(inlined()).toBe(true);
+  text = 'Sign in'; // rendered while the reload waited
+  vi.advanceTimersByTime(60_000);
+  expect(reload).not.toHaveBeenCalled();
+});
+
+test.each(['getItem', 'setItem'])('storage that throws on %s: every 15s, never at once', (call) => {
+  text = '';
+  vi.spyOn(sessionStorage, call as 'getItem').mockImplementation(() => {
+    throw new Error('blocked');
+  });
+  expect(inlined()).toBe(true);
+  vi.advanceTimersByTime(14_999);
+  expect(reload).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(reload).toHaveBeenCalledTimes(1);
 });
 
 test('never reloads over text being typed', () => {
