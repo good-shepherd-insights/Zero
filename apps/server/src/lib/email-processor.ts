@@ -2,8 +2,42 @@
 import { CssSanitizer } from '@barkleapp/css-sanitizer';
 import sanitizeHtml from 'sanitize-html';
 import * as cheerio from 'cheerio';
+import postcss from 'postcss';
 
 const sanitizer = new CssSanitizer();
+
+// While pictures are blocked an inline declaration stays only if it can't fetch anything:
+// no functions but these, no escapes, no comments, no custom properties.
+const SAFE_CSS_FUNCTIONS = new Set(['', 'rgb', 'rgba', 'hsl', 'hsla', 'calc']);
+const canLoad = (declaration: string) =>
+  /\\|\/\*/.test(declaration) ||
+  declaration.trim().startsWith('--') ||
+  [...declaration.matchAll(/([\w-]*)\(/g)].some(
+    ([, name = '']) => !SAFE_CSS_FUNCTIONS.has(name.toLowerCase()),
+  );
+
+// Style blocks: the same check on every declaration at every level, and only these at-rules
+// (so @import, @font-face and escaped spellings go). CSS that won't parse goes whole.
+const SAFE_AT_RULES = new Set(['media', 'supports', 'keyframes']);
+const withoutLoadingCss = (css: string) => {
+  let root: postcss.Root;
+  try {
+    root = postcss.parse(css);
+  } catch {
+    return { css: '', dropped: true };
+  }
+  let dropped = false;
+  root.walk((node) => {
+    if (
+      (node.type === 'atrule' && !SAFE_AT_RULES.has(node.name.toLowerCase())) ||
+      (node.type === 'decl' && canLoad(node.toString()))
+    ) {
+      node.remove();
+      dropped = true;
+    }
+  });
+  return { css: root.toString(), dropped };
+};
 
 interface ProcessEmailOptions {
   html: string;
@@ -68,20 +102,8 @@ export function preprocessEmailHtml(html: string): string {
 
   $('style').each((_, el) => {
     const css = $(el).html() || '';
-    const safe = sanitizer.sanitizeCss(css, {
-      allowedProperties: [
-        'color',
-        'background-color',
-        'font-size',
-        'margin',
-        'padding',
-        'text-align',
-        'border',
-        'display',
-      ],
-      disallowedAtRules: ['import', 'keyframes'],
-      disallowedFunctions: ['expression', 'url'],
-    });
+    // sanitizeCss takes no options; what it lets through is checked again while pictures are blocked.
+    const safe = sanitizer.sanitizeCss(css);
     $(el).html(safe);
   });
 
@@ -165,6 +187,21 @@ export function applyEmailPreferences(
         $placeholder.attr('style', 'display:none;');
         $img.replaceWith($placeholder);
       }
+    });
+
+    $('[style]').each((_, el) => {
+      const declarations = ($(el).attr('style') ?? '').split(';');
+      const kept = declarations.filter((d) => !canLoad(d));
+      if (kept.length === declarations.length) return;
+      hasBlockedImages = true;
+      $(el).attr('style', kept.join(';'));
+    });
+
+    $('style').each((_, el) => {
+      const { css, dropped } = withoutLoadingCss($(el).text());
+      if (!dropped) return;
+      hasBlockedImages = true;
+      $(el).text(css);
     });
   }
 
