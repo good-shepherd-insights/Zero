@@ -4,8 +4,8 @@
  * process that dies midway; the agent settles it by itself then.
  */
 import { clearPrompts } from './prompt-store';
+import { withFreshDb } from './server-utils';
 import { connection } from '../db/schema';
-import { withDb } from './server-utils';
 import { eq } from 'drizzle-orm';
 
 export type ChatHold = { id: string; userId: string };
@@ -33,7 +33,7 @@ export const settleHold = async (
   // A later move's hold is that move's to end. None at all: this one was settled as abandoned while
   // its move was still running, so what the old holder left may still be here.
   if (held && held.id !== hold.id) return;
-  const mailbox = await withDb((db) =>
+  const mailbox = await withFreshDb((db) =>
     db.query.connection.findFirst({
       columns: { userId: true },
       where: eq(connection.id, connectionId),

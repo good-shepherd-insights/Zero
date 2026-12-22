@@ -1,5 +1,5 @@
+import { withFreshDb } from './server-utils';
 import { connection } from '../db/schema';
-import { withDb } from './server-utils';
 import { createAuth } from './auth';
 import { eq } from 'drizzle-orm';
 
@@ -20,7 +20,7 @@ import { eq } from 'drizzle-orm';
 const PUBLIC_BINDING = 'ZERO_AGENT';
 
 const ownerOf = (connectionId: string) =>
-  withDb(async (db) => {
+  withFreshDb(async (db) => {
     const [row] = await db
       .select({ userId: connection.userId })
       .from(connection)

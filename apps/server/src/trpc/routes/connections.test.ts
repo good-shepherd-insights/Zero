@@ -11,6 +11,7 @@ vi.mock('../../lib/oauth-login', () => ({ endLogin }));
 vi.mock('../../lib/teams/leave', () => ({ mailboxesKeptByBusiness }));
 vi.mock('../../lib/server-utils', () => ({
   withDb: (run: (db: unknown) => unknown) => run({}),
+  withFreshDb: (run: (db: unknown) => unknown) => run({}),
   getActiveConnection: async () => ({ id: 'mine' }),
   getZeroAgent: async () => ({ scheduleWipe }),
   getZeroDB: async () => ({

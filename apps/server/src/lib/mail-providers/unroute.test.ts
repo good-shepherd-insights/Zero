@@ -11,7 +11,7 @@ for (const name of ['aiinbx', 'aiinbx-linked', 'google', 'microsoft', 'imap'])
     return { [key]: { id: key, capabilities: {} } };
   });
 vi.mock('../server-utils', () => ({
-  withDb: (run: (db: unknown) => unknown) =>
+  withFreshDb: (run: (db: unknown) => unknown) =>
     run({ query: { connection: { findFirst: async () => reopened } } }),
 }));
 const { unrouteMailbox } = await import('.');

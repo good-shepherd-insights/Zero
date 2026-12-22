@@ -17,6 +17,7 @@ vi.mock('../../lib/server-utils', () => ({
     broadcastChatMessage: () => void told.push(id),
   }),
   withDb: <T>(run: (db: DB) => Promise<T>) => run(db),
+  withFreshDb: <T>(run: (db: DB) => Promise<T>) => run(db),
 }));
 
 const { teamRouter } = await import('./team');

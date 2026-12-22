@@ -13,6 +13,14 @@ import {
   takeOverMailbox,
 } from '../../lib/teams';
 import {
+  addPerson,
+  setRole,
+  ZITADEL,
+  ZitadelRejected,
+  zitadelConfig,
+  zitadelOrgOf,
+} from '../../lib/zitadel';
+import {
   account,
   connection,
   handover,
@@ -21,19 +29,12 @@ import {
   organization,
   user,
 } from '../../db/schema';
-import {
-  addPerson,
-  ZITADEL,
-  ZitadelRejected,
-  zitadelConfig,
-  zitadelOrgOf,
-} from '../../lib/zitadel';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
+import { getZeroAgent, getZeroDB, withDb, withFreshDb } from '../../lib/server-utils';
 import { findMailProvider, mailProviders } from '../../lib/mail-providers';
-import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
+import { dropChatArchive, handOverMailboxes } from '../../lib/teams/leave';
 import { moveWithoutChats } from '../../lib/chat-attachments';
 import { inviteEmail } from '../../lib/teams/invite-email';
-import { handOverMailboxes } from '../../lib/teams/leave';
 import { ReasonError } from '../../lib/error-reasons';
 import { localPartSchema } from '../../lib/schemas';
 import { and, eq, inArray, lt } from 'drizzle-orm';
@@ -136,7 +137,7 @@ const ownerOnly = (business: { callerRole: string }) => {
 
 /** A member of the business, so a member id from one business can't act on another. */
 const findMember = (organizationId: string, memberId: string) =>
-  withDb(async (db) => {
+  withFreshDb(async (db) => {
     const found = await db.query.member.findFirst({
       where: and(eq(member.id, memberId), eq(member.organizationId, organizationId)),
     });
@@ -303,6 +304,7 @@ export const teamRouter = router({
   /**
    * Removes someone from the business. Like a workspace handover, their mail is kept: each of
    * their mailboxes on its domains moves to the admin who removed them, and they are signed out.
+   * Their Zitadel role goes too, or their next sign-in would make them a member again.
    */
   remove: privateProcedure
     .input(z.object({ organizationId: z.string(), memberId: z.string() }))
@@ -311,27 +313,40 @@ export const teamRouter = router({
       if (target.userId === ctx.sessionUser.id) throw new ReasonError('cannotRemoveSelf');
       // Checked here too, because the handover runs first so a failed removal can be retried.
       if (target.role === 'owner') throw new TRPCError({ code: 'FORBIDDEN' });
-      const business = await withDb((db) =>
+      const business = await withFreshDb((db) =>
         findAdminBusiness(db, input.organizationId, ctx.sessionUser.id),
       );
       // Admins remove members; only the owner removes an admin and takes their mailboxes.
       if (target.role !== 'member') ownerOnly(business);
       const moved = await withDb((db) =>
-        handOverMailboxes(db, {
-          organizationId: business.id,
-          userId: target.userId,
-          adminId: ctx.sessionUser.id,
-          handoverId: `removal-${target.id}`,
-        }),
+        handOverMailboxes(
+          db,
+          {
+            organizationId: business.id,
+            userId: target.userId,
+            adminId: ctx.sessionUser.id,
+            handoverId: `removal-${target.id}`,
+          },
+          async (tx) => {
+            // Not by the plugin: it would run outside this transaction. With the role checked above,
+            // so a member just made an admin stays.
+            const [gone] = await tx
+              .delete(member)
+              .where(and(eq(member.id, target.id), eq(member.role, target.role)))
+              .returning({ id: member.id });
+            if (!gone) return false;
+            // Both before the commit: a failure keeps them in the business, so it can be retried.
+            await setRole(tx, zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
+              userId: target.userId,
+              organizationId: business.id,
+              role: null,
+            });
+            await (await ctx.c.var.auth.$context).internalAdapter.deleteUserSessions(target.userId);
+            return true;
+          },
+        ),
       );
-      if (!moved) throw new TRPCError({ code: 'FORBIDDEN' });
-      await (await ctx.c.var.auth.$context).internalAdapter.deleteUserSessions(target.userId);
-      await ctx.c.var.auth.api
-        .removeMember({
-          headers: ctx.c.req.raw.headers,
-          body: { organizationId: business.id, memberIdOrEmail: target.id },
-        })
-        .catch(toTrpc(ctx.c.var.auth));
+      if (!moved) throw new TRPCError({ code: 'CONFLICT' });
       // They are out already, so a provider's failure is logged, never shown as a failed removal.
       const left = { userId: target.userId, organizationId: business.id };
       for (const provider of mailProviders)
@@ -350,7 +365,7 @@ export const teamRouter = router({
   release: privateProcedure
     .input(z.object({ organizationId: z.string(), connectionId: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      await withDb(async (db) => {
+      const removed = await withDb(async (db) => {
         await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
         const held = await db.query.handover.findFirst({
           where: and(
@@ -362,7 +377,9 @@ export const teamRouter = router({
         // Only the account removed with it; its id clears when that account is gone.
         if (held.removedUserId && !(await deleteAccountWithoutMail(db, held.removedUserId)))
           throw new ReasonError('accountKept');
+        return held.removedUserId;
       });
+      if (removed) await dropChatArchive(removed);
     }),
 
   /**
@@ -402,10 +419,18 @@ export const teamRouter = router({
     .mutation(async ({ ctx, input }) => {
       const target = await findMember(input.organizationId, input.memberId);
       if (target.role === 'owner') throw new TRPCError({ code: 'FORBIDDEN' });
-      if (target.role !== 'member' || input.role !== 'member')
-        ownerOnly(
-          await withDb((db) => findAdminBusiness(db, input.organizationId, ctx.sessionUser.id)),
-        );
+      const business = await withFreshDb((db) =>
+        findAdminBusiness(db, input.organizationId, ctx.sessionUser.id),
+      );
+      if (target.role !== 'member' || input.role !== 'member') ownerOnly(business);
+      // First: if it fails nothing has changed, and if the next step does, a retry finishes it.
+      await withDb((db) =>
+        setRole(db, zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
+          userId: target.userId,
+          organizationId: business.id,
+          role: input.role,
+        }),
+      );
       await ctx.c.var.auth.api
         .updateMemberRole({ headers: ctx.c.req.raw.headers, body: input })
         .catch(toTrpc(ctx.c.var.auth));
@@ -521,19 +546,21 @@ export const teamRouter = router({
       const claim = row.handover;
       if (claim) {
         // The admin holding it keeps their chats, out of the new member's reach.
-        const holder = await withDb((db) =>
+        const holder = await withFreshDb((db) =>
           db.query.connection.findFirst({ where: eq(connection.id, claim.connectionId) }),
         );
+        if (!holder) throw gone;
         const take = () =>
           withDb((db) =>
             takeOverMailbox(db, provider, {
               connectionId: claim.connectionId,
               organizationId: business.id,
+              fromUserId: holder.userId,
               toUserId: userId,
             }),
           );
         const taken =
-          holder && holder.userId !== userId
+          holder.userId !== userId
             ? await moveWithoutChats(
                 {
                   connectionIds: [claim.connectionId],
@@ -544,7 +571,7 @@ export const teamRouter = router({
               )
             : await take();
         // Lost the claim: fine if the winner was this same account (a retried accept).
-        const mine = await withDb((db) =>
+        const mine = await withFreshDb((db) =>
           db.query.connection.findFirst({
             where: and(eq(connection.id, claim.connectionId), eq(connection.userId, userId)),
           }),

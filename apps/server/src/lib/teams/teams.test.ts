@@ -1,5 +1,3 @@
-import { memoryAdapter } from 'better-auth/adapters/memory';
-import { describe, expect, it, vi } from 'vitest';
 import {
   attachDomain,
   businessDomains,
@@ -12,18 +10,28 @@ import {
   teamsGuard,
   teamsPlugin,
 } from '.';
+import type { ProviderCapabilities } from '../mail-providers/types';
+import { memoryAdapter } from 'better-auth/adapters/memory';
+import { describe, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
-import type { DB } from '../../db';
 import * as schema from '../../db/schema';
-import type { ProviderCapabilities } from '../mail-providers/types';
 import { betterAuth } from 'better-auth';
+import type { DB } from '../../db';
 
 const makeAuth = () =>
   betterAuth({
     baseURL: 'http://auth.test',
     secret: 'test-secret-test-secret-test-secret',
-    database: memoryAdapter({ user: [], session: [], account: [], verification: [], organization: [], member: [], invitation: [] }),
+    database: memoryAdapter({
+      user: [],
+      session: [],
+      account: [],
+      verification: [],
+      organization: [],
+      member: [],
+      invitation: [],
+    }),
     emailAndPassword: { enabled: true },
     plugins: [teamsPlugin()],
     hooks: { before: teamsGuard },
@@ -36,7 +44,10 @@ describe('teams', () => {
       body: { email: 'owner@acme.test', password: 'password123', name: 'Owner' },
       asResponse: true,
     });
-    const cookie = signUp.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const cookie = signUp.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ');
     const { user } = (await signUp.json()) as { user: { id: string } };
 
     const fromBrowser = await auth.handler(
@@ -65,12 +76,24 @@ describe('teams', () => {
     const days = (new Date(invite.expiresAt).getTime() - Date.now()) / 86_400_000;
     expect(Math.round(days)).toBe(7);
 
-    for (const path of ['invite-member', 'remove-member', 'leave', 'update-member-role', 'cancel-invitation', 'set-active']) {
+    for (const path of [
+      'invite-member',
+      'remove-member',
+      'leave',
+      'update-member-role',
+      'cancel-invitation',
+      'set-active',
+    ]) {
       const direct = await auth.handler(
         new Request(`http://auth.test/api/auth/organization/${path}`, {
           method: 'POST',
           headers: { cookie, 'content-type': 'application/json', origin: 'http://auth.test' },
-          body: JSON.stringify({ organizationId: org!.id, email: 'x@gmail.test', role: 'member', memberIdOrEmail: 'x' }),
+          body: JSON.stringify({
+            organizationId: org!.id,
+            email: 'x@gmail.test',
+            role: 'member',
+            memberIdOrEmail: 'x',
+          }),
         }),
       );
       expect(direct.status, path).toBe(403);
@@ -108,7 +131,7 @@ describe('teams', () => {
     expect(inviteOpen({ status: 'pending', expiresAt: new Date(0) }, {})).toBe(false);
   });
 
-  it('deletes a removed member\'s account only while it holds no mailbox or membership', async () => {
+  it("deletes a removed member's account only while it holds no mailbox or membership", async () => {
     const pg = new PGlite();
     await pg.exec(`CREATE TABLE mail0_user (id text PRIMARY KEY, email_verified boolean NOT NULL, created_at timestamp NOT NULL);
       CREATE TABLE mail0_session (id text PRIMARY KEY, user_id text REFERENCES mail0_user(id) ON DELETE CASCADE);
@@ -139,27 +162,37 @@ describe('teams', () => {
     await pg.close();
   });
 
-  it('holds a removed member\'s mailbox and gives it over once', async () => {
+  it("holds a removed member's mailbox and gives it over once", async () => {
     const pg = new PGlite();
-    await pg.exec(`CREATE TABLE mail0_user (id text PRIMARY KEY, default_connection_id text);
+    await pg.exec(`CREATE TABLE mail0_organization (id text PRIMARY KEY);
+      CREATE TABLE mail0_user (id text PRIMARY KEY, default_connection_id text);
       CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text REFERENCES mail0_user(id), updated_at timestamp);
       CREATE TABLE mail0_handover (connection_id text PRIMARY KEY REFERENCES mail0_connection(id), organization_id text NOT NULL, removed_user_id text REFERENCES mail0_user(id) ON DELETE SET NULL, created_at timestamp NOT NULL DEFAULT now());
       INSERT INTO mail0_user (id) VALUES ('gone'), ('again'), ('admin'), ('next');
       INSERT INTO mail0_connection (id, user_id) VALUES ('box', 'gone');`);
     const db = drizzle(pg) as unknown as DB;
     const owner = async () =>
-      (await pg.query<{ user_id: string }>("SELECT user_id FROM mail0_connection WHERE id = 'box'")).rows[0]!.user_id;
+      (await pg.query<{ user_id: string }>("SELECT user_id FROM mail0_connection WHERE id = 'box'"))
+        .rows[0]!.user_id;
     const hold = { ids: ['box'], organizationId: 'biz', adminId: 'admin' };
 
     await holdMailboxes(db, undefined, { ...hold, removedUserId: 'gone' });
     expect(await owner()).toBe('admin');
     // Removed again later: the handover names the latest removed account.
+    await pg.exec("UPDATE mail0_connection SET user_id = 'again'");
     await holdMailboxes(db, undefined, { ...hold, removedUserId: 'again' });
-    expect((await pg.query("SELECT removed_user_id FROM mail0_handover")).rows).toEqual([{ removed_user_id: 'again' }]);
+    expect((await pg.query('SELECT removed_user_id FROM mail0_handover')).rows).toEqual([
+      { removed_user_id: 'again' },
+    ]);
 
     // A provider whose own step fails: nothing moves, and the mailbox is still held.
     const failing = { transferMailbox: vi.fn().mockRejectedValue(new Error('provider down')) };
-    const take = { connectionId: 'box', organizationId: 'biz', toUserId: 'next' };
+    const take = {
+      connectionId: 'box',
+      organizationId: 'biz',
+      fromUserId: 'admin',
+      toUserId: 'next',
+    };
     await expect(takeOverMailbox(db, failing, take)).rejects.toThrow('provider down');
     expect(await owner()).toBe('admin');
 
@@ -170,9 +203,9 @@ describe('teams', () => {
     expect(await takeOverMailbox(db, provider, take)).toBe(false);
     expect(await owner()).toBe('next');
     expect(provider.transferMailbox).toHaveBeenCalledTimes(1);
-    expect((await pg.query("SELECT default_connection_id FROM mail0_user WHERE id = 'next'")).rows).toEqual([
-      { default_connection_id: 'box' },
-    ]);
+    expect(
+      (await pg.query("SELECT default_connection_id FROM mail0_user WHERE id = 'next'")).rows,
+    ).toEqual([{ default_connection_id: 'box' }]);
     await pg.close();
   });
 
@@ -184,9 +217,17 @@ describe('teams', () => {
     const db = drizzle(pg, { schema }) as unknown as DB;
     let n = 0;
     const join = (organizationId: string, userId: string, role: string) =>
-      pg.query('INSERT INTO mail0_member VALUES ($1, $2, $3, $4, $5)', [`m${++n}`, organizationId, userId, role, new Date(Date.UTC(2026, 0, n)).toISOString()]);
+      pg.query('INSERT INTO mail0_member VALUES ($1, $2, $3, $4, $5)', [
+        `m${++n}`,
+        organizationId,
+        userId,
+        role,
+        new Date(Date.UTC(2026, 0, n)).toISOString(),
+      ]);
     // Ann's business, as her first Zitadel sign-in made it (lib/zitadel.ts).
-    await pg.query("INSERT INTO mail0_organization (id, name, slug) VALUES ('org:acme.test', 'Acme', 'org:acme.test')");
+    await pg.query(
+      "INSERT INTO mail0_organization (id, name, slug) VALUES ('org:acme.test', 'Acme', 'org:acme.test')",
+    );
     await join('org:acme.test', 'ann', 'owner');
     const attach = (domain: string, userId: string) =>
       attachDomain(db, { domain, userId, mailProvider: 'cloudflare' });
@@ -219,6 +260,8 @@ describe('teams', () => {
       { email: 'ann@acme.test', providerId: 'imap' },
       { email: 'ann@elsewhere.test', providerId: 'cloudflare' },
     ];
-    expect(businessMailboxes(mailboxes, ['acme.test', 'acme-two.test'], provider)).toEqual(mailboxes.slice(0, 2));
+    expect(businessMailboxes(mailboxes, ['acme.test', 'acme-two.test'], provider)).toEqual(
+      mailboxes.slice(0, 2),
+    );
   });
 });

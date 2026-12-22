@@ -2,9 +2,9 @@ import type { DriverRpcDO } from '../routes/agent/rpc';
 import { disposeRpc, scopedRpc } from './scoped-rpc';
 import { getContext } from 'hono/context-storage';
 import type { HonoContext } from '../ctx';
+import { createDb, type DB } from '../db';
 import { createClient } from 'dormroom';
 import type { DbRpcDO } from '../main';
-import { createDb, type DB } from '../db';
 import { env } from '../env';
 
 /** One Postgres connection for the length of `run`. */
@@ -16,6 +16,14 @@ export const withDb = async <T>(run: (db: DB) => Promise<T>) => {
     await conn.end();
   }
 };
+
+/**
+ * As `withDb`, for reads that decide who may do what: Hyperdrive answers a plain read from its cache
+ * for up to 75 seconds, and caches nothing inside a transaction.
+ */
+export const withFreshDb = <T>(run: (db: DB) => Promise<T>) =>
+  // A transaction has all of a DB's queries; only the raw client is missing.
+  withDb((db) => db.transaction((tx) => run(tx as unknown as DB)));
 
 export const getZeroDB = async (userId: string) => {
   return scopedRpc<DbRpcDO>(async () => {

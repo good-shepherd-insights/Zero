@@ -4,7 +4,7 @@ let holder: string | undefined;
 const clearPrompts = vi.fn();
 vi.mock('./prompt-store', () => ({ clearPrompts }));
 vi.mock('./server-utils', () => ({
-  withDb: (run: (db: unknown) => unknown) =>
+  withFreshDb: (run: (db: unknown) => unknown) =>
     run({ query: { connection: { findFirst: async () => holder && { userId: holder } } } }),
 }));
 const { holdChat, isHeld, settleHold } = await import('./chat-hold');

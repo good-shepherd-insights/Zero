@@ -239,11 +239,71 @@ export const zitadelOrgOf = async (db: Pick<DB, 'select'>, organizationId: strin
 /** Zitadel refused what the person typed (e.g. a password its policy rejects); `message` is Zitadel's. */
 export class ZitadelRejected extends Error {}
 
+/** Longest a call to Zitadel may take. */
+const TIMEOUT_MS = 10_000;
+
+/**
+ * Calls Zitadel's API as the 0mail invites service user, whose token `serviceToken` is:
+ * ORG_USER_MANAGER in each org that holds 0mail only (the login fork's products.json "manager").
+ */
+const serviceCall =
+  (config: Config, serviceToken: string) =>
+  async (path: string, body: unknown): Promise<unknown> => {
+    const response = await config.serverFetch(path, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${serviceToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (response.ok) return response.json();
+    if (response.status === 409) return;
+    const { message } = z
+      .object({ message: z.string().default('') })
+      .catch({ message: '' })
+      .parse(await response.json().catch(() => ({})));
+    if (response.status === 400) throw new ZitadelRejected(message);
+    throw new Error(`Zitadel ${path} returned ${response.status}: ${message}`);
+  };
+
+const AUTHORIZATIONS = '/zitadel.authorization.v2.AuthorizationService';
+
+/**
+ * Makes the 0mail role `userId` has in a business's Zitadel organization `role`, or takes it away
+ * (null): every sign-in copies it to their membership, so a change made only here would come back.
+ * Their login and their roles in other products stay. Safe to retry.
+ */
+export async function setRole(
+  db: Pick<DB, 'select'>,
+  config: Config,
+  serviceToken: string,
+  { userId, organizationId, role }: { userId: string; organizationId: string; role: string | null },
+) {
+  const logins = await db
+    .select({ id: account.accountId })
+    .from(account)
+    .where(and(eq(account.userId, userId), eq(account.providerId, ZITADEL)));
+  if (!logins.length) return;
+  const call = serviceCall(config, serviceToken);
+  // Needs user.grant.read; the update user.grant.write and the delete user.grant.delete.
+  const { authorizations } = z
+    .object({ authorizations: z.array(z.object({ id: z.string().min(1) })).default([]) })
+    .parse(
+      await call(`${AUTHORIZATIONS}/ListAuthorizations`, {
+        filters: [
+          { inUserIds: { ids: logins.map((login) => login.id) } },
+          { organizationId: { id: await zitadelOrgOf(db, organizationId) } },
+          { projectId: { id: config.projectId } },
+        ],
+      }),
+    );
+  for (const { id } of authorizations)
+    if (role) await call(`${AUTHORIZATIONS}/UpdateAuthorization`, { id, roleKeys: [role] });
+    else await call(`${AUTHORIZATIONS}/DeleteAuthorization`, { id });
+}
+
 /**
  * Invites: makes the invitee's Zitadel login in their business's org with its 0mail role. The
  * user id is the invite's, so a retried accept finds it made (409) instead of a second.
- * `serviceToken` is the 0mail invites service user's: ORG_USER_MANAGER in each org that holds
- * 0mail only (the login fork's products.json "manager").
  */
 export async function addPerson(
   config: Config,
@@ -258,20 +318,7 @@ export async function addPerson(
     role: string;
   },
 ) {
-  const call = async (path: string, body: unknown) => {
-    const response = await config.serverFetch(path, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${serviceToken}`, 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (response.ok || response.status === 409) return;
-    const { message } = z
-      .object({ message: z.string().default('') })
-      .catch({ message: '' })
-      .parse(await response.json().catch(() => ({})));
-    if (response.status === 400) throw new ZitadelRejected(message);
-    throw new Error(`Zitadel ${path} returned ${response.status}: ${message}`);
-  };
+  const call = serviceCall(config, serviceToken);
   // Zitadel needs both names; the invite asks for one.
   const [givenName = person.name, ...rest] = person.name.split(' ');
   // Connect paths, as the login fork calls them. user/v2 CreateUser (user.write).
@@ -286,7 +333,7 @@ export async function addPerson(
     },
   });
   // authorization/v2 CreateAuthorization (user.grant.write).
-  await call('/zitadel.authorization.v2.AuthorizationService/CreateAuthorization', {
+  await call(`${AUTHORIZATIONS}/CreateAuthorization`, {
     userId: person.id,
     projectId: config.projectId,
     organizationId: person.orgId,

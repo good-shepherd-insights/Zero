@@ -74,17 +74,31 @@ export const deleteAccountWithoutMail = async (db: DB, id: string, ...also: SQL[
   return gone.length > 0;
 };
 
-/** Gives mailboxes to `toUserId`: their rows, then the provider's own state (see transferMailbox). */
+/** Holds businesses still for this transaction: their mailboxes and people move one at a time. */
+export const lockBusinesses = async (tx: Pick<DB, 'select'>, ids: string[]) =>
+  tx
+    .select({ id: organizationTable.id })
+    .from(organizationTable)
+    .where(inArray(organizationTable.id, ids))
+    // One order for everyone, so two people leaving the same businesses never wait on each other.
+    .orderBy(organizationTable.id)
+    .for('update');
+
+/**
+ * Gives `fromUserId`'s mailboxes to `toUserId`: their rows, then the provider's own state (see
+ * transferMailbox). Throws, for the transaction to undo, if one is no longer `fromUserId`'s.
+ */
 const moveMailboxes = async (
   db: Pick<DB, 'update'>,
   provider: Pick<MailProvider, 'transferMailbox'> | undefined,
-  ids: string[],
-  toUserId: string,
+  { ids, fromUserId, toUserId }: { ids: string[]; fromUserId: string; toUserId: string },
 ) => {
-  await db
+  const moved = await db
     .update(connection)
     .set({ userId: toUserId, updatedAt: new Date() })
-    .where(inArray(connection.id, ids));
+    .where(and(inArray(connection.id, ids), eq(connection.userId, fromUserId)))
+    .returning({ id: connection.id });
+  if (moved.length !== ids.length) throw new Error('A mailbox changed hands during its move');
   for (const connectionId of ids) await provider?.transferMailbox?.({ connectionId, toUserId });
 };
 
@@ -108,19 +122,24 @@ export const holdMailboxes = (
         target: handover.connectionId,
         set: { organizationId: input.organizationId, removedUserId: input.removedUserId },
       });
-    await moveMailboxes(tx, provider, input.ids, input.adminId);
+    await moveMailboxes(tx, provider, {
+      ids: input.ids,
+      fromUserId: input.removedUserId,
+      toUserId: input.adminId,
+    });
   });
 
 /**
- * Gives a held mailbox to `toUserId`, once: the handover is claimed first, so of two accepts
- * one gets it. False if it was already taken.
+ * Gives a mailbox `fromUserId` holds for the business to `toUserId`, once: the handover is claimed
+ * first, so of two accepts one gets it. False if it was already taken.
  */
 export const takeOverMailbox = (
   db: DB,
   provider: Pick<MailProvider, 'transferMailbox'> | undefined,
-  input: { connectionId: string; organizationId: string; toUserId: string },
+  input: { connectionId: string; organizationId: string; fromUserId: string; toUserId: string },
 ) =>
   db.transaction(async (tx) => {
+    await lockBusinesses(tx, [input.organizationId]);
     const [held] = await tx
       .delete(handover)
       .where(
@@ -135,7 +154,7 @@ export const takeOverMailbox = (
       .update(user)
       .set({ defaultConnectionId: held.connectionId })
       .where(and(eq(user.id, input.toUserId), isNull(user.defaultConnectionId)));
-    await moveMailboxes(tx, provider, [held.connectionId], input.toUserId);
+    await moveMailboxes(tx, provider, { ...input, ids: [held.connectionId] });
     return true;
   });
 

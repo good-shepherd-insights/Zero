@@ -4,11 +4,11 @@
  */
 import type { MailProvider, ProviderCapabilities } from './types';
 import { aiinbxLinked } from './aiinbx-linked';
+import { withFreshDb } from '../server-utils';
 import { connection } from '../../db/schema';
 import type { MailProviderId } from './ids';
 import { and, eq, sql } from 'drizzle-orm';
 import { cloudflare } from './cloudflare';
-import { withDb } from '../server-utils';
 import type { ZeroEnv } from '../../env';
 import { microsoft } from './microsoft';
 import { google } from './google';
@@ -79,7 +79,7 @@ export type RoutedMailbox = { providerId: string; email: string };
 export const unrouteMailbox = async ({ providerId, email }: RoutedMailbox) => {
   const provider = findMailProvider(providerId);
   if (!provider?.unregisterAddress) return;
-  const reopened = await withDb((db) =>
+  const reopened = await withFreshDb((db) =>
     db.query.connection.findFirst({
       columns: { id: true },
       where: and(

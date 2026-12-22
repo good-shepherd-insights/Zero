@@ -7,11 +7,14 @@ import type { DB } from '../../db';
 import { join } from 'node:path';
 
 const pg = new PGlite();
-const db = drizzle(pg, { schema }) as unknown as DB;
+/** Every query sent, for what only its text shows (locks: PGlite has one connection to race on). */
+const queries: string[] = [];
+const logger = { logQuery: (query: string) => void queries.push(query) };
+const db = drizzle(pg, { schema, logger }) as unknown as DB;
 
 // Zitadel, reached through the private service: records each call and answers with `answer`.
 const zitadelCalls: { url: string; body: unknown; auth: string | null }[] = [];
-let answer = () => Response.json({});
+let answer = (_url: string) => Response.json({});
 vi.mock('../../env', () => ({
   env: {
     ZITADEL_ISSUER: 'https://id.test',
@@ -28,7 +31,7 @@ vi.mock('../../env', () => ({
           body: JSON.parse(String(init.body)),
           auth: new Headers(init.headers).get('authorization'),
         });
-        return answer();
+        return answer(url);
       },
     },
   },
@@ -42,6 +45,7 @@ vi.mock('../../lib/server-utils', () => ({
   getZeroAgent: async () => ({ scheduleWipe }),
   getZeroDB: vi.fn(),
   withDb: <T>(run: (db: DB) => Promise<T>) => run(db),
+  withFreshDb: <T>(run: (db: DB) => Promise<T>) => run(db),
 }));
 const openMailbox = vi.fn(async () => {});
 // The real providers (team.remove keeps only mailboxes a business holds), opening through the mock.
@@ -58,7 +62,7 @@ vi.mock('../../lib/mail-providers', async (actual) => {
 
 /** The archive half of a move: what these tests watch and fail. */
 const archive = vi.fn();
-const clearChatArchive = vi.fn();
+const clearChatArchive = vi.fn(async () => {});
 /** What a mailbox does when it is queued for its wipe, after it was listed for deletion. */
 const scheduleWipe = vi.fn(async () => {});
 vi.mock('../../lib/chat-attachments', async (actual) => ({
@@ -74,6 +78,7 @@ vi.mock('../../lib/chat-attachments', async (actual) => ({
 }));
 
 const internalAdapter = {
+  deleteUserSessions: vi.fn(async () => {}),
   createUser: vi.fn(async () => ({ id: 'made' })),
   linkAccount: vi.fn(async () => {
     await pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
@@ -83,7 +88,12 @@ const internalAdapter = {
     return {};
   }),
 };
-const auth = { $context: Promise.resolve({ internalAdapter }), $ERROR_CODES: {} };
+const updateMemberRole = vi.fn(async () => ({}));
+const auth = {
+  $context: Promise.resolve({ internalAdapter }),
+  $ERROR_CODES: {},
+  api: { updateMemberRole },
+};
 const { teamRouter } = await import('./team');
 const accept = (password = 'A-password1!', id = 'inv') =>
   teamRouter
@@ -115,6 +125,7 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   zitadelCalls.length = 0;
+  queries.length = 0;
   answer = () => Response.json({});
 });
 afterAll(() => pg.close());
@@ -180,10 +191,21 @@ describe('team.accept', () => {
 });
 
 describe('team.remove', () => {
-  const remove = () =>
-    teamRouter
-      .createCaller({ sessionUser: { id: 'ann' }, c: { var: { auth } } } as never)
-      .remove({ organizationId: 'biz', memberId: 'm-bo' });
+  const asAnn = teamRouter.createCaller({
+    sessionUser: { id: 'ann' },
+    c: { var: { auth }, req: { raw: new Request('http://app.test') } },
+  } as never);
+  const remove = () => asAnn.remove({ organizationId: 'biz', memberId: 'm-bo' });
+  const isMember = async () =>
+    (await pg.query("SELECT 1 FROM mail0_member WHERE id = 'm-bo'")).rows.length === 1;
+  /** Bo as before any removal. */
+  const reset = () =>
+    pg.exec(`UPDATE mail0_connection SET user_id = 'bo' WHERE id = 'bo-box';
+      DELETE FROM mail0_handover;
+      INSERT INTO mail0_member (id, organization_id, user_id, role, created_at)
+        VALUES ('m-bo', 'biz', 'bo', 'member', now()) ON CONFLICT DO NOTHING;`);
+  const zitadelRoles = (url: string) =>
+    Response.json(url.endsWith('/ListAuthorizations') ? { authorizations: [{ id: 'grant' }] } : {});
   const holder = async () =>
     (
       await pg.query<{ user_id: string }>(
@@ -198,27 +220,106 @@ describe('team.remove', () => {
       INSERT INTO mail0_member (id, organization_id, user_id, role, created_at)
         VALUES ('m-ann', 'biz', 'ann', 'admin', now()), ('m-bo', 'biz', 'bo', 'member', now());
       INSERT INTO mail0_connection (id, user_id, email, provider_id, scope, expires_at, created_at, updated_at)
-        VALUES ('bo-box', 'bo', 'bo@acme.test', 'cloudflare', '', now(), now(), now());`),
+        VALUES ('bo-box', 'bo', 'bo@acme.test', 'cloudflare', '', now(), now(), now());
+      INSERT INTO mail0_account (id, account_id, provider_id, user_id, created_at, updated_at)
+        VALUES ('acc-bo', 'z-bo', 'zitadel', 'bo', now(), now());`),
   );
 
   it("archives the member's chats under their own id before the mailbox moves to the admin", async () => {
     const seen: unknown[] = [];
     archive.mockImplementationOnce(async () => void seen.push(await holder(), await handovers()));
-    // Past the handover it signs out and removes the member, which this test doesn't wire.
-    await remove().catch(() => {});
+    await remove();
     expect(archive.mock.calls).toEqual([['bo-box', 'bo', 'removal-m-bo']]);
     expect(seen).toEqual(['bo', 0]);
     expect(await holder()).toBe('ann');
   });
 
   it('stops before the mailbox moves when the archive fails, so the removal can be retried', async () => {
-    await pg.exec(
-      "UPDATE mail0_connection SET user_id = 'bo' WHERE id = 'bo-box'; DELETE FROM mail0_handover",
-    );
+    await reset();
     archive.mockRejectedValueOnce(new Error('r2 down'));
     await expect(remove()).rejects.toThrow('r2 down');
     expect(await holder()).toBe('bo');
     expect(await handovers()).toBe(0);
+  });
+
+  it("takes them out of the business and takes their Zitadel role, so a sign-in can't bring them back", async () => {
+    await reset();
+    answer = zitadelRoles;
+    await remove();
+    expect(await isMember()).toBe(false);
+    expect(zitadelCalls.map((c) => [c.url.split('/').pop(), c.body])).toEqual([
+      [
+        'ListAuthorizations',
+        {
+          filters: [
+            { inUserIds: { ids: ['z-bo'] } },
+            { organizationId: { id: 'zorg' } },
+            { projectId: { id: 'project' } },
+          ],
+        },
+      ],
+      ['DeleteAuthorization', { id: 'grant' }],
+    ]);
+    expect(internalAdapter.deleteUserSessions).toHaveBeenCalledWith('bo');
+  });
+
+  it('changes nothing when Zitadel fails, and works when tried again', async () => {
+    await reset();
+    answer = (url) =>
+      url.endsWith('/DeleteAuthorization')
+        ? Response.json({ message: 'down' }, { status: 503 })
+        : zitadelRoles(url);
+    await expect(remove()).rejects.toThrow('503');
+    expect([await isMember(), await holder(), await handovers()]).toEqual([true, 'bo', 0]);
+    // Nor when signing them out does.
+    answer = zitadelRoles;
+    internalAdapter.deleteUserSessions.mockRejectedValueOnce(new Error('sessions down'));
+    await expect(remove()).rejects.toThrow('sessions down');
+    expect([await isMember(), await holder()]).toEqual([true, 'bo']);
+    await remove();
+    expect([await isMember(), await holder()]).toEqual([false, 'ann']);
+  });
+
+  it('keeps someone made an admin, or given another mailbox, while they were being removed', async () => {
+    await reset();
+    archive.mockImplementationOnce(() =>
+      pg.exec("UPDATE mail0_member SET role = 'admin' WHERE id = 'm-bo'"),
+    );
+    await expect(remove()).rejects.toMatchObject({ code: 'CONFLICT' });
+    await pg.exec("UPDATE mail0_member SET role = 'member' WHERE id = 'm-bo'");
+    archive.mockImplementationOnce(() =>
+      pg.exec(`INSERT INTO mail0_connection (id, user_id, email, provider_id, scope, expires_at, created_at, updated_at)
+        VALUES ('bo-new', 'bo', 'bo2@acme.test', 'cloudflare', '', now(), now(), now())`),
+    );
+    await expect(remove()).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect([await isMember(), await holder()]).toEqual([true, 'bo']);
+    await pg.exec("DELETE FROM mail0_connection WHERE id = 'bo-new'");
+  });
+
+  it('changes a role in Zitadel first, and not at all if that fails', async () => {
+    await reset();
+    await pg.exec("UPDATE mail0_member SET role = 'owner' WHERE user_id = 'ann'");
+    const change = () =>
+      asAnn.updateRole({ organizationId: 'biz', memberId: 'm-bo', role: 'admin' });
+    answer = () => Response.json({ message: 'down' }, { status: 503 });
+    await expect(change()).rejects.toThrow('503');
+    expect(updateMemberRole).not.toHaveBeenCalled();
+    answer = zitadelRoles;
+    await change();
+    expect(zitadelCalls.at(-1)).toMatchObject({
+      url: expect.stringMatching(/UpdateAuthorization$/),
+      body: { id: 'grant', roleKeys: ['admin'] },
+    });
+    expect(updateMemberRole).toHaveBeenCalledOnce();
+    await pg.exec("UPDATE mail0_member SET role = 'admin' WHERE user_id = 'ann'");
+  });
+
+  it("clears the released account's archived chats", async () => {
+    await reset();
+    await remove();
+    await asAnn.release({ organizationId: 'biz', connectionId: 'bo-box' });
+    expect((await pg.query("SELECT 1 FROM mail0_user WHERE id = 'bo'")).rows).toEqual([]);
+    expect(clearChatArchive).toHaveBeenCalledWith('bo');
   });
 });
 
@@ -316,8 +417,6 @@ describe('deleting an account in a business', async () => {
     expect(gone.map((mailbox) => mailbox.id)).toEqual(['cy-own']);
     expect(await boxes()).toMatchObject({ 'cy-box': 'ann', 'eve-box': 'ann' });
     expect((await pg.query("SELECT 1 FROM mail0_user WHERE id = 'cy'")).rows).toEqual([]);
-    // Their archive goes after the handovers that write to it.
-    expect(clearChatArchive).toHaveBeenLastCalledWith('cy');
   });
 
   it("releases a business's domains with its last person, and not before", async () => {
@@ -335,7 +434,13 @@ describe('deleting an account in a business', async () => {
         VALUES ('m-fay', 'solo', 'fay', 'owner', now()), ('m-gus', 'solo', 'gus', 'member', now());
       INSERT INTO mail0_session (id, token, user_id, expires_at, created_at, updated_at) VALUES ('s', 't', 'fay', now(), now(), now());
       ${box('fay-box', 'fay', 'fay@solo.test')}`);
+    // Their archive goes only once the account is gone, and a failure there doesn't undo that.
+    clearChatArchive.mockImplementationOnce(async () => {
+      expect((await pg.query("SELECT 1 FROM mail0_user WHERE id = 'gus'")).rows).toEqual([]);
+      throw new Error('r2 down');
+    });
     await leaveAndDelete('gus');
+    expect(clearChatArchive).toHaveBeenCalledWith('gus');
     expect(await domains()).toEqual(['solo.test']);
     await leaveAndDelete('fay');
     expect(await domains()).toEqual([]);
@@ -378,6 +483,21 @@ describe('team.accept of a held mailbox', () => {
     expect(archive.mock.calls).toEqual([['old-box', 'ann', 'takeover-inv2']]);
     expect(seen).toEqual(['ann']);
     expect(await holder()).toBe('made2');
+    // The business first, as every other move: PGlite can't show two of them waiting.
+    const locked = queries.findIndex((q) => /"mail0_organization".* for update/.test(q));
+    const claimed = queries.findIndex((q) => q.startsWith('delete from "mail0_handover"'));
+    expect(locked).toBeGreaterThan(-1);
+    expect(locked).toBeLessThan(claimed);
+  });
+
+  it('moves nothing when the mailbox changed hands while its chats were archived', async () => {
+    await hold('ann');
+    archive.mockImplementationOnce(() => hold('dee'));
+    await expect(accept('A-password1!', 'inv2')).rejects.toThrow('changed hands');
+    expect(await holder()).toBe('dee');
+    expect(
+      (await pg.query("SELECT 1 FROM mail0_handover WHERE connection_id = 'old-box'")).rows,
+    ).toHaveLength(1);
   });
 
   it('stops before the mailbox moves when the archive fails, so the accept can be retried', async () => {

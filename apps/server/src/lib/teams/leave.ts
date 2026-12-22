@@ -1,28 +1,36 @@
 /** What happens to a leaver's business mailboxes: the business keeps them, mail and all. */
 import {
-  connection,
-  invitation,
-  member,
-  organization,
-  organizationDomain,
-  user,
-} from '../../db/schema';
-import { businessDomains, businessMailboxes, holdMailboxes, memberBusiness } from '.';
+  businessDomains,
+  businessMailboxes,
+  holdMailboxes,
+  lockBusinesses,
+  memberBusiness,
+} from '.';
+import { connection, invitation, member, organizationDomain, user } from '../../db/schema';
 import { clearChatArchive, moveWithoutChats } from '../chat-attachments';
 import { and, eq, exists, inArray, notExists, sql } from 'drizzle-orm';
+import { withDb, withFreshDb } from '../server-utils';
 import { findMailProvider } from '../mail-providers';
 import { removeMailboxes } from '../remove-mailbox';
 import { ReasonError } from '../error-reasons';
-import { withDb } from '../server-utils';
+import { logError } from '../log-error';
 import type { DB } from '../../db';
 
+/** The mailboxes `userId` holds; in a transaction that moves or deletes them, `lock` keeps them so. */
+const heldBy = (db: Pick<DB, 'select'>, userId: string, lock = false) => {
+  const held = db.select().from(connection).where(eq(connection.userId, userId));
+  return lock ? held.for('update') : held;
+};
+
+/** Those of them a business keeps. */
 const mailboxesOf = async (
-  db: Pick<DB, 'query' | 'select'>,
+  db: Pick<DB, 'select'>,
   organizationId: string,
   userId: string,
+  lock = false,
 ) =>
   businessMailboxes(
-    await db.query.connection.findMany({ where: eq(connection.userId, userId) }),
+    await heldBy(db, userId, lock),
     await businessDomains(db, organizationId),
     findMailProvider,
   );
@@ -47,7 +55,7 @@ export const mailboxesKeptByBusiness = async (db: DB, userId: string) =>
     .map((c) => c.id);
 
 /** Whether `adminId` could take `theirs`: a person holds an address once, whoever provides it. */
-const canTake = async (db: DB, adminId: string, theirs: { email: string }[]) =>
+const canTake = async (db: Pick<DB, 'query'>, adminId: string, theirs: { email: string }[]) =>
   !(await db.query.connection.findFirst({
     columns: { id: true },
     where: and(
@@ -59,30 +67,26 @@ const canTake = async (db: DB, adminId: string, theirs: { email: string }[]) =>
     ),
   }));
 
-/** Holds a business still for this transaction: its mailboxes move and its people leave in turn. */
-const lockBusinesses = async (tx: Pick<DB, 'select'>, ids: string[]) =>
-  tx
-    .select({ id: organization.id })
-    .from(organization)
-    .where(inArray(organization.id, ids))
-    // One order for everyone, so two people leaving the same businesses never wait on each other.
-    .orderBy(organization.id)
-    .for('update');
-
 /**
  * Moves every mailbox `userId` holds on the business's domains to `adminId`, held there for the
- * next person invited to its address. Safe to retry. `handoverId` names the leaving. False, with
- * nothing moved, if `adminId` no longer runs the business by then.
+ * next person invited to its address. Safe to retry. `handoverId` names the leaving. `leave` takes
+ * them out of the business in the same transaction, so no one hands them another mailbox after it.
+ * False, with nothing moved, if `leave` says so, `adminId` no longer runs the business, or they got
+ * another mailbox meanwhile.
  */
 export const handOverMailboxes = async (
   db: DB,
   input: { organizationId: string; userId: string; adminId: string; handoverId: string },
+  leave?: (tx: Pick<DB, 'delete' | 'select'>) => Promise<boolean>,
 ) => {
   const { organizationId, userId, adminId, handoverId } = input;
-  const theirs = await mailboxesOf(db, organizationId, userId);
-  const connectionIds = theirs.map((c) => c.id);
-  if (theirs.length && !(await canTake(db, adminId, theirs)))
-    throw new ReasonError('heirHasAddress');
+  // In a transaction, as withFreshDb's.
+  const connectionIds = await db.transaction(async (tx) => {
+    const theirs = await mailboxesOf(tx, organizationId, userId);
+    if (theirs.length && !(await canTake(tx, adminId, theirs)))
+      throw new ReasonError('heirHasAddress');
+    return theirs.map((c) => c.id);
+  });
   // Their chats stay theirs, out of reach of whoever gets the mailbox next.
   return moveWithoutChats({ connectionIds, userId, name: handoverId }, () =>
     db.transaction(async (tx) => {
@@ -99,10 +103,11 @@ export const handOverMailboxes = async (
         )
         .for('update');
       if (!heir) return false;
-      // Only what is still theirs: another admin may have taken it since.
-      const still = (await mailboxesOf(tx, organizationId, userId)).filter((c) =>
-        connectionIds.includes(c.id),
-      );
+      // Only what is still theirs: another admin may have taken it since. One they got since has
+      // chats not archived yet, and would leave with them.
+      const still = await mailboxesOf(tx, organizationId, userId, true);
+      if (still.some((c) => !connectionIds.includes(c.id))) return false;
+      if (leave && !(await leave(tx))) return false;
       // Each through the provider that hosts it.
       for (const providerId of new Set(still.map((c) => c.providerId)))
         await holdMailboxes(tx, findMailProvider(providerId), {
@@ -172,10 +177,7 @@ export const deleteAccount = (db: DB, userId: string, connectionIds: string[]) =
       (m) => m.organizationId,
     );
     await lockBusinesses(tx, mine);
-    const held = await tx.query.connection.findMany({
-      columns: { id: true },
-      where: eq(connection.userId, userId),
-    });
+    const held = await heldBy(tx, userId, true);
     if (held.some((c) => !connectionIds.includes(c.id))) return false;
     await tx.delete(user).where(eq(user.id, userId));
     await tx
@@ -194,6 +196,12 @@ export const deleteAccount = (db: DB, userId: string, connectionIds: string[]) =
     return true;
   });
 
+/** Deletes a gone account's archived chats. Logged if it fails: there is no account to go back to. */
+export const dropChatArchive = (userId: string) =>
+  clearChatArchive(userId).catch((error: unknown) =>
+    logError('chat archive of a deleted account', error, undefined, { id: userId }),
+  );
+
 /** Tries at deleting an account while mailboxes keep being handed to it. */
 const LEAVE_ATTEMPTS = 3;
 
@@ -203,20 +211,19 @@ const LEAVE_ATTEMPTS = 3;
  */
 export const leaveAndDelete = async (userId: string) => {
   for (let attempt = 0; attempt < LEAVE_ATTEMPTS; attempt++) {
-    const theirs = await withDb(async (db) => {
-      for (const heir of await mailboxHeirs(db, userId))
-        if (!(await handOverMailboxes(db, heir))) return;
-      return db.query.connection.findMany({ where: eq(connection.userId, userId) });
-    });
-    if (!theirs) continue;
-    // After the handover, which archives their chats on what the business keeps.
-    await clearChatArchive(userId);
+    let moved = true;
+    for (const heir of await withFreshDb((db) => mailboxHeirs(db, userId)))
+      moved &&= await withDb((db) => handOverMailboxes(db, heir));
+    if (!moved) continue;
+    const theirs = await withFreshDb((db) => heldBy(db, userId));
     const ids = theirs.map((mailbox) => mailbox.id);
     let deleted = false;
     await removeMailboxes(ids, async () => {
       deleted = await withDb((db) => deleteAccount(db, userId, ids));
     });
-    if (deleted) return theirs;
+    if (!deleted) continue;
+    await dropChatArchive(userId);
+    return theirs;
   }
   throw new Error(`Mailboxes keep changing hands around ${userId}`);
 };

@@ -4,7 +4,8 @@ const getSession = vi.fn();
 const owner = vi.hoisted(() => ({ userId: 'alice' as string | undefined }));
 vi.mock('./auth', () => ({ createAuth: () => ({ api: { getSession } }) }));
 vi.mock('./server-utils', () => ({
-  withDb: (run: (db: unknown) => unknown) =>
+  // Only this one: a cached owner would let the old holder in.
+  withFreshDb: (run: (db: unknown) => unknown) =>
     run({
       select: () => ({
         from: () => ({
