@@ -1434,21 +1434,6 @@ export const Plus = ({ className }: { className?: string }) => (
   </svg>
 );
 
-export const Cube = ({ className }: { className?: string }) => (
-  <svg
-    width="12"
-    height="14"
-    viewBox="0 0 12 14"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    className={className}
-  >
-    <path d="M6.3721 0.348818C6.14153 0.217061 5.85847 0.217061 5.6279 0.348818L0.817939 3.09736L5.99998 6.13075L11.182 3.09735L6.3721 0.348818Z" />
-    <path d="M12 4.35664L6.74998 7.42982V13.4353L11.6221 10.6512C11.8558 10.5177 12 10.2691 12 10V4.35664Z" />
-    <path d="M5.24998 13.4352V7.42982L0 4.35666V10C0 10.2691 0.144215 10.5177 0.377896 10.6512L5.24998 13.4352Z" />
-  </svg>
-);
-
 export const Clock = ({ className }: { className?: string }) => (
   <svg
     width="14"

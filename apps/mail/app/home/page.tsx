@@ -1,11 +1,6 @@
-import { requireLandingPage } from '@/lib/landing';
-import HomeContent from '@/components/home/HomeContent';
+import { redirect } from 'react-router';
 
-export default function HomeRoute() {
-  return <HomeContent />;
-}
-
+/** "/home" was Zero's landing page; it goes to sign-in, which sends a signed-in person on to the inbox. */
 export function clientLoader() {
-  requireLandingPage();
-  return null;
+  throw redirect('/login');
 }
