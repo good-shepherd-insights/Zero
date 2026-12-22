@@ -649,6 +649,10 @@
     },
     "theme": {
       "selectTheme": "Select theme"
+    },
+    "loadFailed": {
+      "text": "Couldn't load this.",
+      "retry": "Try again"
     }
   },
   "navigation": {
@@ -1548,6 +1552,8 @@
     "signaturesTooLarge": "Your signatures are too large to save. Use smaller images.",
     "invalidEmailAddress": "That email address isn't valid",
     "addressTaken": "This address is already taken",
+    "addressIsMailbox": "{address} is already a mailbox in your business.",
+    "addressOnMailbox": "{address} already belongs to {mailbox}.",
     "addressAlreadyYours": "This address is already connected to your account",
     "addressOnOtherProvider": "This address is already connected with another provider",
     "addressLimit": "This mailbox has all the addresses your plan allows. Delete one to add another.",
@@ -1949,5 +1955,49 @@
     "showAll": "Show all {count}",
     "forgetAll": "Forget everything",
     "forgetAllConfirm": "Forget everything your assistant remembers from this mailbox? Your mail stays."
+  },
+  "mailboxPage": {
+    "nameAndPhoto": "Name and photo",
+    "nameSeen": "Name people see",
+    "nameHint": "People see this name when your email arrives.",
+    "nameNeeded": "Enter a name. Without one, people see only your address.",
+    "nameEmpty": "Left empty, it uses the mailbox's own name.",
+    "addPhoto": "Add photo",
+    "changePhoto": "Change photo",
+    "removePhoto": "Remove",
+    "photoHint": "You and people in your business see this photo here. Gmail and Outlook choose their own, so people outside may not see it.",
+    "photoTooLarge": "That photo is {size} MB. Choose a JPG, PNG or WebP under {max} MB.",
+    "preview": "What people receive",
+    "previewTime": "10:24 AM",
+    "previewSubject": "Your appointment on Tuesday",
+    "previewText": "Hi, we can be there at 10 AM. Does that work?",
+    "previewOpened": "When they open it",
+    "addresses": "Addresses",
+    "addressesHint": "Mail sent to any of these arrives in this mailbox. Replies come from the address the email was sent to.",
+    "used": "{used} of {limit} used",
+    "addAddress": "Add address",
+    "addTitle": "Add an address",
+    "added": "{email} added",
+    "address": "Address",
+    "domain": "Domain",
+    "main": "Main address",
+    "useForNew": "Use for new mail",
+    "useAddress": "Use {email} for new mail",
+    "default": "Default",
+    "editAddress": "Edit {email}",
+    "deleteNamed": "Delete {email}",
+    "deleteAddress": "Delete address",
+    "deleteTitle": "Delete {email}?",
+    "deleteText": "New mail sent to it will go back to the sender. Mail you already have stays in this mailbox. Nobody else can take the address right away.",
+    "askAdmin": "An owner or admin of {business} can add or delete addresses.",
+    "keptElsewhere": "{provider} keeps the name and addresses for this account. Changes you make there show up here.",
+    "openSettings": "Open {provider} settings",
+    "cancel": "Cancel",
+    "save": "Save",
+    "saveChanges": "Save changes",
+    "saved": "Changes saved",
+    "saveFailed": "Couldn't save every change. Try again.",
+    "open": "Name, photo and addresses",
+    "addressesFailed": "Couldn't load this mailbox's addresses."
   }
 }

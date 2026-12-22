@@ -3,6 +3,7 @@ import {
   SettingsGroup,
   destructiveButton,
   destructiveIconButton,
+  iconButton,
   rowClass,
   rowDescription,
   rowTitle,
@@ -30,7 +31,7 @@ import {
   LinkedAccountStatus,
   LinkedPlanNote,
 } from '@/components/connection/linked-account';
-import { Trash, Plus, Unplug, Mail, Settings2, Loader2 } from 'lucide-react';
+import { Trash, Plus, Unplug, Mail, Settings2, Loader2, Pencil } from 'lucide-react';
 import { parseAsString, useQueryState, useQueryStates } from 'nuqs';
 import { useConnections } from '@/hooks/use-connections';
 import { getReconnectPath } from '@/lib/auth-recovery';
@@ -39,12 +40,12 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useMutation } from '@tanstack/react-query';
 import { useThreads } from '@/hooks/use-threads';
 import { emailProviders } from '@/lib/constants';
+import { Link, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
 import { errorText } from '@/lib/error-text';
 import { useEffect, useState } from 'react';
 import { brand } from '@zero/server/brand';
-import { useNavigate } from 'react-router';
 import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -244,6 +245,19 @@ export default function ConnectionsPage() {
                         {m['pages.settings.connections.reconnect']()}
                       </Button>
                     )}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button asChild variant="ghost" className={iconButton}>
+                          <Link
+                            to={`/settings/connections/${connection.id}`}
+                            aria-label={m['mailboxPage.open']()}
+                          >
+                            <Pencil />
+                          </Link>
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>{m['mailboxPage.open']()}</TooltipContent>
+                    </Tooltip>
                     <Dialog>
                       <Tooltip>
                         <TooltipTrigger asChild>

@@ -39,6 +39,10 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   signaturesTooLarge: m['errors.signaturesTooLarge'],
   invalidEmailAddress: m['errors.invalidEmailAddress'],
   addressTaken: m['errors.addressTaken'],
+  addressOnMailbox: (params) =>
+    params.address === params.mailbox
+      ? m['errors.addressIsMailbox'](params)
+      : m['errors.addressOnMailbox'](params),
   addressAlreadyYours: m['errors.addressAlreadyYours'],
   addressOnOtherProvider: m['errors.addressOnOtherProvider'],
   addressLimit: m['errors.addressLimit'],
@@ -97,4 +101,10 @@ export const errorText = (error: unknown, fallback = m['errors.unexpected']()) =
   if (!data?.reason) return fallback;
   const text = say(data.reason, data.params);
   return data.detail ? `${text}: ${data.detail}` : text;
+};
+
+/** Whether the server refused what was asked, so asking the same again can't work. */
+export const isRefusal = (error: unknown) => {
+  const status = isTRPCClientError<AppRouter>(error) ? error.data?.httpStatus : undefined;
+  return !!status && status >= 400 && status < 500 && ![401, 408, 429].includes(status);
 };

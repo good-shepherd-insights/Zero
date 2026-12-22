@@ -7,20 +7,22 @@
  * hold until it commits.
  */
 import {
+  connection,
+  hostedAddress,
+  hostedMailbox,
+  invitation,
+  organization,
+  organizationDomain,
+  user,
+} from '../db/schema';
+import {
   deletedNow,
   extraAddresses,
   inUse,
   isExtraAddress,
   lockAddress,
 } from './cloudflare-mail/extra-addresses';
-import {
-  connection,
-  hostedAddress,
-  hostedMailbox,
-  invitation,
-  organizationDomain,
-  user,
-} from '../db/schema';
+import { findMailboxesByAddress } from './cloudflare-mail/mailboxes';
 import { findMailProvider } from './mail-providers';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { ReasonError } from './error-reasons';
@@ -95,8 +97,15 @@ const openDomains = async (
 export const mailboxAddresses = async (db: DB, asked: Asked) => {
   const found = await mailboxFor(db, asked);
   const { email, name } = found.mailbox;
+  const business =
+    found.business &&
+    (await db.query.organization.findFirst({
+      columns: { name: true },
+      where: eq(organization.id, found.business.id),
+    }));
   return {
     main: { email, name },
+    business: business?.name ?? '',
     extras: await extraAddresses(db, asked.connectionId),
     /** How many it may have, the main one included. */
     limit: await addressesAllowed(db, found.mailbox),
@@ -113,7 +122,12 @@ export const addAddress = async (db: DB, { name, ...input }: Address & { name: s
   if (!domains.length) throw new ReasonError('oneAddressOnly');
   if (!domains.includes(address.split('@')[1] ?? '')) throw new ReasonError('domainNotBusiness');
   await lockAddress(db, address);
-  if (await isTaken(db, address, connectionId)) throw new ReasonError('addressTaken');
+  if (await isTaken(db, address, connectionId)) {
+    const mailbox = await mailboxWith(db, address, found.business?.id);
+    throw mailbox
+      ? new ReasonError('addressOnMailbox', { params: { address, mailbox } })
+      : new ReasonError('addressTaken');
+  }
   const extras = await extraAddresses(db, connectionId);
   if (extras.length + 1 >= (await addressesAllowed(db, found.mailbox)))
     throw new ReasonError('addressLimit');
@@ -153,6 +167,18 @@ const isTaken = async (db: DB, address: string, connectionId: string) => {
       ),
   ]);
   return found.some((rows) => rows.length > 0);
+};
+
+/** The main address of the business's own mailbox that `address` is on; another's stays unnamed. */
+const mailboxWith = async (db: DB, address: string, organizationId?: string) => {
+  const [on] = await findMailboxesByAddress(db, [address]);
+  if (!on || !organizationId) return;
+  const [mailbox] = await db
+    .select({ userId: connection.userId, email: connection.email })
+    .from(connection)
+    .where(eq(connection.id, on.connectionId));
+  if (mailbox && (await memberBusiness(db, { ...mailbox, organizationId })).length)
+    return mailbox.email.toLowerCase();
 };
 
 const change = async (

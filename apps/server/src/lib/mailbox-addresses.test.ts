@@ -24,6 +24,7 @@ const { sweepExtraAddresses } = await import('./cloudflare-mail/extra-addresses'
 
 await pg.exec(`
   CREATE TABLE mail0_user (id text PRIMARY KEY, email text NOT NULL);
+  CREATE TABLE mail0_organization (id text PRIMARY KEY, name text NOT NULL);
   CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL);
   CREATE TABLE mail0_invitation (id text PRIMARY KEY, email text NOT NULL, status text NOT NULL, expires_at timestamp NOT NULL);
   CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL);
@@ -32,6 +33,7 @@ await pg.exec(`
   CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE REFERENCES mail0_connection(id) ON DELETE CASCADE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, payer_id text, linked_id text, linked_account text, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
   CREATE TABLE mail0_hosted_address (address text PRIMARY KEY, connection_id text REFERENCES mail0_connection(id) ON DELETE SET NULL, name text, is_default boolean NOT NULL DEFAULT false, created_at timestamp NOT NULL, deleted_at timestamp);
   CREATE UNIQUE INDEX ON mail0_hosted_address (connection_id) WHERE is_default;
+  INSERT INTO mail0_organization VALUES ('acme', 'Acme'), ('other', 'Other');
   INSERT INTO mail0_user VALUES ('ann', 'ann@acme.test'), ('bo', 'bo@acme.test'), ('gone', 'gone@acme.test');
   INSERT INTO mail0_invitation VALUES ('i1', 'new@acme.test', 'pending', now() + interval '1 day'), ('i2', 'late@acme.test', 'pending', now() - interval '1 day');
   INSERT INTO mail0_organization_domain VALUES ('acme.test', 'acme', 'cloudflare'), ('acme-two.test', 'acme', 'cloudflare'),
@@ -72,6 +74,7 @@ describe('who may do what', () => {
     await setDefaultAddress(db, input('sales@acme.test', 'bo'));
     expect(await mailboxAddresses(db, { connectionId: 'bo-work', viewerId: 'bo' })).toEqual({
       main: { email: 'bo@acme.test', name: 'Bo' },
+      business: 'Acme',
       extras: [{ email: 'sales@acme.test', name: 'Acme Sales', isDefault: true }],
       limit: 10,
       // Not the one still connecting, another provider's, or one where each address needs a route.
@@ -115,8 +118,16 @@ describe('which addresses', () => {
 
   it("refuses a mailbox's, a sign-in's, an invited person's and another extra address", async () => {
     await add('sales@acme.test', 'ann-work');
-    for (const taken of ['ann@acme.test', 'gone@acme.test', 'new@acme.test', 'sales@acme.test'])
+    for (const taken of ['gone@acme.test', 'new@acme.test'])
       await expect(add(taken)).rejects.toMatchObject({ reason: 'addressTaken' });
+    // Names the mailbox that has it, once it is one of the business's own.
+    for (const address of ['ann@acme.test', 'sales@acme.test'])
+      await expect(add(address)).rejects.toMatchObject({
+        reason: 'addressOnMailbox',
+        params: { address, mailbox: 'ann@acme.test' },
+      });
+    await pg.exec("UPDATE mail0_connection SET user_id = 'cy' WHERE id = 'ann-work'");
+    await expect(add('sales@acme.test')).rejects.toMatchObject({ reason: 'addressTaken' });
     await add('late@acme.test');
     const opened = { userId: 'bo', domain: 'acme.test', name: null } as const;
     await expect(

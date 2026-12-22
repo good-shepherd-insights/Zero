@@ -42,6 +42,7 @@ export const ERROR_REASONS = {
   signaturesTooLarge: 'PAYLOAD_TOO_LARGE',
   invalidEmailAddress: 'BAD_REQUEST',
   addressTaken: 'CONFLICT',
+  addressOnMailbox: 'CONFLICT',
   addressAlreadyYours: 'CONFLICT',
   addressOnOtherProvider: 'CONFLICT',
   addressLimit: 'FORBIDDEN',
@@ -90,6 +91,8 @@ type ReasonParams = {
   scheduleOutOfRange: { days: number };
   outboxFull: { max: number };
   photoRefused: { max: number };
+  /** `mailbox` is `address` itself when that is its main one. */
+  addressOnMailbox: { address: string; mailbox: string };
   inviteFromOwnAddress: { domain: string };
   templateNameTaken: { name: string };
   templateNameTooLong: { max: number };

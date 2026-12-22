@@ -1,6 +1,6 @@
 {
   "nameMaxLength": 100,
-  "photoUploads": false,
+  "photoUploads": true,
   "photoMaxBytes": 5242880,
   "photoTypes": {
     "image/jpeg": "^\\xff\\xd8\\xff",

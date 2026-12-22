@@ -1,6 +1,6 @@
+import { errorText, isRefusal } from './error-text';
 import { TRPCClientError } from '@trpc/client';
 import { describe, expect, it } from 'vitest';
-import { errorText } from './error-text';
 
 const refused = (data: object) =>
   TRPCClientError.from({ error: { code: -32600, message: 'refused', data } });
@@ -26,4 +26,11 @@ describe('errorText', () => {
     expect(errorText(refused({}), 'Could not save')).toBe('Could not save');
     expect(errorText(new Error('db password=x'))).toBe('Something went wrong');
   });
+});
+
+it('tells a refusal from a call worth trying again', () => {
+  expect(isRefusal(refused({ reason: 'addressTaken', httpStatus: 409 }))).toBe(true);
+  expect(isRefusal(refused({ reason: 'rateLimited', httpStatus: 429 }))).toBe(false);
+  expect(isRefusal(refused({ reason: 'unexpected', httpStatus: 500 }))).toBe(false);
+  expect(isRefusal(new TypeError('Failed to fetch'))).toBe(false);
 });

@@ -23,7 +23,8 @@
     "./auth-providers": "./src/lib/auth-providers.ts",
     "./schemas": "./src/lib/schemas.ts",
     "./brand": "./src/lib/brand.ts",
-    "./signature": "./src/lib/signature.ts"
+    "./signature": "./src/lib/signature.ts",
+    "./mailbox-profile": "./src/lib/mailbox-profile.json"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.141",

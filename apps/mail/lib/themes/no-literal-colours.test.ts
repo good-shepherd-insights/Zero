@@ -19,6 +19,7 @@ const ALLOWED: Record<string, string> = {
   'components/icons/brands/': "other companies' logos keep their own colours",
   'lib/email-colours.ts': 'colours written into the HTML of mail we send',
   'lib/print-css.ts': 'a printed page is black ink on white paper',
+  'lib/mailbox-photo.ts': 'the white behind a see-through photo, saved into its file',
   'lib/label-colours.json': 'label colours are saved with each label and sent to the mail provider',
 };
 

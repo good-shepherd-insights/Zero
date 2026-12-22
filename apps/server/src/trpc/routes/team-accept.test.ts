@@ -23,7 +23,15 @@ const db = drizzle(pg, { schema, logger }) as unknown as DB;
 // Zitadel, reached through the private service: records each call and answers with `answer`.
 const zitadelCalls: { url: string; body: unknown; auth: string | null }[] = [];
 const photos = {
-  list: vi.fn(async ({ prefix }: { prefix: string }) => ({ objects: [{ key: `${prefix}1` }] })),
+  list: vi.fn(
+    async ({
+      prefix,
+    }: {
+      prefix: string;
+    }): Promise<{ objects: { key: string; customMetadata?: Record<string, string> }[] }> => ({
+      objects: [{ key: `${prefix}1` }],
+    }),
+  ),
   delete: vi.fn(async (_keys: string[]) => {}),
 };
 const readSenderName = vi.fn(async () => {});
@@ -791,6 +799,22 @@ describe('team.accept of a held mailbox', () => {
       INSERT INTO mail0_invitation (id, organization_id, email, role, status, expires_at, inviter_id, send_to)
         VALUES ('inv2', 'biz', 'next@acme.test', 'member', 'pending', now() + interval '1 day', 'ann', 'next@home.test');`),
   );
+
+  it('leaves a photo the new holder is putting there, before their mailbox names it', async () => {
+    await hold('ann');
+    photos.list.mockImplementationOnce(async ({ prefix }) => ({
+      objects: [
+        { key: `${prefix}1`, customMetadata: { userId: 'ann' } },
+        { key: `${prefix}new`, customMetadata: { userId: 'made2' } },
+      ],
+    }));
+    await accept('A-password1!', 'inv2');
+    expect(photos.list).toHaveBeenLastCalledWith({
+      prefix: 'old-box/photo/',
+      include: ['customMetadata'],
+    });
+    expect(photos.delete).toHaveBeenCalledWith(['old-box/photo/1']);
+  });
 
   it("archives the admin's chats under the admin's id before the mailbox moves to the new member", async () => {
     await hold('ann');

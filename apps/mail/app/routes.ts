@@ -42,6 +42,10 @@ export default [
         route('/ai', '(routes)/settings/ai/page.tsx'),
         route('/appearance', '(routes)/settings/appearance/page.tsx'),
         route('/connections', '(routes)/settings/connections/page.tsx'),
+        route(
+          '/connections/:connectionId',
+          '(routes)/settings/connections/[connectionId]/page.tsx',
+        ),
         route('/danger-zone', '(routes)/settings/danger-zone/page.tsx'),
         route('/general', '(routes)/settings/general/page.tsx'),
         route('/getting-started', '(routes)/settings/getting-started/page.tsx'),

@@ -1,6 +1,6 @@
 /** The sender name and photo of a mailbox that keeps them here (not `capabilities.keepsProfile`). */
+import { getZeroAgent, withDb, withFreshDb } from './server-utils';
 import { cleanSenderName } from './driver/outgoing-mime';
-import { getZeroAgent, withDb } from './server-utils';
 import profileConfig from './mailbox-profile.json';
 import { connection, user } from '../db/schema';
 import { ReasonError } from './error-reasons';
@@ -94,9 +94,8 @@ const deletePhoto = (connectionId: string, picture: string | null) =>
   );
 
 /** Makes the uploaded photo the mailbox's: a file of its own, so a failure leaves the old one. */
-// shortcut: stored as sent, so `photoUploads` stays off until the browser re-encodes (which drops
-// location data); upgrade when the server can re-encode images.
-// Before it is on, `profilesPassed` must also spare the photo the row points at by then.
+// shortcut: stored as sent: our browser code re-encodes it first (which drops location data), another
+// client's photo keeps its own; upgrade when the server can re-encode images.
 export const storePhoto = async (connectionId: string, userId: string, request: Request) => {
   if (!profileConfig.photoUploads) throw new ReasonError('mailboxLacksFeature');
   const bytes = await readPhotoUpload(request);
@@ -105,6 +104,7 @@ export const storePhoto = async (connectionId: string, userId: string, request: 
   const picture = `${env.VITE_PUBLIC_BACKEND_URL}/api/mailbox-photos/${connectionId}?v=${crypto.randomUUID()}`;
   await env.THREADS_BUCKET.put(photoKey(connectionId, picture), bytes, {
     httpMetadata: { contentType },
+    customMetadata: { userId },
   });
   try {
     await deletePhoto(connectionId, await saveProfile(connectionId, userId, { picture }));
@@ -131,8 +131,19 @@ export const profilesPassed = async (connectionIds: string[]) => {
   for (const id of connectionIds) {
     const steps = [
       async () => {
-        const { objects } = await env.THREADS_BUCKET.list({ prefix: photosOf(id) });
-        if (objects.length) await env.THREADS_BUCKET.delete(objects.map((o) => o.key));
+        const { objects } = await env.THREADS_BUCKET.list({
+          prefix: photosOf(id),
+          include: ['customMetadata'],
+        });
+        // By who put it there: the new holder's own can be here before their mailbox names it.
+        const now = await withFreshDb((db) =>
+          db.query.connection.findFirst({
+            columns: { userId: true },
+            where: eq(connection.id, id),
+          }),
+        );
+        const old = objects.filter((o) => !now || o.customMetadata?.userId !== now.userId);
+        if (old.length) await env.THREADS_BUCKET.delete(old.map((o) => o.key));
       },
       async () => (await getZeroAgent(id, { initializeAuth: false })).readSenderName(),
       async () => (await getZeroAgent(id, { initializeAuth: false })).forgetHolder(),
