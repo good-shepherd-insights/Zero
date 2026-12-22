@@ -47,11 +47,11 @@ import { useAiEnabled } from '@/hooks/use-ai-enabled';
 import { useTRPC } from '@/providers/query-provider';
 import { useThreadLabels } from '@/hooks/use-labels';
 import { useMutation } from '@tanstack/react-query';
-import { Markdown } from '@react-email/components';
 import { AttachmentName } from './attachment-name';
 import { useSummary } from '@/hooks/use-summary';
 import { TextShimmer } from '../ui/text-shimmer';
 import { useThread } from '@/hooks/use-threads';
+import { Response } from '../ai-chat/response';
 import { BimiAvatar } from '../ui/bimi-avatar';
 import { RenderLabels } from './render-labels';
 import { errorText } from '@/lib/error-text';
@@ -357,7 +357,10 @@ const AiSummary = () => {
         )}
       </div>
       {showSummary && (
-        <Markdown markdownContainerStyles={{ fontSize: 15 }}>{summary?.data.short || ''}</Markdown>
+        // A summary is written from the emails: it goes through the chat's safe markdown renderer.
+        <Response mode="static" className="text-[15px]">
+          {summary.data.short}
+        </Response>
       )}
     </div>
   );

@@ -64,6 +64,9 @@ const defaultComponents: ResponseProps['components'] = {
     />
   ),
   td: TableCell,
+  // Never load a picture: an answer or summary can be steered by an email into one whose address
+  // carries mail text, fetched with no click. Its alt text shows instead.
+  img: ({ alt }: ElementProps<'img'>) => <span>{alt}</span>,
 };
 
 /** Markdown renderer for chat text; animates while the response streams in. */
