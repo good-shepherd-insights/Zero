@@ -195,13 +195,6 @@ export class DbRpcDO extends RpcTarget {
     return await this.mainDo.findWritingStyleMatrix(connectionId);
   }
 
-  async updateConnection(
-    connectionId: string,
-    updatingInfo: Partial<typeof connection.$inferInsert>,
-  ) {
-    return await this.mainDo.updateConnection(connectionId, updatingInfo);
-  }
-
   async listEmailTemplates(): Promise<(typeof emailTemplate.$inferSelect)[]> {
     return await this.mainDo.findManyEmailTemplates(this.userId);
   }
@@ -583,16 +576,6 @@ class ZeroDB extends DurableObject<ZeroEnv> {
         connectionId: true,
       },
     });
-  }
-
-  async updateConnection(
-    connectionId: string,
-    updatingInfo: Partial<typeof connection.$inferInsert>,
-  ) {
-    return await this.db
-      .update(connection)
-      .set(updatingInfo)
-      .where(eq(connection.id, connectionId));
   }
 
   async findManyEmailTemplates(userId: string): Promise<(typeof emailTemplate.$inferSelect)[]> {

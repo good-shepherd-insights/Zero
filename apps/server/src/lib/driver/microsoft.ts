@@ -13,32 +13,36 @@ import {
   StandardizedError,
 } from './utils';
 import type { IOutgoingMessage, Label, ParsedMessage } from '../../types';
+import { refreshAccessToken, type TokenSet } from '../imap/oauth';
 import { sanitizeTipTapHtml } from '../sanitize-tip-tap-html';
 import { Client } from '@microsoft/microsoft-graph-client';
 import type { MailManager, ManagerConfig } from './types';
-import { getContext } from 'hono/context-storage';
 import type { CreateDraftData } from '../schemas';
-import type { HonoContext } from '../../ctx';
+import { env } from '../../env';
 import * as he from 'he';
+
+/** The token endpoint's error reaches here inside a longer message; Graph's own is a 401. */
+const isRefused = (error: { message?: string; statusCode?: number }) =>
+  error.statusCode === 401 || FatalErrors.some((fatal) => error.message?.includes(fatal));
 
 export class OutlookMailManager implements MailManager {
   private graphClient: Client;
 
   constructor(public config: ManagerConfig) {
+    // With this mailbox's own login: a person may have several Outlook accounts.
+    // shortcut: a refresh token Microsoft rotates is not saved; the stored one works until Microsoft
+    // expires it, then the mailbox asks for a reconnect. Save it when Outlook sign-in is offered.
+    let current: TokenSet | undefined;
     const getAccessToken = async () => {
-      const c = getContext<HonoContext>();
-      // Better Auth 1.7 picks the account by its row id, not by provider.
-      const accounts = await (
-        await c.var.auth.$context
-      ).internalAdapter.findAccounts(config.auth.userId);
-      const account = accounts.find((a) => a.providerId === 'microsoft');
-      if (!account) throw new Error('No Microsoft account to get an access token from');
-      const data = await c.var.auth.api.getAccessToken({
-        body: { accountId: account.id, userId: config.auth.userId },
-        headers: c.req.raw.headers,
-      });
-      if (!data.accessToken) throw new Error('Failed to get access token');
-      return data.accessToken;
+      if (!current || current.expiresAt < Date.now() + 60_000)
+        current = await refreshAccessToken(
+          'microsoft',
+          { clientId: env.MICROSOFT_CLIENT_ID!, clientSecret: env.MICROSOFT_CLIENT_SECRET! },
+          config.auth.refreshToken,
+          undefined,
+          this.getScope().split(' '),
+        );
+      return current.accessToken;
     };
 
     this.graphClient = Client.initWithMiddleware({
@@ -1416,7 +1420,7 @@ export class OutlookMailManager implements MailManager {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       // Adapt error checking for Microsoft Graph errors
-      const isFatal = FatalErrors.includes(error.message) || error.statusCode === 401;
+      const isFatal = isRefused(error);
       console.error(
         `[${isFatal ? 'FATAL_ERROR' : 'ERROR'}] [Outlook Driver] Operation: ${operation}`,
         {
@@ -1441,7 +1445,7 @@ export class OutlookMailManager implements MailManager {
       return fn();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
-      const isFatal = FatalErrors.includes(error.message) || error.statusCode === 401;
+      const isFatal = isRefused(error);
       console.error(`[Outlook Driver Error] Operation: ${operation}`, {
         error: error.message,
         code: error.code,

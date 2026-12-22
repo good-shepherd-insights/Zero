@@ -1709,9 +1709,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       this.agent ??= await getZeroSocketAgent(this.name);
       const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
       try {
-        const _connection = await db.query.connection.findFirst({
-          where: eq(connection.id, this.name),
-        });
+        // In a transaction, as withFreshDb's: a cached row could hold the login just replaced.
+        const _connection = await db.transaction((tx) =>
+          tx.query.connection.findFirst({ where: eq(connection.id, this.name) }),
+        );
         if (_connection) {
           if (!isConnectionActive(_connection)) {
             throw Object.assign(new Error('Connection requires reauthorization'), { code: 401 });
@@ -1829,7 +1830,9 @@ export class ZeroDriver extends Agent<ZeroEnv> {
           complete: false,
         });
         if (message.includes('invalid_grant')) {
-          await this.disconnectImap();
+          // Reconnected while this ran: the old login was refused, not the new one.
+          if (this.driver === driver) await this.disconnectImap();
+          else await this.scheduleImapSyncSoon(500);
           return;
         }
         console.warn('[runImapSync] sync failed', { connectionId: this.name, error: message });

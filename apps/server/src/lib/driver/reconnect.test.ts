@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from '../../db/schema';
@@ -10,6 +10,8 @@ vi.mock('../../env', () => ({
   env: {
     GOOGLE_CLIENT_ID: 'id',
     GOOGLE_CLIENT_SECRET: 'secret',
+    MICROSOFT_CLIENT_ID: 'id',
+    MICROSOFT_CLIENT_SECRET: 'secret',
     CREDENTIALS_ENCRYPTION_KEYS: `1:${btoa('k'.repeat(32))}`,
   },
 }));
@@ -28,6 +30,7 @@ vi.mock('@googleapis/people', () => ({
 }));
 const { sealToken } = await import('../crypto/stored-tokens');
 const { GoogleMailManager } = await import('./google');
+const { OutlookMailManager } = await import('./microsoft');
 
 const rows = async () =>
   (
@@ -51,6 +54,8 @@ describe('a login Google refuses', () => {
         access_token text, refresh_token text, scope text, provider_id text NOT NULL, expires_at timestamp, created_at timestamp, updated_at timestamp);
       INSERT INTO mail0_connection (id, user_id, email, provider_id, access_token, refresh_token) VALUES
         ('gmail', 'ann', 'ann@gmail.test', 'google', 'x', '${await sealToken('r1', owner)}'),
+        ('outlook-1', 'ann', 'ann@one.test', 'microsoft', 'x', 'm1'),
+        ('outlook-2', 'ann', 'ann@two.test', 'microsoft', 'x', 'm2'),
         ('work', 'ann', 'ann@acme.test', 'cloudflare', 'cloudflare:hosted', 'cloudflare:hosted');`);
   });
 
@@ -58,6 +63,8 @@ describe('a login Google refuses', () => {
     expect(await refused('ann@gmail.test')).toContain('invalid_grant');
     expect(await rows()).toEqual([
       { id: 'gmail', linked: false },
+      { id: 'outlook-1', linked: true },
+      { id: 'outlook-2', linked: true },
       { id: 'work', linked: true },
     ]);
   });
@@ -67,6 +74,70 @@ describe('a login Google refuses', () => {
     await refused('ann@acme.test');
     await refused('ann@gmail.test', 'r0');
     expect((await rows()).every((row) => row.linked)).toBe(true);
-    expect(await rows()).toHaveLength(2);
+    expect(await rows()).toHaveLength(4);
+  });
+
+  describe('or Microsoft refuses', () => {
+    /** What the token endpoint and Graph answer. */
+    let token: () => Response;
+    let graph: () => Response;
+    const asked: (string | null)[] = [];
+    beforeEach(() => {
+      asked.length = 0;
+      token = () => Response.json({ access_token: 'a', expires_in: 3600 });
+      graph = () => Response.json({ mail: 'ann@two.test' });
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        if (!String(url).startsWith('https://login.microsoftonline.com/')) return graph();
+        asked.push((init.body as URLSearchParams).get('refresh_token'));
+        return token();
+      });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+    const second = () =>
+      new OutlookMailManager({
+        auth: { userId: 'ann', email: 'ann@two.test', accessToken: 'x', refreshToken: 'm2' },
+      });
+    const unlinked = async () => (await rows()).filter((row) => !row.linked).map((row) => row.id);
+
+    it("signs in with the mailbox's own login, not the person's first Outlook account", async () => {
+      expect((await second().getUserInfo()).address).toBe('ann@two.test');
+      expect(asked).toEqual(['m2']);
+      expect(await unlinked()).toEqual([]);
+    });
+
+    it('marks that mailbox when its login expired, and no other', async () => {
+      token = () => Response.json({ error: 'invalid_grant' }, { status: 400 });
+      await expect(second().getUserInfo()).rejects.toThrow('invalid_grant');
+      expect(await unlinked()).toEqual(['outlook-2']);
+    });
+
+    it('marks it when Graph refuses the token, not when either is down', async () => {
+      token = () => Response.json({ error: 'temporarily_unavailable' }, { status: 503 });
+      await expect(second().getUserInfo()).rejects.toThrow();
+      expect(await unlinked()).toEqual([]);
+      token = () => Response.json({ access_token: 'a' });
+      graph = () =>
+        Response.json({ error: { code: 'InvalidAuthenticationToken' } }, { status: 401 });
+      await expect(second().getUserInfo()).rejects.toThrow();
+      expect(await unlinked()).toEqual(['outlook-2']);
+    });
+  });
+});
+
+describe('a login an IMAP server refuses', () => {
+  it('marks its mailbox, unless it was given another password since', async () => {
+    const { markImapRefused } = await import('../mail-providers/imap');
+    await pg.exec(`DROP TABLE IF EXISTS mail0_connection_imap;
+      CREATE TABLE mail0_connection_imap (connection_id text PRIMARY KEY, encrypted_secret text);
+      INSERT INTO mail0_connection_imap VALUES ('imap', 'new');
+      INSERT INTO mail0_connection (id, user_id, email, provider_id, access_token, refresh_token)
+        VALUES ('imap', 'ann', 'ann@imap.test', 'imap', 'imap:managed', 'imap:managed');`);
+    const refusedWith = (ciphertext: string) =>
+      markImapRefused({ connectionId: 'imap', secret: { ciphertext } } as never);
+    const linked = async () => (await rows()).find((row) => row.id === 'imap')?.linked;
+    await refusedWith('old');
+    expect(await linked()).toBe(true);
+    await refusedWith('new');
+    expect(await linked()).toBe(false);
   });
 });

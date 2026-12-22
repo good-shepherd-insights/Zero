@@ -6,13 +6,13 @@ import {
   type RateLimitStore,
 } from '../lib/rate-limit-store';
 import { getActiveConnection, getZeroDB } from '../lib/server-utils';
-import type { Mailbox } from '../lib/ai/scope';
 import { errorShapeOf, ReasonError } from '../lib/error-reasons';
 import type { HonoContext, HonoVariables } from '../ctx';
 import { withServerTiming } from '../lib/server-timing';
+import { guardAi, mailboxWork } from '../lib/ai-access';
 import { getConnInfo } from 'hono/cloudflare-workers';
 import { initTRPC, TRPCError } from '@trpc/server';
-import { guardAi, mailboxWork } from '../lib/ai-access';
+import type { Mailbox } from '../lib/ai/scope';
 
 import {
   RATE_LIMIT_TIMEOUT_MS,
@@ -75,7 +75,7 @@ export const activeConnectionProcedure = privateProcedure.use(async ({ ctx, next
 const permissionErrors = ['precondition check', 'insufficient permission', 'invalid credentials'];
 
 export const activeDriverProcedure = activeConnectionProcedure.use(async ({ ctx, next }) => {
-  const { activeConnection, sessionUser } = ctx;
+  const { activeConnection } = ctx;
   const res = await next({ ctx: { ...ctx } });
 
   if (!res.ok) {
@@ -91,12 +91,7 @@ export const activeDriverProcedure = activeConnectionProcedure.use(async ({ ctx,
 
     // Handle token expiration/refresh issues
     if (errorMessage.includes('invalid_grant')) {
-      // Remove the access token and refresh token
-      const db = await getZeroDB(sessionUser.id);
-      await db.updateConnection(activeConnection.id, {
-        accessToken: null,
-        refreshToken: null,
-      });
+      // Its driver marked the mailbox for reconnect (markNeedsReconnect), if this login is still its.
       if (activeConnection.accessToken) {
         ctx.c.header(
           'X-Zero-Redirect',

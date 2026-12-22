@@ -22,12 +22,12 @@ import {
 } from './zitadel';
 import { getBrowserTimezone, isValidTimezone } from './timezones';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { getZeroAgent, getZeroDB, withDb } from './server-utils';
 import { phoneNumber, jwt, bearer } from 'better-auth/plugins';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { decryptOAuthToken } from 'better-auth/oauth2';
 import { getSocialProviders } from './auth-providers';
 import { getAuthRecoveryURL } from './auth-recovery';
-import { getZeroDB, withDb } from './server-utils';
 import { redis, resend, twilio } from './services';
 import { getContext } from 'hono/context-storage';
 import { teamsGuard, teamsPlugin } from './teams';
@@ -37,6 +37,7 @@ import { defaultUserSettings } from './schemas';
 import { leaveAndDelete } from './teams/leave';
 import type { HonoContext } from '../ctx';
 import { endLogin } from './oauth-login';
+import { logError } from './log-error';
 import { billing } from './billing';
 import { createDb } from '../db';
 import { brand } from './brand';
@@ -169,6 +170,13 @@ const connectionHandlerHook = async (stored: Account, ctx: GenericEndpointContex
     throw new APIError('CONFLICT', {
       message: 'This address is already connected with another provider',
     });
+  }
+
+  // The mailbox may hold a driver with the old login, whose failure would ask for a reconnect again.
+  try {
+    await (await getZeroAgent(result.id, { initializeAuth: false })).retryMailboxSync();
+  } catch (error) {
+    logError('mailbox restart after sign-in', error, undefined, { id: result.id, level: 'warn' });
   }
 
   if (env.NODE_ENV === 'production' && brand.welcomeEmails) {

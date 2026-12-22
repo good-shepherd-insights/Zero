@@ -171,7 +171,8 @@ export class ImapMailManager implements MailManager {
         authFailed,
       });
       if (authFailed) {
-        // `invalid_grant` makes the request layer mark the connection as needing reconnect.
+        await this.settings.onRefused?.();
+        // `invalid_grant` makes the request layer send the user to reconnect.
         throw new StandardizedError(
           Object.assign(new Error(`${REAUTH_REQUIRED}: ${message}`), { code: 'AUTH_FAILED' }),
           operation,

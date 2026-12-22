@@ -100,6 +100,7 @@ export const refreshAccessToken = (
   client: OAuthClientCredentials,
   refreshToken: string,
   fetcher: typeof fetch = fetch,
+  scopes = OAUTH_PROVIDERS[provider].scopes,
 ) =>
   tokenRequest(
     provider,
@@ -107,7 +108,7 @@ export const refreshAccessToken = (
     {
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
-      scope: OAUTH_PROVIDERS[provider].scopes.join(' '),
+      scope: scopes.join(' '),
     },
     fetcher,
   );

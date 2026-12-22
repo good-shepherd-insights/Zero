@@ -79,6 +79,8 @@ export interface ImapManagerSettings {
   serverSavesSent: boolean;
   /** Called when an OAuth provider rotates the refresh token, so it can be persisted. */
   onSecretRotated?: (secret: EncryptedSecret) => Promise<void>;
+  /** Called when the server refuses the login, so the mailbox asks for a reconnect. */
+  onRefused?: () => Promise<void>;
 }
 
 /** `S` is the provider's own per-connection settings (see lib/mail-providers). */

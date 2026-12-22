@@ -465,7 +465,10 @@ describe('ImapMailManager', () => {
   it('maps auth failures to a reconnect error', async () => {
     const { imap, driver } = await setup();
     imap.password = 'changed';
+    const onRefused = vi.fn();
+    driver.config.settings!.onRefused = onRefused;
     await expect(driver.syncMailbox()).rejects.toThrow(/invalid_grant/);
+    expect(onRefused).toHaveBeenCalled();
   });
 
   it('testImapSmtpSettings reports both sides', async () => {

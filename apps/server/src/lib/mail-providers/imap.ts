@@ -1,11 +1,13 @@
+import { disconnectedTokens, IMAP_TOKEN_MARKER } from '../connection-status';
 import { tokenAuth, type Connection, type MailProvider } from './types';
 import { ImapMailManager, imapRawPrefix } from '../driver/imap';
 import { imapConnectionsRouter } from '../../trpc/routes/imap';
+import { connection, connectionImap } from '../../db/schema';
 import type { ImapManagerSettings } from '../driver/types';
-import { IMAP_TOKEN_MARKER } from '../connection-status';
-import { connectionImap } from '../../db/schema';
+import { and, eq, exists } from 'drizzle-orm';
+import { withDb } from '../server-utils';
+import { logError } from '../log-error';
 import { createDb } from '../../db';
-import { eq } from 'drizzle-orm';
 import { env } from '../../env';
 
 /** Builds the driver's IMAP settings from a `mail0_connection_imap` row. */
@@ -54,6 +56,36 @@ const settingsFromRow = (
   },
 });
 
+/**
+ * Marks the mailbox for reconnect, unless it was given another password or token than `settings`
+ * holds. Never throws: the driver is already reporting the refusal.
+ */
+export const markImapRefused = ({ connectionId, secret }: ImapManagerSettings) =>
+  withDb((db) =>
+    db
+      .update(connection)
+      .set({ ...disconnectedTokens, updatedAt: new Date() })
+      .where(
+        and(
+          eq(connection.id, connectionId),
+          exists(
+            db
+              .select({ id: connectionImap.connectionId })
+              .from(connectionImap)
+              .where(
+                and(
+                  eq(connectionImap.connectionId, connectionId),
+                  eq(connectionImap.encryptedSecret, secret.ciphertext),
+                ),
+              ),
+          ),
+        ),
+      ),
+  ).then(
+    () => {},
+    (error: unknown) => void logError('reconnect mark', error, undefined, { id: connectionId }),
+  );
+
 export const imap = {
   id: 'imap' as const,
   capabilities: {
@@ -77,10 +109,9 @@ export const imap = {
     });
     if (!row) throw new Error('IMAP connection settings are missing');
     const auth = await tokenAuth(conn);
-    return new ImapMailManager({
-      auth,
-      settings: settingsFromRow({ ...conn, accessToken: auth.accessToken }, row),
-      storage,
-    });
+    const settings = settingsFromRow({ ...conn, accessToken: auth.accessToken }, row);
+    // The driver replaces `secret` when it rotates, so it is read when the login is refused.
+    settings.onRefused = () => markImapRefused(settings);
+    return new ImapMailManager({ auth, settings, storage });
   },
 } satisfies MailProvider;
