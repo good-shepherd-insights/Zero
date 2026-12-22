@@ -27,6 +27,7 @@
       "id": "accounts",
       "title": "Bring in Gmail or Outlook",
       "hint": "Optional. Read and answer your other inbox here too.",
+      "connect": "oauth",
       "show": { "to": "/settings/connections?add=mailbox" }
     },
     {

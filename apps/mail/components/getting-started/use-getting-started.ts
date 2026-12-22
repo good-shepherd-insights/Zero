@@ -21,6 +21,8 @@ const items = z
       /** Show me: a link, or the tip over the inbox. */
       show: z.object({ to: z.string().startsWith('/').optional() }).optional(),
       tip: z.string().optional(),
+      /** Listed only when a provider that connects this way is offered (connections.providers). */
+      connect: z.string().optional(),
     }),
   )
   .parse(config.items);
@@ -38,6 +40,7 @@ export function useGettingStarted() {
   const { data: settings } = useSettings();
   const { data: connection } = useActiveConnection();
   const { data: sending } = useQuery(trpc.mail.sendingStatus.queryOptions());
+  const { data: providers } = useQuery(trpc.connections.providers.queryOptions());
   const { mutateAsync: saveRemote } = useSaveSettings();
   const state = settings?.settings.onboarding;
   const tried = new Set(state?.tried);
@@ -50,10 +53,12 @@ export function useGettingStarted() {
     return saveRemote({ onboarding });
   };
 
-  const list: Item[] = items.map((item) => ({
-    ...item,
-    done: item.doneWhen === 'signedUp' ? !!state?.done : tried.has(item.id),
-  }));
+  const list: Item[] = items
+    .filter(({ connect }) => !connect || providers?.some((p) => p.connect === connect))
+    .map((item) => ({
+      ...item,
+      done: item.doneWhen === 'signedUp' ? !!state?.done : tried.has(item.id),
+    }));
   const address = connection?.email ?? '';
   return {
     state,
