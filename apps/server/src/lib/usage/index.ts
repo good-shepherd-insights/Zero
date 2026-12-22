@@ -175,9 +175,7 @@ export const recordUsage = async (
 export const recordSent = (withDb: WithDb, mailbox: PoolMailbox, recipients: number, key: string) =>
   recordUsage(
     withDb,
-    async (db) => {
-      return holderOf(await poolOf(db, mailbox), mailbox);
-    },
+    async (db) => holderOf(await poolOf(db, mailbox), mailbox),
     'sends',
     recipients,
     key,
@@ -272,9 +270,9 @@ export class MailboxLimitError extends Error {
  * used: counted across the business when they are a member of the domain's business, else across
  * their own mailboxes; a linked account counts against the business paying for it, and is refused
  * once `userId` left that, but not for its place while it is still linked. Call inside the
- * transaction that inserts the mailbox, before it changes anything: the lock it takes
- * is held until that commits, so two creates can't both take the last place. With no billing
- * provider no plan is paid for, so no allowance is.
+ * transaction that inserts the mailbox, before it changes anything: the lock it takes is held until
+ * that commits, so two creates can't both take the last place. With no billing provider no plan is
+ * paid for, so no allowance is.
  */
 export const assertMailboxAllowance = async (
   tx: Pick<DB, 'select' | 'execute'>,
@@ -391,8 +389,8 @@ export const receivedThisMonth = async (db: Pick<DB, 'select'>, mailboxId: strin
 
 /**
  * Counts one email a linked account received; false once it is past what its plan pays for: over
- * the provider's `received` limit, with nobody paying, or on a plan that no longer covers it. Receiving can't be
- * refused, so the caller ends the link.
+ * the provider's `received` limit, with nobody paying, or on a plan that no longer covers it.
+ * Receiving can't be refused, so the caller ends the link.
  */
 export const countReceived = async (
   db: DB,
