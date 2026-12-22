@@ -58,7 +58,8 @@ export default function TeamPage() {
       </SettingsCard>
     );
 
-  const isAdmin = team.myRole === 'owner' || team.myRole === 'admin';
+  const isOwner = team.myRole === 'owner';
+  const isAdmin = isOwner || team.myRole === 'admin';
   const run = (work: Promise<unknown>, done: string) =>
     work
       .then(() => {
@@ -99,6 +100,7 @@ export default function TeamPage() {
       <InviteDialog
         business={team.name}
         domain={team.domain}
+        owner={isOwner}
         initial={inviting}
         onClose={() => setInviting(null)}
         onSend={(input) => send(input).then((sent) => sent && setInviting(null))}
@@ -130,7 +132,7 @@ export default function TeamPage() {
               </div>
               <p className={cn(rowDescription, 'truncate')}>{person.email}</p>
             </div>
-            {isAdmin && person.role !== 'owner' ? (
+            {isOwner && person.role !== 'owner' ? (
               <Select
                 value={person.role}
                 onValueChange={(role) =>
@@ -211,7 +213,7 @@ export default function TeamPage() {
                   </div>
                   {isAdmin && (
                     <div className="flex shrink-0 gap-1">
-                      {sendTo && (
+                      {sendTo && (isOwner || pending.role !== 'admin') && (
                         <Button
                           variant="ghost"
                           className={ghostButton}

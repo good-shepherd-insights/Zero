@@ -1,11 +1,10 @@
-/** Whether `myRole` may remove `person`: admins remove anyone but the owner and themselves. */
+/** Whether `myRole` may remove `person`: admins remove members, the owner anyone but themselves. */
 export const canRemove = (
   myRole: string,
   person: { role: string; email: string },
   myEmail: string | undefined,
 ) =>
-  (myRole === 'owner' || myRole === 'admin') &&
-  person.role !== 'owner' &&
+  (myRole === 'owner' ? person.role !== 'owner' : myRole === 'admin' && person.role === 'member') &&
   person.email.toLowerCase() !== myEmail?.toLowerCase();
 
 /** What to call someone in a sentence: their first name, else the whole of what we have. */

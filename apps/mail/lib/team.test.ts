@@ -4,9 +4,10 @@ import { describe, expect, it } from 'vitest';
 const derek = { role: 'member', email: 'derek@bayside.co' };
 
 describe('canRemove', () => {
-  it('lets owners and admins remove members and other admins', () => {
+  it('lets admins remove members, and the owner admins too', () => {
     expect(canRemove('admin', derek, 'me@bayside.co')).toBe(true);
     expect(canRemove('owner', { ...derek, role: 'admin' }, 'me@bayside.co')).toBe(true);
+    expect(canRemove('admin', { ...derek, role: 'admin' }, 'me@bayside.co')).toBe(false);
   });
   it('never the owner', () => {
     expect(canRemove('admin', { ...derek, role: 'owner' }, 'me@bayside.co')).toBe(false);

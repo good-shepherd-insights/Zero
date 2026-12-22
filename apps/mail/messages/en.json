@@ -1825,7 +1825,7 @@
     "imapConnectionFailed": "IMAP connection failed",
     "smtpConnectionFailed": "SMTP connection failed",
     "accountRefused": "That did not work",
-    "ownerOnlyChangesAdmin": "Only the owner can change an admin",
+    "ownerOnlyChangesAdmin": "Only the owner can add or change an admin",
     "cannotRemoveSelf": "You can't remove yourself",
     "businessNeedsAdmin": "Make someone else an admin first, so your business keeps its mailboxes",
     "businessKeepsMailbox": "Only an owner or admin of your business can delete this mailbox",

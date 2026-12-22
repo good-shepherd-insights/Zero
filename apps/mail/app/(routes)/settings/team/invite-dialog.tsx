@@ -23,12 +23,15 @@ import { useState } from 'react';
 export function InviteDialog({
   business,
   domain,
+  owner,
   initial,
   onClose,
   onSend,
 }: {
   business: string;
   domain: string;
+  /** Only the owner invites admins. */
+  owner: boolean;
   /** Opens it with these filled in (a released address); null keeps it closed. */
   initial: Partial<Invite> | null;
   onClose: () => void;
@@ -46,7 +49,7 @@ export function InviteDialog({
           </DialogDescription>
         </DialogHeader>
         {/* Mounted only while open, so each opening starts from `initial`. */}
-        {initial && <InviteForm domain={domain} initial={initial} onSend={onSend} />}
+        {initial && <InviteForm domain={domain} owner={owner} initial={initial} onSend={onSend} />}
       </DialogContent>
     </Dialog>
   );
@@ -54,10 +57,12 @@ export function InviteDialog({
 
 function InviteForm({
   domain,
+  owner,
   initial,
   onSend,
 }: {
   domain: string;
+  owner: boolean;
   initial: Partial<Invite>;
   onSend: (input: Invite) => Promise<unknown>;
 }) {
@@ -123,31 +128,37 @@ function InviteForm({
         />
         <p className={rowDescription}>{m['pages.settings.team.sendInviteToHint']()}</p>
       </div>
-      <div className="space-y-1.5">
-        <span className="text-[13px] font-medium">{m['pages.settings.team.role']()}</span>
-        <div role="radiogroup" aria-label={m['pages.settings.team.role']()} className="flex gap-2">
-          {(['member', 'admin'] as const).map((role) => (
-            <Button
-              key={role}
-              type="button"
-              role="radio"
-              aria-checked={input.role === role}
-              variant="ghost"
-              className={cn(
-                subtleButton,
-                'flex-1',
-                input.role === role && 'ring-primary/60 ring-1',
-              )}
-              onClick={() => setInput({ ...input, role })}
-            >
-              {role === 'admin'
-                ? m['pages.settings.team.admin']()
-                : m['pages.settings.team.member']()}
-            </Button>
-          ))}
+      {owner && (
+        <div className="space-y-1.5">
+          <span className="text-[13px] font-medium">{m['pages.settings.team.role']()}</span>
+          <div
+            role="radiogroup"
+            aria-label={m['pages.settings.team.role']()}
+            className="flex gap-2"
+          >
+            {(['member', 'admin'] as const).map((role) => (
+              <Button
+                key={role}
+                type="button"
+                role="radio"
+                aria-checked={input.role === role}
+                variant="ghost"
+                className={cn(
+                  subtleButton,
+                  'flex-1',
+                  input.role === role && 'ring-primary/60 ring-1',
+                )}
+                onClick={() => setInput({ ...input, role })}
+              >
+                {role === 'admin'
+                  ? m['pages.settings.team.admin']()
+                  : m['pages.settings.team.member']()}
+              </Button>
+            ))}
+          </div>
+          <p className={rowDescription}>{m['pages.settings.team.roleHint']()}</p>
         </div>
-        <p className={rowDescription}>{m['pages.settings.team.roleHint']()}</p>
-      </div>
+      )}
       <div className="flex justify-end gap-2 pt-1">
         <DialogClose asChild>
           <Button type="button" variant="ghost" className={subtleButton}>
