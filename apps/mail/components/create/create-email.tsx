@@ -31,6 +31,7 @@ type SendData = {
   attachments: File[];
   fromEmail?: string;
   draftId?: string | null;
+  signatureId?: string | null;
   scheduledAt?: string;
 };
 
@@ -118,6 +119,7 @@ export function CreateEmail({
       connectionId: sendFrom?.id,
       // The composer passes its own draft id; ours may be stale.
       draftId: data.draftId ?? draftId ?? undefined,
+      signatureId: data.signatureId,
       serverSigns: true,
       scheduledAt: data.scheduledAt,
     };
@@ -240,6 +242,7 @@ export function CreateEmail({
               }}
               initialAttachments={restored?.attachments ?? files}
               initialFromEmail={restored?.fromEmail}
+              initialSignatureId={restored?.signatureId}
               initialSubject={restored?.subject ?? (typedDraft?.subject || initialSubject)}
               autofocus={false}
               settingsLoading={settingsLoading}

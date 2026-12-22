@@ -45,6 +45,7 @@ interface RestoreStash {
   attachments: File[];
   fromEmail?: string;
   draftId?: string | null;
+  signatureId?: string | null;
   removedForwardKeys: string[];
 }
 const restoreStash = new Map<string, RestoreStash>();
@@ -340,6 +341,7 @@ function ReplyComposerBody({
     attachments: File[];
     fromEmail?: string;
     draftId?: string | null;
+    signatureId?: string | null;
     scheduledAt?: string;
   }) => {
     if (!activeConnection?.email) return;
@@ -384,6 +386,7 @@ function ReplyComposerBody({
       attachments: data.attachments,
       fromEmail: data.fromEmail,
       draftId: data.draftId,
+      signatureId: data.signatureId,
       removedForwardKeys,
     };
     const reopen = () => {
@@ -403,6 +406,7 @@ function ReplyComposerBody({
       attachments: await serializeFiles(data.attachments),
       fromEmail,
       draftId: data.draftId ?? undefined,
+      signatureId: data.signatureId,
       serverSigns: true,
       scheduledAt: data.scheduledAt,
       headers: {
@@ -464,6 +468,7 @@ function ReplyComposerBody({
       initialSubject={initial.subject}
       initialAttachments={initial.attachments}
       initialFromEmail={initial.fromEmail}
+      initialSignatureId={'signatureId' in initial ? initial.signatureId : undefined}
       prefill={prefill}
       displayNames={names}
       initialDraftId={initial.draftId}

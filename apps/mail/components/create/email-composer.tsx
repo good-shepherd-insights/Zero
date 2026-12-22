@@ -13,6 +13,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { SignatureView } from '@/components/signatures/signature-view';
+import { SignatureMenu } from '@/components/signatures/signature-menu';
+import { signatureFor, signaturesOf } from '@zero/server/signature';
 import { SendingNote } from '@/components/outreach/sending-note';
 
 import {
@@ -27,9 +30,9 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/
 import { Check, Command, Loader, Paperclip, Type, X as XIcon } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useActiveConnection, useConnections } from '@/hooks/use-connections';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TextEffect } from '@/components/motion-primitives/text-effect';
 import { ImageCompressionSettings } from './image-compression-settings';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { isLikelyNoReply, type ReplyMode } from '@/lib/reply';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import type { ImageQuality } from '@/lib/image-compression';
@@ -49,6 +52,7 @@ import { useThread } from '@/hooks/use-threads';
 import { serializeFiles } from '@/lib/schemas';
 import { Input } from '@/components/ui/input';
 import { EditorContent } from '@tiptap/react';
+import { useNavigate } from 'react-router';
 import { useForm } from 'react-hook-form';
 import { m } from '@/paraglide/messages';
 import { Button } from '../ui/button';
@@ -89,6 +93,8 @@ interface EmailComposerProps {
   initialAttachments?: File[];
   /** Pre-selected From address (e.g. the alias the replied-to message was sent to). */
   initialFromEmail?: string;
+  /** The signature chosen for this email: null for none, undefined for the mailbox's pick. */
+  initialSignatureId?: string | null;
   /**
    * Recipient/subject suggestions for replies. Re-applied whenever `key` changes after mount
    * (e.g. switching Reply -> Reply all) without touching the message body.
@@ -124,6 +130,7 @@ interface EmailComposerProps {
     attachments: File[];
     fromEmail?: string;
     draftId?: string | null;
+    signatureId?: string | null;
     /** Send later (ISO time), where the mailbox can schedule. */
     scheduledAt?: string;
   }) => Promise<void>;
@@ -175,6 +182,7 @@ export function EmailComposer({
   initialMessage = '',
   initialAttachments = [],
   initialFromEmail,
+  initialSignatureId,
   prefill,
   replyContext,
   displayNames,
@@ -243,6 +251,8 @@ export function EmailComposer({
   );
   const [activeReplyId] = useQueryState('activeReplyId');
   const [toggleToolbar, setToggleToolbar] = useState(false);
+  const [signatureId, setSignatureId] = useState(initialSignatureId);
+  const navigate = useNavigate();
   const form = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: {
@@ -275,7 +285,7 @@ export function EmailComposer({
   }, [hasUnsavedChanges]);
   const savingRef = useRef<Promise<string | null> | null>(null);
   const saveDraftRef = useRef<() => Promise<string | null>>(async () => null);
-  const handleCloseRef = useRef<() => Promise<void>>(async () => {});
+  const handleCloseRef = useRef<() => Promise<unknown>>(async () => {});
   const mountedRef = useRef(true);
   const discardedRef = useRef(false);
   const saveErrorShownRef = useRef(false);
@@ -431,6 +441,21 @@ export function EmailComposer({
   const attachments = watch('attachments');
   const fromEmail = watch('fromEmail');
 
+  // Shown as they will go out; the server adds them when the email is sent.
+  const { data: organizations } = useQuery(trpc.team.signatures.queryOptions());
+  const sendFromId =
+    (otherMailboxes && connections?.connections.find((c) => c.email === fromEmail)?.id) ||
+    activeConnection?.id ||
+    '';
+  const signature =
+    settings &&
+    signatureFor(settings.settings, {
+      connectionId: sendFromId,
+      reply: !!replyContext,
+      signatureId,
+    });
+  const organization = organizations?.find((o) => o.connectionId === sendFromId && o.html);
+
   const handleAttachment = useCallback(
     async (newFiles: File[]) => {
       if (newFiles && newFiles.length > 0) {
@@ -578,6 +603,7 @@ export function EmailComposer({
         attachments: values.attachments || [],
         fromEmail: values.fromEmail,
         draftId: savedDraftId,
+        signatureId,
         scheduledAt,
       });
       setHasUnsavedChanges(false);
@@ -773,19 +799,21 @@ export function EmailComposer({
 
   // Closing keeps the work: save the draft and go. Only ask when we couldn't save anything
   // (e.g. no recipient yet), because then closing really would lose the text.
+  /** False when it stayed open to ask first. */
   const handleClose = async () => {
     const hasContent = editor?.getText()?.trim().length > 0;
     if (!hasContent) {
       onClose?.();
-      return;
+      return true;
     }
     const id = await flushDraft();
     if (id) {
       toast(m['common.composer.draftSaved']());
       onClose?.();
-    } else {
-      setShowLeaveConfirmation(true);
+      return true;
     }
+    setShowLeaveConfirmation(true);
+    return false;
   };
 
   const confirmLeave = () => {
@@ -1605,6 +1633,7 @@ export function EmailComposer({
             )}
           >
             <EditorContent editor={editor} className="h-full w-full max-w-full overflow-x-auto" />
+            <SignatureView html={[signature?.html, organization?.html]} />
           </div>
         </div>
 
@@ -1646,7 +1675,7 @@ export function EmailComposer({
                   <span>{m['common.replyCompose.send']()}</span>
                 </div>
               </div>
-              <div className="bg-primary-foreground/10 flex h-5 items-center justify-center gap-1 rounded-sm px-1">
+              <div className="bg-primary-foreground/10 hidden h-5 items-center justify-center gap-1 rounded-sm px-1 md:flex">
                 <Command className="text-primary-foreground h-3.5 w-3.5" />
                 <CurvedArrow className="fill-primary-foreground mt-1.5 h-4 w-4" />
               </div>
@@ -1824,6 +1853,19 @@ export function EmailComposer({
                 <TooltipContent>{m['common.composer.formatting']()}</TooltipContent>
               </Tooltip>
             </TooltipProvider>
+            <SignatureMenu
+              signatures={
+                settings
+                  ? signaturesOf(settings.settings, m['pages.settings.signatures.startSaved']())
+                  : []
+              }
+              current={signature?.id}
+              organization={organization?.name}
+              onPick={setSignatureId}
+              onEdit={async () => {
+                if (await handleClose()) void navigate('/settings/signatures');
+              }}
+            />
           </div>
         </div>
         <div className="flex items-center justify-start gap-2">
