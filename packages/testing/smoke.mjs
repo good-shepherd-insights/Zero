@@ -122,8 +122,10 @@ async function main([mode]) {
 
     // A page loaded while a deploy spreads reloads itself once its code files come back as HTML
     // (lib/stale-build.ts, React Router). Wait for that reload and ask again; a page that is still
-    // reloading after 60s, or has reloaded more than 3 times, fails the check as before.
+    // reloading after 60s, or has reloaded more than 3 times, fails the check as before. Reloads are
+    // counted as page loads: one reload can fail several attempts before the new page is ready.
     let reloads = 0;
+    page.on('load', () => reloads++);
     const settleBy = Date.now() + 60_000;
     const get = async (url) => {
       for (;;) {
@@ -135,11 +137,13 @@ async function main([mode]) {
         } catch (error) {
           if (
             !/Execution context was destroyed/.test(error.message) ||
-            ++reloads > 3 ||
+            reloads > 3 ||
             Date.now() > settleBy
           )
             throw error;
           note(`page reloaded (${reloads}), waiting for it to load again`);
+          // Right after the error the old page can still count as loaded, so give the new one a moment.
+          await page.waitForTimeout(250);
           await page.waitForLoadState('load', { timeout: Math.max(1, settleBy - Date.now()) });
         }
       }
