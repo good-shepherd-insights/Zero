@@ -17,17 +17,15 @@ import { useTRPC } from '@/providers/query-provider';
 import { iconTile, rowList } from '@/lib/row-styles';
 import { LinkedAccountForm } from './linked-account';
 import { useQuery } from '@tanstack/react-query';
-import { useBilling } from '@/hooks/use-billing';
 import { formatPrice } from '@/lib/format-price';
 import { ImapConnectionForm } from './imap-form';
 import { authClient } from '@/lib/auth-client';
 import { useLocation } from 'react-router';
-import { useMemo, useState } from 'react';
 import { m } from '@/paraglide/messages';
 import { ICloud } from '../icons/icons';
 import { Button } from '../ui/button';
 import { cn } from '@/lib/utils';
-import { toast } from 'sonner';
+import { useState } from 'react';
 
 export const AddConnectionDialog = ({
   children,
@@ -41,12 +39,6 @@ export const AddConnectionDialog = ({
   /** Opens straight into this step, e.g. right after sign-up. */
   initialMode?: 'mail-type' | 'link';
 }) => {
-  const { connections, upgrade } = useBilling();
-
-  const canCreateConnection = useMemo(() => {
-    if (!connections?.remaining && !connections?.unlimited) return false;
-    return (connections?.unlimited && !connections?.remaining) || (connections?.remaining ?? 0) > 0;
-  }, [connections]);
   const pathname = useLocation().pathname;
   const trpc = useTRPC();
   const { data: providers } = useQuery(trpc.connections.providers.queryOptions());
@@ -84,13 +76,6 @@ export const AddConnectionDialog = ({
       setPreset(undefined);
     }
     onOpenChange?.(next);
-  };
-
-  const handleUpgrade = async () => {
-    toast.promise(upgrade(`${window.location.origin}/mail/inbox?success=true`), {
-      success: 'Redirecting to payment...',
-      error: 'Failed to process upgrade. Please try again later.',
-    });
   };
 
   return (
@@ -149,23 +134,6 @@ export const AddConnectionDialog = ({
                       : m['pages.settings.connections.connectEmailDescription']()}
           </DialogDescription>
         </DialogHeader>
-        {!canCreateConnection && (
-          <div className="border-destructive bg-destructive/20 mt-2 flex justify-between gap-2 rounded-lg border p-2">
-            <span className="text-sm">
-              You can only connect 1 email in the free tier.{' '}
-              <span
-                onClick={handleUpgrade}
-                className="hover:bg-subtleWhite hover:text-subtleBlack cursor-pointer underline"
-              >
-                Start 7 day free trial
-              </span>{' '}
-              to connect more.
-            </span>
-            <Button onClick={handleUpgrade} className="text-sm">
-              $20<span className="text-muted-foreground -ml-2 text-xs">/month</span>
-            </Button>
-          </div>
-        )}
         {mode === 'mail-type' ? (
           <MailTypeStep onContinue={setMode} />
         ) : mode === 'domain-connect' ? (
@@ -258,7 +226,6 @@ export const AddConnectionDialog = ({
                     <Button
                       type="button"
                       className="h-8 rounded-lg px-3 text-[13px]"
-                      disabled={!canCreateConnection}
                       onClick={row.onClick}
                     >
                       {m['pages.settings.connections.connect']()}

@@ -41,8 +41,6 @@ export const useBilling = () => {
     hasPaymentMethod: !!account?.hasPaymentMethod,
     chatMessages: feature(balance('chat-messages')),
     brainActivity: feature(balance('brain-activity')),
-    // Mailboxes are limited by the send plan (server lib/usage), not a billing balance.
-    connections: feature(UNLIMITED),
     /** Checks out the Pro plan; billing comes back to `successUrl` (this app's origin only). */
     upgrade: async (successUrl?: string) =>
       window.location.assign((await checkout.mutateAsync({ plan: PRO_PLAN, successUrl })).url),
