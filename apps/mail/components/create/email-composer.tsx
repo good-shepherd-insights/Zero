@@ -1553,15 +1553,19 @@ export function EmailComposer({
                   <ContentPreview
                     content={aiGeneratedMessage}
                     onAccept={() => {
-                      editor.commands.setContent({
-                        type: 'doc',
-                        content: aiGeneratedMessage.split(/\r?\n/).map((line) => {
-                          return {
-                            type: 'paragraph',
-                            content: line.trim().length === 0 ? [] : [{ type: 'text', text: line }],
-                          };
-                        }),
-                      });
+                      editor.commands.setContent(
+                        {
+                          type: 'doc',
+                          content: aiGeneratedMessage.split(/\r?\n/).map((line) => {
+                            return {
+                              type: 'paragraph',
+                              content:
+                                line.trim().length === 0 ? [] : [{ type: 'text', text: line }],
+                            };
+                          }),
+                        },
+                        true,
+                      );
                       setAiGeneratedMessage(null);
                     }}
                     onReject={() => {
