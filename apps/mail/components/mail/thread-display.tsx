@@ -377,14 +377,19 @@ export function ThreadDisplay() {
 
   const handleToggleImportant = useCallback(async () => {
     if (!emailData || !id) return;
-    await toggleImportant({ ids: [id] });
-    await refetchThread();
-    if (isImportant) {
-      toast.success(m['common.mail.markedAsImportant']());
-    } else {
+    try {
+      await toggleImportant({ ids: [id] });
+      await refetchThread();
+      // isImportant is the state before the toggle.
+      toast.success(
+        isImportant
+          ? m['common.actions.unmarkedAsImportant']()
+          : m['common.mail.markedAsImportant'](),
+      );
+    } catch {
       toast.error(m['common.threadDisplay.importantFailed']());
     }
-  }, [emailData, id]);
+  }, [emailData, id, isImportant, toggleImportant, refetchThread]);
 
   useEffect(() => {
     if (emailData?.latest?.tags) {
