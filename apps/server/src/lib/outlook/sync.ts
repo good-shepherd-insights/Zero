@@ -14,6 +14,7 @@ import type { MailFolder, Message } from '@microsoft/microsoft-graph-types';
 import { hasFlag, messageTags } from '../imap/message-tags';
 import type { LabelStorage } from '../mail-label-store';
 import { keywordForName } from '../imap/keywords';
+import { logError } from '../log-error';
 import config from './sync.json';
 
 /** Graph's names for the folders every mailbox has, whatever language it shows them in. */
@@ -342,7 +343,10 @@ export class OutlookSync {
 
   /** Graph's id of a message. */
   idOf(uid: number) {
-    return this.rows<{ id: string }>('SELECT id FROM outlook_messages WHERE uid = ?', uid)[0]?.id;
+    const [row] = this.rows<{ id: string }>('SELECT id FROM outlook_messages WHERE uid = ?', uid);
+    // A pass may forget the number of a message that is not in the index at any moment.
+    if (!row) throw new Error('This message is no longer known');
+    return row.id;
   }
 
   private locationsOf(uid: number) {
@@ -395,7 +399,12 @@ export class OutlookSync {
       `SELECT uid FROM outlook_messages WHERE ${nowhere} LIMIT 1000`,
     ).map(({ uid }) => uid);
     if (!uids.length) return;
-    await this.onForgotten(uids);
+    try {
+      await this.onForgotten(uids);
+    } catch (error) {
+      // They keep their numbers, so the next time finds them again.
+      return logError('outlook copies', error);
+    }
     this.storage.exec(
       `DELETE FROM outlook_messages WHERE ${nowhere} AND uid IN (SELECT value FROM json_each(?))`,
       JSON.stringify(uids),

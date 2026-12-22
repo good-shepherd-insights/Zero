@@ -96,7 +96,7 @@ export class OutlookMailManager implements MailManager {
 
   pendingThreadChanges(limit: number) {
     // They can't be read now, and asking again at once would not help.
-    if (this.login !== 'fine' || this.mailbox.sync.paused) return [];
+    if (this.login !== 'fine' || this.mailbox.readsPaused) return [];
     return this.mailbox.store.dirtyThreads(limit);
   }
 

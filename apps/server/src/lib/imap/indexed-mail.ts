@@ -7,6 +7,9 @@ import { parseRawMessage, toParsedMessage } from './message';
 import type { IGetThreadResponse } from '../driver/types';
 import { messageTags } from './message-tags';
 
+/** Larger messages are read from the provider each time. */
+export const MAX_CACHED_MESSAGE_BYTES = 25 * 1024 * 1024;
+
 type RawsOf = (messages: StoredMessage[]) => Promise<Map<string, Uint8Array>>;
 
 export const readThread = async (

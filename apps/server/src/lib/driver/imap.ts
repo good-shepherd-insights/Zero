@@ -43,6 +43,12 @@ import {
   toParsedMessage,
 } from '../imap/message';
 import {
+  indexedThreads,
+  MAX_CACHED_MESSAGE_BYTES,
+  readDrafts,
+  readThread,
+} from '../imap/indexed-mail';
+import {
   SmtpAuthError,
   SmtpClient,
   SmtpError,
@@ -60,7 +66,6 @@ import { addressOf, buildDraftMime, buildOutgoingMime, senderOf } from './outgoi
 import { MailConnectionError, type SocketFactory } from '../mail-transport/socket';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { HEADER_FIELDS, ImapSyncEngine, defaultSyncOptions } from '../imap/sync';
-import { indexedThreads, readDrafts, readThread } from '../imap/indexed-mail';
 import { hasFlag, LOCAL_LABEL_TERMS } from '../imap/message-tags';
 import { compileLocalLabelQuery } from '../mail-search-overlay';
 import { sanitizeContext, StandardizedError } from './errors';
@@ -88,8 +93,6 @@ export interface ImapDriverDeps {
 export const REAUTH_REQUIRED = 'invalid_grant';
 
 const IDLE_CLOSE_MS = 20_000;
-
-const MAX_CACHED_MESSAGE_BYTES = 25 * 1024 * 1024;
 
 const encoder = new TextEncoder();
 

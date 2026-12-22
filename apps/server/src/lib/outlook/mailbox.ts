@@ -5,16 +5,16 @@
  *
  * A folder is a label that moves mail. A tag is an Outlook category.
  */
+import { indexedThreads, MAX_CACHED_MESSAGE_BYTES, readThread } from '../imap/indexed-mail';
 import { attachmentPayload, attachmentPayloads, parseRawMessage } from '../imap/message';
 import { keywordForName, keywordFromLabelId, keywordLabelId } from '../imap/keywords';
-import { SEARCH_FIELDS, translateOutlookSearch, type OutlookSearch } from './search';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import { ResponseType, type Client } from '@microsoft/microsoft-graph-client';
 import type { MailFolder, Message } from '@microsoft/microsoft-graph-types';
 import { FIELDS, OutlookSync, type GraphFailure, type Page } from './sync';
 import { ImapIndexStore, type StoredMessage } from '../imap/imap-store';
+import { translateOutlookSearch, type OutlookSearch } from './search';
 import { hasFlag, LOCAL_LABEL_TERMS } from '../imap/message-tags';
-import { indexedThreads, readThread } from '../imap/indexed-mail';
 import { compileLocalLabelQuery } from '../mail-search-overlay';
 import type { IGetThreadsResponse } from '../driver/types';
 import type { LabelStorage } from '../mail-label-store';
@@ -124,17 +124,37 @@ export class OutlookMailbox {
         return { ...rest, url: `/me/messages/${this.sync.idOf(uid)}${action}` };
       }),
     );
+    const missing: number[] = [];
     numbers.forEach((uid, index) => {
       const { status } = answers[index]!;
       if (status < 300) done(uid);
-      // Deleted in Outlook a moment ago.
-      else if (status === 404) this.sync.deleted(uid);
+      else if (status === 404) missing.push(uid);
     });
-    const failed = answers.find(({ status }) => status >= 300 && status !== 404);
+    const gone = await this.dropDeleted(missing);
+    const failed = answers.find(({ status }, i) => status >= 300 && !gone.has(numbers[i]!));
     if (failed) throw failure(failed);
   }
 
+  /** Deleted in Outlook a moment ago, or was it the folder it should go to? Asks for each. */
+  private async dropDeleted(uids: number[]) {
+    const answers = await this.batch(
+      uids.map((uid) => ({
+        method: 'GET',
+        url: `/me/messages/${this.sync.idOf(uid)}?$select=id`,
+      })),
+    );
+    const gone = uids.filter((_, index) => answers[index]!.status === 404);
+    for (const uid of gone) this.sync.deleted(uid);
+    return new Set(gone);
+  }
+
   // ---------------------------------------------------------------- reading
+
+  private readAgainAt = 0;
+  /** A mail could not be read, so changed threads wait instead of being asked for again at once. */
+  get readsPaused() {
+    return this.sync.paused || Date.now() < this.readAgainAt;
+  }
 
   private rawsOf = async (messages: StoredMessage[]) => {
     const raws = new Map<string, Uint8Array>();
@@ -144,7 +164,8 @@ export class OutlookMailbox {
       const { uid, flags } = location;
       // A draft keeps its number while it is written, so a copy of it would be out of date.
       const draft = hasFlag(flags, '\\Draft');
-      const kept = draft ? null : await this.raws.get(uid);
+      // The copies only save time: without them the mail comes from Graph.
+      const kept = draft ? null : await this.raws.get(uid).catch(() => null);
       if (kept) return raws.set(key, kept);
       try {
         const raw = new Uint8Array(
@@ -154,10 +175,12 @@ export class OutlookMailbox {
             .get()) as ArrayBuffer,
         );
         raws.set(key, raw);
-        if (!draft) await this.raws.put(uid, raw);
+        if (!draft && raw.length <= MAX_CACHED_MESSAGE_BYTES)
+          await this.raws.put(uid, raw).catch(() => {});
       } catch (error) {
         if ((error as GraphFailure).statusCode === 404) return this.sync.deleted(uid);
         this.sync.pauseIfBusy(error);
+        this.readAgainAt = Date.now() + config.readAgainSeconds * 1000;
         throw error;
       }
     };
@@ -270,6 +293,8 @@ export class OutlookMailbox {
     maxResults: number,
     pageToken?: string,
   ): Promise<IGetThreadsResponse> {
+    const ignored = search.ignoredOperators.length && { ignoredOperators: search.ignoredOperators };
+    if (search.hopeless) return { threads: [], nextPageToken: null, ...ignored };
     if (!this.store.folders().length) await this.sync.refreshFolders();
     const isTag = (label: string) => keywordFromLabelId(label) !== null;
     const named = search.folder ? [this.labelId(search.folder)] : [];
@@ -312,6 +337,7 @@ export class OutlookMailbox {
       threads: [...threads].map((id) => ({ id, historyId: null })),
       nextPageToken: path ? JSON.stringify({ at, seen, cut, link } satisfies SearchPlace) : null,
       ...(cut && { incomplete: true }),
+      ...ignored,
     };
   }
 
@@ -323,7 +349,7 @@ export class OutlookMailbox {
     const url = new URL(`${GRAPH}v1.0/me/mailFolders/${encodeURIComponent(path)}/messages`);
     const ask = (name: string, value: string) =>
       (url.search += `${url.search ? '&' : ''}${name}=${encodeURIComponent(value)}`);
-    ask('$select', `${FIELDS},${SEARCH_FIELDS}`);
+    ask('$select', FIELDS);
     ask('$top', String(config.pageSize));
     if (text) ask('$search', `"${text}"`);
     else {
@@ -374,10 +400,17 @@ export class OutlookMailbox {
       await this.move(from, to);
   }
 
+  /** The folder with this label; for Trash and Spam the folder itself, not one inside it. */
+  private folderOf(label: string) {
+    const isSystem = (SYSTEM_FOLDER_LABELS as string[]).includes(label);
+    return this.store
+      .folders()
+      .find(({ system, labelId }) => (isSystem ? system : labelId) === label);
+  }
+
   private async move(from: { folder: string; uid: number }[], label: string) {
-    const known = () => this.store.folderByLabel(label)?.path;
-    if (!known()) await this.sync.refreshFolders();
-    const destination = known();
+    if (!this.folderOf(label)) await this.sync.refreshFolders();
+    const destination = this.folderOf(label)?.path;
     if (!destination) throw new Error('This mailbox has no folder for that');
     const folders = new Map(from.map(({ uid, folder }) => [uid, folder]));
     await this.change(
@@ -470,20 +503,23 @@ export class OutlookMailbox {
   }
 
   async deleteAllSpam() {
-    let count = 0;
+    const deleted = new Set<number>();
     for (const { path, labelId } of this.store.folders()) {
       if (labelId !== 'SPAM') continue;
       for (;;) {
-        // Not from the index: junk older than it goes too.
+        // Not from the index: junk older than it goes too. Until Graph lists nothing new.
         const page: Page<Message> = await this.graph
           .api(`/me/mailFolders/${path}/messages?$select=id&$top=${config.pageSize}`)
           .get();
-        if (!page.value.length) break;
-        const uids = page.value.map(({ id }) => this.sync.numberOf(id!));
+        const uids = page.value
+          .map(({ id }) => this.sync.numberOf(id!))
+          .filter((uid) => !deleted.has(uid));
+        if (!uids.length) break;
         await this.remove(uids);
-        count += uids.length;
+        for (const uid of uids) deleted.add(uid);
       }
     }
+    const count = deleted.size;
     return { success: true, message: `Deleted ${count} spam messages`, count };
   }
 
@@ -525,27 +561,49 @@ export class OutlookMailbox {
 
   /** A person's own folder, by its label. */
   private ownFolder(id: string) {
-    const folder = this.store.folderByLabel(id);
+    const folder = this.folderOf(id);
     if (!folder || folder.system) throw new Error(`Label ${id} not found`);
     return `/me/mailFolders/${folder.path}`;
   }
 
-  /** The category a tag stands for, on every message that has it. */
-  private changeTag(keyword: string, change: (category: string) => string[]) {
-    return this.changeCategories(
-      this.store.keywordLocations(keyword).map(({ uid }) => uid),
-      (now) => now.flatMap(change),
-    );
+  /**
+   * Replaces a category, or takes it off without `next`, on every message that has it: also those
+   * older than the index, where a search would find it again.
+   */
+  private async changeTag(keyword: string, category: string, next?: string) {
+    const uids = new Set(this.store.keywordLocations(keyword).map(({ uid }) => uid));
+    const has = `categories/any(c:c eq '${category.replaceAll("'", "''")}')`;
+    let link: string | undefined =
+      `/me/messages?$select=id&$top=${config.pageSize}&$filter=${encodeURIComponent(has)}`;
+    for (let read = 0; link && read <= config.taggedMax; read += config.pageSize) {
+      const page: Page<Message> = await this.graph.api(link).get();
+      for (const { id } of page.value) uids.add(this.sync.numberOf(id!));
+      link = page['@odata.nextLink'];
+    }
+    // shortcut: refused before anything is changed, do it in the background when people need more.
+    if (link || uids.size > config.taggedMax)
+      throw new Error(`More than ${config.taggedMax} messages have this label`);
+    await this.changeCategories([...uids], (now) => {
+      const others = now.filter((name) => !sameName(name, category));
+      if (others.length === now.length || !next) return others;
+      return [...others.filter((name) => !sameName(name, next)), next];
+    });
   }
 
   async renameLabel(id: string, name: string) {
     const keyword = keywordFromLabelId(id);
     if (keyword) {
       const old = this.label(id).name;
+      const taken = this.store.keywordByName(name);
+      if (taken && taken !== keyword) {
+        // One category in Outlook is one label here, so the two become one.
+        await this.changeTag(keyword, old, this.store.keywordLabel(taken)!.name);
+        return this.store.forgetKeyword(keyword);
+      }
       // First, so the new category is known as this tag wherever it turns up.
       this.store.renameKeyword(keyword, name);
       try {
-        await this.changeTag(keyword, (now) => [sameName(now, old) ? name : now]);
+        await this.changeTag(keyword, old, name);
       } catch (error) {
         this.store.renameKeyword(keyword, old);
         throw error;
@@ -561,7 +619,7 @@ export class OutlookMailbox {
     const keyword = keywordFromLabelId(id);
     if (keyword) {
       const { name } = this.label(id);
-      await this.changeTag(keyword, (now) => (sameName(now, name) ? [] : [now]));
+      await this.changeTag(keyword, name);
       return this.store.forgetKeyword(keyword);
     }
     await this.graph.api(this.ownFolder(id)).delete();

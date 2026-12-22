@@ -1,6 +1,6 @@
 /**
  * Splits the app's search (mail-search-query) in two: the words Microsoft Graph's $search finds,
- * and a check of everything else (labels, dates, what must not be there) on each message it found.
+ * and a check of everything else (labels and dates) on each message it found.
  */
 import {
   evaluateSearchQuery,
@@ -8,11 +8,12 @@ import {
   parseSearchDate,
   parseSearchQueryLenient,
   relativeSearchDate,
+  searchQueryTerms,
   splitSearchTerm,
   type QueryNode,
   type Tri,
 } from '../mail-search-query';
-import type { Message, Recipient } from '@microsoft/microsoft-graph-types';
+import type { Message } from '@microsoft/microsoft-graph-types';
 import { LOCAL_LABEL_TERMS } from '../imap/message-tags';
 import { byLabels } from '../mail-search-overlay';
 
@@ -23,16 +24,17 @@ export interface OutlookSearch {
   text?: string;
   after?: number;
   before?: number;
-  /** `labelId`: the label a name stands for. False only for a message that does not belong. */
+  /** Operators that nothing here can apply. Messages they would decide are left out. */
+  ignoredOperators: string[];
+  /** They decide every message. */
+  hopeless: boolean;
+  /** Whether a message Graph found belongs. `labelId`: the label a name stands for. */
   matches(
     message: Message,
     labels: Set<string>,
     labelId: (name: string) => string | undefined,
   ): boolean;
 }
-
-/** What the check reads of a message. */
-export const SEARCH_FIELDS = 'from,toRecipients,ccRecipients,bccRecipients,hasAttachments';
 
 const TEXT_FIELDS = new Set(['from', 'to', 'cc', 'bcc', 'subject']);
 
@@ -63,21 +65,37 @@ const termText = (term: string) => {
 const isText = (node: QueryNode): boolean =>
   node.kind === 'term'
     ? termText(node.value) !== undefined
-    : node.kind !== 'not' && node.nodes.every(isText);
+    : node.kind === 'not'
+      ? node.node.kind !== 'not' && isText(node.node)
+      : node.nodes.every(isText);
 
 const textOf = (node: QueryNode): string | undefined => {
   if (node.kind === 'term') return termText(node.value);
-  if (node.kind === 'not') return undefined;
-  const parts = node.nodes.map(textOf).filter((part) => part !== undefined);
-  if (node.kind === 'and') return joined(parts, 'AND');
-  if (parts.length && !node.nodes.every(isText))
+  if (node.kind === 'and') {
+    const parts = node.nodes.map((part) => ({ not: part.kind === 'not', text: textOf(part) }));
+    const texts = (not: boolean) =>
+      parts.flatMap((part) => (part.not === not && part.text ? [part.text] : []));
+    // As in Microsoft's examples: `a AND b NOT c`.
+    const all = [joined(texts(false), 'AND'), ...texts(true)].filter((part) => part !== undefined);
+    return all.length > 1 ? `(${all.join(' ')})` : all[0];
+  }
+  if (!isText(node)) {
     // The app says that the search failed; this is for the log.
-    throw new Error('Search not supported by Outlook: words OR labels');
-  return joined(parts, 'OR');
+    if (searchQueryTerms(node).some((term) => termText(term) !== undefined))
+      throw new Error('Search not supported by Outlook: words and labels in one OR or NOT');
+    return undefined;
+  }
+  return node.kind === 'not'
+    ? `NOT ${textOf(node.node)}`
+    : joined(node.nodes.map(textOf) as string[], 'OR');
 };
 
-const person = (recipient?: Recipient | null) =>
-  `${recipient?.emailAddress?.name ?? ''} <${recipient?.emailAddress?.address ?? ''}>`;
+/** What Graph does not answer of `node`: undefined when that is nothing. */
+const restOf = (node: QueryNode): QueryNode | undefined => {
+  if (isText(node)) return undefined;
+  if (node.kind !== 'and') return node;
+  return { kind: 'and', nodes: node.nodes.map(restOf).filter((part) => part !== undefined) };
+};
 
 export const translateOutlookSearch = (query: string): OutlookSearch => {
   const node = parseSearchQueryLenient(query);
@@ -94,34 +112,38 @@ export const translateOutlookSearch = (query: string): OutlookSearch => {
   const before = times('before', 'older_than');
   // In brackets as a whole, or a single word.
   const text = textOf(node)?.replace(/^\((.*)\)$/s, '$1');
+  const rest = restOf(node);
+  const decide = (
+    term: string,
+    labels: Set<string>,
+    labelId: (name: string) => string | undefined,
+    date: number,
+  ): Tri => {
+    const { field, words } = splitSearchTerm(term);
+    if (field === 'in' || field === 'label') {
+      const id = labelId(words[0] ?? '');
+      return !!id && labels.has(id);
+    }
+    // One without a word in it, or it would be Graph's.
+    if (field === null || TEXT_FIELDS.has(field)) return null;
+    return (
+      byLabels(labels, LOCAL_LABEL_TERMS)(term) ?? matchSearchTerm(term, { date, subject: '' })
+    );
+  };
+  const isUnknown = (term: string) => decide(term, new Set(), () => undefined, 0) === null;
+  const parts = !rest ? [] : rest.kind === 'and' ? rest.nodes : [rest];
+  const unknown = parts.flatMap(searchQueryTerms).filter(isUnknown);
   return {
     folder: always.find(({ field }) => field === 'in' || field === 'label')?.words[0],
     text,
     ...(after.length && { after: Math.max(...after) }),
     ...(before.length && { before: Math.min(...before) }),
-    matches(message, labels, labelId) {
-      const byLabel = byLabels(labels, LOCAL_LABEL_TERMS);
-      const searchable = {
-        date: Date.parse(message.receivedDateTime ?? ''),
-        subject: message.subject ?? '',
-        from: person(message.from),
-        to: message.toRecipients?.map(person).join(),
-        cc: message.ccRecipients?.map(person).join(),
-        bcc: message.bccRecipients?.map(person).join(),
-        hasAttachment: !!message.hasAttachments,
-      };
-      const decide = (term: string): Tri => {
-        const { field, words } = splitSearchTerm(term);
-        if (field === 'in' || field === 'label') {
-          const id = labelId(words[0] ?? '');
-          return !!id && labels.has(id);
-        }
-        const known = byLabel(term) ?? matchSearchTerm(term, searchable);
-        // Graph also looks where this can't: in the text, and at other forms of a name.
-        const partial = field === null || TEXT_FIELDS.has(field);
-        return partial ? known || null : known;
-      };
-      return evaluateSearchQuery(node, decide) !== false;
-    },
+    ignoredOperators: [...new Set(unknown.map((term) => splitSearchTerm(term).field ?? 'text'))],
+    hopeless: parts.some((part) => searchQueryTerms(part).every(isUnknown)),
+    matches: (message, labels, labelId) =>
+      !rest ||
+      evaluateSearchQuery(rest, (term) =>
+        decide(term, labels, labelId, Date.parse(message.receivedDateTime ?? '')),
+      ) === true,
   };
 };

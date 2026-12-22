@@ -8,6 +8,7 @@ type Mail = {
   receivedDateTime?: string;
   isRead?: boolean;
   isDraft?: boolean;
+  categories?: string[];
 };
 type BatchRequest = {
   id: string;
@@ -107,8 +108,12 @@ export class FakeGraph {
         status: 200,
         raw: `Subject: ${message.subject}\r\nMessage-ID: <${id}@example.com>\r\nFrom: ann@example.com\r\n\r\n${this.words[id] ?? 'text'}\r\n`,
       };
-    if (action === 'move') this.move(id, folder, (body as { destinationId: string }).destinationId);
-    else if (action === 'send') {
+    if (action === 'move') {
+      const { destinationId } = body as { destinationId: string };
+      if (!Object.values(this.children).some((all) => all.some((one) => one.id === destinationId)))
+        return { status: 404, body: { error: { code: 'ErrorItemNotFound', message: 'no' } } };
+      this.move(id, folder, destinationId);
+    } else if (action === 'send') {
       this.change(folder, { id, '@removed': { reason: 'deleted' } });
       this.change('SENT', { ...message, isDraft: false, isRead: true });
     } else if (method === 'DELETE') this.change(folder, { id, '@removed': { reason: 'deleted' } });
@@ -146,25 +151,32 @@ export class FakeGraph {
     };
   }
 
-  /** `$search` finds words joined by AND or OR, without brackets or fields; without it, `$filter` is a period. */
-  private search(folder: string, url: URL) {
-    const text = url.searchParams.get('$search')?.slice(1, -1).toLowerCase();
+  /** `$search` finds words joined by AND, OR or NOT, without brackets or fields; without it, `$filter` is a period. */
+  private search(folder: string | undefined, url: URL) {
+    const [text, ...not] =
+      url.searchParams
+        .get('$search')
+        ?.slice(1, -1)
+        .toLowerCase()
+        .split(/ ?\bnot /) ?? [];
+    const category = /categories\/any\(c:c eq '(.*)'\)/.exec(
+      url.searchParams.get('$filter') ?? '',
+    )?.[1];
     const [from, to] = [/ge (\S+)/, /lt (\S+)/].map(
       (bound) => bound.exec(url.searchParams.get('$filter') ?? '')?.[1],
     );
-    const all = [...(this.mail[folder] ?? []), ...(this.old[folder] ?? [])]
-      .filter(({ id, subject, receivedDateTime = '' }) =>
+    const has = (mail: Mail, word: string) =>
+      `${mail.subject} ${this.words[mail.id] ?? ''}`.toLowerCase().includes(word);
+    const all = [this.mail, this.old]
+      .flatMap((mail) => (folder ? (mail[folder] ?? []) : Object.values(mail).flat()))
+      .filter((mail) => !category || mail.categories?.includes(category.replaceAll("''", "'")))
+      .filter((mail) => !not.some((word) => has(mail, word)))
+      .filter((mail) =>
         text === undefined
-          ? receivedDateTime >= (from ?? '') && receivedDateTime < (to ?? '9')
+          ? (mail.receivedDateTime ?? '') >= (from ?? '') && mail.receivedDateTime! < (to ?? '9')
           : text
               .split(' or ')
-              .some((all) =>
-                all
-                  .split(' and ')
-                  .every((word) =>
-                    `${subject} ${this.words[id] ?? ''}`.toLowerCase().includes(word),
-                  ),
-              ),
+              .some((every) => every.split(' and ').every((word) => has(mail, word))),
       )
       .sort((a, b) => b.receivedDateTime!.localeCompare(a.receivedDateTime!));
     const at = Number(url.searchParams.get('$skip'));
@@ -191,6 +203,7 @@ export class FakeGraph {
       this.change('SENT', mail('sent', 0, { subject: body.message.subject, isRead: true }));
       return new Response(null, { status: 202 });
     }
+    if (url.pathname === '/v1.0/me/messages') return this.search(undefined, url);
     if (url.pathname.startsWith('/v1.0/me/messages/')) {
       const {
         status,
