@@ -11,12 +11,18 @@ import type { Signature, UserSettings } from '@zero/server/schemas';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { signatureFor } from '@zero/server/signature';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { emailProviders } from '@/lib/constants';
 import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 
 export type Picks = NonNullable<UserSettings['signaturePicks']>;
 type Kind = 'new' | 'reply';
-type Mailbox = { id: string; email: string };
+type Mailbox = { id: string; email: string; providerId: string };
+
+/** Under an address: the service it is with, or that the mailbox is ours. */
+const serviceOf = ({ providerId }: Mailbox) =>
+  emailProviders.find((p) => p.providerId === providerId)?.name ??
+  m['pages.settings.signatures.hostedMailbox']();
 
 // Radix refuses an empty value for an option.
 const NONE = 'none:';
@@ -115,7 +121,10 @@ export function MailboxPicks({
             <tbody>
               {mailboxes.map((mailbox) => (
                 <tr key={mailbox.id} className="border-hairline border-t">
-                  <td className="truncate px-4 py-2.5 font-medium">{mailbox.email}</td>
+                  <td className="px-4 py-2.5">
+                    <div className="truncate font-medium">{mailbox.email}</div>
+                    <div className="text-muted-foreground text-[13px]">{serviceOf(mailbox)}</div>
+                  </td>
                   <td className="px-2 py-2.5">{pick(mailbox, 'new')}</td>
                   <td className="py-2.5 pl-2 pr-4">{pick(mailbox, 'reply')}</td>
                 </tr>

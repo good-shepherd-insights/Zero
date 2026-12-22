@@ -17,7 +17,9 @@ export function SignatureView({
   const blocks = signatureBlocks(...html);
   useLayoutEffect(() => {
     const root = host.current!.shadowRoot ?? host.current!.attachShadow({ mode: 'open' });
-    root.innerHTML = `<style>a{color:inherit}img{max-width:100%}</style>${blocks}`;
+    root.innerHTML = `<style>a{color:inherit;text-decoration:underline}img{max-width:100%}</style>${blocks}`;
+    // Without its address a link keeps its look, and the keyboard can't open it either.
+    for (const link of root.querySelectorAll('a')) link.removeAttribute('href');
   }, [blocks]);
   return (
     <div

@@ -34,12 +34,12 @@ import {
   user,
 } from '../../db/schema';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
+import { localPartSchema, rawSignatureSchema, signatureBodySchema } from '../../lib/schemas';
 import { getZeroAgent, getZeroDB, withDb, withFreshDb } from '../../lib/server-utils';
 import { findMailProvider, mailProviders } from '../../lib/mail-providers';
 import { dropChatArchive, handOverMailboxes } from '../../lib/teams/leave';
-import { localPartSchema, signatureBodySchema } from '../../lib/schemas';
-import { moveWithoutChats } from '../../lib/chat-attachments';
 import { cleanMailHtml } from '../../lib/sanitize-tip-tap-html';
+import { moveWithoutChats } from '../../lib/chat-attachments';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { profilesPassed } from '../../lib/mailbox-profile';
 import { ReasonError } from '../../lib/error-reasons';
@@ -232,13 +232,15 @@ export const teamRouter = router({
   /** The signature of each organization the person's mailboxes belong to, by mailbox. */
   signatures: privateProcedure.query(async ({ ctx }) =>
     (
-      await withFreshDb((db) => organizationSignatures(db, eq(connection.userId, ctx.sessionUser.id)))
+      await withFreshDb((db) =>
+        organizationSignatures(db, eq(connection.userId, ctx.sessionUser.id)),
+      )
     ).map(({ role, ...signature }) => ({ ...signature, canEdit: role !== 'member' })),
   ),
 
   /** Sets the signature under all mail from the organization's mailboxes; an empty one is none. */
   setSignature: privateProcedure
-    .input(z.object({ organizationId: z.string(), html: z.string() }))
+    .input(z.object({ organizationId: z.string(), html: rawSignatureSchema }))
     .mutation(async ({ ctx, input }) => {
       const html = cleanMailHtml(input.html);
       if (!signatureBodySchema.safeParse(html).success) throw new ReasonError('signaturesTooLarge');

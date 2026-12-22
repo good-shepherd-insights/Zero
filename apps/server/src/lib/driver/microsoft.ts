@@ -17,6 +17,7 @@ import type { IOutgoingMessage, Label, ParsedMessage } from '../../types';
 import type { MailManager, ManagerConfig, SendFate } from './types';
 import { refreshAccessToken, type TokenSet } from '../imap/oauth';
 import { sanitizeTipTapHtml } from '../sanitize-tip-tap-html';
+import { withoutSignatures } from '../signed-part';
 import type { CreateDraftData } from '../schemas';
 import { httpFate, judged } from './send-fate';
 import { env } from '../../env';
@@ -784,7 +785,8 @@ export class OutlookMailManager implements MailManager {
         // holds, so a draft opened without them would lose its attachments on the next save.
         const attachments = await this.getMessageAttachments(draftId, options);
 
-        return { ...parsedDraft, attachments };
+        const { content } = parsedDraft;
+        return { ...parsedDraft, content: content && withoutSignatures(content), attachments };
       },
       { draftId },
     );

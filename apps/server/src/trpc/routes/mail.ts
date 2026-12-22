@@ -556,7 +556,7 @@ export const mailRouter = router({
       }
 
       const failed = (error: unknown): never => {
-        throw error instanceof Error && error.message === SIGNATURES_UNAVAILABLE
+        throw error instanceof Error && error.message.includes(SIGNATURES_UNAVAILABLE)
           ? new ReasonError('signaturesUnavailable')
           : error;
       };
@@ -587,7 +587,17 @@ export const mailRouter = router({
     }),
   /** Asks a mailing list, by email, to take the person off it. Nobody wrote it, so it is unsigned. */
   unsubscribe: activeDriverProcedure
-    .input(z.object({ emailAddress: z.string(), subject: z.string().trim() }))
+    .input(
+      z.object({
+        // One address; the part before @ can hold anything a list puts there, such as "leave+a=b".
+        emailAddress: z
+          .string()
+          .trim()
+          .max(320)
+          .regex(/^[^\s@,;<>"]+@[^\s@,;<>"]+$/),
+        subject: z.string().trim().max(1000),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       const agent = await getZeroAgent(ctx.activeConnection.id);
       await agent.create({

@@ -37,6 +37,9 @@ vi.mock('dormroom', () => ({
 vi.mock('./rpc', () => ({ DriverRpcDO: class {} }));
 vi.mock('./tools', () => ({ tools: vi.fn(), otherMailboxTools: vi.fn() }));
 vi.mock('../../env', () => ({ env: {} }));
+vi.mock('../../lib/sign-mail', () => ({
+  signed: async (_: string, { signatureId: _chosen, ...mail }: { signatureId?: string }) => mail,
+}));
 vi.mock('../../services/writing-style-service', () => ({ learnWritingStyle }));
 const query = { from: () => query, leftJoin: () => query, where: async () => [row] };
 const run = (work: (db: unknown) => unknown) =>
@@ -63,6 +66,7 @@ const mail = {
 const mailbox = () => {
   const db = new DatabaseSync(':memory:');
   const files = new Map<string, string>();
+  const kept = new Map<string, unknown>();
   const background: Promise<unknown>[] = [];
   const sql = {
     exec: (query: string, ...args: (string | number | null)[]) => {
@@ -75,7 +79,13 @@ const mailbox = () => {
   };
   const box = new ZeroDriver(
     {
-      storage: { sql, transactionSync: (run: () => unknown) => run() },
+      storage: {
+        sql,
+        transactionSync: (run: () => unknown) => run(),
+        get: async (key: string) => kept.get(key),
+        put: async (key: string, value: unknown) => kept.set(key, value),
+        delete: async (key: string) => kept.delete(key),
+      },
       waitUntil: (work: Promise<unknown>) => background.push(work),
     } as never,
     {
@@ -91,6 +101,7 @@ const mailbox = () => {
     sendDraft: vi.fn(async () => ({ threadId: 't1' })),
     createDraft: vi.fn(async (draft: { id: string | null }) => ({ id: draft.id ?? 'new' })),
     deleteDraft: vi.fn(async () => {}),
+    getDraft: async (id: string) => ({ id }),
     listDrafts: async () => ({ threads: [{ id: 'd1' }, { id: 'd2' }] }),
   };
   Object.assign(box, { driver });
@@ -129,14 +140,16 @@ it('holds an email for the undo time the person chose, then sends it from its dr
 
 it('puts an undone email back in its draft and never sends it', async () => {
   const { box, driver, background } = mailbox();
-  const held = await box.outbox('hold', { mail, draftId: 'd1' });
+  const held = await box.outbox('hold', { mail: { ...mail, signatureId: null }, draftId: 'd1' });
   if ('refused' in held) throw new Error(held.refused);
   expect(await box.outbox('cancel', held.id)).toEqual({ stopped: true, draftId: 'd1' });
   await vi.advanceTimersByTimeAsync(60_000);
   await Promise.all(background);
   expect(driver.createDraft).toHaveBeenCalledOnce();
   expect(driver.sendDraft).not.toHaveBeenCalled();
+  expect(await box.getDraft('d1')).toMatchObject({ signatureId: null });
   await box.deleteDraft('d1');
+  expect((await box.getDraft('d1')).signatureId).toBeUndefined();
   expect(driver.deleteDraft).toHaveBeenCalledWith('d1');
 });
 

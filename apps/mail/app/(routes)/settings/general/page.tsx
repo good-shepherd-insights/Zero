@@ -25,7 +25,6 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { DEFAULT_MAIL_LAYOUT, mailLayouts } from '@/lib/mail-layouts';
 import { useForm, type ControllerRenderProps } from 'react-hook-form';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { SettingsCard } from '@/components/settings/settings-card';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { getLocale, setLocale } from '@/paraglide/runtime';
@@ -34,11 +33,10 @@ import { userSettingsSchema } from '@zero/server/schemas';
 import { locales } from '@/project.inlang/settings.json';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useTRPC } from '@/providers/query-provider';
 import { getBrowserTimezone } from '@/lib/timezones';
 import { Globe, Clock, Mail } from 'lucide-react';
 
-import { useSettings } from '@/hooks/use-settings';
+import { useSaveSettings, useSettings } from '@/hooks/use-settings';
 import { locales as localesData } from '@/locales';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
@@ -51,8 +49,18 @@ import * as z from 'zod';
 const timezoneLabel = (timezone: string) =>
   timezone || m['pages.settings.general.deviceTime']({ timezone: getBrowserTimezone() });
 
+/** Only what this page shows is saved, so it never puts back an old value of anything else. */
+const generalSchema = userSettingsSchema.pick({
+  language: true,
+  timezone: true,
+  defaultEmailAlias: true,
+  autoRead: true,
+  animations: true,
+  mailLayout: true,
+});
+
 const TimezoneSelect = memo(
-  ({ field }: { field: ControllerRenderProps<z.input<typeof userSettingsSchema>, 'timezone'> }) => {
+  ({ field }: { field: ControllerRenderProps<z.input<typeof generalSchema>, 'timezone'> }) => {
     const [open, setOpen] = useState(false);
     const [timezoneSearch, setTimezoneSearch] = useState('');
 
@@ -153,26 +161,19 @@ export default function GeneralPage() {
   const [isSaving, setIsSaving] = useState(false);
   const locale = getLocale();
 
-  const { data, refetch: refetchSettings } = useSettings();
+  const { data } = useSettings();
   const { data: aliases } = useEmailAliases();
-  const trpc = useTRPC();
-  const queryClient = useQueryClient();
-  const { mutateAsync: saveUserSettings } = useMutation(trpc.settings.save.mutationOptions());
+  const { mutateAsync: saveUserSettings } = useSaveSettings();
   //   const { mutateAsync: setLocaleCookie } = useMutation(
   //     trpc.cookiePreferences.setLocaleCookie.mutationOptions(),
   //   );
   //   const { revalidate } = useRevalidator();
 
-  const form = useForm<
-    z.input<typeof userSettingsSchema>,
-    unknown,
-    z.output<typeof userSettingsSchema>
-  >({
-    resolver: zodResolver(userSettingsSchema),
+  const form = useForm<z.input<typeof generalSchema>, unknown, z.output<typeof generalSchema>>({
+    resolver: zodResolver(generalSchema),
     defaultValues: {
       language: locale,
       timezone: '',
-      customPrompt: '',
       defaultEmailAlias: '',
       animations: false,
       mailLayout: DEFAULT_MAIL_LAYOUT,
@@ -195,26 +196,14 @@ export default function GeneralPage() {
     form.setValue('defaultEmailAlias', primaryAlias.email);
   }, [aliases, data?.settings, form]);
 
-  async function onSubmit(values: z.infer<typeof userSettingsSchema>) {
+  async function onSubmit(values: z.infer<typeof generalSchema>) {
     setIsSaving(true);
-    const saved = data?.settings ? { ...data.settings } : undefined;
-
     try {
-      queryClient.setQueryData(trpc.settings.get.queryKey(), (updater) => {
-        if (!updater) return;
-        return { settings: { ...updater.settings, ...values } };
-      });
       await saveUserSettings(values);
-      await refetchSettings();
-
       toast.success(m['common.settings.saved']());
     } catch (error) {
       console.error(error);
       toast.error(m['common.settings.failedToSave']());
-      queryClient.setQueryData(trpc.settings.get.queryKey(), (updater) => {
-        if (!updater) return;
-        return saved ? { settings: { ...updater.settings, ...saved } } : updater;
-      });
     } finally {
       setIsSaving(false);
     }

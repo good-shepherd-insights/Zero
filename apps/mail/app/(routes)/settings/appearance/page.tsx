@@ -1,11 +1,11 @@
 import { SettingsGroup, SettingsRow, primaryButton } from '@/components/settings/settings-ui';
 import { ModeSwitch, Swatches, ThemeThumb, type Mode } from '@/components/theme/theme-parts';
+import { useSaveSettings, useSettings } from '@/hooks/use-settings';
 import { SettingsCard } from '@/components/settings/settings-card';
 import { useActiveConnection } from '@/hooks/use-connections';
 import type { UserSettings } from '@zero/server/schemas';
 import { useTRPC } from '@/providers/query-provider';
 import { useMutation } from '@tanstack/react-query';
-import { useSettings } from '@/hooks/use-settings';
 import { Button } from '@/components/ui/button';
 import { Check, Loader2 } from 'lucide-react';
 import { themeChoices } from '@/lib/themes';
@@ -32,15 +32,15 @@ const Tick = () => (
  * website, as at sign-up), the neutral default or a preset. Saved to settings; ThemeStyle wears it.
  */
 export default function AppearancePage() {
-  const { data, refetch } = useSettings();
-  return data?.settings ? <Appearance settings={data.settings} refetch={refetch} /> : null;
+  const { data } = useSettings();
+  return data?.settings ? <Appearance settings={data.settings} /> : null;
 }
 
-function Appearance({ settings, refetch }: { settings: UserSettings; refetch: () => unknown }) {
+function Appearance({ settings }: { settings: UserSettings }) {
   const { data: connection } = useActiveConnection();
   const { theme, systemTheme, resolvedTheme, setTheme } = useTheme();
   const trpc = useTRPC();
-  const save = useMutation(trpc.settings.save.mutationOptions());
+  const save = useSaveSettings();
   const look = useMutation(trpc.onboarding.look.mutationOptions());
   const saved = settings.theme;
   const [mode, setMode] = useState<Mode>(settings.colorTheme || (theme as Mode) || 'system');
@@ -86,13 +86,10 @@ function Appearance({ settings, refetch }: { settings: UserSettings; refetch: ()
           className={primaryButton}
           disabled={save.isPending}
           onClick={() =>
-            toast.promise(
-              save.mutateAsync({ colorTheme: mode, theme: picked.theme ?? null }).finally(refetch),
-              {
-                success: m['common.settings.saved'](),
-                error: m['common.settings.failedToSave'](),
-              },
-            )
+            toast.promise(save.mutateAsync({ colorTheme: mode, theme: picked.theme ?? null }), {
+              success: m['common.settings.saved'](),
+              error: m['common.settings.failedToSave'](),
+            })
           }
         >
           {save.isPending ? m['common.actions.saving']() : m['common.actions.saveChanges']()}

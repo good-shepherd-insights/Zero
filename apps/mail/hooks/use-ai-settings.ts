@@ -1,7 +1,7 @@
 import { defaultAiSettings, type AiSettings } from '@zero/server/schemas';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useSaveSettings, useSettings } from '@/hooks/use-settings';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
-import { useSettings } from '@/hooks/use-settings';
 import { toast } from 'sonner';
 
 /** The user's background AI settings, with a save that merges into stored settings. */
@@ -11,7 +11,7 @@ export function useAiSettings() {
   const { data, isLoading } = useSettings();
   const settings: AiSettings = { ...defaultAiSettings, ...data?.settings.ai };
 
-  const { mutateAsync, isPending } = useMutation(trpc.settings.save.mutationOptions());
+  const { mutateAsync, isPending } = useSaveSettings();
 
   const save = async (patch: Partial<AiSettings>) => {
     if (!data) return;

@@ -9,12 +9,12 @@ import { SignatureEditor } from '@/components/signatures/signature-editor';
 import { SignatureView } from '@/components/signatures/signature-view';
 import { ArrowLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { signatureFor, signaturesOf } from '@zero/server/signature';
+import { useSaveSettings, useSettings } from '@/hooks/use-settings';
 import { SettingsCard } from '@/components/settings/settings-card';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { MailboxPicks, type Picks } from './mailbox-picks';
 import { useConnections } from '@/hooks/use-connections';
 import { useTRPC } from '@/providers/query-provider';
-import { useSettings } from '@/hooks/use-settings';
 import { useIsMobile } from '@/hooks/use-mobile';
 import type { Outputs } from '@zero/server/trpc';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,7 @@ import { useSession } from '@/lib/auth-client';
 import { Input } from '@/components/ui/input';
 import { errorText } from '@/lib/error-text';
 import { m } from '@/paraglide/messages';
+import { isDeepEqual } from 'remeda';
 import { Preview } from './preview';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
@@ -29,10 +30,16 @@ import { Start } from './start';
 import { toast } from 'sonner';
 
 type OrganizationSignature = Outputs['team']['signatures'][number];
-type Mailbox = { id: string; email: string; name: string | null };
+type Mailbox = { id: string; email: string; name: string | null; providerId: string };
 
-const saved = (settings: UserSettings) =>
-  signaturesOf(settings, m['pages.settings.signatures.startSaved']());
+const stored = (settings: UserSettings) => ({
+  signatures: signaturesOf(settings, m['pages.settings.signatures.startSaved']()),
+  picks: settings.signaturePicks ?? {},
+});
+
+/** Changed by someone else; what an earlier try of ours saved is not. */
+const moved = (now: unknown, loaded: unknown, ours: unknown) =>
+  !isDeepEqual(now, loaded) && !isDeepEqual(now, ours);
 
 /** What opens on a phone starts at its top, however far down the list was. */
 const toTop = (element: HTMLElement | null) => element?.scrollIntoView();
@@ -67,12 +74,14 @@ function Signatures({
   const { data: session } = useSession();
   const { refetch: refetchSettings } = useSettings();
   const { refetch: refetchOrganizations } = useQuery(trpc.team.signatures.queryOptions());
-  const { mutateAsync: saveSettings } = useMutation(trpc.settings.save.mutationOptions());
+  const { mutateAsync: saveSettings } = useSaveSettings();
   const { mutateAsync: setSignature } = useMutation(trpc.team.setSignature.mutationOptions());
-  const [signatures, setSignatures] = useState(() => saved(settings));
-  const [picks, setPicks] = useState<Picks>(settings.signaturePicks ?? {});
-  /** Organization signatures changed here and not saved yet, by organization. */
-  const [edited, setEdited] = useState<Record<string, string>>({});
+  /** What was stored when the page opened: someone else, or another tab, may change it meanwhile. */
+  const [loaded, setLoaded] = useState(() => stored(settings));
+  const [signatures, setSignatures] = useState(loaded.signatures);
+  const [picks, setPicks] = useState<Picks>(loaded.picks);
+  /** Organization signatures changed here and not saved yet, and what each was, by organization. */
+  const [edited, setEdited] = useState<Record<string, { html: string; was: string | null }>>({});
   const [openId, setOpenId] = useState<string>();
   /** On a phone one thing is open at a time: a signature, or an organization's. */
   const [phoneOpen, setPhoneOpen] = useState<'signature' | OrganizationSignature | null>(null);
@@ -80,21 +89,52 @@ function Signatures({
 
   const open = signatures.find((s) => s.id === openId) ?? signatures[0];
   const organizationHtml = (o: OrganizationSignature | undefined) =>
-    o && (edited[o.organizationId] ?? o.html);
-  const changed =
-    JSON.stringify([signatures, picks]) !==
-      JSON.stringify([saved(settings), settings.signaturePicks ?? {}]) ||
-    Object.keys(edited).length > 0;
+    o && (edited[o.organizationId]?.html ?? o.html);
+  const changed = !isDeepEqual({ signatures, picks }, loaded) || Object.keys(edited).length > 0;
 
+  /** Saves what changed here. What changed elsewhere meanwhile is replaced only by saving again. */
   const save = async (next = signatures) => {
     setSaving(true);
     try {
-      await saveSettings({ signatures: next, signaturePicks: picks });
-      for (const [organizationId, html] of Object.entries(edited))
+      const changes = {
+        ...(!isDeepEqual(next, loaded.signatures) && { signatures: next }),
+        ...(!isDeepEqual(picks, loaded.picks) && { signaturePicks: picks }),
+      };
+      const [mine, theirs] = await Promise.all([
+        refetchSettings({ throwOnError: true }),
+        refetchOrganizations({ throwOnError: true }),
+      ]);
+      const now = stored(mine.data!.settings);
+      const htmlNow = (id: string) =>
+        theirs.data!.find((o) => o.organizationId === id)?.html ?? null;
+      if (
+        ('signatures' in changes && moved(now.signatures, loaded.signatures, next)) ||
+        ('signaturePicks' in changes && moved(now.picks, loaded.picks, picks)) ||
+        Object.entries(edited).some(([id, { html, was }]) => moved(htmlNow(id), was, html))
+      ) {
+        setLoaded(now);
+        if (!('signatures' in changes)) setSignatures(now.signatures);
+        if (!('signaturePicks' in changes)) setPicks(now.picks);
+        setEdited((all) =>
+          Object.fromEntries(
+            Object.entries(all).map(([id, { html }]) => [id, { html, was: htmlNow(id) }]),
+          ),
+        );
+        toast.warning(m['pages.settings.signatures.changedElsewhere'](), { duration: 10_000 });
+        return;
+      }
+      const after = Object.keys(changes).length
+        ? stored((await saveSettings(changes)).settings)
+        : now;
+      setLoaded(after);
+      setSignatures(after.signatures);
+      setPicks(after.picks);
+      for (const [organizationId, { html }] of Object.entries(edited)) {
         await setSignature({ organizationId, html });
-      const [stored] = await Promise.all([refetchSettings(), refetchOrganizations()]);
-      if (stored.data) setSignatures(saved(stored.data.settings));
-      setEdited({});
+        await refetchOrganizations();
+        // Each on its own: if the next one fails, this one is saved.
+        setEdited(({ [organizationId]: _, ...others }) => others);
+      }
       setPhoneOpen(null);
       toast.success(m['common.settings.saved']());
     } catch (error) {
@@ -147,7 +187,12 @@ function Signatures({
       key={o.organizationId}
       label={m['pages.settings.signatures.organization']({ name: o.name })}
       html={organizationHtml(o) ?? ''}
-      onChange={(html) => setEdited((all) => ({ ...all, [o.organizationId]: html }))}
+      onChange={(html) =>
+        setEdited(({ [o.organizationId]: before, ...all }) => {
+          const was = before ? before.was : o.html;
+          return html === (was ?? '') ? all : { ...all, [o.organizationId]: { html, was } };
+        })
+      }
     />
   );
   const saveButton = (
@@ -156,7 +201,11 @@ function Signatures({
       disabled={saving || !changed || signatures.some((s) => !s.name.trim())}
       className={cn(primaryButton, 'max-md:h-11')}
     >
-      {saving ? m['common.actions.saving']() : m['common.actions.saveChanges']()}
+      {saving
+        ? m['common.actions.saving']()
+        : isMobile && phoneOpen
+          ? m['common.actions.save']()
+          : m['common.actions.saveChanges']()}
     </Button>
   );
   const nameAndDelete = open && (

@@ -47,6 +47,8 @@ export const deserializeFiles = async (serializedFiles: z.infer<typeof serialize
   );
 };
 
+const signatureIdSchema = z.string().min(1).max(40);
+
 export const createDraftData = z.object({
   to: z.string(),
   cc: z.string().optional(),
@@ -63,6 +65,8 @@ export const createDraftData = z.object({
   references: z.string().optional(),
   replyToMessageId: z.string().optional(),
   isForward: z.boolean().optional(),
+  /** The signature chosen for it; null is none, missing is the mailbox's pick. */
+  signatureId: signatureIdSchema.nullable().optional(),
   /** Set by the server's automatic drafting; never by the client. */
   isZeroSuggestion: z.boolean().optional(),
 });
@@ -215,8 +219,11 @@ export const themeSchema = z.object({
 // people need more or larger ones.
 export const signatureBodySchema = z.string().max(200_000);
 
+/** As it arrives, before it is cleaned: cleaning removes markup, but writes & as &amp;. */
+export const rawSignatureSchema = z.string().max(400_000);
+
 export const signatureSchema = z.object({
-  id: z.string().min(1).max(40),
+  id: signatureIdSchema,
   name: z.string().trim().min(1).max(60),
   html: signatureBodySchema,
 });
@@ -237,7 +244,7 @@ export const signaturesSchema = z
     'Too large',
   );
 
-const signaturePick = signatureSchema.shape.id.nullable().optional();
+const signaturePick = signatureIdSchema.nullable().optional();
 
 export const userSettingsSchema = z.object({
   language: z.string(),
@@ -274,6 +281,7 @@ export const userSettingsSchema = z.object({
   /** By mailbox: the signature on new emails and on replies. null is none, missing is the first. */
   signaturePicks: z
     .record(z.string().max(64), z.object({ new: signaturePick, reply: signaturePick }))
+    .refine((picks) => Object.keys(picks).length <= 200, 'Too many mailboxes')
     .optional(),
   /** The signature made at sign-up: its lines, and a logo under them. */
   signature: z

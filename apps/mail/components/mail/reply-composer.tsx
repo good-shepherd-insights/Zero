@@ -192,6 +192,7 @@ function ReplyComposerBody({
     bcc?: string[];
     subject?: string;
     content?: string;
+    signatureId?: string | null;
     attachments?: { filename: string; mimeType: string; body: string }[];
   };
   resume?: { draftId: string; message: ParsedMessage };
@@ -258,6 +259,7 @@ function ReplyComposerBody({
         subject: draft.subject || prefill.subject,
         message: stripQuotedOriginal(draft.content ?? ''),
         attachments: draftAttachmentsToFiles(draft.attachments),
+        signatureId: draft.signatureId,
         fromEmail: prefill.fromEmail,
         draftId: resume?.draftId as string | undefined,
         removedForwardKeys: [] as string[],

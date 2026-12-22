@@ -1,23 +1,35 @@
+import { MailSendError, NOT_SENT, TRY_AGAIN, type SendFate } from './driver/types';
 import { signatureBlocks, signatureFor } from './signature';
 import { cleanMailHtml } from './sanitize-tip-tap-html';
 import { connection, userSettings } from '../db/schema';
 import type { IOutgoingMessage } from '../types';
 import { organizationSignatures } from './teams';
-import { MailSendError, TRY_AGAIN } from './driver/types';
-import { readUserSettings } from './schemas';
+import { cleanQuotedMail } from './quoted-mail';
 import { withFreshDb } from './server-utils';
+import { readUserSettings } from './schemas';
+import { signedPart } from './signed-part';
 import { logError } from './log-error';
 import { eq } from 'drizzle-orm';
 
-/** The message of the failure below: an error keeps its message, not its class, out of a mailbox. */
+/** The message of the failures below: an error keeps its message, not its class, out of a mailbox. */
 export const SIGNATURES_UNAVAILABLE = 'Could not load the signatures';
+
+/** Nobody got the email: without the organization's signature it must not go. */
+const unsignable = (fate: SendFate) => (error: unknown) => {
+  if (error instanceof MailSendError) throw error;
+  logError('Signing mail', error);
+  throw new MailSendError(SIGNATURES_UNAVAILABLE, 'E_SIGNATURE', fate, [], { cause: error });
+};
 
 /**
  * The email as it leaves `connectionId`, with its signatures under the message. Called where the
  * mailbox hands mail to its provider and nowhere else, so whoever sends (a person, the assistant,
- * a schedule) an email is signed once, and a draft never holds a signature.
+ * the outbox) an email is signed once, and a draft never holds a signature.
  */
-export const signed = async (
+export const signed = (connectionId: string, mail: IOutgoingMessage) =>
+  sign(connectionId, mail).catch(unsignable(NOT_SENT));
+
+const sign = async (
   connectionId: string,
   { signatureId, ...mail }: IOutgoingMessage,
 ): Promise<IOutgoingMessage> => {
@@ -32,11 +44,7 @@ export const signed = async (
         .where(eq(connection.id, connectionId)),
       organizationSignatures(db, eq(connection.id, connectionId)),
     ]),
-  ).catch((error: unknown) => {
-    logError('Signature lookup', error);
-    // Nobody got it, so it can be sent again; without the organization's signature it must not go.
-    throw new MailSendError(SIGNATURES_UNAVAILABLE, 'E_SIGNATURE', TRY_AGAIN);
-  });
+  ).catch(unsignable(TRY_AGAIN));
   const { settings, badFields } = readUserSettings(row?.settings);
   const unread = badFields.filter((field) => field.startsWith('signature'));
   if (unread.length) logError('Saved signatures', new Error(`Unreadable: ${unread.join(', ')}`));
@@ -45,7 +53,12 @@ export const signed = async (
     reply: !!(mail.threadId || mail.isForward),
     signatureId,
   });
-  // Cleaned on its own first: a tag left open in it would take in the signatures.
-  const message = cleanMailHtml(mail.message) + signatureBlocks(own?.html, organization?.html);
-  return { ...mail, message, unsigned: mail.message };
+  return {
+    ...mail,
+    // Cleaned on its own first: a tag left open in it would take in the signatures.
+    message:
+      cleanMailHtml(mail.message) + signedPart(signatureBlocks(own?.html, organization?.html)),
+    originalMessage: mail.originalMessage && cleanQuotedMail(mail.originalMessage),
+    unsigned: mail.message,
+  };
 };

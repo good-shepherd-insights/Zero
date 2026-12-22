@@ -17,6 +17,7 @@ vi.mock('./server-utils', () => ({
 const { cleanMailHtml, sanitizeTipTapHtml } = await import('./sanitize-tip-tap-html');
 const { inviteEmail } = await import('./teams/invite-email');
 const { buildOutgoingMime } = await import('./driver/outgoing-mime');
+const { withoutSignatures } = await import('./signed-part');
 const { signed } = await import('./sign-mail');
 
 const mail = { to: [], subject: 'Hi', message: '<p>Hello</p>', attachments: [], headers: {} };
@@ -87,7 +88,10 @@ describe('signing mail', () => {
 
   it('does not send unsigned when the signatures cannot be loaded', async () => {
     down = true;
-    await expect(signed('work', mail)).rejects.toMatchObject({ code: 'E_SIGNATURE', fate: { is: 'retryAt' } });
+    await expect(signed('work', mail)).rejects.toMatchObject({
+      code: 'E_SIGNATURE',
+      fate: { is: 'retryAt' },
+    });
     down = false;
   });
 
@@ -100,11 +104,42 @@ describe('signing mail', () => {
       originalMessage: quoted,
       to: [{ email: 'al@b.test' }],
     });
-    expect(reply.message).toContain('open</strong></li></ul><div style="margin-top:16px">');
+    expect(reply.message).toMatch(
+      /open<\/strong><\/li><\/ul><div class="mail-signed-\w+"><div style="margin-top:16px">/,
+    );
     const { raw } = await buildOutgoingMime(reply, { defaultFrom: 'bo@acme.test' });
     const at = ['open', 'BO-SHORT', 'ACME-ORG', 'Al wrote'].map((text) => raw.indexOf(text));
     expect(at).toEqual([...at].sort((a, b) => a - b));
     expect(at[0]).toBeGreaterThan(0);
+  });
+
+  it('comes off an Outlook draft left signed, and nothing the person wrote does', async () => {
+    const quoted = '<div class="mail-signed-0">AL-OLD</div>';
+    const { message, originalMessage } = await signed('work', { ...mail, originalMessage: quoted });
+    const stored = (await sanitizeTipTapHtml(message)).html + originalMessage;
+    const own = withoutSignatures(stored);
+    expect(own).toContain('<p>Hello</p>');
+    expect(own).toContain('AL-OLD');
+    expect(own).not.toMatch(/BO-FULL|ACME-ORG/);
+    // Written inside it, written after it, or a signed email someone forwards.
+    for (const changed of [
+      stored.replace('ACME-ORG', 'ACME-ORG</p><p>P.S.'),
+      stored.replace('</div></div></div>', '</div></div>P.S.</div>'),
+      `<div><p>FYI</p></div>${stored}`,
+      quoted,
+    ])
+      expect(withoutSignatures(changed)).toBe(changed);
+  });
+
+  it('calls mail it could not sign not sent, whatever went wrong', async () => {
+    const broken = signed('work', { ...mail, originalMessage: 7 as never });
+    await expect(broken).rejects.toMatchObject({ code: 'E_SIGNATURE', fate: { is: 'notSent' } });
+  });
+
+  it('keeps a style sheet in the quoted email off the signatures', async () => {
+    const originalMessage = '<style>div{display:none}</style><p>earlier</p>';
+    const sent = await signed('work', { ...mail, originalMessage });
+    expect(sent.originalMessage).toContain('.mail-quoted div{display:none}');
   });
 
   it('keeps web, email and phone links, and data only in images', () => {

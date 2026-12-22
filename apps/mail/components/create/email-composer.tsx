@@ -267,6 +267,7 @@ export function EmailComposer({
     },
   });
   const { watch, setValue, getValues } = form;
+  const startedWith = useRef(getValues());
 
   // Refs used by long-lived callbacks (editor keymaps, document listeners, unmount cleanup)
   // so they always see current values instead of the first render's.
@@ -407,10 +408,12 @@ export function EmailComposer({
   useEffect(() => {
     if (!prefill || appliedPrefillKey.current === prefill.key) return;
     appliedPrefillKey.current = prefill.key;
-    setValue('to', prefill.to);
-    setValue('cc', prefill.cc);
-    setValue('subject', prefill.subject);
     if (prefill.fromEmail) setValue('fromEmail', prefill.fromEmail);
+    const { to, cc, subject } = prefill;
+    setValue('to', to);
+    setValue('cc', cc);
+    setValue('subject', subject);
+    startedWith.current = { ...startedWith.current, to, cc, subject };
     setShowCc(prefill.cc.length > 0);
     setHasUnsavedChanges(true);
   }, [prefill, setValue]);
@@ -714,16 +717,18 @@ export function EmailComposer({
     const run = (async () => {
       setIsSavingDraft(true);
       try {
+        const attachments = await serializeFiles(values.attachments ?? []);
         const response = await createDraft({
           to: values.to.join(', '),
           cc: values.cc?.join(', '),
           bcc: values.bcc?.join(', '),
           subject: values.subject,
           message: html,
-          attachments: await serializeFiles(values.attachments ?? []),
+          attachments,
           id: draftIdRef.current,
           threadId: threadId ? threadId : null,
           fromEmail: values.fromEmail ? values.fromEmail : null,
+          signatureId,
           ...draftThreading,
         });
 
@@ -734,10 +739,29 @@ export function EmailComposer({
           if (mountedRef.current) void setDraftId(id);
         }
         if (id) {
-          void queryClient.invalidateQueries({
-            queryKey: trpc.drafts.get.queryKey({ id }),
-            refetchType: 'none',
-          });
+          const queryKey = trpc.drafts.get.queryKey({ id });
+          // Opened again, a draft starts from this copy: it must hold what was just saved.
+          seededMessage.current = html;
+          queryClient.setQueryData(
+            queryKey,
+            (old) =>
+              old && {
+                ...old,
+                to: values.to,
+                cc: values.cc,
+                bcc: values.bcc,
+                subject: values.subject,
+                content: html,
+                signatureId,
+                attachments: attachments.map((file) => ({
+                  filename: file.name,
+                  mimeType: file.type,
+                  size: file.size,
+                  body: file.base64,
+                })),
+              },
+          );
+          void queryClient.invalidateQueries({ queryKey, refetchType: 'none' });
         }
         saveErrorShownRef.current = false;
         if (mountedRef.current) setLastSavedAt(Date.now());
@@ -767,6 +791,7 @@ export function EmailComposer({
     aiIsLoading,
     isGeneratingSubject,
     threadId,
+    signatureId,
     createDraft,
     setDraftId,
     queryClient,
@@ -797,17 +822,31 @@ export function EmailComposer({
     }
   };
 
+  /** Text, a file, or recipients or a subject that differ from what it opened with. */
+  const hasContent = () => {
+    const now = getValues();
+    const then = startedWith.current;
+    return (
+      !!editor?.getText()?.trim() ||
+      !!now.attachments?.length ||
+      now.subject !== then.subject ||
+      (['to', 'cc', 'bcc'] as const).some(
+        (field) => `${now[field] ?? ''}` !== `${then[field] ?? ''}`,
+      )
+    );
+  };
+
   // Closing keeps the work: save the draft and go. Only ask when we couldn't save anything
   // (e.g. no recipient yet), because then closing really would lose the text.
   /** False when it stayed open to ask first. */
   const handleClose = async () => {
-    const hasContent = editor?.getText()?.trim().length > 0;
-    if (!hasContent) {
+    if (!hasContent()) {
       onClose?.();
       return true;
     }
     const id = await flushDraft();
-    if (id) {
+    // Still unsaved when a field a draft needs was emptied, or the save failed.
+    if (id && !hasUnsavedChangesRef.current) {
       toast(m['common.composer.draftSaved']());
       onClose?.();
       return true;
@@ -854,8 +893,7 @@ export function EmailComposer({
   };
 
   const requestDiscard = () => {
-    const hasContent = editor?.getText()?.trim().length > 0;
-    if (hasContent || draftIdRef.current) setShowDiscardConfirmation(true);
+    if (hasContent() || draftIdRef.current) setShowDiscardConfirmation(true);
     else onClose?.();
   };
 
@@ -1861,7 +1899,10 @@ export function EmailComposer({
               }
               current={signature?.id}
               organization={organization?.name}
-              onPick={setSignatureId}
+              onPick={(id) => {
+                setSignatureId(id);
+                setHasUnsavedChanges(true);
+              }}
               onEdit={async () => {
                 if (await handleClose()) void navigate('/settings/signatures');
               }}

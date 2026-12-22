@@ -46,6 +46,7 @@ vi.mock('@microsoft/microsoft-graph-client', () => ({
         const request = {
           select: () => request,
           top: () => request,
+          middlewareOptions: () => request,
           get: () => state.graphGet(path),
           patch: (body: unknown) => state.graphPatch(path, body),
           post: (body: unknown) => state.graphPost(path, body),
@@ -148,8 +149,7 @@ describe('provider draft safety', () => {
 
   it('takes the signature off an Outlook draft that could not be sent', async () => {
     state.graphGet.mockResolvedValue({ value: [] });
-    state.graphPost.mockRejectedValueOnce(new Error('Exchange is down'));
-    await expect(
+    const send = () =>
       new OutlookMailManager(config).sendDraft('saved', {
         to: [{ email: 'recipient@example.com' }],
         subject: 'Hi',
@@ -157,10 +157,17 @@ describe('provider draft safety', () => {
         unsigned: '<p>Hello</p>',
         attachments: [],
         headers: {},
-      }),
-    ).rejects.toThrow();
-    const bodies = state.graphPatch.mock.calls.map(([, message]) => message.body.content);
-    expect(bodies).toEqual(['<p>Hello</p><p>SIGNED</p>', '<p>Hello</p>']);
+      });
+    const bodies = () => state.graphPatch.mock.calls.map(([, message]) => message.body.content);
+    state.graphPost.mockRejectedValueOnce(Object.assign(new Error('refused'), { statusCode: 403 }));
+    await expect(send()).rejects.toThrow();
+    expect(bodies()).toEqual(['<p>Hello</p><p>SIGNED</p>', '<p>Hello</p>']);
+
+    // The answer was lost, so it may be on its way: it must keep its signatures.
+    state.graphPatch.mockClear();
+    state.graphPost.mockRejectedValueOnce(new Error('no answer'));
+    await expect(send()).rejects.toThrow();
+    expect(bodies()).toEqual(['<p>Hello</p><p>SIGNED</p>']);
   });
 
   it('does not treat a sent Outlook message as a draft', async () => {

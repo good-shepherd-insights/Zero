@@ -1,5 +1,6 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
-import { useQuery } from '@tanstack/react-query';
+import type { Outputs } from '@zero/server/trpc';
 import { useSession } from '@/lib/auth-client';
 
 export function useSettings() {
@@ -14,4 +15,29 @@ export function useSettings() {
   );
 
   return settingsQuery;
+}
+
+/** What every save of settings does: one at a time, and everything on screen shows the result. */
+function useSettingsMutation() {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const key = trpc.settings.get.queryKey();
+  return {
+    scope: { id: 'settings' },
+    onSuccess: ({ settings }: Outputs['settings']['get']) => {
+      // Another save is waiting: what is on screen is newer than this answer.
+      if (queryClient.isMutating({ mutationKey: trpc.settings.pathKey() }) > 1) return;
+      queryClient.setQueryData(key, { settings });
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey: key }),
+  };
+}
+
+/** Saves the settings sent and leaves the rest alone. */
+export function useSaveSettings() {
+  return useMutation(useTRPC().settings.save.mutationOptions(useSettingsMutation()));
+}
+
+export function useTrustSender() {
+  return useMutation(useTRPC().settings.trustSender.mutationOptions(useSettingsMutation()));
 }

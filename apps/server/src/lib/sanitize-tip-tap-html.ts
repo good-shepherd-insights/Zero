@@ -1,6 +1,7 @@
 import { Html } from '@react-email/components';
 import { render } from '@react-email/render';
 import sanitizeHtml from 'sanitize-html';
+import { SIGNED } from './signed-part';
 import { v4 as uuidv4 } from 'uuid';
 import { brand } from './brand';
 import React from 'react';
@@ -21,6 +22,7 @@ export const cleanMailHtml = (html: string) =>
       p: ['style'],
       div: ['style'],
     },
+    allowedClasses: { div: [`${SIGNED}*`] },
     // The spacing of signatures (lib/signature), and how large an image is.
     allowedStyles: {
       p: { margin: [/^0$/] },

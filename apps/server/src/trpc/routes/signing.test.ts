@@ -5,17 +5,20 @@ const agent = {
   create: vi.fn(async (_mail: Record<string, unknown>) => {}),
   sendDraft: vi.fn(async (_id: string, _mail: Record<string, unknown>) => {}),
 };
-const updateUserSettings = vi.fn(async (_settings: Record<string, unknown>) => {});
+const saveUserSettings = vi.fn(async (_db: unknown, _userId: string, changes: object) => changes);
 vi.mock('../../env', () => ({ env: {} }));
 vi.mock('../../lib/ai-access', () => ({ isAiEnabledForUser: async () => false }));
 vi.mock('../../lib/server-utils', () => ({
-  getActiveConnection: async () => ({ id: 'box', accessToken: 'a', refreshToken: 'r' }),
-  getZeroAgent: async () => agent,
-  getZeroDB: async () => ({
-    findUserSettings: async () => ({ settings: {} }),
-    updateUserSettings,
+  getActiveConnection: async () => ({
+    id: 'box',
+    providerId: 'google',
+    accessToken: 'a',
+    refreshToken: 'r',
   }),
+  getZeroAgent: async () => agent,
+  withFreshDb: async (run: (db: null) => unknown) => run(null),
 }));
+vi.mock('../../lib/user-settings', () => ({ saveUserSettings }));
 
 const { mailRouter } = await import('./mail');
 const { settingsRouter } = await import('./settings');
@@ -40,7 +43,7 @@ describe('sending', () => {
   });
 
   it('says why when the signatures could not be loaded', async () => {
-    agent.create.mockRejectedValueOnce(new Error(SIGNATURES_UNAVAILABLE));
+    agent.create.mockRejectedValueOnce(new Error(`TRPCError: ${SIGNATURES_UNAVAILABLE}`));
     await expect(send(mail)).rejects.toMatchObject({ reason: 'signaturesUnavailable' });
   });
 
@@ -50,6 +53,9 @@ describe('sending', () => {
       expect.objectContaining({ subject: 'Unsubscribe Request', signatureId: false }),
     );
     await expect(send({ ...mail, signatureId: false as never })).rejects.toThrow();
+    for (const emailAddress of ['a@b.test, c@d.test', 'Al <a@b.test>', 'a@b.test\nBcc: c@d.test'])
+      await expect(unsubscribe({ emailAddress, subject: '' })).rejects.toThrow();
+    expect(agent.create).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -58,9 +64,10 @@ describe('saving signatures', () => {
 
   it('cleans them, then refuses what would not fit when read back', async () => {
     await save({ signatures: [signature('a', '<p>Bo</p><script>x</script>')] });
-    expect(updateUserSettings.mock.calls[0]![0].signatures).toEqual([signature('a', '<p>Bo</p>')]);
+    const signatures = [signature('a', '<p>Bo</p>')];
+    expect(saveUserSettings).toHaveBeenCalledWith(null, 'bo', { signatures });
 
-    updateUserSettings.mockClear();
+    saveUserSettings.mockClear();
     const tooLarge = { reason: 'signaturesTooLarge' };
     // 60,000 characters, 300,000 once each & is written as &amp;
     await expect(save({ signatures: [signature('a', '&'.repeat(60_000))] })).rejects.toMatchObject(
@@ -68,6 +75,6 @@ describe('saving signatures', () => {
     );
     const many = ['a', 'b', 'c'].map((id) => signature(id, 'x'.repeat(190_000)));
     await expect(save({ signatures: many })).rejects.toMatchObject(tooLarge);
-    expect(updateUserSettings).not.toHaveBeenCalled();
+    expect(saveUserSettings).not.toHaveBeenCalled();
   });
 });

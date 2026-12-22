@@ -1,5 +1,9 @@
 import { defaultUserSettings, readUserSettings, userSettingsPatchSchema } from './schemas';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { saveUserSettings } from './user-settings';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import type { DB } from '../db';
 
 describe('settings save input', () => {
   it('keeps only the keys sent, so a save leaves the other settings alone', () => {
@@ -24,5 +28,30 @@ describe('reading stored settings', () => {
     expect(settings.mailLayout).toBe(defaultUserSettings.mailLayout);
     expect(settings.customPrompt).toBe('Be brief.');
     expect(settings.pinnedThreadIds).toEqual(['t1']);
+  });
+});
+
+describe('saving settings', () => {
+  const pg = new PGlite();
+  const db = drizzle(pg) as unknown as DB;
+  beforeAll(() =>
+    pg.exec(`CREATE TABLE mail0_user_settings (id text PRIMARY KEY, user_id text NOT NULL UNIQUE,
+      settings jsonb NOT NULL, created_at timestamp NOT NULL, updated_at timestamp NOT NULL)`),
+  );
+  afterAll(() => pg.close());
+
+  it('starts from the defaults, then each save keeps what the others wrote', async () => {
+    await saveUserSettings(db, 'bo', { homeQuiet: true });
+    const saved = await saveUserSettings(db, 'bo', { signatures: [] });
+    expect(saved).toEqual({ ...defaultUserSettings, homeQuiet: true, signatures: [] });
+    const trust = (email: string) =>
+      saveUserSettings(db, 'bo', ({ trustedSenders = [] }) => ({
+        trustedSenders: [...trustedSenders, email],
+      }));
+    await trust('al@b.test');
+    saved.trustedSenders = (await trust('cy@b.test')).trustedSenders;
+    expect(saved.trustedSenders).toEqual(['al@b.test', 'cy@b.test']);
+    const { rows } = await pg.query('SELECT user_id, settings FROM mail0_user_settings');
+    expect(rows).toEqual([{ user_id: 'bo', settings: saved }]);
   });
 });

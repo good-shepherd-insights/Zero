@@ -17,8 +17,8 @@ import { useState } from 'react';
 
 const FIELDS = {
   name: m['pages.settings.signatures.startName'],
-  title: m['signup.learned.jobTitle'],
-  business: m['signup.learned.name'],
+  title: m['pages.settings.signatures.startTitle'],
+  business: m['pages.settings.signatures.startBusiness'],
   phone: m['signup.learned.phone'],
   website: m['pages.settings.signatures.startWebsite'],
   address: m['signup.learned.address'],

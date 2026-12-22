@@ -6,9 +6,9 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { markThreadBodyPainted, markThreadContentCache } from '@/lib/perf';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { useSettings, useTrustSender } from '@/hooks/use-settings';
 import { fixNonReadableColors } from '@/lib/email-utils';
 import { useTRPC } from '@/providers/query-provider';
-import { useSettings } from '@/hooks/use-settings';
 import { m } from '@/paraglide/messages';
 import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
@@ -23,7 +23,7 @@ interface MailContentProps {
 }
 
 export function MailContent({ id, html, senderEmail, threadId }: MailContentProps) {
-  const { data, refetch } = useSettings();
+  const { data } = useSettings();
   const queryClient = useQueryClient();
   const isTrustedSender = useMemo(
     () => shouldLoadEmailImages(data?.settings, senderEmail),
@@ -36,31 +36,7 @@ export function MailContent({ id, html, senderEmail, threadId }: MailContentProp
   const { resolvedTheme } = useTheme();
   const trpc = useTRPC();
 
-  const { mutateAsync: saveUserSettings } = useMutation({
-    ...trpc.settings.save.mutationOptions(),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['settings'] });
-    },
-  });
-
-  const { mutateAsync: trustSender } = useMutation({
-    mutationFn: async () => {
-      // Only its own field: a full copy would write back whatever stale settings this tab holds.
-      const { success } = await saveUserSettings({
-        trustedSenders: (data?.settings?.trustedSenders ?? []).concat(senderEmail),
-      });
-
-      if (!success) {
-        throw new Error('Failed to trust sender');
-      }
-    },
-    onSuccess: () => {
-      refetch();
-    },
-    onError: () => {
-      toast.error(m['common.mail.trustFailed']());
-    },
-  });
+  const { mutate: trustSender } = useTrustSender();
 
   const { mutateAsync: processEmailContent } = useMutation(
     trpc.mail.processEmailContent.mutationOptions(),
@@ -183,13 +159,12 @@ export function MailContent({ id, html, senderEmail, threadId }: MailContentProp
               : m['common.actions.showImages']()}
           </button>
           <button
-            onClick={async () => {
-              try {
-                await trustSender();
-              } catch (error) {
-                console.error('Error trusting sender:', error);
-              }
-            }}
+            onClick={() =>
+              trustSender(
+                { email: senderEmail },
+                { onError: () => toast.error(m['common.mail.trustFailed']()) },
+              )
+            }
             className="ml-2 cursor-pointer underline"
           >
             {m['common.actions.trustSender']()}

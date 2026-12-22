@@ -1,11 +1,11 @@
 import { useGettingStarted } from '@/components/getting-started/use-getting-started';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSaveSettings, useSettings } from '@/hooks/use-settings';
 import { Checklist } from '@/components/getting-started/checklist';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { UsageMeter } from '@/components/usage/usage-meter';
 import type { UserSettings } from '@zero/server/schemas';
 import { isMac } from '@/lib/hotkeys/use-hotkey-utils';
 import { useTRPC } from '@/providers/query-provider';
-import { useSettings } from '@/hooks/use-settings';
 import type { Outputs } from '@zero/server/trpc';
 import { formatDateTime } from '@/lib/timezones';
 import { useStats } from '@/hooks/use-stats';
@@ -22,7 +22,7 @@ export function MailHome() {
   const { data: waiting } = useQuery(trpc.mail.waitingOnReply.queryOptions());
   const { data: sending } = useQuery(trpc.mail.sendingStatus.queryOptions());
   const { data: offer } = useQuery(trpc.products.list.queryOptions());
-  const { mutate: save } = useMutation(trpc.settings.save.mutationOptions());
+  const { mutate: save } = useSaveSettings();
 
   const quiet = settings?.settings.homeQuiet ?? false;
   const { state, left } = useGettingStarted();

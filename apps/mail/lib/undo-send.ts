@@ -1,4 +1,5 @@
 import { m } from '@/paraglide/messages';
+import { errorText } from './error-text';
 import { toast } from 'sonner';
 
 /** How long a send waits before it actually goes out, so it can be undone. */
@@ -41,7 +42,7 @@ export function sendWithUndo({
       toast.success(m['pages.createEmail.emailSent'](), { id: toastId, duration: 4000 });
     } catch (error) {
       console.error('Error sending email:', error);
-      toast.error(m['pages.createEmail.failedToSendEmail'](), {
+      toast.error(errorText(error, m['pages.createEmail.failedToSendEmail']()), {
         id: toastId,
         duration: 10000,
         action: { label: 'Reopen', onClick: reopen },

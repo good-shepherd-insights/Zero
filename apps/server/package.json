@@ -71,6 +71,7 @@
     "p-retry": "6.2.1",
     "partyserver": "^0.0.71",
     "postal-mime": "4.0.5",
+    "postcss": "8.5.3",
     "postgres": "3.4.5",
     "react": "catalog:",
     "remeda": "2.21.3",

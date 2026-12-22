@@ -1,11 +1,13 @@
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { SignatureView } from '@/components/signatures/signature-view';
 import { EMAIL_COLOURS } from '@/lib/email-colours';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { m } from '@/paraglide/messages';
 import { useState } from 'react';
 
 /** A sample email with these signatures under it, on white as most people read mail. */
 export function Preview({ from, html }: { from: string; html: (string | null | undefined)[] }) {
+  const isMobile = useIsMobile();
   const [reply, setReply] = useState(false);
   return (
     <section className="flex min-w-0 flex-col gap-2.5">
@@ -41,10 +43,13 @@ export function Preview({ from, html }: { from: string; html: (string | null | u
           </div>
           <div className="truncate text-xs opacity-65">{from}</div>
         </div>
+        {!isMobile && !reply && <p>{m['pages.settings.signatures.sampleGreeting']()}</p>}
         <p>
           {reply
             ? m['pages.settings.signatures.sampleReply']()
-            : m['pages.settings.signatures.sampleNew']()}
+            : isMobile
+              ? m['pages.settings.signatures.sampleNewShort']()
+              : m['pages.settings.signatures.sampleNew']()}
         </p>
         <SignatureView html={html} className="-mt-3 text-[13px]" />
         {reply && (

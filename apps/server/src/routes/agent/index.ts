@@ -379,6 +379,9 @@ const AUTOMATED_SENDERS = [
   'bounce*@*',
 ];
 
+/** Where the mailbox keeps the signature chosen for a draft: providers have no place for it. */
+const draftSignature = (draftId: string) => `draft-signature:${draftId}`;
+
 @Migratable({
   migrations: {
     1: [
@@ -1436,7 +1439,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       ? this.driver.sendDraft(draftId, mail)
       : this.driver.create(mail));
     try {
-      if (draftId) this.invalidateDrafts();
+      if (draftId) {
+        this.invalidateDrafts();
+        await this.ctx.storage.delete(draftSignature(draftId));
+      }
       this.invalidateSearches();
       await this.afterImapMutation();
     } catch (error) {
@@ -2804,7 +2810,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     if (!this.driver) {
       throw new Error('No driver available');
     }
-    const result = await this.driver.createDraft(draftData);
+    const { signatureId, ...draft } = draftData;
+    const result = await this.driver.createDraft(draft);
+    if (result.id) {
+      const key = draftSignature(result.id);
+      await (signatureId === undefined
+        ? this.ctx.storage.delete(key)
+        : this.ctx.storage.put(key, signatureId));
+    }
     this.invalidateDrafts();
     this.invalidateSearches();
     await this.afterImapMutation();
@@ -2829,6 +2842,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       throw new Error('No driver available');
     }
     await this.driver.deleteDraft(id);
+    await this.ctx.storage.delete(draftSignature(id));
     this.invalidateDrafts();
     this.invalidateSearches();
     await this.afterImapMutation();
@@ -2838,11 +2852,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     if (!this.driver) {
       throw new Error('No driver available');
     }
-    if (options?.fresh) return this.driver.getDraft(id, { includeInline: true });
-    if (!this.driver.batchModifyMessageLabels) return this.driver.getDraft(id);
-    return this.draftStore.get(id, Date.now(), this.draftHistoryStamp(), () =>
-      this.driver!.getDraft(id),
-    );
+    const draft = options?.fresh
+      ? await this.driver.getDraft(id, { includeInline: true })
+      : this.driver.batchModifyMessageLabels
+        ? await this.draftStore.get(id, Date.now(), this.draftHistoryStamp(), () =>
+            this.driver!.getDraft(id),
+          )
+        : await this.driver.getDraft(id);
+    return { ...draft, signatureId: await this.ctx.storage.get<string | null>(draftSignature(id)) };
   }
 
   async listDrafts(params: { q?: string; maxResults?: number; pageToken?: string }) {

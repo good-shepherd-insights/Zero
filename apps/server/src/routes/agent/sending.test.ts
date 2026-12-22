@@ -22,6 +22,8 @@ it('signs everything a mailbox sends, a draft or not, before its provider gets i
   const mailbox = Object.create(ZeroDriver.prototype, {
     name: { value: 'box' },
     driver: { value: driver },
+    outboxStore: { value: { holdsDraft: () => false } },
+    ctx: { value: { storage: { delete: async () => true } } },
     invalidateDrafts: { value: () => {} },
     invalidateSearches: { value: () => {} },
     afterImapMutation: { value: async () => {} },

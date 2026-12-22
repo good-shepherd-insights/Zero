@@ -156,10 +156,6 @@ export class DbRpcDO extends RpcTarget {
     return await this.mainDo.insertUserSettings(this.userId, settings);
   }
 
-  async updateUserSettings(settings: typeof defaultUserSettings) {
-    return await this.mainDo.updateUserSettings(this.userId, settings);
-  }
-
   async createConnection(
     providerId: string,
     email: string,
@@ -407,25 +403,6 @@ class ZeroDB extends DurableObject<ZeroEnv> {
       createdAt: new Date(),
       updatedAt: new Date(),
     });
-  }
-
-  async updateUserSettings(userId: string, settings: typeof defaultUserSettings) {
-    return await this.db
-      .insert(userSettings)
-      .values({
-        id: crypto.randomUUID(),
-        userId,
-        settings,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: userSettings.userId,
-        set: {
-          settings,
-          updatedAt: new Date(),
-        },
-      });
   }
 
   async createConnection(

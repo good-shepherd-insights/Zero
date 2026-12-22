@@ -16,65 +16,55 @@ import {
   FormLabel,
 } from '@/components/ui/form';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+// import { saveUserSettings } from '@/actions/settings';
+import { useSaveSettings, useSettings } from '@/hooks/use-settings';
 import { SettingsCard } from '@/components/settings/settings-card';
 import { userSettingsSchema } from '@zero/server/schemas';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useTRPC } from '@/providers/query-provider';
-import { useMutation } from '@tanstack/react-query';
-// import { saveUserSettings } from '@/actions/settings';
-import { useSettings } from '@/hooks/use-settings';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { m } from '@/paraglide/messages';
 import { XIcon } from 'lucide-react';
+import { isDeepEqual } from 'remeda';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import * as z from 'zod';
 
+/** Only what is changed here is saved, so it never puts back an old value of anything else. */
+const privacySchema = userSettingsSchema.pick({ externalImages: true, trustedSenders: true });
+
 export default function PrivacyPage() {
   const [isSaving, setIsSaving] = useState(false);
-  const { data, refetch } = useSettings();
-  const trpc = useTRPC();
-  const { mutateAsync: saveUserSettings } = useMutation(trpc.settings.save.mutationOptions());
+  const { data } = useSettings();
+  const { mutateAsync: saveUserSettings } = useSaveSettings();
 
-  const form = useForm<
-    z.input<typeof userSettingsSchema>,
-    unknown,
-    z.output<typeof userSettingsSchema>
-  >({
-    resolver: zodResolver(userSettingsSchema),
+  const form = useForm<z.input<typeof privacySchema>, unknown, z.output<typeof privacySchema>>({
+    resolver: zodResolver(privacySchema),
   });
 
   const externalImages = data?.settings.externalImages;
   useEffect(() => {
     if (data) {
       form.reset({
-        ...data.settings,
         trustedSenders: data.settings.trustedSenders,
         externalImages: !!data.settings.externalImages,
       });
     }
   }, [form, data]);
 
-  async function onSubmit(values: z.infer<typeof userSettingsSchema>) {
+  async function onSubmit(values: z.infer<typeof privacySchema>) {
     if (data) {
       setIsSaving(true);
-      toast.promise(
-        saveUserSettings({
-          ...data.settings,
-          ...values,
-        }),
-        {
-          success: m['common.settings.saved'](),
-          error: m['common.settings.failedToSave'](),
-          finally: async () => {
-            await refetch();
-            setIsSaving(false);
-          },
-        },
+      const changed = Object.entries(values).filter(
+        ([key, value]) => !isDeepEqual(value, data.settings[key as keyof typeof values]),
       );
+      toast.promise(saveUserSettings(Object.fromEntries(changed)), {
+        success: m['common.settings.saved'](),
+        error: m['common.settings.failedToSave'](),
+        finally: () => setIsSaving(false),
+      });
     }
   }
 
