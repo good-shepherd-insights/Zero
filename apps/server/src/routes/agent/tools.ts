@@ -14,6 +14,7 @@ import { webSearchOn } from '../../lib/ai-settings';
 import { connection, user } from '../../db/schema';
 import type { AiScope } from '../../lib/ai/scope';
 import { colors } from '../../lib/prompts';
+import { notHeld } from '../../lib/outbox';
 import { Tools } from '../../types';
 import { createDb } from '../../db';
 import { eq } from 'drizzle-orm';
@@ -263,11 +264,7 @@ const sendEmail = (connectionId: string) =>
         const { draftId, ...mail } = data;
 
         if (draftId) {
-          await driver.sendDraft(draftId, {
-            ...mail,
-            attachments: [],
-            headers: {},
-          });
+          notHeld(await driver.sendDraft(draftId, { ...mail, attachments: [], headers: {} }));
         } else {
           await driver.create({
             ...mail,

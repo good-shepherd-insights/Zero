@@ -9,17 +9,19 @@ import {
   StandardizedError,
 } from './utils';
 import { buildOutgoingMime, toMessageIdList, ZERO_SUGGESTION_HEADER } from './outgoing-mime';
+import { TRY_AGAIN, type MailManager, type ManagerConfig, type SendFate } from './types';
 import { mapGoogleLabelColor, mapToGoogleLabelColor } from './google-label-color-map';
 import { parseAddressList, parseFrom, wasSentWithTLS } from '../email-utils';
 import type { IOutgoingMessage, Label, ParsedMessage } from '../../types';
 import { GmailQuotaDeferredError } from '../gmail-quota-error';
 import { sanitizeTipTapHtml } from '../sanitize-tip-tap-html';
 import { loadGmailInlineAsset } from '../gmail-inline-asset';
-import type { MailManager, ManagerConfig } from './types';
 import { type gmail_v1, gmail } from '@googleapis/gmail';
 import { MailAssetCache } from '../mail-asset-cache';
 import { GmailQuotaAuth } from '../gmail-quota-auth';
+import { isRateLimit } from '../gmail-rate-limit';
 import type { CreateDraftData } from '../schemas';
+import { httpFate, judged } from './send-fate';
 import { createMimeMessage } from 'mimetext';
 import { people } from '@googleapis/people';
 import { cleanSearchValue } from '../utils';
@@ -32,6 +34,23 @@ const ZERO_SUGGESTION_HEADER_LC = ZERO_SUGGESTION_HEADER.toLowerCase();
 /** The asset cache's name for a Gmail mailbox. */
 export const gmailAssetsOf = (userId: string, email: string) =>
   JSON.stringify([userId, email.trim().toLowerCase()]);
+
+const statusOf = (error: unknown) => {
+  const { status, code, response } = Object(error) as {
+    status?: number;
+    code?: unknown;
+    response?: { status?: number };
+  };
+  return Number(response?.status ?? status ?? code);
+};
+
+export const gmailFate = (error: unknown): SendFate => {
+  // Our own quota for Gmail: it was never called.
+  if (error instanceof GmailQuotaDeferredError) return { is: 'retryAt', at: error.retryAt };
+  if (isRateLimit(error)) return TRY_AGAIN;
+  if (/invalid_grant/.test(String(error))) return { is: 'notSent', reason: 'reconnect' };
+  return httpFate(statusOf(error));
+};
 
 export class GoogleMailManager implements MailManager {
   private auth;
@@ -627,20 +646,23 @@ export class GoogleMailManager implements MailManager {
     );
   }
   public create(data: IOutgoingMessage) {
-    return this.withErrorHandler(
-      'create',
-      async () => {
-        const { raw } = await this.parseOutgoing(data);
-        const res = await this.gmail.users.messages.send({
-          userId: 'me',
-          requestBody: {
-            raw,
-            threadId: data.threadId,
-          },
-        });
-        return res.data;
-      },
-      { data, email: this.config.auth?.email },
+    return judged(
+      this.withErrorHandler(
+        'create',
+        async () => {
+          const { raw } = await this.parseOutgoing(data);
+          const res = await this.gmail.users.messages.send({
+            userId: 'me',
+            requestBody: {
+              raw,
+              threadId: data.threadId,
+            },
+          });
+          return res.data;
+        },
+        { data, email: this.config.auth?.email },
+      ),
+      gmailFate,
     );
   }
   public delete(id: string) {
@@ -692,24 +714,30 @@ export class GoogleMailManager implements MailManager {
     );
   }
   public sendDraft(draftId: string, data: IOutgoingMessage) {
-    return this.withErrorHandler(
-      'sendDraft',
-      async () => {
-        const { raw } = await this.parseOutgoing(data);
-        await this.gmail.users.drafts.send({
-          userId: 'me',
-          requestBody: {
-            id: draftId,
-            message: {
-              raw,
+    return judged(
+      this.withErrorHandler(
+        'sendDraft',
+        async () => {
+          const { raw } = await this.parseOutgoing(data);
+          const res = await this.gmail.users.drafts.send({
+            userId: 'me',
+            requestBody: {
               id: draftId,
-              // Without this Gmail can file a reply sent from a draft as a new conversation.
-              threadId: data.threadId,
+              message: {
+                raw,
+                id: draftId,
+                // Without this Gmail can file a reply sent from a draft as a new conversation.
+                threadId: data.threadId,
+              },
             },
-          },
-        });
-      },
-      { draftId, data },
+          });
+          return { threadId: res.data.threadId };
+        },
+        { draftId, data },
+      ),
+      (error) =>
+        // Sending a draft that is gone answers 404.
+        statusOf(error) === 404 ? { is: 'notSent', reason: 'draftGone' } : gmailFate(error),
     );
   }
   public listThreadDrafts(threadId: string) {

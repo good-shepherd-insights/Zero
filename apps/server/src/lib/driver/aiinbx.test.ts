@@ -116,7 +116,7 @@ describe('aiInbxTransport', () => {
       .send({ from: 'me@cold.test', recipients: ['lead@prospect.test'], raw: RAW })
       .catch((e) => e);
     expect(error).toBeInstanceOf(MailSendError);
-    expect(error).toMatchObject({ code: 'allowance_reached', delivered: 0 });
+    expect(error).toMatchObject({ code: 'allowance_reached', fate: { is: 'notSent' } });
     // A timeout may have sent it, so it isn't marked as refused.
     const timedOut = fakeFetch(() =>
       json({ code: 'timeout', issues: [{ to: 'lead@prospect.test' }] }, 408),
@@ -124,7 +124,7 @@ describe('aiInbxTransport', () => {
     const late = await aiInbxTransport('key', timedOut.fetcher)
       .send({ from: 'me@cold.test', recipients: ['lead@prospect.test'], raw: RAW })
       .catch((e) => e);
-    expect(late.delivered).toBeUndefined();
+    expect(late.fate).toEqual({ is: 'maybeSent' });
     expect(late.message).not.toContain('lead@prospect.test');
 
     const suppressed = fakeFetch(() =>
@@ -136,7 +136,7 @@ describe('aiInbxTransport', () => {
         recipients: ['lead@prospect.test'],
         raw: RAW,
       }),
-    ).rejects.toMatchObject({ code: 'E_RECIPIENT_SUPPRESSED', delivered: 0 });
+    ).rejects.toMatchObject({ code: 'E_RECIPIENT_SUPPRESSED', fate: { is: 'notSent' } });
 
     const someSuppressed = fakeFetch(() =>
       json({
@@ -200,7 +200,7 @@ describe('aiInbxTransport with unsubscribe', () => {
     );
     await expect(send(fetcher)).rejects.toMatchObject({
       code: 'allowance_reached',
-      delivered: 1,
+      fate: { is: 'partly', reached: ['lead@prospect.test'], rest: 'notSent' },
     });
     const late = fakeFetch((_, init) =>
       String(init!.body).includes('boss@')
@@ -208,7 +208,7 @@ describe('aiInbxTransport with unsubscribe', () => {
         : json({ message_id: 'm1@cold.test', suppressed: [] }),
     );
     await expect(send(late.fetcher)).rejects.toMatchObject({
-      delivered: undefined,
+      fate: { is: 'partly', reached: ['lead@prospect.test'], rest: 'maybeSent' },
       messageIds: ['m1@cold.test'],
     });
   });

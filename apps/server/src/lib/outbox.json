@@ -1,0 +1,11 @@
+{
+  "undoSeconds": [5, 10, 20, 30],
+  "defaultUndoSeconds": 5,
+  "maxDaysAhead": 365,
+  "maxScheduled": 100,
+  "maxUndo": 20,
+  "maxHeldMB": 200,
+  "retrySeconds": 60,
+  "retries": 5,
+  "keepSettledHours": 24
+}

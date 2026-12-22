@@ -24,7 +24,14 @@ export const ERROR_REASONS = {
   notThisMailbox: 'NOT_FOUND',
   ownersAndAdminsOnly: 'FORBIDDEN',
   providerRefused: 'BAD_REQUEST',
-  scheduleUnsupported: 'BAD_REQUEST',
+  outboxFull: 'FORBIDDEN',
+  outboxTooLarge: 'FORBIDDEN',
+  emailWaiting: 'CONFLICT',
+  emailInDrafts: 'CONFLICT',
+  heldEmailNotFound: 'NOT_FOUND',
+  dayLimit: 'FORBIDDEN',
+  monthLimit: 'FORBIDDEN',
+  alreadySent: 'CONFLICT',
   scheduleOutOfRange: 'BAD_REQUEST',
   forwardAttachmentsMissing: 'PRECONDITION_FAILED',
   invalidEmailAddress: 'BAD_REQUEST',
@@ -72,6 +79,7 @@ export type ErrorReason = keyof typeof ERROR_REASONS;
 /** The values a reason's text shows, by reason; a reason not listed shows none. */
 type ReasonParams = {
   scheduleOutOfRange: { days: number };
+  outboxFull: { max: number };
   inviteFromOwnAddress: { domain: string };
   templateNameTaken: { name: string };
   templateNameTooLong: { max: number };

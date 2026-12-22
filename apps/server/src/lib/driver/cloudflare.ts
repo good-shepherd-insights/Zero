@@ -13,10 +13,13 @@
  */
 import {
   MailSendError,
+  NOT_SENT,
+  TRY_AGAIN,
   type IGetThreadResponse,
   type IGetThreadsResponse,
   type MailManager,
   type MailTransport,
+  type SendFate,
   type ManagerConfig,
   type ParsedDraft,
   type ThreadBrief,
@@ -70,9 +73,15 @@ export interface BlobStore {
   delete(key: string): Promise<void>;
 }
 
-/** Of `tried` recipients, those a failed send never reached; none when the transport can't say. */
-const unsentOf = (error: unknown, tried: number) =>
-  error instanceof MailSendError && error.delivered !== undefined ? tried - error.delivered : 0;
+/** What a failed send did with the email; an error that doesn't say may have sent it. */
+const fateOf = (error: unknown): SendFate =>
+  error instanceof MailSendError ? error.fate : { is: 'maybeSent' };
+
+/** Of `tried` recipients, those a failed send never reached; none when that is unclear. */
+const unsentOf = (fate: SendFate, tried: number) => {
+  if (fate.is === 'partly') return fate.rest === 'notSent' ? tried - fate.reached.length : 0;
+  return fate.is === 'maybeSent' ? 0 : tried;
+};
 
 /** The tenant record of a hosted mailbox (see mail0_hosted_mailbox). */
 export interface HostedMailboxSettings {
@@ -130,11 +139,19 @@ export type HostedMailboxHooks = Pick<
 /** Refuses a send from a mailbox that is suspended, or whose record is gone (fails closed). */
 export const assertSendable = (status: MailboxStatus | null) => {
   if (status === null)
-    throw new MailSendError('This mailbox no longer exists', 'E_MAILBOX_MISSING');
+    throw new MailSendError('This mailbox no longer exists', 'E_MAILBOX_MISSING', NOT_SENT);
   if (status === 'pending')
-    throw new MailSendError('This mailbox sends once its domain is live', 'E_MAILBOX_PENDING');
+    throw new MailSendError(
+      'This mailbox sends once its domain is live',
+      'E_MAILBOX_PENDING',
+      NOT_SENT,
+    );
   if (status !== 'active')
-    throw new MailSendError('Sending is suspended for this mailbox', 'E_MAILBOX_SUSPENDED');
+    throw new MailSendError(
+      'Sending is suspended for this mailbox',
+      'E_MAILBOX_SUSPENDED',
+      NOT_SENT,
+    );
 };
 
 export interface CloudflareDriverDeps {
@@ -759,11 +776,23 @@ export class CloudflareMailManager implements MailManager {
 
   /** Counts `recipients` against the mailbox's pool; throws when a limit would be passed. */
   private async reserveSends(recipients: number, at: Date) {
-    const over = await this.settings.sendPool.reserve(recipients, at);
+    const over = await this.settings.sendPool.reserve(recipients, at).catch((error: unknown) => {
+      if (error instanceof MailSendError) throw error;
+      // The database, before anything was sent.
+      throw new MailSendError('Could not count the send', 'E_NOT_STARTED', TRY_AGAIN, [], {
+        cause: error,
+      });
+    });
     if (over === 'day')
-      throw new MailSendError('Daily sending limit reached', 'E_DAILY_LIMIT_EXCEEDED');
+      throw new MailSendError('Daily sending limit reached', 'E_DAILY_LIMIT_EXCEEDED', {
+        is: 'notSent',
+        reason: 'dayLimit',
+      });
     if (over === 'month')
-      throw new MailSendError('Monthly sending limit reached', 'E_MONTHLY_LIMIT_EXCEEDED');
+      throw new MailSendError('Monthly sending limit reached', 'E_MONTHLY_LIMIT_EXCEEDED', {
+        is: 'notSent',
+        reason: 'monthLimit',
+      });
   }
 
   private threadingHeaders(data: IOutgoingMessage) {
@@ -798,7 +827,8 @@ export class CloudflareMailManager implements MailManager {
       { ...data, fromEmail: from, headers: this.threadingHeaders(data) },
       { defaultFrom: from, messageId },
     );
-    if (!recipients.length) throw new MailSendError('No recipients', 'E_VALIDATION_ERROR');
+    if (!recipients.length)
+      throw new MailSendError('No recipients', 'E_VALIDATION_ERROR', NOT_SENT);
     // Email Routing drops mail sent to its own addresses: self and hosted mailboxes get it here.
     const self = addressOf(this.email).toLowerCase();
     const selfCopies = recipients.filter((recipient) => recipient.toLowerCase() === self).length;
@@ -809,6 +839,7 @@ export class CloudflareMailManager implements MailManager {
       throw new MailSendError(
         'Scheduled mail can only go to outside addresses',
         'E_VALIDATION_ERROR',
+        NOT_SENT,
       );
     const deps = await this.depsPromise;
     const countedAt = new Date();
@@ -833,9 +864,10 @@ export class CloudflareMailManager implements MailManager {
           countedAt,
         }));
     } catch (error) {
+      const fate = fateOf(error);
       // The self copy is filed only after the send, so it never was either.
       await this.settings.sendPool
-        .release(unsentOf(error, others.length) + selfCopies, countedAt)
+        .release(unsentOf(fate, others.length) + selfCopies, countedAt)
         .catch((reason) =>
           logError('Cloudflare Driver refund', reason, undefined, { level: 'warn' }),
         );
@@ -845,16 +877,21 @@ export class CloudflareMailManager implements MailManager {
             level: 'warn',
           }),
         );
-      const reached = (error instanceof MailSendError ? (error.delivered ?? 0) : 0) + local.size;
-      if (!reached) throw error;
-      await this.settings.onSent?.(reached, messageId);
+      const reached = [...(fate.is === 'partly' ? fate.reached : []), ...local];
+      if (!reached.length) throw error;
+      await this.settings.onSent?.(reached.length, messageId);
       // Some recipients have it: file the Sent copy (no self copy, it was refunded) and say who
       // got it, so a retry doesn't send it to them twice.
       await this.fileSent(raw, error instanceof MailSendError ? error.messageIds : [], false, data);
       throw new MailSendError(
-        `Sent to ${reached} of ${notSelf.length} recipients, then failed; it is in Sent. Resend only to those missing. ${error instanceof Error ? error.message : ''}`,
+        `Sent to ${reached.length} of ${notSelf.length} recipients, then failed; it is in Sent. Resend only to those missing. ${error instanceof Error ? error.message : ''}`,
         error instanceof MailSendError ? error.code : 'E_DELIVERY_FAILED',
-        reached,
+        {
+          is: 'partly',
+          reached,
+          rest:
+            (fate.is === 'partly' ? fate.rest : fate.is) === 'maybeSent' ? 'maybeSent' : 'notSent',
+        },
       );
     }
     // Refused recipients (e.g. suppressed) were never sent to.
@@ -906,8 +943,12 @@ export class CloudflareMailManager implements MailManager {
     return this.withErrorHandler(
       'sendDraft',
       async () => {
-        await this.sendRaw(data);
-        await this.deleteDraftLocations(id);
+        const sent = await this.sendRaw(data);
+        // It went: a draft left behind must not report a failed send.
+        await this.deleteDraftLocations(id).catch((error) =>
+          logError('Cloudflare Driver sent draft', error, undefined, { level: 'warn' }),
+        );
+        return sent;
       },
       { id, data },
     );
@@ -919,6 +960,10 @@ export class CloudflareMailManager implements MailManager {
     return (this.store.message(id)?.locations ?? []).filter(
       (location) => location.folder === FOLDERS.DRAFT,
     );
+  }
+
+  hasDraft(id: string) {
+    return this.draftLocations(id).length > 0;
   }
 
   private deleteDraftLocations(id: string) {

@@ -1,0 +1,681 @@
+/**
+ * Mail that waits before it goes: a send that can still be undone, or one set for later. Each
+ * mailbox holds its own and, when it is due, sends it the way any other mail is sent. Nothing is
+ * sent twice by itself: an email whose send was cut off waits for the person to decide.
+ *
+ * Sent mail is never searched to settle a send that was cut off: providers replace the Message-ID,
+ * so a missing match would prove nothing.
+ */
+import { MailSendError, type NotSentReason, type ScheduledSend } from './driver/types';
+import { unwrapGmailError } from './gmail-quota-error';
+import type { LabelStorage } from './mail-label-store';
+import type { SendingStatus } from './driver/types';
+import { addressOf } from './driver/outgoing-mime';
+import type { CreateDraftData } from './schemas';
+import type { IOutgoingMessage } from '../types';
+import { outboxConfig } from './outbox-config';
+import { ReasonError } from './error-reasons';
+import { logError } from './log-error';
+
+/**
+ * `drafting` is being put back in Drafts. `failed` was not sent. `unconfirmed` may have been, to
+ * some or all: only the person sends it again.
+ */
+export type OutboxState = 'held' | 'drafting' | 'sending' | 'sent' | 'failed' | 'unconfirmed';
+export type OutboxReason =
+  | NotSentReason
+  | 'canceled'
+  /** The tries ran out while something was down. */
+  | 'unavailable'
+  /** The stored email is gone. */
+  | 'mailMissing'
+  /** Some recipients got it, the others did not; sending it again reaches only those. */
+  | 'partly'
+  /** Some recipients got it and the others may have; sending it again may reach those twice. */
+  | 'partlyUnclear';
+
+export interface OutboxStatus {
+  state: OutboxState;
+  reason: OutboxReason | null;
+  dueAt: string;
+  /** Where a sent email was filed, when the provider says. */
+  threadId: string | null;
+  /** The draft an email that wasn't sent is kept as. */
+  draftId: string | null;
+}
+
+interface Row {
+  id: string;
+  user_id: string;
+  /**
+   * 1 in the Scheduled folder: the person picked the time, or it must be settled there. 0 for a
+   * send that can be undone; once that fails, its draft holds the email.
+   */
+  later: number;
+  state: OutboxState;
+  /** What a `drafting` email becomes when it can't be saved as a draft. */
+  fallback: OutboxState | null;
+  due_at: number;
+  recipients: string;
+  /** The recipients who already got it. */
+  reached: string;
+  /** 1 once a try may have reached someone it can't name: no later try can say it never went. */
+  unclear: number;
+  subject: string;
+  size: number;
+  reason: OutboxReason | null;
+  draft_id: string | null;
+  /** 1 when the draft could be seen as the email was held, so not seeing it later means it's gone. */
+  draft_seen: number;
+  /** The draft it was sent from, in this mailbox or another: one email goes out per draft. */
+  source: string | null;
+  /** The app's id for one press of Send, so asking again gets the same answer. */
+  send_id: string | null;
+  /** The draft's message in its thread. */
+  draft_message: string | null;
+  thread_id: string | null;
+  attempts: number;
+}
+
+/** What the mailbox does for its outbox. */
+export interface OutboxHost {
+  storage: LabelStorage;
+  /** Whole emails, as JSON: too large for a row. */
+  mail: {
+    put(id: string, mail: string): Promise<unknown>;
+    get(id: string): Promise<string | null>;
+    delete(id: string): Promise<unknown>;
+    /** Every email stored, and when (epoch ms). */
+    list(): Promise<{ id: string; at: number }[]>;
+  };
+  /**
+   * Who has the mailbox now, their undo time, and whether it is still connected; null when that
+   * can't be found.
+   */
+  owner(): Promise<{ userId: string; undoSeconds: number; connected: boolean } | null>;
+  /** Makes the mailbox ready to send; throws when it can't be. */
+  open(): Promise<unknown>;
+  /** Throws a MailSendError saying what became of the email; any other error leaves it unclear. */
+  send(
+    mail: IOutgoingMessage,
+    draftId: string | null,
+  ): Promise<{ threadId?: string | null } | void>;
+  /** Whether the draft can be seen. One just saved may not be yet. */
+  hasDraft(id: string): Promise<boolean>;
+  /** The id of the draft's message in its thread. */
+  draftMessage(id: string, threadId: string): Promise<string | null>;
+  /** Writes the draft over `draft.id`, or a new one when that is gone; returns its id. */
+  saveDraft(draft: CreateDraftData): Promise<string | null>;
+  usage(): Promise<SendingStatus | null>;
+  /** Told once an email went. */
+  sent(mail: IOutgoingMessage): void;
+  /** Calls `run` at `time`, even if the mailbox is unloaded before then. */
+  wake(time: number): Promise<unknown>;
+}
+
+export type HoldRefusal =
+  | 'dayLimit'
+  | 'monthLimit'
+  | 'full'
+  | 'tooMany'
+  | 'tooLarge'
+  | 'emailWaiting'
+  | 'alreadySent'
+  | 'mailboxNotFound';
+
+/**
+ * A mailbox's answer about a draft that is on its way out. A value, because an error loses its
+ * reason on the way to the caller (Workers RPC).
+ */
+export const DRAFT_HELD = { refused: 'emailWaiting' } as const;
+export const isDraftHeld = (answer: unknown): answer is typeof DRAFT_HELD =>
+  Object(answer).refused === DRAFT_HELD.refused;
+/** Throws that answer as the refusal it is; passes any other on. */
+export const notHeld = <T>(answer: T) => {
+  if (isDraftHeld(answer)) throw new ReasonError(DRAFT_HELD.refused);
+  return answer as Exclude<T, typeof DRAFT_HELD>;
+};
+
+/** An unsent email as a draft: without the quoted original, which the composer adds back. */
+export const asDraft = (mail: IOutgoingMessage, id: string | null = null): CreateDraftData => {
+  const skip = new Set(mail.skip);
+  const list = (people?: { email: string }[]) =>
+    people
+      ?.map(({ email }) => email)
+      .filter((email) => !skip.has(addressOf(email).toLowerCase()))
+      .join(', ');
+  const header = (name: string) =>
+    Object.entries(mail.headers).find(([key]) => key.toLowerCase() === name)?.[1];
+  return {
+    id,
+    to: list(mail.to) ?? '',
+    cc: list(mail.cc),
+    bcc: list(mail.bcc),
+    subject: mail.subject,
+    message: mail.message,
+    // A forward's own come from the original again.
+    attachments: mail.attachments.filter((attachment) => !attachment.forwarded),
+    threadId: mail.threadId ?? null,
+    fromEmail: mail.fromEmail ?? null,
+    inReplyTo: header('in-reply-to'),
+    references: header('references'),
+    replyToMessageId: mail.replyToMessageId,
+    isForward: mail.isForward,
+  };
+};
+
+/** What the app asks of a mailbox's outbox. */
+type Call =
+  | 'hold'
+  | 'holdsDraft'
+  | 'scheduled'
+  | 'recent'
+  | 'status'
+  | 'cancel'
+  | 'reschedule'
+  | 'has';
+export type OutboxCalls = {
+  [K in Call]: (...args: Parameters<Outbox[K]>) => ReturnType<Outbox[K]>;
+};
+
+const seconds = (time: number) => Math.ceil(time / 1000) * 1000;
+/** Rows whose draft is the outbox's: hidden, and changed by nothing else. */
+const OWNS_DRAFT = "draft_id IS NOT NULL AND state <> 'sent' AND (later = 1 OR state <> 'failed')";
+/** Rows with nothing left to do: the email went, is in Drafts, or was dismissed. */
+const SETTLED = "(state = 'sent' OR (state = 'failed' AND later = 0))";
+const keepMs = outboxConfig.keepSettledHours * 3_600_000;
+
+export class Outbox {
+  constructor(private host: OutboxHost) {
+    host.storage.exec(`CREATE TABLE IF NOT EXISTS mail_outbox (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, later INTEGER NOT NULL, state TEXT NOT NULL,
+      fallback TEXT, due_at INTEGER NOT NULL, recipients TEXT NOT NULL,
+      reached TEXT NOT NULL DEFAULT '[]', unclear INTEGER NOT NULL DEFAULT 0,
+      subject TEXT NOT NULL, size INTEGER NOT NULL,
+      reason TEXT, draft_id TEXT, draft_seen INTEGER NOT NULL DEFAULT 0, source TEXT,
+      send_id TEXT, draft_message TEXT, thread_id TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0
+    )`);
+    host.storage.exec(
+      `CREATE UNIQUE INDEX IF NOT EXISTS mail_outbox_draft ON mail_outbox (draft_id) WHERE ${OWNS_DRAFT}`,
+    );
+    // One outbox runs per mailbox, so what is still open when it starts was cut off.
+    host.storage.exec(
+      "UPDATE mail_outbox SET state = 'unconfirmed', unclear = 1 WHERE state = 'sending'",
+    );
+    host.storage.exec(
+      "UPDATE mail_outbox SET state = fallback, later = 1 WHERE state = 'drafting'",
+    );
+  }
+
+  private rows(where: string, ...args: (string | number)[]) {
+    return [
+      ...this.host.storage.exec(
+        `SELECT * FROM mail_outbox WHERE ${where} ORDER BY due_at`,
+        ...args,
+      ),
+    ] as unknown as Row[];
+  }
+
+  private row(id: string): Row | undefined {
+    return this.rows('id = ?', id)[0];
+  }
+
+  private set(id: string, changes: Partial<Row>) {
+    const columns = Object.keys(changes);
+    this.host.storage.exec(
+      `UPDATE mail_outbox SET ${columns.map((column) => `${column} = ?`).join(', ')} WHERE id = ?`,
+      ...(Object.values(changes) as (string | number | null)[]),
+      id,
+    );
+  }
+
+  private async remove(id: string) {
+    this.host.storage.exec('DELETE FROM mail_outbox WHERE id = ?', id);
+    await this.forget(id);
+  }
+
+  /** Deletes the stored email; one left behind goes with the next cleanup. */
+  private forget(id: string) {
+    return this.host.mail
+      .delete(id)
+      .catch((error: unknown) => logError('outbox cleanup', error, undefined, { level: 'warn' }));
+  }
+
+  private async read(id: string): Promise<IOutgoingMessage | null> {
+    const stored = await this.host.mail.get(id);
+    return stored ? (JSON.parse(stored) as IOutgoingMessage) : null;
+  }
+
+  /** Ends an email the person took back or dismissed: asked again, the answer is the same. */
+  private async settle(id: string, draftId: string | null) {
+    this.set(id, {
+      state: 'failed',
+      reason: 'canceled',
+      later: 0,
+      draft_id: draftId,
+      due_at: Date.now(),
+    });
+    await this.forget(id);
+  }
+
+  /** Sets the alarm for the next email due, or the next cleanup. */
+  async wake() {
+    const [held] = this.rows("state = 'held'");
+    const [settled] = this.rows(SETTLED);
+    const next = Math.min(held?.due_at ?? Infinity, settled ? settled.due_at + keepMs : Infinity);
+    if (next < Infinity) await this.host.wake(Math.max(next, Date.now()));
+  }
+
+  /**
+   * The mailbox's owner, after taking back what someone who no longer has it left waiting: that is
+   * never sent, and stays with the mailbox as a draft like the rest of their mail.
+   */
+  private async owner() {
+    const owner = await this.host.owner();
+    // Not proof that the mailbox is gone: its removal deletes all of this anyway.
+    if (!owner) return null;
+    const left = this.rows("user_id <> ? AND state NOT IN ('sending', 'drafting')", owner.userId);
+    // Stopped before the first await, so none can go out meanwhile.
+    for (const row of left) {
+      this.set(row.id, { user_id: owner.userId });
+      if (!isSettled(row)) this.stop(row);
+    }
+    for (const row of left)
+      if (isSettled(row) || (await this.toDraft(row.id))) await this.remove(row.id);
+    return owner;
+  }
+
+  /** Takes an email out of reach of a send, until `toDraft` has saved it. */
+  private stop(row: Row, reason: OutboxReason = 'canceled') {
+    this.set(row.id, {
+      state: 'drafting',
+      ...(row.state === 'unconfirmed'
+        ? { fallback: 'unconfirmed' }
+        : { fallback: 'failed', reason: row.state === 'failed' ? row.reason : reason }),
+    });
+  }
+
+  /**
+   * Writes a stopped email into its draft, or a new one; the draft's id. Null when that fails:
+   * then it is kept here, in the Scheduled folder.
+   */
+  private async toDraft(id: string) {
+    const row = this.row(id)!;
+    try {
+      const mail = await this.read(id);
+      if (!mail) return this.missing(row);
+      const draftId = await this.host.saveDraft(asDraft(unreached(mail, row), row.draft_id));
+      if (!draftId) throw new Error('The draft was not saved');
+      return draftId;
+    } catch (error) {
+      logError('outbox draft', error, undefined, { level: 'warn' });
+      this.set(id, { state: row.fallback!, later: 1 });
+      return null;
+    }
+  }
+
+  /** Its stored email is gone: said in the Scheduled folder until the person dismisses it. */
+  private missing({ id }: Row) {
+    logError('outbox email missing', new Error('A waiting email is no longer stored'), undefined, {
+      id,
+    });
+    this.set(id, { state: 'failed', reason: 'mailMissing', later: 1 });
+    return null;
+  }
+
+  /** Holds an email until `at`, or for the owner's undo time. Its draft stays until it is sent. */
+  async hold({
+    mail,
+    draftId = null,
+    source = draftId,
+    sendId = null,
+    at,
+  }: {
+    mail: IOutgoingMessage;
+    /** Its draft in this mailbox. */
+    draftId?: string | null;
+    /** What names its draft when that is in another mailbox. */
+    source?: string | null;
+    sendId?: string | null;
+    at?: number;
+  }): Promise<{ id: string; dueAt: string } | { refused: HoldRefusal }> {
+    const owner = await this.owner();
+    if (!owner) return { refused: 'mailboxNotFound' };
+    const before = this.pressed(sendId);
+    if (before) return before;
+    const { scheduledAt: _, ...email } = mail;
+    const to = [email.to, email.cc, email.bcc].flatMap((list) => list ?? []);
+    if (at === undefined) {
+      // Said now, not after the undo time. The send itself still decides, and counts.
+      const usage = await this.host.usage().catch(() => null);
+      if (usage && usage.sentToday + to.length > usage.dailyLimit) return { refused: 'dayLimit' };
+      if (usage && usage.sentThisMonth + to.length > usage.monthlyLimit)
+        return { refused: 'monthLimit' };
+    }
+    const draftSeen = !!draftId && (await this.host.hasDraft(draftId).catch(() => false));
+    const draftMessage =
+      draftId && email.threadId
+        ? await this.host.draftMessage(draftId, email.threadId).catch(() => null)
+        : null;
+    const id = crypto.randomUUID();
+    const stored = JSON.stringify(email);
+    await this.host.mail.put(id, stored);
+    // From here to the insert there is no await, so two holds at once can't both pass.
+    const meanwhile = this.pressed(sendId);
+    const refused = meanwhile
+      ? null
+      : this.refusal(stored.length, draftId, source, at !== undefined);
+    if (meanwhile || refused) {
+      await this.forget(id);
+      return meanwhile ?? { refused: refused! };
+    }
+    // An earlier try that failed: this email is its draft, sent again.
+    if (draftId)
+      this.host.storage.exec(
+        `DELETE FROM mail_outbox
+         WHERE draft_id = ? AND state = 'failed' AND later = 0 AND reason <> 'canceled'`,
+        draftId,
+      );
+    const due = seconds(at ?? Date.now() + owner.undoSeconds * 1000);
+    this.host.storage.exec(
+      `INSERT INTO mail_outbox
+         (id, user_id, later, state, due_at, recipients, subject, size, draft_id, draft_seen,
+          source, send_id, draft_message)
+       VALUES (?, ?, ?, 'held', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      owner.userId,
+      at === undefined ? 0 : 1,
+      due,
+      JSON.stringify(to.map(({ email }) => email)),
+      email.subject,
+      stored.length,
+      draftId,
+      draftSeen ? 1 : 0,
+      source,
+      sendId,
+      draftMessage,
+    );
+    try {
+      await this.wake();
+    } catch (error) {
+      await this.remove(id);
+      throw error;
+    }
+    return { id, dueAt: new Date(due).toISOString() };
+  }
+
+  /** What an earlier try of the same press of Send was given, when its answer was lost. */
+  private pressed(sendId: string | null) {
+    const [row] = sendId ? this.rows('send_id = ?', sendId) : [];
+    return row && { id: row.id, dueAt: new Date(row.due_at).toISOString() };
+  }
+
+  private refusal(
+    size: number,
+    draftId: string | null,
+    source: string | null,
+    later: boolean,
+  ): HoldRefusal | null {
+    if (draftId && this.holdsDraft(draftId)) return 'emailWaiting';
+    if (source) {
+      const same = this.rows("source = ? AND (state <> 'failed' OR later = 1)", source);
+      if (same.some((row) => row.state === 'sent')) return 'alreadySent';
+      if (same.length) return 'emailWaiting';
+    }
+    const waiting = this.rows(`NOT ${SETTLED}`);
+    if (later && this.scheduledFull()) return 'full';
+    if (!later && waiting.filter((row) => !row.later).length >= outboxConfig.maxUndo)
+      return 'tooMany';
+    const total = waiting.reduce((sum, row) => sum + row.size, size);
+    return total > outboxConfig.maxHeldMB * 1024 * 1024 ? 'tooLarge' : null;
+  }
+
+  private scheduledFull() {
+    return this.rows("later = 1 AND state <> 'sent'").length >= outboxConfig.maxScheduled;
+  }
+
+  /** Sends all that is due. Safe to call at any time, and twice at once. */
+  async run() {
+    try {
+      for (const { id } of this.rows("state = 'held' AND due_at <= ?", Date.now()))
+        await this.deliver(id);
+      await this.cleanup();
+    } finally {
+      await this.wake();
+    }
+  }
+
+  /** Drops what was settled long ago, and stored emails no row knows. */
+  private async cleanup() {
+    const before = Date.now() - keepMs;
+    const old = this.rows(`${SETTLED} AND due_at <= ?`, before);
+    if (!old.length) return;
+    for (const { id } of old) await this.remove(id);
+    try {
+      // Only old ones: an email is stored just before its row is written.
+      for (const { id, at } of await this.host.mail.list())
+        if (at <= before && !this.row(id)) await this.forget(id);
+    } catch (error) {
+      logError('outbox cleanup', error, undefined, { level: 'warn' });
+    }
+  }
+
+  private async deliver(id: string) {
+    let row = this.row(id);
+    if (row?.state !== 'held') return;
+    let mail: IOutgoingMessage | null;
+    let draftGone: boolean;
+    try {
+      mail = await this.read(id);
+      await this.host.open();
+      // One never seen may only be missing from the mailbox's own copy, which proves nothing.
+      draftGone = !!row.draft_seen && !!row.draft_id && !(await this.host.hasDraft(row.draft_id));
+      // Last, so a mailbox that just changed hands sends nothing its old owner left.
+      const owner = await this.owner();
+      if (!owner) throw noOwner();
+      if (!owner.connected)
+        throw new MailSendError('The mailbox must be reconnected', '401', {
+          is: 'notSent',
+          reason: 'reconnect',
+        });
+    } catch (error) {
+      return this.notStarted(id, error);
+    }
+    // From here to the send there is no await: an undo either came first or is too late.
+    row = this.row(id);
+    if (row?.state !== 'held' || row.due_at > Date.now()) return;
+    if (!mail) return void this.missing(row);
+    if (draftGone) return this.notSent(row, 'draftGone');
+    this.set(id, { state: 'sending' });
+    try {
+      const sent = await this.host.send(unreached(mail, row), row.draft_id);
+      this.set(id, { state: 'sent', thread_id: sent?.threadId ?? mail.threadId ?? null });
+    } catch (error) {
+      const fate = fateOf(error);
+      if (fate.is === 'notSent') return this.notSent(row, fate.reason ?? 'refused');
+      if (fate.is === 'retryAt') return this.retry(row, fate.at);
+      return fate.is === 'partly'
+        ? this.unconfirmed(row, fate.rest === 'maybeSent', fate.reached)
+        : this.unconfirmed(row, true);
+    }
+    this.host.sent(mail);
+    await this.forget(id);
+  }
+
+  private unconfirmed(row: Row, unclear: boolean, more: string[] = []) {
+    const still = unclear || !!row.unclear;
+    const reached = [
+      ...(JSON.parse(row.reached) as string[]),
+      ...more.map((address) => addressOf(address).toLowerCase()),
+    ];
+    this.set(row.id, {
+      state: 'unconfirmed',
+      reason: !reached.length ? null : still ? 'partlyUnclear' : 'partly',
+      unclear: still ? 1 : 0,
+      reached: JSON.stringify(reached),
+    });
+  }
+
+  /** Nothing was sent: try again later, or say so once that can't help. */
+  private async notStarted(id: string, error: unknown) {
+    const row = this.row(id);
+    if (row?.state !== 'held' || row.due_at > Date.now()) return;
+    logError('outbox start', error, undefined, { level: 'warn' });
+    const fate = fateOf(error);
+    if (fate.is === 'notSent') return this.notSent(row, fate.reason ?? 'refused');
+    return this.retry(row, fate.is === 'retryAt' ? fate.at : 0);
+  }
+
+  private async retry(row: Row, at: number) {
+    if (row.attempts + 1 >= outboxConfig.retries) return this.notSent(row, 'unavailable');
+    this.set(row.id, {
+      state: 'held',
+      attempts: row.attempts + 1,
+      // Whole seconds: alarms fire on them.
+      due_at: seconds(Math.max(at, Date.now() + outboxConfig.retrySeconds * 1000)),
+    });
+  }
+
+  /** It did not go. One set for later waits in Scheduled; one just sent goes back to Drafts. */
+  private async notSent(row: Row, reason: OutboxReason) {
+    // This try reached nobody, but an earlier one did, or may have.
+    if (row.reached !== '[]' || row.unclear) return this.unconfirmed(row, false);
+    // Sent, deleted or replaced elsewhere: only the person knows whether it should still go.
+    if (reason === 'draftGone')
+      return this.set(row.id, { state: 'failed', reason, draft_id: null, later: 1 });
+    if (row.later) return this.set(row.id, { state: 'failed', reason });
+    this.stop({ ...row, state: 'held' }, reason);
+    const draftId = await this.toDraft(row.id);
+    if (!draftId) return;
+    // From now on the draft is the email; the row only says why.
+    this.set(row.id, { state: 'failed', draft_id: draftId });
+    await this.forget(row.id);
+  }
+
+  /** Mail for the Scheduled folder: waiting for its time, or left there for the person to settle. */
+  async scheduled(): Promise<ScheduledSend[]> {
+    if (!(await this.owner())) return [];
+    return this.rows(
+      "(later = 1 AND state NOT IN ('sent', 'drafting')) OR state = 'unconfirmed'",
+    ).map((row) => ({
+      id: row.id,
+      to: JSON.parse(row.recipients) as string[],
+      subject: row.subject,
+      scheduledAt: new Date(row.due_at).toISOString(),
+      state: row.state,
+      reason: row.reason,
+    }));
+  }
+
+  /**
+   * Sends just pressed, to offer Undo again after the app reopens, and every email left for the
+   * person to settle: a mailbox without a Scheduled folder shows those nowhere else.
+   */
+  async recent(): Promise<(OutboxStatus & { id: string; subject: string })[]> {
+    if (!(await this.owner())) return [];
+    return this.rows(
+      `(later = 0 AND state IN ('held', 'sending')) OR state = 'unconfirmed'
+        OR (state = 'failed' AND (later = 1 OR reason <> 'canceled'))`,
+    ).map((row) => ({
+      id: row.id,
+      subject: row.subject,
+      ...statusOf(row),
+    }));
+  }
+
+  async status(id: string): Promise<OutboxStatus | null> {
+    if (!(await this.owner())) return null;
+    const row = this.row(id);
+    return row ? statusOf(row) : null;
+  }
+
+  holdsDraft(id: string) {
+    return this.draftsHeld().has(id);
+  }
+
+  /** Drafts of mail on its way out: not shown among the drafts still being written. */
+  draftsHeld() {
+    return new Set(this.rows(OWNS_DRAFT).map((row) => row.draft_id));
+  }
+
+  /** The same drafts, by the message they are in their thread. */
+  draftMessagesHeld() {
+    return new Set(this.rows(OWNS_DRAFT).map((row) => row.draft_message));
+  }
+
+  has(id: string) {
+    return !!this.row(id);
+  }
+
+  /**
+   * Stops an email and leaves it in Drafts, or dismisses one that can't be sent. `stopped` is false
+   * when it is too late, so nobody is told an email that left was undone; `draftId` is null while
+   * it is still being saved, or when it could not be. Null for an email this mailbox doesn't know.
+   */
+  async cancel(id: string): Promise<{ stopped: boolean; draftId: string | null } | null> {
+    if (!(await this.owner())) throw noOwner();
+    const row = this.row(id);
+    if (!row) return null;
+    if (row.state === 'sending' || row.state === 'sent') return { stopped: false, draftId: null };
+    if (row.state === 'drafting') return { stopped: true, draftId: null };
+    if (isSettled(row) || row.reason === 'mailMissing') {
+      if (row.reason !== 'canceled') await this.settle(id, row.draft_id);
+      return { stopped: true, draftId: row.draft_id };
+    }
+    this.stop(row);
+    const draftId = await this.toDraft(id);
+    if (draftId) await this.settle(id, draftId);
+    return { stopped: true, draftId };
+  }
+
+  /**
+   * Sends it at `at`, or now: a new time, a try after a failure, or a resend the person chose.
+   * Returns why it can't, or null.
+   */
+  async reschedule(
+    id: string,
+    at?: number,
+  ): Promise<
+    'heldEmailNotFound' | 'alreadySent' | 'emailWaiting' | 'emailInDrafts' | 'full' | null
+  > {
+    if (!(await this.owner())) throw noOwner();
+    const row = this.row(id);
+    if (!row) return 'heldEmailNotFound';
+    if (row.state === 'sending' || row.state === 'sent') return 'alreadySent';
+    if (row.state === 'drafting' || isSettled(row)) return 'emailInDrafts';
+    if (at !== undefined && !row.later && this.scheduledFull()) return 'full';
+    this.set(id, {
+      state: 'held',
+      reason: null,
+      attempts: 0,
+      ...(at === undefined ? { due_at: Date.now() } : { later: 1, due_at: seconds(at) }),
+    });
+    await (at === undefined ? this.run() : this.wake());
+    return null;
+  }
+}
+
+const noOwner = () => new Error('No owner found for the mailbox');
+
+/** The email for those who don't have it yet. */
+const unreached = (mail: IOutgoingMessage, { reached }: Row): IOutgoingMessage => {
+  const skip = JSON.parse(reached) as string[];
+  return skip.length ? { ...mail, skip } : mail;
+};
+
+const isSettled = (row: Row) => row.state === 'sent' || (row.state === 'failed' && !row.later);
+
+/** What a send's error says happened to the email; one that doesn't say may have sent it. */
+const fateOf = (thrown: unknown) => {
+  const error = unwrapGmailError(thrown);
+  return error instanceof MailSendError ? error.fate : { is: 'maybeSent' as const };
+};
+
+const statusOf = (row: Row): OutboxStatus => ({
+  state: row.state,
+  reason: row.reason,
+  dueAt: new Date(row.due_at).toISOString(),
+  threadId: row.thread_id,
+  draftId: row.draft_id,
+});

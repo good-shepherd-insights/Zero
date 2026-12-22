@@ -57,6 +57,7 @@ export const buildOutgoingMime = async (
     bcc,
     fromEmail,
     originalMessage = null,
+    skip,
   }: IOutgoingMessage,
   options: BuildOptions,
 ): Promise<BuiltMime> => {
@@ -212,8 +213,10 @@ export const buildOutgoingMime = async (
   // Case-blind, as mail servers treat addresses: one envelope entry, one count, one refund.
   // The first spelling wins.
   const recipients = new Map<string, string>();
+  const skipped = new Set(skip);
   for (const address of envelope.map(addressOf))
-    if (!recipients.has(address.toLowerCase())) recipients.set(address.toLowerCase(), address);
+    if (!recipients.has(address.toLowerCase()) && !skipped.has(address.toLowerCase()))
+      recipients.set(address.toLowerCase(), address);
   return { raw: msg.asRaw(), recipients: [...recipients.values()] };
 };
 

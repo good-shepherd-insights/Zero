@@ -2,6 +2,7 @@ import type { IOutgoingMessage, ParsedMessage, Label, DeleteAllSpamResponse } fr
 import { ThreadListSummarySchema, type ThreadListSummary } from '../thread-list-summary';
 import type { RateLimitScope } from '../mail-providers/types';
 import type { EncryptedSecret } from '../crypto/credentials';
+import type { OutboxReason, OutboxState } from '../outbox';
 import type { LabelStorage } from '../mail-label-store';
 import { ParsedMessageSchema } from '../../types';
 import type { CreateDraftData } from '../schemas';
@@ -121,14 +122,17 @@ export interface MailManager {
     }[]
   >;
   get(id: string): Promise<IGetThreadResponse>;
-  create(data: IOutgoingMessage): Promise<{ id?: string | null }>;
-  sendDraft(id: string, data: IOutgoingMessage): Promise<void>;
+  create(data: IOutgoingMessage): Promise<{ id?: string | null; threadId?: string | null }>;
+  /** Like `create`, from a saved draft, which it removes. */
+  sendDraft(id: string, data: IOutgoingMessage): Promise<{ threadId?: string | null } | void>;
   createDraft(
     data: CreateDraftData,
   ): Promise<{ id?: string | null; success?: boolean; error?: string }>;
   getDraft(id: string, options?: { includeInline?: boolean }): Promise<ParsedDraft>;
   deleteDraft(id: string): Promise<void>;
   /** Drafts that belong to a thread, mapping provider draft id -> the draft's message id. */
+  /** Drivers whose `sendDraft` would send a draft deleted elsewhere: whether it can be seen. */
+  hasDraft?(id: string): boolean;
   listThreadDrafts(threadId: string): Promise<{ draftId: string; messageId: string }[]>;
   listDrafts(params: { q?: string; maxResults?: number; pageToken?: string }): Promise<{
     threads: { id: string; historyId: string | null; $raw: unknown }[];
@@ -311,6 +315,9 @@ export interface ScheduledSend {
   to: string[];
   subject: string;
   scheduledAt: string;
+  /** Mail the app itself holds (lib/outbox): where it is, and why it was not sent. */
+  state?: OutboxState;
+  reason?: OutboxReason | null;
 }
 
 export interface SendingWindow {
@@ -405,16 +412,37 @@ export interface MailTransport {
   }): Promise<{ messageIds: string[]; refused?: number }>;
 }
 
-/** Error from a transport carrying a provider code, e.g. `E_RECIPIENT_SUPPRESSED`. */
+/** Why an email certainly did not go; `draftGone`: its draft was sent or deleted elsewhere. */
+export type NotSentReason = 'dayLimit' | 'monthLimit' | 'reconnect' | 'refused' | 'draftGone';
+
+/** What a failed send did with the email. */
+export type SendFate =
+  /** Nobody got it, and trying again won't help by itself. */
+  | { is: 'notSent'; reason?: NotSentReason }
+  /** Nobody got it; it can be tried again, no sooner than `at` (epoch ms). */
+  | { is: 'retryAt'; at: number }
+  /** Some recipients got it; `rest` is what became of the others. */
+  | { is: 'partly'; reached: string[]; rest: 'notSent' | 'maybeSent' }
+  /** The answer was lost: any of them may have it. */
+  | { is: 'maybeSent' };
+
+export const NOT_SENT: SendFate = { is: 'notSent' };
+export const TRY_AGAIN: SendFate = { is: 'retryAt', at: 0 };
+
+/**
+ * A failed send, with the provider's code (e.g. `E_RECIPIENT_SUPPRESSED`) and what it did with the
+ * email. Every driver's `create` and `sendDraft` fail with one, wrapped or not; the driver judges
+ * its own provider's errors, and says `maybeSent` when it can't tell.
+ */
 export class MailSendError extends Error {
   constructor(
     message: string,
     public code: string,
-    /** Recipients sent to before it failed, when the transport knows. */
-    public delivered?: number,
+    public fate: SendFate = { is: 'maybeSent' },
     /** Message-IDs the provider gave the recipients it did reach. */
     public messageIds: string[] = [],
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
   }
 }

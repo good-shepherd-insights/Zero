@@ -3,9 +3,9 @@ import {
   IGetThreadsResponseSchema,
   type IGetThreadsResponse,
 } from '../../lib/driver/types';
-import { updateWritingStyleMatrix } from '../../services/writing-style-service';
-import { isAiEnabledForUser, limitAi, mailboxWork } from '../../lib/ai-access';
+import { checkHolds, checkSendTime, dropSource, holdMail, ownMailbox } from './sending';
 import { activeDriverProcedure, router, privateProcedure } from '../trpc';
+import { learnWritingStyle } from '../../services/writing-style-service';
 import { pickForwardedAttachments } from '../../lib/forward-attachments';
 import { withThreadListSummaries } from '../../lib/thread-list-page';
 import { isConnectionActive } from '../../lib/connection-status';
@@ -18,6 +18,7 @@ import type { DeleteAllSpamResponse } from '../../types';
 import { mailProvider } from '../../lib/mail-providers';
 import { ReasonError } from '../../lib/error-reasons';
 import { logError } from '../../lib/log-error';
+import { notHeld } from '../../lib/outbox';
 import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -508,25 +509,22 @@ export const mailRouter = router({
         forwardAttachments: z
           .array(z.object({ filename: z.string(), size: z.number().optional() }))
           .optional(),
-        /** Send later, at this time; only from a mailbox whose provider can schedule. */
+        /** Send later, at this time. */
         scheduledAt: z.string().datetime({ offset: true }).optional(),
+        /** Hold it for the person's undo time first; the reply then says what to undo. */
+        undo: z.boolean().optional(),
+        /** The app's id for this press of Send: held mail sent again with it is held once. */
+        sendId: z.string().uuid().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { draftId, forwardAttachments, connectionId, ...mail } = input;
-      const sendFrom =
-        connectionId && connectionId !== ctx.activeConnection.id
-          ? await (await getZeroDB(ctx.sessionUser.id)).findUserConnection(connectionId)
-          : ctx.activeConnection;
-      if (!sendFrom || !isConnectionActive(sendFrom)) throw new ReasonError('mailboxNotFound');
-      if (mail.scheduledAt) {
-        const maxDays = mailProvider(sendFrom.providerId).capabilities.sending?.schedule?.maxDays;
-        const ahead = Date.parse(mail.scheduledAt) - Date.now();
-        if (maxDays === undefined || ahead <= 0 || ahead > maxDays * 86_400_000)
-          throw maxDays === undefined
-            ? new ReasonError('scheduleUnsupported')
-            : new ReasonError('scheduleOutOfRange', { params: { days: maxDays } });
-      }
+      const { draftId, forwardAttachments, connectionId, undo, sendId, ...mail } = input;
+      const sendFrom = await ownMailbox(ctx, connectionId);
+      if (!isConnectionActive(sendFrom)) throw new ReasonError('mailboxNotFound');
+      if (mail.scheduledAt) checkSendTime(sendFrom.providerId, mail.scheduledAt);
+      const providerSchedules = !!mailProvider(sendFrom.providerId).capabilities.sending?.schedule;
+      const holds = mail.scheduledAt ? !providerSchedules : undo;
+      if (holds) checkHolds(sendFrom.providerId, mail.scheduledAt ? 'later' : 'undo');
       const agent = await getZeroAgent(sendFrom.id);
 
       if (mail.isForward && mail.replyToMessageId && forwardAttachments?.length) {
@@ -543,35 +541,33 @@ export const mailRouter = router({
             size: a.size,
             lastModified: Date.now(),
             base64: a.body,
+            forwarded: true,
           })),
         ];
       }
 
-      const afterTask = async () => {
-        try {
-          // Learning the writing style is an AI call; skip it when AI is off.
-          if (!(await isAiEnabledForUser(ctx.sessionUser.id))) return;
-          console.warn('Saving writing style matrix...');
-          // The org's AI usage like any other: counted against its plan.
-          const work = await mailboxWork(sendFrom);
-          await limitAi(work);
-          await updateWritingStyleMatrix(work.scope, input.message);
-          console.warn('Saved writing style matrix.');
-        } catch (error) {
-          console.error('Failed to save writing style matrix', error);
-        }
-      };
-
       // A draft lives in the active mailbox; sending it from another one sends a copy.
-      if (draftId && sendFrom === ctx.activeConnection) {
-        await agent.sendDraft(draftId, mail);
-      } else {
-        await agent.create(mail);
-        if (draftId) await (await getZeroAgent(ctx.activeConnection.id)).deleteDraft(draftId);
-      }
+      const ownDraft = sendFrom === ctx.activeConnection ? draftId : undefined;
+      const source =
+        draftId && !ownDraft
+          ? { agent: await getZeroAgent(ctx.activeConnection.id), draftId }
+          : null;
+      if (source && (await source.agent.outbox('holdsDraft', source.draftId)))
+        throw new ReasonError('emailWaiting');
+      let held: { id: string; dueAt: string } | null = null;
+      if (holds)
+        held = await holdMail(agent, mail, {
+          draftId: ownDraft,
+          source: source ? `${ctx.activeConnection.id}:${source.draftId}` : undefined,
+          sendId,
+        });
+      else if (ownDraft) notHeld(await agent.sendDraft(ownDraft, mail));
+      else await agent.create(mail);
+      if (source) await dropSource(source, held && { agent, id: held.id });
 
-      ctx.c.executionCtx.waitUntil(afterTask());
-      return { success: true };
+      // Held mail is learned from once it went (the mailbox's outbox).
+      if (!held) ctx.c.executionCtx.waitUntil(learnWritingStyle(sendFrom, mail.message));
+      return { success: true, held };
     }),
   delete: activeDriverProcedure
     .input(

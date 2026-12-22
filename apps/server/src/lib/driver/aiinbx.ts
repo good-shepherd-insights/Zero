@@ -10,6 +10,8 @@
  */
 import {
   MailSendError,
+  NOT_SENT,
+  TRY_AGAIN,
   type MailTransport,
   type AttachmentText,
   type HeldSend,
@@ -131,7 +133,11 @@ const respond = async (
     ),
     problem.code ?? `E_HTTP_${response.status}`,
     // Refused outright, so nothing was sent; other failures (a timeout, a conflict) may have.
-    REFUSED_STATUSES.has(response.status) ? 0 : undefined,
+    response.status === 429
+      ? TRY_AGAIN
+      : REFUSED_STATUSES.has(response.status)
+        ? NOT_SENT
+        : undefined,
   );
 };
 
@@ -144,7 +150,7 @@ export const aiInbxApi = async <T>(
 ) => (await respond(apiKey, path, init, fetcher)).json() as Promise<T>;
 
 /** Statuses AI Inbx answers before sending anything. */
-const REFUSED_STATUSES = new Set([400, 401, 402, 403, 413, 422, 429]);
+const REFUSED_STATUSES = new Set([400, 401, 402, 403, 413, 422]);
 
 const addresses = (list: Address[] | undefined) =>
   (list ?? [])
@@ -208,7 +214,7 @@ export const aiInbxTransport = (
       : [{ asked: recipients, to, ...(cc.length && { cc }), ...(bcc.length && { bcc }) }];
 
     const messageIds: string[] = [];
-    let delivered = 0;
+    const reached: string[] = [];
     let refused = 0;
     for (const { asked: list, ...addressed } of sends) {
       const response = await aiInbxApi<AiInbxSent>(
@@ -217,20 +223,26 @@ export const aiInbxTransport = (
         { method: 'POST', body: JSON.stringify({ ...message, ...addressed }) },
         fetcher,
       ).catch((error: unknown) => {
-        // Copies already sent stay sent: say how many, unless this one may have gone too (timeout).
-        if (!delivered || !(error instanceof MailSendError)) throw error;
-        const known = error.delivered === undefined ? undefined : delivered;
-        throw new MailSendError(error.message, error.code, known, messageIds);
+        // Copies already sent stay sent: say who has one.
+        if (!reached.length || !(error instanceof MailSendError)) throw error;
+        const rest = error.fate.is === 'maybeSent' ? 'maybeSent' : 'notSent';
+        throw new MailSendError(
+          error.message,
+          error.code,
+          { is: 'partly', reached, rest },
+          messageIds,
+        );
       });
       // Only distinct addresses this send asked for, whatever the list holds.
       const asked = new Set(list.map((address) => address.toLowerCase()));
-      const dropped = new Set(
+      const suppressed = new Set(
         response.suppressed
           .map((address) => address.toLowerCase())
           .filter((address) => asked.has(address)),
-      ).size;
+      );
+      const dropped = suppressed.size;
       refused += dropped;
-      delivered += list.length - dropped;
+      reached.push(...list.filter((address) => !suppressed.has(address.toLowerCase())));
       if (dropped >= asked.size) continue;
       messageIds.push(response.message_id);
       hooks.sent?.(
@@ -241,7 +253,7 @@ export const aiInbxTransport = (
       );
     }
     if (!messageIds.length)
-      throw new MailSendError('Every recipient is suppressed', 'E_RECIPIENT_SUPPRESSED', 0);
+      throw new MailSendError('Every recipient is suppressed', 'E_RECIPIENT_SUPPRESSED', NOT_SENT);
     return { messageIds, ...(refused && { refused }) };
   },
 });
@@ -490,7 +502,7 @@ export const aiInbxSending = (
   const openSpace = async () => {
     const key = settings.spaceKey;
     if (!key)
-      throw new MailSendError('Not this mailbox: it belongs to no business', 'not_found', 0);
+      throw new MailSendError('Not this mailbox: it belongs to no business', 'not_found', NOT_SENT);
     const id = await aiInbxSpace(settings.apiKey, key, fetcher);
     if (settings.linked) return id;
     const assigned = await api<Page<{ space_id: string | null }>>(
@@ -500,7 +512,11 @@ export const aiInbxSending = (
     // Assign once; an address already in another space is never moved.
     if (current === null) await post('/addresses', { address, space_id: id });
     else if (current !== id)
-      throw new MailSendError('Not this mailbox: its address is in another space', 'not_found', 0);
+      throw new MailSendError(
+        'Not this mailbox: its address is in another space',
+        'not_found',
+        NOT_SENT,
+      );
     return id;
   };
   let spacePromise: Promise<string> | undefined;
@@ -517,7 +533,7 @@ export const aiInbxSending = (
       space_id: string | null;
     }>(`/emails/${encodeURIComponent(id)}`);
     if (!ours(email.from.address) || email.space_id !== (await space()))
-      throw new MailSendError('Not this mailbox’s email', 'not_found', 0);
+      throw new MailSendError('Not this mailbox’s email', 'not_found', NOT_SENT);
     return email;
   };
   /** Rules of the business's space: its whole mail (`*`), or one mailbox's (its address). */
@@ -535,14 +551,14 @@ export const aiInbxSending = (
       throw new MailSendError(
         'Only owners and admins change sending for the whole business',
         'forbidden',
-        0,
+        NOT_SENT,
       );
   };
   const ownRule = async (id: string, managesBusiness: boolean) => {
     const rule = await api<AiInbxRule>(`/pacing-rules/${encodeURIComponent(id)}`);
     const reached = reach(rule);
     if (rule.space_id !== (await space()) || rule.builtin || !reached)
-      throw new MailSendError('Not this business’s rule', 'not_found', 0);
+      throw new MailSendError('Not this business’s rule', 'not_found', NOT_SENT);
     mayChange(reached, managesBusiness);
   };
   /** At the plan's rule cap AI Inbx answers 402 `allowance_reached`: say what that means. */
@@ -551,7 +567,7 @@ export const aiInbxSending = (
       throw new MailSendError(
         `Rules refused (402): every one of the ${settings.ruleLimit ?? 'allowed'} pace rules your sending plan allows is in use. Remove a rule, or ask for a larger plan.`,
         error.code,
-        0,
+        NOT_SENT,
       );
     throw error;
   };
@@ -707,7 +723,7 @@ export const aiInbxSending = (
 
     async reschedule(id, at) {
       const time = Date.parse(at);
-      if (Number.isNaN(time)) throw new MailSendError('Not a time', 'E_VALIDATION_ERROR', 0);
+      if (Number.isNaN(time)) throw new MailSendError('Not a time', 'E_VALIDATION_ERROR', NOT_SENT);
       await ownEmail(id);
       await post(`/emails/${encodeURIComponent(id)}`, { scheduled_at: at }, 'PATCH');
       storage.exec('UPDATE aiinbx_scheduled SET scheduled_at = ? WHERE email_id = ?', time, id);
@@ -787,7 +803,7 @@ export const aiInbxSending = (
       // The header is ours, but the key reads every space: check the email is this mailbox's.
       const people = [email.from.address, ...email.to, ...email.cc].map(addressIn);
       if (email.space_id !== (await space()) || !people.includes(address))
-        throw new MailSendError('Not this mailbox’s email', 'not_found', 0);
+        throw new MailSendError('Not this mailbox’s email', 'not_found', NOT_SENT);
       const sameName = parsed.attachments
         .slice(0, Number(attachmentId))
         .filter((a) => a.filename === attachment.filename).length;

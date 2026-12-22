@@ -12,6 +12,7 @@ import { getZeroAgent } from '../lib/server-utils';
 import { getPrompt } from '../lib/prompt-store';
 import type { AiScope } from '../lib/ai/scope';
 import { logError } from '../lib/log-error';
+import { notHeld } from '../lib/outbox';
 import { env } from '../env';
 
 export type WorkflowFunction = (context: WorkflowContext) => Promise<unknown>;
@@ -139,7 +140,7 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     };
 
     const agent = await getZeroAgent(context.connectionId);
-    const createdDraft = await agent.createDraft(draftData);
+    const createdDraft = notHeld(await agent.createDraft(draftData));
     console.log('[WORKFLOW_FUNCTIONS] Created automatic draft:', {
       threadId: context.threadId,
       draftId: createdDraft?.id,

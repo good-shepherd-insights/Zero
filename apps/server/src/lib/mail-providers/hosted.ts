@@ -34,6 +34,7 @@ export const hostedCapabilities = {
   connect: 'hosted',
   reconnect: 'none',
   heldByBusiness: true,
+  holds: ['undo'],
   recall: true,
 } satisfies ProviderCapabilities;
 

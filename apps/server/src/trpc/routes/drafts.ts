@@ -1,6 +1,7 @@
 import { activeDriverProcedure, router } from '../trpc';
 import { getZeroAgent } from '../../lib/server-utils';
 import { createDraftData } from '../../lib/schemas';
+import { notHeld } from '../../lib/outbox';
 import { z } from 'zod';
 
 export const draftsRouter = router({
@@ -8,7 +9,7 @@ export const draftsRouter = router({
     const { activeConnection } = ctx;
     const agent = await getZeroAgent(activeConnection.id);
     // Saving from the app means the user wrote or edited it: it's no longer a suggestion.
-    return agent.createDraft({ ...input, isZeroSuggestion: false });
+    return notHeld(await agent.createDraft({ ...input, isZeroSuggestion: false }));
   }),
   get: activeDriverProcedure.input(z.object({ id: z.string() })).query(async ({ input, ctx }) => {
     const { activeConnection } = ctx;
@@ -29,7 +30,7 @@ export const draftsRouter = router({
     .mutation(async ({ input, ctx }) => {
       const { activeConnection } = ctx;
       const agent = await getZeroAgent(activeConnection.id);
-      await agent.deleteDraft(input.id);
+      notHeld(await agent.deleteDraft(input.id));
       return { success: true };
     }),
   list: activeDriverProcedure

@@ -1,4 +1,5 @@
 import memoryConfig from './memory/memory.json';
+import { outboxConfig } from './outbox-config';
 import { z } from 'zod';
 
 /** The part of a new address before the @. */
@@ -231,6 +232,12 @@ export const userSettingsSchema = z.object({
   mailLayout: z.enum(['sidebar', 'minimal']).default('sidebar'),
   // Threads pinned to the top of the inbox. shortcut: per user, not per mailbox; ids rarely collide.
   pinnedThreadIds: z.string().array().max(500).default([]),
+  /** How long a sent email can be undone; a choice config no longer offers falls back. */
+  undoSeconds: z
+    .number()
+    .refine((seconds) => outboxConfig.undoSeconds.includes(seconds))
+    .catch(outboxConfig.defaultUndoSeconds)
+    .default(outboxConfig.defaultUndoSeconds),
   // Home screen (no email open): quieted to an empty pane.
   homeQuiet: z.boolean().default(false),
   ai: aiSettingsSchema.default(defaultAiSettings),
@@ -371,6 +378,7 @@ export const defaultUserSettings: UserSettings = {
   animations: false,
   mailLayout: 'sidebar',
   pinnedThreadIds: [],
+  undoSeconds: outboxConfig.defaultUndoSeconds,
   homeQuiet: false,
   ai: defaultAiSettings,
 };

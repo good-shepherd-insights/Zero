@@ -17,6 +17,7 @@ import { withThreadListSummaries } from '../../lib/thread-list-page';
 import type { OutreachSending } from '../../lib/driver/types';
 import type { CreateDraftData } from '../../lib/schemas';
 import { ZeroDriver, type FolderSyncResult } from '.';
+import type { OutboxCalls } from '../../lib/outbox';
 import type { IOutgoingMessage } from '../../types';
 import type { AiScope } from '../../lib/ai/scope';
 import { RpcTarget } from 'cloudflare:workers';
@@ -169,6 +170,10 @@ export class DriverRpcDO extends RpcTarget {
     ...args: Parameters<OutreachSending[K]>
   ) {
     return await this.mainDo.outreach(method, ...args);
+  }
+
+  async outbox<K extends keyof OutboxCalls>(method: K, ...args: Parameters<OutboxCalls[K]>) {
+    return await this.mainDo.outbox(method, ...args);
   }
 
   //   async list(params: {

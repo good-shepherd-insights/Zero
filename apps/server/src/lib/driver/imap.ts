@@ -12,6 +12,17 @@
  *   does that itself.
  */
 import {
+  MailSendError,
+  NOT_SENT,
+  TRY_AGAIN,
+  type IGetThreadResponse,
+  type ImapManagerSettings,
+  type MailManager,
+  type ManagerConfig,
+  type ParsedDraft,
+  type SendFate,
+} from './types';
+import {
   ImapAuthError,
   ImapClient,
   ImapCommandError,
@@ -26,13 +37,6 @@ import {
   keywordFromLabelId,
   keywordLabelId,
 } from '../imap/keywords';
-import type {
-  IGetThreadResponse,
-  ImapManagerSettings,
-  MailManager,
-  ManagerConfig,
-  ParsedDraft,
-} from './types';
 import {
   attachmentPayload,
   listedAttachments,
@@ -40,13 +44,19 @@ import {
   toParsedMessage,
 } from '../imap/message';
 import {
+  SmtpAuthError,
+  SmtpClient,
+  SmtpError,
+  stripBccHeader,
+  type SmtpAuth,
+} from '../smtp/client';
+import {
   SYSTEM_FOLDER_LABELS,
   folderPathFromLabelId,
   type SystemFolderLabel,
 } from '../imap/folders';
 import { ImapIndexStore, headersFromBlock, stableId, type StoredMessage } from '../imap/imap-store';
 import { OAuthRefreshError, refreshAccessToken, type OAuthClientCredentials } from '../imap/oauth';
-import { SmtpAuthError, SmtpClient, stripBccHeader, type SmtpAuth } from '../smtp/client';
 import { MailConnectionError, type SocketFactory } from '../mail-transport/socket';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { HEADER_FIELDS, ImapSyncEngine, defaultSyncOptions } from '../imap/sync';
@@ -59,6 +69,7 @@ import { type MailCategory } from '../imap/categorize';
 import type { CreateDraftData } from '../schemas';
 import { translateSearch } from '../imap/search';
 import { toSequenceSet } from '../imap/parser';
+import { judged } from './send-fate';
 
 export interface BlobCache {
   get(key: string): Promise<Uint8Array | null>;
@@ -117,6 +128,13 @@ const defaultDeps = async (): Promise<ImapDriverDeps> => {
 
 /** Where an IMAP mailbox's raw copies are kept. */
 export const imapRawPrefix = (connectionId: string) => `imap-raw/${connectionId}/`;
+
+export const smtpFate = (error: unknown): SendFate => {
+  if (Object(error).code === 'AUTH_FAILED') return { is: 'notSent', reason: 'reconnect' };
+  // Any reply that isn't a yes means the server did not take the email; a 4xx, not for now.
+  if (error instanceof SmtpError) return error.permanent ? NOT_SENT : TRY_AGAIN;
+  return { is: 'maybeSent' };
+};
 
 export class ImapMailManager implements MailManager {
   private client: ImapClient | null = null;
@@ -809,7 +827,18 @@ export class ImapMailManager implements MailManager {
         messageId,
       },
     );
-    const smtpClient = await this.connectSmtp();
+    const smtpClient = await this.connectSmtp().catch((error: unknown) => {
+      // Nothing was handed over yet, whatever failed; a refused login says so itself.
+      if (error instanceof SmtpAuthError || (error instanceof OAuthRefreshError && error.permanent))
+        throw error;
+      throw new MailSendError(
+        error instanceof Error ? error.message : String(error),
+        'SMTP_CONNECT',
+        error instanceof SmtpError && error.permanent ? NOT_SENT : TRY_AGAIN,
+        [],
+        { cause: error },
+      );
+    });
     try {
       await smtpClient.send(
         { from: addressOf(from), recipients },
@@ -833,23 +862,35 @@ export class ImapMailManager implements MailManager {
   }
 
   create(data: IOutgoingMessage) {
-    return this.withErrorHandler('create', () => this.sendRaw(data), { data });
+    return judged(
+      this.withErrorHandler('create', () => this.sendRaw(data), { data }),
+      smtpFate,
+    );
   }
 
   sendDraft(id: string, data: IOutgoingMessage) {
-    return this.withErrorHandler(
-      'sendDraft',
-      async () => {
-        await this.sendRaw(data);
-        await this.removeDraftLocations(id).catch((error) =>
-          console.warn('[IMAP Driver] Failed to delete sent draft', String(error)),
-        );
-      },
-      { id, data },
+    return judged(
+      this.withErrorHandler(
+        'sendDraft',
+        async () => {
+          const sent = await this.sendRaw(data);
+          await this.removeDraftLocations(id).catch((error) =>
+            console.warn('[IMAP Driver] Failed to delete sent draft', String(error)),
+          );
+          return sent;
+        },
+        { id, data },
+      ),
+      smtpFate,
     );
   }
 
   // ---------------------------------------------------------------- drafts
+
+  hasDraft(id: string) {
+    const drafts = this.folderFor('DRAFT')?.path;
+    return !!this.store.message(id)?.locations.some((location) => location.folder === drafts);
+  }
 
   private async removeDraftLocations(id: string) {
     const message = this.store.message(id);

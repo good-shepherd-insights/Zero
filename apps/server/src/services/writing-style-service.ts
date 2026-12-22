@@ -1,7 +1,9 @@
-import type { AiScope } from '../lib/ai/scope';
 import { mapToObj, pipe, entries, sortBy, take, fromEntries } from 'remeda';
+import type { AiScope } from '../lib/ai/scope';
 
-import { writingStyleMatrix } from '../db/schema';
+import { isAiEnabledForUser, limitAi, mailboxWork } from '../lib/ai-access';
+import { writingStyleMatrix, type connection } from '../db/schema';
+import { logError } from '../lib/log-error';
 
 import { modelFor } from '../lib/ai-models';
 import { jsonrepair } from 'jsonrepair';
@@ -172,6 +174,22 @@ export const getWritingStyleMatrixForConnectionId = async ({
   await conn.end();
 
   return matrix;
+};
+
+/** Learns from an email that went out of `mailbox`, when its holder has AI on. Never throws. */
+export const learnWritingStyle = async (
+  mailbox: typeof connection.$inferSelect,
+  message: string,
+) => {
+  try {
+    if (!(await isAiEnabledForUser(mailbox.userId))) return;
+    // The org's AI usage like any other: counted against its plan.
+    const work = await mailboxWork(mailbox);
+    await limitAi(work);
+    await updateWritingStyleMatrix(work.scope, message);
+  } catch (error) {
+    logError('writing style', error, undefined, { level: 'warn' });
+  }
 };
 
 export const updateWritingStyleMatrix = async (scope: AiScope, emailBody: string) => {

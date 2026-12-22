@@ -85,7 +85,11 @@ import { disconnectedTokens, isConnectionActive } from '../../lib/connection-sta
 import { getZeroSocketAgent, withDb, withFreshDb } from '../../lib/server-utils';
 import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
 import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
+import { userSettingsSchema, type CreateDraftData } from '../../lib/schemas';
+import { connection, connectionImap, userSettings } from '../../db/schema';
+import { learnWritingStyle } from '../../services/writing-style-service';
 import { gmailDeliveryFailure } from '../../lib/gmail-delivery-failure';
+import { DRAFT_HELD, Outbox, type OutboxCalls } from '../../lib/outbox';
 import { drainFacts, rememberThreadNow } from '../../lib/memory/facts';
 import { compileLabelMatcher } from '../../lib/mail-search-overlay';
 import { aiErrorReason, startMailboxAi } from '../../lib/ai-access';
@@ -98,15 +102,14 @@ import { searchAssistantSystemPrompt } from '../../lib/prompts';
 import { unwrapGmailError } from '../../lib/gmail-quota-error';
 import { MailSearchStore } from '../../lib/mail-search-store';
 import { withGmailPriority } from '../../lib/gmail-priority';
-import { connection, connectionImap } from '../../db/schema';
 import { MailDraftStore } from '../../lib/mail-draft-store';
 import { MailCountStore } from '../../lib/mail-count-store';
 import { Migratable, Queryable, Transfer } from 'dormroom';
 import { logAiCall, modelFor } from '../../lib/ai-models';
-import type { CreateDraftData } from '../../lib/schemas';
 import { FactQueue } from '../../lib/memory/fact-queue';
 import { withRetry } from '../../lib/gmail-rate-limit';
 import { forgetMemory } from '../../lib/memory/forget';
+import { MailSendError } from '../../lib/driver/types';
 import { ReasonError } from '../../lib/error-reasons';
 import { wipeMailbox } from '../../lib/wipe-mailbox';
 import { ConversationStore } from './conversations';
@@ -427,6 +430,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   private mailboxSearchStore: MailSearchStore | undefined;
   private mailboxDraftStore: MailDraftStore | undefined;
   private mailboxContactStore: MailContactStore | undefined;
+  private mailboxOutbox: Outbox | undefined;
   private mailboxFactQueue: FactQueue | undefined;
   private draining = false;
   private get factQueue() {
@@ -571,6 +575,12 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   async onStart() {
+    // Mail waiting to go must not keep the mailbox itself from starting.
+    try {
+      await this.outboxStore.wake();
+    } catch (error) {
+      logError('outbox wake', error, undefined, { id: this.name });
+    }
     if (this.cleanupStore.state()?.phase !== 'done' && this.cleanupStore.state())
       await this.ensureSpamRecovery();
     if (this.labelStore.nextAttempt() !== undefined) await this.ensureUnreadRecovery();
@@ -1368,24 +1378,125 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   async sendDraft(id: string, data: IOutgoingMessage) {
-    if (!this.driver) {
-      throw new Error('No driver available');
-    }
-    const result = await this.driver.sendDraft(id, data);
-    this.invalidateDrafts();
-    this.invalidateSearches();
-    await this.afterImapMutation();
-    return result;
+    // Mail on its way out owns its draft: a second send, or an edit, would be lost or doubled.
+    if (this.outboxStore.holdsDraft(id)) return DRAFT_HELD;
+    return this.sendNow(data, id);
   }
 
   async create(data: IOutgoingMessage) {
+    return this.sendNow(data, null);
+  }
+
+  /** Hands an email to the provider, from its draft when it has one. */
+  private async sendNow(data: IOutgoingMessage, draftId: string | null) {
     if (!this.driver) {
       throw new Error('No driver available');
     }
-    const result = await this.driver.create(data);
-    this.invalidateSearches();
-    await this.afterImapMutation();
+    const result: { id?: string | null; threadId?: string | null } | void = await (draftId
+      ? this.driver.sendDraft(draftId, data)
+      : this.driver.create(data));
+    try {
+      if (draftId) this.invalidateDrafts();
+      this.invalidateSearches();
+      await this.afterImapMutation();
+    } catch (error) {
+      // It went: nothing after that may report a failed send.
+      logError('after send', error, undefined, { level: 'warn' });
+    }
     return result;
+  }
+
+  /** Mail waiting to go: an undo's few seconds, or a time the person picked (lib/outbox). */
+  private get outboxStore() {
+    const prefix = `${this.name}/outbox/`;
+    const key = (id: string) => `${prefix}${id}.json`;
+    return (this.mailboxOutbox ??= new Outbox({
+      storage: this.mailboxStorage,
+      mail: {
+        put: (id, mail) => this.env.THREADS_BUCKET.put(key(id), mail),
+        get: async (id) => (await (await this.env.THREADS_BUCKET.get(key(id)))?.text()) ?? null,
+        delete: (id) => this.env.THREADS_BUCKET.delete(key(id)),
+        list: async () => {
+          // shortcut: one page (1000) per cleanup, page through when a mailbox leaves more behind.
+          const { objects } = await this.env.THREADS_BUCKET.list({ prefix });
+          return objects.map((o) => ({
+            id: o.key.slice(prefix.length, -'.json'.length),
+            at: o.uploaded.getTime(),
+          }));
+        },
+      },
+      owner: () =>
+        withFreshDb(async (db) => {
+          const [row] = await db
+            .select({ mailbox: connection, settings: userSettings.settings })
+            .from(connection)
+            .leftJoin(userSettings, eq(userSettings.userId, connection.userId))
+            .where(eq(connection.id, this.name));
+          if (!row) return null;
+          const { undoSeconds } = userSettingsSchema
+            .pick({ undoSeconds: true })
+            .parse(row.settings ?? {});
+          const { mailbox } = row;
+          return { userId: mailbox.userId, undoSeconds, connected: isConnectionActive(mailbox) };
+        }),
+      open: async () => {
+        if (!this.driver)
+          await this.setupAuth().catch((error: unknown) => {
+            if (Object(error).code !== 401) throw error;
+            const fate = { is: 'notSent', reason: 'reconnect' } as const;
+            throw new MailSendError('The mailbox must be reconnected', '401', fate);
+          });
+        if (!this.driver) throw new Error('No driver available');
+      },
+      send: (mail, draftId) => this.sendNow(mail, draftId),
+      hasDraft: async (id) => this.driver?.hasDraft?.(id) ?? true,
+      draftMessage: async (id, threadId) =>
+        (await this.driver?.listThreadDrafts(threadId))?.find((d) => d.draftId === id)?.messageId ??
+        null,
+      saveDraft: async (draft) => {
+        if (!this.driver) await this.setupAuth();
+        const saved = await this.saveDraft(draft).catch((error: unknown) => {
+          if (!draft.id) throw error;
+          // Deleted elsewhere, most likely. At worst this makes a second copy, never none.
+          return this.saveDraft({ ...draft, id: null });
+        });
+        return saved.id ?? null;
+      },
+      usage: () => this.sendingStatus(),
+      sent: (mail) => this.ctx.waitUntil(this.learnFromSent(mail)),
+      wake: async (time) => {
+        // The alarm can wait behind other work of the mailbox; an undo's few seconds can't.
+        if (time - Date.now() <= 60_000)
+          setTimeout(() => this.ctx.waitUntil(this.runOutbox()), Math.max(0, time - Date.now()));
+        await scheduleMailContinuation(
+          this.getSchedules(),
+          'runOutbox',
+          time,
+          Date.now(),
+          (date) => this.schedule(date, 'runOutbox'),
+          (id) => this.cancelSchedule(id),
+        );
+      },
+    }));
+  }
+
+  private async learnFromSent({ message }: IOutgoingMessage) {
+    const mailbox = await withDb((db) =>
+      db.query.connection.findFirst({ where: eq(connection.id, this.name) }),
+    ).catch(() => undefined);
+    if (mailbox) await learnWritingStyle(mailbox, message);
+  }
+
+  async runOutbox() {
+    await this.outboxStore.run();
+  }
+
+  async outbox<K extends keyof OutboxCalls>(
+    method: K,
+    ...args: Parameters<OutboxCalls[K]>
+  ): Promise<Awaited<ReturnType<OutboxCalls[K]>>> {
+    const calls: OutboxCalls = this.outboxStore;
+    return await calls[method](...args);
   }
 
   async delete(id: string) {
@@ -2577,6 +2688,11 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   async createDraft(draftData: CreateDraftData) {
+    if (draftData.id && this.outboxStore.holdsDraft(draftData.id)) return DRAFT_HELD;
+    return this.saveDraft(draftData);
+  }
+
+  private async saveDraft(draftData: CreateDraftData) {
     if (!this.driver) {
       throw new Error('No driver available');
     }
@@ -2591,10 +2707,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     if (!this.driver) {
       throw new Error('No driver available');
     }
-    return await this.driver.listThreadDrafts(threadId);
+    const held = this.outboxStore.draftsHeld();
+    return (await this.driver.listThreadDrafts(threadId)).filter(
+      ({ draftId }) => !held.has(draftId),
+    );
   }
 
   async deleteDraft(id: string) {
+    if (this.outboxStore.holdsDraft(id)) return DRAFT_HELD;
     if (!this.driver) {
       throw new Error('No driver available');
     }
@@ -2619,10 +2739,13 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     if (!this.driver) {
       throw new Error('No driver available');
     }
-    if (!this.driver.batchModifyMessageLabels) return this.driver.listDrafts(params);
-    return this.draftStore.list(params, Date.now(), this.draftHistoryStamp(), (drafts) =>
-      this.driver!.listDrafts(drafts),
-    );
+    const page = await (this.driver.batchModifyMessageLabels
+      ? this.draftStore.list(params, Date.now(), this.draftHistoryStamp(), (drafts) =>
+          this.driver!.listDrafts(drafts),
+        )
+      : this.driver.listDrafts(params));
+    const held = this.outboxStore.draftsHeld();
+    return { ...page, threads: page.threads.filter(({ id }) => !held.has(id)) };
   }
 
   async sendingStatus() {
@@ -3707,8 +3830,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
       const store = this.labelStore;
       if (cachedThread) await this.hydrateMessageLabels(id, cachedThread);
+      const held = this.outboxStore.draftMessagesHeld();
       messages = messages
         .filter((message) => !store.isDeleted(message.id))
+        .filter((message) => !message.isDraft || !held.has(message.id))
         .map((message) => {
           const labels = store.messageLabels(message.id);
           return labels

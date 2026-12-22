@@ -16,6 +16,7 @@ export const google = {
     connect: 'oauth',
     reconnect: 'oauth',
     heldByBusiness: false,
+    holds: ['undo'],
     recall: false,
   },
   available: (env) => oauthConfigured('google', env),

@@ -39,6 +39,7 @@ vi.mock('@googleapis/gmail', () => ({
   }),
 }));
 vi.mock('@microsoft/microsoft-graph-client', () => ({
+  RetryHandlerOptions: class {},
   Client: {
     initWithMiddleware: () => ({
       api: (path: string) => {

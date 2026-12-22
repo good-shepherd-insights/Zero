@@ -205,6 +205,8 @@ export interface IOutgoingMessage {
     size: number;
     lastModified: number;
     base64: string;
+    /** Carried over from the forwarded message, not attached by the person. */
+    forwarded?: boolean;
   }[];
   headers: Record<string, string>;
   threadId?: string;
@@ -216,6 +218,8 @@ export interface IOutgoingMessage {
    * (Graph can't set In-Reply-To/References directly); forwards use it to fetch attachments.
    */
   replyToMessageId?: string;
+  /** Bare addresses that already have this email: still shown on it, not sent to again. */
+  skip?: string[];
   /** Send at this ISO time instead of now; only where `capabilities.sending.schedule` allows. */
   scheduledAt?: string;
 }

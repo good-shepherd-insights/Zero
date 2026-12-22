@@ -12,18 +12,28 @@ import {
   sanitizeContext,
   StandardizedError,
 } from './utils';
+import { Client, RetryHandlerOptions } from '@microsoft/microsoft-graph-client';
 import type { IOutgoingMessage, Label, ParsedMessage } from '../../types';
+import type { MailManager, ManagerConfig, SendFate } from './types';
 import { refreshAccessToken, type TokenSet } from '../imap/oauth';
 import { sanitizeTipTapHtml } from '../sanitize-tip-tap-html';
-import { Client } from '@microsoft/microsoft-graph-client';
-import type { MailManager, ManagerConfig } from './types';
 import type { CreateDraftData } from '../schemas';
+import { httpFate, judged } from './send-fate';
 import { env } from '../../env';
 import * as he from 'he';
 
 /** The token endpoint's error reaches here inside a longer message; Graph's own is a 401. */
 const isRefused = (error: { message?: string; statusCode?: number }) =>
   error.statusCode === 401 || FatalErrors.some((fatal) => error.message?.includes(fatal));
+
+/** Graph's client repeats a call that failed with 503 or 504; a send may have gone through. */
+const ONCE = [new RetryHandlerOptions(undefined, 0)];
+
+/** A 404 may be about the message it just sent and moved. */
+export const graphFate = (error: unknown): SendFate => {
+  const { statusCode } = Object(error) as { statusCode?: number };
+  return statusCode === 404 ? { is: 'maybeSent' } : httpFate(Number(statusCode));
+};
 
 export class OutlookMailManager implements MailManager {
   private graphClient: Client;
@@ -468,26 +478,29 @@ export class OutlookMailManager implements MailManager {
     );
   }
   public create(data: IOutgoingMessage) {
-    return this.withErrorHandler(
-      'create',
-      async () => {
-        // Replies/forwards go through createReply/createForward so Exchange sets
-        // In-Reply-To/References and files them in the right conversation.
-        if (data.replyToMessageId) {
-          await this.sendAsReply(data.replyToMessageId, data);
-          return {};
-        }
+    return judged(
+      this.withErrorHandler(
+        'create',
+        async () => {
+          // Replies/forwards go through createReply/createForward so Exchange sets
+          // In-Reply-To/References and files them in the right conversation.
+          if (data.replyToMessageId) {
+            await this.sendAsReply(data.replyToMessageId, data);
+            return {};
+          }
 
-        const messagePayload = await this.parseOutgoingOutlook(data);
+          const messagePayload = await this.parseOutgoingOutlook(data);
 
-        const res = await this.graphClient.api('/me/sendMail').post({
-          message: messagePayload,
-          saveToSentItems: true,
-        });
+          const res = await this.graphClient.api('/me/sendMail').middlewareOptions(ONCE).post({
+            message: messagePayload,
+            saveToSentItems: true,
+          });
 
-        return res;
-      },
-      { data, email: this.config.auth?.email },
+          return res;
+        },
+        { data, email: this.config.auth?.email },
+      ),
+      graphFate,
     );
   }
   public delete(id: string) {
@@ -589,36 +602,42 @@ export class OutlookMailManager implements MailManager {
     }
   }
   public sendDraft(draftId: string, data: IOutgoingMessage) {
-    return this.withErrorHandler(
-      'sendDraft',
-      async () => {
-        if (data.replyToMessageId) {
-          // Drafts saved before replies were created via createReply are standalone messages;
-          // sending them would start a new conversation. Re-create those as proper replies.
-          const existing: Message | null = await this.graphClient
-            .api(`/me/messages/${draftId}`)
-            .select('id,conversationId')
-            .get()
-            .catch(() => null);
-          const threaded =
-            !!existing?.conversationId &&
-            !!data.threadId &&
-            existing.conversationId === data.threadId;
-          if (!threaded) {
-            await this.sendAsReply(data.replyToMessageId, data);
-            await this.graphClient
+    return judged(
+      this.withErrorHandler(
+        'sendDraft',
+        async () => {
+          if (data.replyToMessageId) {
+            // Drafts saved before replies were created via createReply are standalone messages;
+            // sending them would start a new conversation. Re-create those as proper replies.
+            const existing: Message | null = await this.graphClient
               .api(`/me/messages/${draftId}`)
-              .delete()
-              .catch((error: unknown) => console.warn('Failed to delete replaced draft', error));
-            return;
+              .select('id,conversationId')
+              .get()
+              .catch(() => null);
+            const threaded =
+              !!existing?.conversationId &&
+              !!data.threadId &&
+              existing.conversationId === data.threadId;
+            if (!threaded) {
+              await this.sendAsReply(data.replyToMessageId, data);
+              await this.graphClient
+                .api(`/me/messages/${draftId}`)
+                .delete()
+                .catch((error: unknown) => console.warn('Failed to delete replaced draft', error));
+              return;
+            }
           }
-        }
 
-        // The saved draft can be up to one autosave behind; send exactly what the user sees.
-        await this.fillDraft(draftId, data, { keepExistingInline: !!data.isForward });
-        await this.graphClient.api(`/me/messages/${draftId}/send`).post({});
-      },
-      { draftId, data },
+          // The saved draft can be up to one autosave behind; send exactly what the user sees.
+          await this.fillDraft(draftId, data, { keepExistingInline: !!data.isForward });
+          await this.graphClient
+            .api(`/me/messages/${draftId}/send`)
+            .middlewareOptions(ONCE)
+            .post({});
+        },
+        { draftId, data },
+      ),
+      graphFate,
     );
   }
 
@@ -627,7 +646,7 @@ export class OutlookMailManager implements MailManager {
     const draftId = await this.createReplyDraft(originalId, !!data.isForward);
     try {
       await this.fillDraft(draftId, data, { keepExistingInline: !!data.isForward });
-      await this.graphClient.api(`/me/messages/${draftId}/send`).post({});
+      await this.graphClient.api(`/me/messages/${draftId}/send`).middlewareOptions(ONCE).post({});
     } catch (error) {
       await this.graphClient
         .api(`/me/messages/${draftId}`)

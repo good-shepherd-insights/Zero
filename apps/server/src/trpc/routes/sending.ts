@@ -3,13 +3,22 @@
  * text. Each procedure runs only when the mailbox's provider declares that capability
  * (`capabilities.sending`); the provider does the work (MailManager.sending).
  */
-import { RATE_LIMIT_SCOPES, type SendingCapabilities } from '../../lib/mail-providers/types';
-import { getZeroAgent, withDb } from '../../lib/server-utils';
+import {
+  RATE_LIMIT_SCOPES,
+  type Connection,
+  type SendingCapabilities,
+} from '../../lib/mail-providers/types';
+import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
 import { findMailProvider } from '../../lib/mail-providers';
+import type { ScheduledSend } from '../../lib/driver/types';
+import { isDraftHeld, notHeld } from '../../lib/outbox';
 import { hostedMailbox, member } from '../../db/schema';
 import { activeDriverProcedure, router } from '../trpc';
+import { outboxConfig } from '../../lib/outbox-config';
 import { ReasonError } from '../../lib/error-reasons';
+import type { IOutgoingMessage } from '../../types';
 import { memberBusiness } from '../../lib/teams';
+import { logError } from '../../lib/log-error';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -49,6 +58,10 @@ const capable = (need: (sending: SendingCapabilities) => unknown) =>
     return next({ ctx: { sending } });
   });
 
+/** Whether the mailbox's provider keeps mail for later itself. */
+const schedules = (ctx: { activeConnection: { providerId: string } }) =>
+  !!findMailProvider(ctx.activeConnection.providerId)?.capabilities.sending?.schedule;
+
 /** The provider's refusal (`… failed (403): detail`), shown as it gave it; anything else rethrown. */
 const refusal = (error: unknown): never => {
   const message = error instanceof Error ? error.message : String(error);
@@ -71,6 +84,83 @@ const refusal = (error: unknown): never => {
   if (/^Only owners and admins/.test(message))
     throw new ReasonError('ownersAndAdminsOnly', { cause: error });
   throw error;
+};
+
+type Mailbox = Awaited<ReturnType<typeof getZeroAgent>>;
+
+/** The person's mailbox `connectionId`, or the active one when left out. */
+export const ownMailbox = async (
+  ctx: { sessionUser: { id: string }; activeConnection: Connection },
+  connectionId?: string,
+) => {
+  if (!connectionId || connectionId === ctx.activeConnection.id) return ctx.activeConnection;
+  const mailbox = await (await getZeroDB(ctx.sessionUser.id)).findUserConnection(connectionId);
+  if (!mailbox) throw new ReasonError('mailboxNotFound');
+  return mailbox;
+};
+
+/** An email of the outbox, in the mailbox it was sent from. */
+const heldEmail = z.object({ id: z.string(), connectionId: z.string().optional() });
+
+/** Refuses a send time in the past, or further ahead than the mailbox can hold mail. */
+export const checkSendTime = (providerId: string, at: string) => {
+  const days =
+    findMailProvider(providerId)?.capabilities.sending?.schedule?.maxDays ??
+    outboxConfig.maxDaysAhead;
+  const ahead = Date.parse(at) - Date.now();
+  if (ahead <= 0 || ahead > days * 86_400_000)
+    throw new ReasonError('scheduleOutOfRange', { params: { days } });
+};
+
+/** Puts mail in the mailbox's outbox, until its `scheduledAt` or for the person's undo time. */
+export const holdMail = async (
+  agent: Mailbox,
+  mail: IOutgoingMessage,
+  from: { draftId?: string; source?: string; sendId?: string },
+) => {
+  const held = await agent.outbox('hold', {
+    mail,
+    ...from,
+    at: mail.scheduledAt ? Date.parse(mail.scheduledAt) : undefined,
+  });
+  if (!('refused' in held)) return held;
+  if (held.refused === 'full') throw scheduledFull();
+  if (held.refused === 'tooMany') throw new ReasonError('rateLimited');
+  if (held.refused === 'tooLarge') throw new ReasonError('outboxTooLarge');
+  throw new ReasonError(held.refused);
+};
+
+/**
+ * Deletes the draft an email was sent from out of another mailbox. The email is on its way, so a
+ * failure only leaves the draft; except when that mailbox began sending the same draft meanwhile:
+ * then the held copy is taken back, so it goes out once.
+ */
+export const dropSource = async (
+  source: { agent: Mailbox; draftId: string },
+  held: { agent: Mailbox; id: string } | null,
+) => {
+  const answer = await source.agent
+    .deleteDraft(source.draftId)
+    .catch((error: unknown) => logError('sent draft cleanup', error, undefined, { level: 'warn' }));
+  if (held && isDraftHeld(answer)) {
+    await held.agent.outbox('cancel', held.id);
+    notHeld(answer);
+  }
+};
+
+const scheduledFull = () =>
+  new ReasonError('outboxFull', { params: { max: outboxConfig.maxScheduled } });
+
+/** Sends an email of the outbox at `at`, or now; throws why it can't. */
+const resend = async (agent: Mailbox, id: string, at?: number) => {
+  const refused = await agent.outbox('reschedule', id, at);
+  if (refused) throw refused === 'full' ? scheduledFull() : new ReasonError(refused);
+};
+
+/** Refuses what this mailbox's outbox does not offer (`capabilities.holds`). */
+export const checkHolds = (providerId: string, kind: 'undo' | 'later') => {
+  if (!findMailProvider(providerId)?.capabilities.holds.includes(kind))
+    throw new ReasonError('mailboxLacksFeature');
 };
 
 const agentOf = (ctx: { activeConnection: { id: string } }) =>
@@ -110,19 +200,54 @@ export const sendingRouter = router({
     .mutation(async ({ ctx, input }) =>
       (await agentOf(ctx)).outreach('sendNow', input.ids).catch(refusal),
     ),
-  scheduled: capable((s) => s.schedule).query(async ({ ctx }) =>
-    (await agentOf(ctx)).outreach('scheduled').catch(refusal),
-  ),
-  reschedule: capable((s) => s.schedule)
-    .input(z.object({ id: z.string(), at: z.string().datetime({ offset: true }) }))
-    .mutation(async ({ ctx, input }) =>
-      (await agentOf(ctx)).outreach('reschedule', input.id, input.at).catch(refusal),
-    ),
-  cancel: capable((s) => s.schedule)
+  /** Mail set for later: what the provider schedules, and what the mailbox's outbox holds. */
+  scheduled: activeDriverProcedure.query(async ({ ctx }): Promise<ScheduledSend[]> => {
+    const agent = await agentOf(ctx);
+    const [held, provider] = await Promise.all([
+      agent.outbox('scheduled'),
+      schedules(ctx) ? agent.outreach('scheduled').catch(refusal) : [],
+    ]);
+    return [...held, ...provider];
+  }),
+  /** Sends an email of the outbox now: before its time, or again after it failed. */
+  sendScheduled: activeDriverProcedure
     .input(z.object({ id: z.string() }))
-    .mutation(async ({ ctx, input }) =>
-      (await agentOf(ctx)).outreach('cancel', input.id).catch(refusal),
-    ),
+    .mutation(async ({ ctx, input }) => {
+      const agent = await agentOf(ctx);
+      await resend(agent, input.id);
+      return agent.outbox('status', input.id);
+    }),
+  reschedule: activeDriverProcedure
+    .input(z.object({ id: z.string(), at: z.string().datetime({ offset: true }) }))
+    .mutation(async ({ ctx, input }) => {
+      const agent = await agentOf(ctx);
+      if (schedules(ctx) && !(await agent.outbox('has', input.id)))
+        return agent.outreach('reschedule', input.id, input.at).catch(refusal);
+      checkHolds(ctx.activeConnection.providerId, 'later');
+      checkSendTime(ctx.activeConnection.providerId, input.at);
+      await resend(agent, input.id, Date.parse(input.at));
+    }),
+  /** Undo or cancel: `stopped` is false when the email had already left. */
+  cancel: activeDriverProcedure
+    .input(heldEmail)
+    .mutation(async ({ ctx, input }): Promise<{ stopped: boolean; draftId: string | null }> => {
+      const mailbox = await ownMailbox(ctx, input.connectionId);
+      const agent = await getZeroAgent(mailbox.id);
+      if (!schedules({ activeConnection: mailbox }) || (await agent.outbox('has', input.id))) {
+        const canceled = await agent.outbox('cancel', input.id);
+        if (!canceled) throw new ReasonError('heldEmailNotFound');
+        return canceled;
+      }
+      await agent.outreach('cancel', input.id).catch(refusal);
+      return { stopped: true, draftId: null };
+    }),
+  /** Sends still in their undo time, and all that need the person, for an app opened again. */
+  recent: activeDriverProcedure.query(async ({ ctx }) => (await agentOf(ctx)).outbox('recent')),
+  /** What became of one email of the outbox. */
+  outcome: activeDriverProcedure.input(heldEmail).query(async ({ ctx, input }) => {
+    const mailbox = await ownMailbox(ctx, input.connectionId);
+    return (await getZeroAgent(mailbox.id)).outbox('status', input.id);
+  }),
   rules: capable((s) => s.sendingHours || s.rateLimits).query(async ({ ctx }) =>
     (await agentOf(ctx)).outreach('rules').catch(refusal),
   ),

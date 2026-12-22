@@ -1,6 +1,6 @@
 import { assertSendable, CloudflareMailManager, type SearchBackfillLimits } from './cloudflare';
+import { MailSendError, NOT_SENT, type MailTransport } from './types';
 import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
-import { MailSendError, type MailTransport } from './types';
 import type { LabelStorage } from '../mail-label-store';
 import type { IOutgoingMessage } from '../../types';
 import { describe, expect, it, vi } from 'vitest';
@@ -310,7 +310,7 @@ describe('CloudflareMailManager', () => {
   it('reports sender-attributable failures', async () => {
     const transport = {
       send: vi.fn(async () => {
-        throw new MailSendError('suppressed', 'E_RECIPIENT_SUPPRESSED', 0);
+        throw new MailSendError('suppressed', 'E_RECIPIENT_SUPPRESSED', NOT_SENT);
       }),
     };
     const { driver, problems } = setup({ transport });
@@ -323,12 +323,23 @@ describe('CloudflareMailManager', () => {
   it('gives back only the recipients a failed send never reached, and the self copy', async () => {
     const transport = {
       send: vi.fn(async () => {
-        throw new MailSendError('second failed', 'E_DELIVERY_FAILED', 1, ['cf-a@else.test']);
+        throw new MailSendError(
+          'second failed',
+          'E_DELIVERY_FAILED',
+          { is: 'partly', reached: ['a@else.test'], rest: 'notSent' },
+          ['cf-a@else.test'],
+        );
       }),
     };
     const { driver } = setup({ transport });
     const to = [{ email: 'a@else.test' }, { email: 'b@else.test' }, { email: 'me@biz.test' }];
-    await expect(driver.create(outgoing({ to }))).rejects.toThrow(/Sent to 1 of 2 .*second failed/);
+    const error = await driver.create(outgoing({ to })).catch((thrown) => thrown);
+    expect(error.message).toMatch(/Sent to 1 of 2 .*second failed/);
+    expect(error.originalError.fate).toEqual({
+      is: 'partly',
+      reached: ['a@else.test'],
+      rest: 'notSent',
+    });
     await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 1 });
     // The one who got it is on record, so a retry can leave them out; no self copy was filed.
     expect((await driver.list({ folder: 'sent' })).threads).toHaveLength(1);
@@ -338,7 +349,7 @@ describe('CloudflareMailManager', () => {
   it('files a partial send that reached only hosted mailboxes under its own Message-ID', async () => {
     const transport = {
       send: vi.fn(async () => {
-        throw new MailSendError('outside failed', 'E_DELIVERY_FAILED', 0);
+        throw new MailSendError('outside failed', 'E_DELIVERY_FAILED', NOT_SENT);
       }),
     };
     const { driver, blobs } = setup({ transport });
@@ -353,7 +364,7 @@ describe('CloudflareMailManager', () => {
   it('files no Sent copy when a send reached no one', async () => {
     const transport = {
       send: vi.fn(async () => {
-        throw new MailSendError('refused', 'E_DELIVERY_FAILED', 0);
+        throw new MailSendError('refused', 'E_DELIVERY_FAILED', NOT_SENT);
       }),
     };
     const { driver } = setup({ transport, local: false });
@@ -364,7 +375,7 @@ describe('CloudflareMailManager', () => {
   it('gives back every self copy when a send fails', async () => {
     const transport = {
       send: vi.fn(async () => {
-        throw new MailSendError('refused', 'E_DELIVERY_FAILED', 0);
+        throw new MailSendError('refused', 'E_DELIVERY_FAILED', NOT_SENT);
       }),
     };
     const { driver } = setup({ transport });
