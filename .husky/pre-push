@@ -2,3 +2,5 @@
 NODE_OPTIONS=--max-old-space-size=${TYPECHECK_HEAP_MB:-12288} pnpm typecheck
 # Any oxlint error in the mail app blocks the push (the Vite plugin only prints them).
 pnpm --filter @zero/mail exec oxlint
+# Any eslint error in the server blocks the push (nothing else lints apps/server).
+pnpm --filter @zero/server lint
