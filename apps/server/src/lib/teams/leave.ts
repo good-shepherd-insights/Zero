@@ -167,8 +167,9 @@ export const handOverMailboxes = async (
 /**
  * Who gets the business mailboxes of a user deleting their account: per business, its owner, else
  * its longest-serving admin, passing over any who can't take them (`heirHasAddress` if that is
- * everyone). A business with members but no one else to run it refuses (`businessNeedsAdmin`);
- * one with no one else in it closes with the user, so has no entry here.
+ * everyone). One that would be left with members but no one to run it, or to take its mailboxes,
+ * refuses (`businessNeedsAdmin`); one with no one else in it closes with the user, so has no entry
+ * here.
  */
 export const mailboxHeirs = async (db: DB, userId: string) => {
   const heirs: { organizationId: string; userId: string; adminId: string; handoverId: string }[] =
@@ -183,9 +184,11 @@ export const mailboxHeirs = async (db: DB, userId: string) => {
         .orderBy(sql`${member.role} = 'owner' desc`, member.createdAt)
     ).filter((other) => other.userId !== userId);
     const theirs = await mailboxesOf(db, organizationId, userId);
-    if (!others.length || !theirs.length) continue;
+    if (!others.length) continue;
     const admins = others.filter((other) => other.role !== 'member');
-    if (!admins.length) throw new ReasonError('businessNeedsAdmin');
+    if (!admins.length && (theirs.length || mine.role !== 'member'))
+      throw new ReasonError('businessNeedsAdmin');
+    if (!theirs.length) continue;
     let heir: string | undefined;
     for (const admin of admins)
       if (!heir && (await canTake(db, admin.userId, theirs))) heir = admin.userId;

@@ -587,6 +587,13 @@ describe('deleting an account in a business', async () => {
     await pg.exec("UPDATE mail0_connection SET user_id = 'cy' WHERE id = 'cy-box'");
     await role('ann', 'member');
     await expect(mailboxHeirs(db, 'cy')).rejects.toMatchObject({ reason: 'businessNeedsAdmin' });
+    // Nor may its owner leave only members behind, with no mailbox of its own to hand over.
+    await pg.exec("UPDATE mail0_connection SET user_id = 'ann' WHERE id = 'cy-box'");
+    await role('cy', 'owner');
+    await expect(mailboxHeirs(db, 'cy')).rejects.toMatchObject({ reason: 'businessNeedsAdmin' });
+    await role('cy', 'member');
+    expect(await mailboxHeirs(db, 'cy')).toEqual([]);
+    await pg.exec("UPDATE mail0_connection SET user_id = 'cy' WHERE id = 'cy-box'");
     await role('ann', 'admin');
   });
 

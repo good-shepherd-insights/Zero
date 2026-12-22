@@ -415,6 +415,9 @@ it('never ends a plan bought again because the one before waited for a cancel', 
 });
 
 describe('deleting an account', () => {
+  // Someone to run the business after its owner; only an owner can cancel its plans.
+  beforeEach(() => pg.exec("UPDATE mail0_member SET role = 'admin' WHERE user_id = 'bo'"));
+
   const people = async () => (await pg.query('SELECT 1 FROM mail0_user')).rows.length;
 
   it('cancels with the sign-in that goes with it', async () => {
@@ -532,8 +535,7 @@ describe('deleting an account', () => {
   });
 
   it('refuses before anything changes, and before the confirmation email', async () => {
-    await pg.exec(`UPDATE mail0_member SET role = 'admin' WHERE user_id = 'bo';
-      INSERT INTO mail0_organization_domain (domain, organization_id, mail_provider) VALUES ('acme.test', 'biz', 'cloudflare');
+    await pg.exec(`INSERT INTO mail0_organization_domain (domain, organization_id, mail_provider) VALUES ('acme.test', 'biz', 'cloudflare');
       INSERT INTO mail0_connection (id, user_id, email, provider_id, scope, expires_at, created_at, updated_at)
         VALUES ('box', 'ann', 'ann@acme.test', 'cloudflare', '', now(), now(), now())`);
     company.down = true;
