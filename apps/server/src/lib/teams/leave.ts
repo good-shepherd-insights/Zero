@@ -2,7 +2,7 @@
 import { businessDomains, businessMailboxes, holdMailboxes, memberBusiness } from '.';
 import { connection, invitation, member, user } from '../../db/schema';
 import { and, eq, exists, inArray, sql } from 'drizzle-orm';
-import { archiveMailboxChats } from '../chat-attachments';
+import { moveWithoutChats } from '../chat-attachments';
 import { findMailProvider } from '../mail-providers';
 import { ReasonError } from '../error-reasons';
 import type { DB } from '../../db';
@@ -44,15 +44,19 @@ export const handOverMailboxes = async (
   const { organizationId, userId, adminId, handoverId } = input;
   const theirs = await mailboxesOf(db, organizationId, userId);
   // Their chats stay theirs, out of reach of whoever gets the mailbox next.
-  for (const { id } of theirs) await archiveMailboxChats(id, userId, handoverId);
-  // Each through the provider that hosts it.
-  for (const providerId of new Set(theirs.map((c) => c.providerId)))
-    await holdMailboxes(db, findMailProvider(providerId), {
-      ids: theirs.filter((c) => c.providerId === providerId).map((c) => c.id),
-      organizationId,
-      removedUserId: userId,
-      adminId,
-    });
+  await moveWithoutChats(
+    { connectionIds: theirs.map((c) => c.id), userId, name: handoverId },
+    async () => {
+      // Each through the provider that hosts it.
+      for (const providerId of new Set(theirs.map((c) => c.providerId)))
+        await holdMailboxes(db, findMailProvider(providerId), {
+          ids: theirs.filter((c) => c.providerId === providerId).map((c) => c.id),
+          organizationId,
+          removedUserId: userId,
+          adminId,
+        });
+    },
+  );
   // Their default mailbox, if it moved; some routes look mail up by it.
   if (theirs.length)
     await db

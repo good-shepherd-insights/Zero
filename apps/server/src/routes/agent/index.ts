@@ -65,6 +65,13 @@ import {
   sweepOrphanedAttachments,
 } from '../../lib/chat-attachments';
 import {
+  holdChat,
+  isHeld,
+  settleHold,
+  SETTLE_AFTER_SECONDS,
+  type ChatHold,
+} from '../../lib/chat-hold';
+import {
   mailboxRecall,
   recallConfig,
   type RecallInput,
@@ -3918,10 +3925,31 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
     );
   }
 
-  /** The mailbox moves to someone else: `userId`'s chats go to R2 under their id, to clear after. */
-  async archiveChatsFor(userId: string, handoverId: string) {
+  /** Closed while the mailbox changes hands: neither holder may read or write the other's chats. */
+  override async fetch(request: Request) {
+    if (await isHeld(this.ctx.storage))
+      return new Response('This mailbox is moving', { status: 503 });
+    return super.fetch(request);
+  }
+
+  /** The mailbox is about to move from `hold.userId`: closes their tabs and archives their chats. */
+  async holdChats(hold: ChatHold) {
+    // Scheduled first, so a hold never outlives a process that dies here.
+    await this.schedule(SETTLE_AFTER_SECONDS, 'settleChats', hold);
+    await holdChat(this.ctx.storage, hold);
+    for (const tab of this.getConnections()) tab.close(1012, 'This mailbox is moving');
     await this.leaveConversation();
-    await archiveChats(userId, this.name, handoverId, this.conversations().allMessagesJson());
+    await archiveChats(hold.userId, this.name, hold.id, this.conversations().allMessagesJson());
+  }
+
+  /** The move ended, or its process died: see settleHold. Retried until it works. */
+  async settleChats(hold: ChatHold) {
+    try {
+      await settleHold(this.ctx.storage, this.name, hold, () => this.clearChatData());
+    } catch (error) {
+      logError('chat hold', error, undefined, { id: this.name });
+      await this.schedule(SETTLE_AFTER_SECONDS, 'settleChats', hold);
+    }
   }
 
   /** Called when the mailbox is removed: drops all chat history and attachments. */

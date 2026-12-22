@@ -1,6 +1,7 @@
 import { limitAi, type AiWork } from './ai-access';
 import archiveConfig from './archive.json';
 import { logAiCall } from './ai-models';
+import { logError } from './log-error';
 import type { UIMessage } from 'ai';
 import { env } from '../env';
 import { z } from 'zod';
@@ -205,17 +206,17 @@ async function listAttachments(connectionId: string) {
 
 /**
  * Someone's chats on a mailbox that moves to someone else: copied, with their files, to R2
- * under their own id. Nothing reads the archive, so the mailbox's next holder can't. `handoverId`
- * names the move, so a retried move writes the same keys; the caller clears the chat afterwards.
+ * under their own id. Nothing reads the archive, so the mailbox's next holder can't. `moveId` is new
+ * for each attempt, so none overwrites another's copy; the caller clears the chat afterwards.
  */
 export async function archiveChats(
   userId: string,
   connectionId: string,
-  handoverId: string,
+  moveId: string,
   chats: string[],
 ) {
   const from = `${PREFIX}/${connectionId}/`;
-  const to = `${ARCHIVE}/${userId}/${connectionId}/${handoverId}/`;
+  const to = `${ARCHIVE}/${userId}/${connectionId}/${moveId}/`;
   for (const { key } of await listObjects(from)) {
     const object = await env.THREADS_BUCKET.get(key);
     if (object)
@@ -234,26 +235,38 @@ export async function archiveChats(
     });
 }
 
-/** Archives `userId`'s chats on a mailbox before it moves on, then empties it. Throws, so the move stops. */
-export const archiveMailboxChats = async (
-  connectionId: string,
-  userId: string,
-  handoverId: string,
+/**
+ * Runs `move`, which gives `userId`'s mailboxes to someone else, with their chats closed. The chats
+ * are archived first (a failure stops the move) and cleared once the mailboxes have moved.
+ * `name` says which move the archive is from.
+ */
+export const moveWithoutChats = async <T>(
+  { connectionIds, userId, name }: { connectionIds: string[]; userId: string; name: string },
+  move: () => Promise<T>,
 ) => {
-  await chatAgent(connectionId).archiveChatsFor(userId, handoverId);
-  await clearChats(connectionId);
+  const hold = { id: `${name}-${crypto.randomUUID()}`, userId };
+  try {
+    for (const connectionId of connectionIds) await chatAgent(connectionId).holdChats(hold);
+    return await move();
+  } finally {
+    for (const connectionId of connectionIds)
+      await untilDestroyed(chatAgent(connectionId).settleChats(hold)).catch((error) =>
+        // The mailbox has moved or not by now; its agent settles the hold itself later.
+        logError('chat hold', error, undefined, { id: connectionId, level: 'warn' }),
+      );
+  }
 };
 
 const chatAgent = (connectionId: string) =>
   env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId));
 
 /**
- * Empties a mailbox's chat. The agent deletes everything, then aborts itself, which can fail the
- * call that asked with 'destroyed': that is success.
+ * An agent that empties itself deletes everything, then aborts, which can fail the call that asked
+ * with 'destroyed': that is success.
  */
-const clearChats = async (connectionId: string) => {
+const untilDestroyed = async (call: Promise<unknown>) => {
   try {
-    await chatAgent(connectionId).clearChatData();
+    await call;
   } catch (error) {
     if (!(error instanceof Error && error.message === 'destroyed')) throw error;
   }
@@ -295,7 +308,7 @@ export async function deleteAllAttachments(connectionId: string) {
 /** Drops a mailbox's AI chat history and attachments. Never throws. */
 export async function clearMailboxChatData(connectionId: string) {
   try {
-    await clearChats(connectionId);
+    await untilDestroyed(chatAgent(connectionId).clearChatData());
   } catch (error) {
     console.warn('[chat] clearing chat data failed; deleting attachments directly', error);
     await deleteAllAttachments(connectionId).catch(() => {});

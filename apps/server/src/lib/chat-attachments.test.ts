@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const clearChatData = vi.fn();
-const archiveChatsFor = vi.fn();
+const holdChats = vi.fn(async (_hold: { id: string; userId: string }) => {});
+const settleChats = vi.fn(async (_hold: { id: string; userId: string }) => {});
 const idFromName = vi.fn((name: string) => `id:${name}`);
-const get = vi.fn(() => ({ archiveChatsFor, clearChatData }));
+const get = vi.fn(() => ({ holdChats, settleChats, clearChatData }));
 
 const bucketGet = vi.fn(async (key: string) => ({ text: async () => `markdown of ${key}` }));
 const bucketPut = vi.fn();
@@ -22,7 +23,7 @@ vi.mock('./ai-models', () => ({ logAiCall }));
 const limitAi = vi.fn(async () => {});
 vi.mock('./ai-access', () => ({ limitAi }));
 
-const { archiveMailboxChats, clearMailboxChatData, resolveFilesForModel, storeAttachment } =
+const { moveWithoutChats, clearMailboxChatData, resolveFilesForModel, storeAttachment } =
   await import('./chat-attachments');
 
 describe('clearMailboxChatData', () => {
@@ -36,23 +37,36 @@ describe('clearMailboxChatData', () => {
   });
 });
 
-describe('archiveMailboxChats', () => {
+describe('moveWithoutChats', () => {
   beforeEach(() => vi.clearAllMocks());
-  const move = () => archiveMailboxChats('mailbox-1', 'user-1', 'removal-1');
+  const move = vi.fn(async () => 'moved');
+  const run = () =>
+    moveWithoutChats({ connectionIds: ['mailbox-1'], userId: 'bo', name: 'removal-1' }, move);
 
-  it('archives, then clears; the agent aborting itself after the clear is not a failure', async () => {
-    clearChatData.mockRejectedValueOnce(new Error('destroyed'));
-    await move();
-    expect(archiveChatsFor).toHaveBeenCalledWith('user-1', 'removal-1');
-    expect(clearChatData).toHaveBeenCalledOnce();
+  it('holds the chat, moves, then settles; the agent aborting itself after it is no failure', async () => {
+    settleChats.mockRejectedValueOnce(new Error('destroyed'));
+    expect(await run()).toBe('moved');
+    const [{ id, userId }] = holdChats.mock.calls[0]!;
+    expect(userId).toBe('bo');
+    expect(id).toMatch(/^removal-1-./);
+    expect(settleChats).toHaveBeenCalledWith({ id, userId });
+    expect(holdChats.mock.invocationCallOrder[0]).toBeLessThan(move.mock.invocationCallOrder[0]!);
+    expect(move.mock.invocationCallOrder[0]).toBeLessThan(settleChats.mock.invocationCallOrder[0]!);
+    // Another attempt archives under its own name.
+    await run();
+    expect(holdChats.mock.calls[1]![0].id).not.toBe(id);
   });
 
-  it('stops the move when the archive or the clear really failed', async () => {
-    archiveChatsFor.mockRejectedValueOnce(new Error('r2 down'));
-    await expect(move()).rejects.toThrow('r2 down');
-    expect(clearChatData).not.toHaveBeenCalled();
-    clearChatData.mockRejectedValueOnce(new Error('r2 down'));
-    await expect(move()).rejects.toThrow('r2 down');
+  it('stops the move when the archive fails, and still settles', async () => {
+    holdChats.mockRejectedValueOnce(new Error('r2 down'));
+    await expect(run()).rejects.toThrow('r2 down');
+    expect(move).not.toHaveBeenCalled();
+    expect(settleChats).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a move that worked when settling fails: the agent does that itself later', async () => {
+    settleChats.mockRejectedValueOnce(new Error('offline'));
+    expect(await run()).toBe('moved');
   });
 });
 

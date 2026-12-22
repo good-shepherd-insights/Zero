@@ -31,7 +31,7 @@ import {
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
 import { findMailProvider, mailProviders } from '../../lib/mail-providers';
 import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
-import { archiveMailboxChats } from '../../lib/chat-attachments';
+import { moveWithoutChats } from '../../lib/chat-attachments';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { handOverMailboxes } from '../../lib/teams/leave';
 import { ReasonError } from '../../lib/error-reasons';
@@ -523,15 +523,25 @@ export const teamRouter = router({
         const holder = await withDb((db) =>
           db.query.connection.findFirst({ where: eq(connection.id, claim.connectionId) }),
         );
-        if (holder && holder.userId !== userId)
-          await archiveMailboxChats(claim.connectionId, holder.userId, `takeover-${invite.id}`);
-        const taken = await withDb((db) =>
-          takeOverMailbox(db, provider, {
-            connectionId: claim.connectionId,
-            organizationId: business.id,
-            toUserId: userId,
-          }),
-        );
+        const take = () =>
+          withDb((db) =>
+            takeOverMailbox(db, provider, {
+              connectionId: claim.connectionId,
+              organizationId: business.id,
+              toUserId: userId,
+            }),
+          );
+        const taken =
+          holder && holder.userId !== userId
+            ? await moveWithoutChats(
+                {
+                  connectionIds: [claim.connectionId],
+                  userId: holder.userId,
+                  name: `takeover-${invite.id}`,
+                },
+                take,
+              )
+            : await take();
         // Lost the claim: fine if the winner was this same account (a retried accept).
         const mine = await withDb((db) =>
           db.query.connection.findFirst({

@@ -1,8 +1,7 @@
 import { connection } from '../db/schema';
+import { withDb } from './server-utils';
 import { createAuth } from './auth';
 import { eq } from 'drizzle-orm';
-import { createDb } from '../db';
-import { env } from '../env';
 
 /**
  * Gate for the public `/agents/:party/:room` route (WebSocket upgrades and HTTP).
@@ -12,40 +11,23 @@ import { env } from '../env';
  * without this any internal object (zero-driver, zero-db, ...) is reachable.
  * Only the chat/sync agent is public, and only for the mailbox owner.
  *
- * Runs once per handshake, never per message, so streaming is unaffected. The
- * session is read from Better Auth's signed cookie cache (no DB/Redis on the hot
- * path) and connection ownership, which never changes, is memoized per isolate.
+ * Runs once per handshake, never per message, so streaming is unaffected. The session and the
+ * mailbox's owner are read from the store each time: a mailbox changes hands and a member is
+ * signed out while a cookie or a cached owner would still say otherwise.
  */
 
 /** The env binding of the one public agent, as the agents router names a route. */
 const PUBLIC_BINDING = 'ZERO_AGENT';
 
-const OWNER_CACHE_MAX = 5_000;
-/** Owners never change (ids are random UUIDs); the TTL only bounds access after a delete. */
-const OWNER_CACHE_TTL_MS = 10 * 60_000;
-const ownerCache = new Map<string, { userId: string; expires: number }>();
-
-async function lookupConnectionOwner(connectionId: string): Promise<string | undefined> {
-  const cached = ownerCache.get(connectionId);
-  if (cached && cached.expires > Date.now()) return cached.userId;
-
-  const { db, conn } = createDb(env.HYPERDRIVE.connectionString);
-  try {
+const ownerOf = (connectionId: string) =>
+  withDb(async (db) => {
     const [row] = await db
       .select({ userId: connection.userId })
       .from(connection)
       .where(eq(connection.id, connectionId))
       .limit(1);
-    if (!row) return undefined; // not cached: the connection may be created moments later
-    if (ownerCache.size >= OWNER_CACHE_MAX) {
-      ownerCache.delete(ownerCache.keys().next().value!);
-    }
-    ownerCache.set(connectionId, { userId: row.userId, expires: Date.now() + OWNER_CACHE_TTL_MS });
-    return row.userId;
-  } finally {
-    await conn.end().catch(() => {});
-  }
-}
+    return row?.userId;
+  });
 
 const deny = (status: 401 | 403 | 404) =>
   new Response(status === 404 ? 'Not Found' : status === 401 ? 'Unauthorized' : 'Forbidden', {
@@ -63,9 +45,9 @@ export async function authorizeAgentRequest(
   // Every room is one mailbox; a name that is no mailbox of the user's (e.g. 'general') is refused.
   const [session, ownerId] = await Promise.all([
     createAuth()
-      .api.getSession({ headers: req.headers })
+      .api.getSession({ headers: req.headers, query: { disableCookieCache: true } })
       .catch(() => null),
-    lookupConnectionOwner(name).catch(() => undefined),
+    ownerOf(name).catch(() => undefined),
   ]);
 
   const userId = session?.user?.id;

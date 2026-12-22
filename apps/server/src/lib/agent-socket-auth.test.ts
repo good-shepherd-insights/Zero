@@ -3,18 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const getSession = vi.fn();
 const owner = vi.hoisted(() => ({ userId: 'alice' as string | undefined }));
 vi.mock('./auth', () => ({ createAuth: () => ({ api: { getSession } }) }));
-vi.mock('../env', () => ({ env: { HYPERDRIVE: { connectionString: 'postgres://test' } } }));
-vi.mock('../db', () => ({
-  createDb: () => ({
-    db: {
+vi.mock('./server-utils', () => ({
+  withDb: (run: (db: unknown) => unknown) =>
+    run({
       select: () => ({
         from: () => ({
           where: () => ({ limit: async () => (owner.userId ? [{ userId: owner.userId }] : []) }),
         }),
       }),
-    },
-    conn: { end: async () => {} },
-  }),
+    }),
 }));
 
 const { authorizeAgentRequest } = await import('./agent-socket-auth');
@@ -56,6 +53,15 @@ describe('authorizeAgentRequest', () => {
 
   it('lets the owner reach their mailbox agent', async () => {
     expect(await authorizeAgentRequest(request('s=x'), agent('mailbox-1'))).toBeUndefined();
+  });
+
+  it('refuses the old owner at once when the mailbox moves, whatever their cookie says', async () => {
+    expect(await authorizeAgentRequest(request('s=x'), agent('mailbox-1'))).toBeUndefined();
+    owner.userId = 'bob';
+    expect((await authorizeAgentRequest(request('s=x'), agent('mailbox-1')))?.status).toBe(403);
+    expect(getSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ query: { disableCookieCache: true } }),
+    );
   });
 
   it('refuses a room that is no mailbox, so no room is shared between users', async () => {

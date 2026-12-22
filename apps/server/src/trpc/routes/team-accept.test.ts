@@ -56,10 +56,17 @@ vi.mock('../../lib/mail-providers', async (actual) => {
   };
 });
 
-const archiveMailboxChats = vi.fn();
+/** The archive half of a move: what these tests watch and fail. */
+const archive = vi.fn();
 vi.mock('../../lib/chat-attachments', async (actual) => ({
   ...(await actual<typeof import('../../lib/chat-attachments')>()),
-  archiveMailboxChats,
+  moveWithoutChats: async (
+    { connectionIds, userId, name }: { connectionIds: string[]; userId: string; name: string },
+    move: () => Promise<unknown>,
+  ) => {
+    for (const id of connectionIds) await archive(id, userId, name);
+    return move();
+  },
 }));
 
 const internalAdapter = {
@@ -192,12 +199,10 @@ describe('team.remove', () => {
 
   it("archives the member's chats under their own id before the mailbox moves to the admin", async () => {
     const seen: unknown[] = [];
-    archiveMailboxChats.mockImplementationOnce(
-      async () => void seen.push(await holder(), await handovers()),
-    );
+    archive.mockImplementationOnce(async () => void seen.push(await holder(), await handovers()));
     // Past the handover it signs out and removes the member, which this test doesn't wire.
     await remove().catch(() => {});
-    expect(archiveMailboxChats.mock.calls).toEqual([['bo-box', 'bo', 'removal-m-bo']]);
+    expect(archive.mock.calls).toEqual([['bo-box', 'bo', 'removal-m-bo']]);
     expect(seen).toEqual(['bo', 0]);
     expect(await holder()).toBe('ann');
   });
@@ -206,7 +211,7 @@ describe('team.remove', () => {
     await pg.exec(
       "UPDATE mail0_connection SET user_id = 'bo' WHERE id = 'bo-box'; DELETE FROM mail0_handover",
     );
-    archiveMailboxChats.mockRejectedValueOnce(new Error('r2 down'));
+    archive.mockRejectedValueOnce(new Error('r2 down'));
     await expect(remove()).rejects.toThrow('r2 down');
     expect(await holder()).toBe('bo');
     expect(await handovers()).toBe(0);
@@ -285,16 +290,16 @@ describe('team.accept of a held mailbox', () => {
   it("archives the admin's chats under the admin's id before the mailbox moves to the new member", async () => {
     await hold('ann');
     const seen: unknown[] = [];
-    archiveMailboxChats.mockImplementationOnce(async () => void seen.push(await holder()));
+    archive.mockImplementationOnce(async () => void seen.push(await holder()));
     await accept('A-password1!', 'inv2');
-    expect(archiveMailboxChats.mock.calls).toEqual([['old-box', 'ann', 'takeover-inv2']]);
+    expect(archive.mock.calls).toEqual([['old-box', 'ann', 'takeover-inv2']]);
     expect(seen).toEqual(['ann']);
     expect(await holder()).toBe('made2');
   });
 
   it('stops before the mailbox moves when the archive fails, so the accept can be retried', async () => {
     await hold('ann');
-    archiveMailboxChats.mockRejectedValueOnce(new Error('r2 down'));
+    archive.mockRejectedValueOnce(new Error('r2 down'));
     await expect(accept('A-password1!', 'inv2')).rejects.toThrow('r2 down');
     expect(await holder()).toBe('ann');
   });
@@ -302,6 +307,6 @@ describe('team.accept of a held mailbox', () => {
   it("never archives the new member's own chats, when a raced accept already gave it to them", async () => {
     await hold('made2');
     await accept('A-password1!', 'inv2').catch(() => {});
-    expect(archiveMailboxChats).not.toHaveBeenCalled();
+    expect(archive).not.toHaveBeenCalled();
   });
 });
