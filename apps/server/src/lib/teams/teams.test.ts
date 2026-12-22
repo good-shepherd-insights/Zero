@@ -2,6 +2,7 @@ import {
   attachDomain,
   businessDomains,
   businessMailboxes,
+  colleaguePhotos,
   deleteAccountWithoutMail,
   findBusiness,
   holdMailboxes,
@@ -165,11 +166,11 @@ describe('teams', () => {
   it("holds a removed member's mailbox and gives it over once", async () => {
     const pg = new PGlite();
     await pg.exec(`CREATE TABLE mail0_organization (id text PRIMARY KEY);
-      CREATE TABLE mail0_user (id text PRIMARY KEY, default_connection_id text);
-      CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text REFERENCES mail0_user(id), updated_at timestamp);
+      CREATE TABLE mail0_user (id text PRIMARY KEY, name text, default_connection_id text);
+      CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text REFERENCES mail0_user(id), name text, picture text, updated_at timestamp);
       CREATE TABLE mail0_handover (connection_id text PRIMARY KEY REFERENCES mail0_connection(id), organization_id text NOT NULL, removed_user_id text REFERENCES mail0_user(id) ON DELETE SET NULL, created_at timestamp NOT NULL DEFAULT now());
-      INSERT INTO mail0_user (id) VALUES ('gone'), ('again'), ('admin'), ('next');
-      INSERT INTO mail0_connection (id, user_id) VALUES ('box', 'gone');`);
+      INSERT INTO mail0_user (id, name) VALUES ('gone', 'Gone'), ('again', 'Again'), ('admin', 'Ada Min'), ('next', 'Nex Tee');
+      INSERT INTO mail0_connection (id, user_id, name, picture) VALUES ('box', 'gone', 'Gone', 'their-photo'), ('other-box', 'again', 'Again', 'kept');`);
     const db = drizzle(pg) as unknown as DB;
     const owner = async () =>
       (await pg.query<{ user_id: string }>("SELECT user_id FROM mail0_connection WHERE id = 'box'"))
@@ -178,6 +179,11 @@ describe('teams', () => {
 
     await holdMailboxes(db, undefined, { ...hold, removedUserId: 'gone' });
     expect(await owner()).toBe('admin');
+    // Under the new holder's own name, without the last one's photo.
+    const profile = async (id: string) =>
+      (await pg.query(`SELECT name, picture FROM mail0_connection WHERE id = '${id}'`)).rows[0];
+    expect(await profile('box')).toEqual({ name: 'Ada Min', picture: null });
+    expect(await profile('other-box')).toEqual({ name: 'Again', picture: 'kept' });
     // Removed again later: the handover names the latest removed account.
     await pg.exec("UPDATE mail0_connection SET user_id = 'again'");
     await holdMailboxes(db, undefined, { ...hold, removedUserId: 'again' });
@@ -202,6 +208,7 @@ describe('teams', () => {
     expect(await takeOverMailbox(db, provider, take)).toBe(true);
     expect(await takeOverMailbox(db, provider, take)).toBe(false);
     expect(await owner()).toBe('next');
+    expect(await profile('box')).toEqual({ name: 'Nex Tee', picture: null });
     expect(provider.transferMailbox).toHaveBeenCalledTimes(1);
     expect(
       (await pg.query("SELECT default_connection_id FROM mail0_user WHERE id = 'next'")).rows,
@@ -245,6 +252,33 @@ describe('teams', () => {
     await expect(attach('cy.test', 'cy')).rejects.toThrow('runs no business');
     expect(await findBusiness(db, 'cy.test')).toBeUndefined();
     expect(await findBusiness(db, 'nobody.test')).toBeUndefined();
+    await pg.close();
+  });
+
+  it('shows photos kept here to the people of the business, and to nobody else', async () => {
+    const pg = new PGlite();
+    await pg.exec(`CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL);
+      CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL);
+      CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, picture text, provider_id text NOT NULL);
+      INSERT INTO mail0_member VALUES ('1', 'acme', 'ann'), ('2', 'acme', 'bo'), ('3', 'other', 'cy');
+      INSERT INTO mail0_organization_domain VALUES ('acme.test', 'acme'), ('other.test', 'other');
+      INSERT INTO mail0_connection VALUES
+        ('ann-work', 'ann', 'Ann@Acme.test', 'ann.png', 'cloudflare'),
+        ('ann-home', 'ann', 'ann@home.test', 'home.png', 'cloudflare'),
+        ('ann-login', 'ann', 'ceo@acme.test', 'login.png', 'imap'),
+        ('bo-work', 'bo', 'bo@acme.test', null, 'cloudflare'),
+        ('cy-work', 'cy', 'cy@other.test', 'cy.png', 'cloudflare');`);
+    const db = drizzle(pg) as unknown as DB;
+    const seen = async (viewer: string, box?: string) =>
+      (await colleaguePhotos(db, viewer, ['cloudflare'], box)).map((p) => p.picture);
+    expect(await seen('bo')).toEqual(['ann.png']);
+    expect(await seen('cy')).toEqual(['cy.png']);
+    expect(await seen('bo', 'ann-work')).toEqual(['ann.png']);
+    expect(await seen('bo', 'ann-home')).toEqual([]);
+    // Anyone can type an address of the business for a server of their own.
+    expect(await seen('bo', 'ann-login')).toEqual([]);
+    expect(await seen('cy', 'ann-work')).toEqual([]);
+    expect(await seen('stranger')).toEqual([]);
     await pg.close();
   });
 

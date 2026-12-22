@@ -233,6 +233,10 @@ export class DriverRpcDO extends RpcTarget {
     return this.mainDo.deliverMail(this.connectionId, raw, labelIds);
   }
 
+  async readSenderName() {
+    return this.mainDo.readSenderName();
+  }
+
   async retryMailboxSync() {
     return this.mainDo.retryMailboxSync();
   }

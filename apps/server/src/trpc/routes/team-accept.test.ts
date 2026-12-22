@@ -15,8 +15,14 @@ const db = drizzle(pg, { schema, logger }) as unknown as DB;
 // Zitadel, reached through the private service: records each call and answers with `answer`.
 const zitadelCalls: { url: string; body: unknown; auth: string | null }[] = [];
 let answer = (_url: string) => Response.json({});
+const photos = {
+  list: vi.fn(async ({ prefix }: { prefix: string }) => ({ objects: [{ key: `${prefix}1` }] })),
+  delete: vi.fn(async (_keys: string[]) => {}),
+};
+const readSenderName = vi.fn(async () => {});
 vi.mock('../../env', () => ({
   env: {
+    THREADS_BUCKET: photos,
     ZITADEL_ISSUER: 'https://id.test',
     ZITADEL_CLIENT_ID: 'client',
     ZITADEL_CLIENT_SECRET: 'secret',
@@ -42,7 +48,7 @@ vi.mock('../../lib/rate-limit-store', async (actual) => ({
   durableObjectStore: { limit: async () => ({ success: true, limit: 1, remaining: 1, reset: 0 }) },
 }));
 vi.mock('../../lib/server-utils', () => ({
-  getZeroAgent: async () => ({ scheduleWipe }),
+  getZeroAgent: async () => ({ scheduleWipe, readSenderName }),
   getZeroDB: vi.fn(),
   withDb: <T>(run: (db: DB) => Promise<T>) => run(db),
   withFreshDb: <T>(run: (db: DB) => Promise<T>) => run(db),
@@ -347,6 +353,14 @@ describe('deleting an account in a business', async () => {
     await role('cy', 'member');
   });
 
+  it("sends under the holder's name while the mailbox has none of its own", async () => {
+    const { namedMailbox } = await import('../../lib/mailbox-profile');
+    expect(await namedMailbox(db, 'cy-box')).toMatchObject({ id: 'cy-box', name: 'Cy' });
+    await pg.exec("UPDATE mail0_connection SET name = 'Cy at Acme' WHERE id = 'cy-box'");
+    expect(await namedMailbox(db, 'cy-box')).toMatchObject({ name: 'Cy at Acme' });
+    expect(await namedMailbox(db, 'none')).toBeUndefined();
+  });
+
   it('gives the business mailbox to an admin and leaves only their own to delete', async () => {
     const heirs = await mailboxHeirs(db, 'cy');
     expect(heirs).toMatchObject([{ organizationId: 'biz', adminId: 'ann' }]);
@@ -359,6 +373,8 @@ describe('deleting an account in a business', async () => {
       { id: 'cy-own', user_id: 'cy' },
     ]);
     expect(await mailboxHeirs(db, 'cy')).toEqual([]);
+    expect(photos.delete).toHaveBeenCalledWith(['cy-box/photo/1']);
+    expect(readSenderName).toHaveBeenCalled();
   });
 
   it('refuses while no one else could run the business', async () => {
@@ -512,6 +528,8 @@ describe('team.accept of a held mailbox', () => {
     const claimed = queries.findIndex((q) => q.startsWith('delete from "mail0_handover"'));
     expect(locked).toBeGreaterThan(-1);
     expect(locked).toBeLessThan(claimed);
+    expect(photos.delete).toHaveBeenCalledWith(['old-box/photo/1']);
+    expect(readSenderName).toHaveBeenCalled();
   });
 
   it('moves nothing when the mailbox changed hands while its chats were archived', async () => {

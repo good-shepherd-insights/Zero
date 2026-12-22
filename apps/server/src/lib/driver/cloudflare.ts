@@ -52,9 +52,9 @@ import {
   keywordFromLabelId,
   keywordLabelId,
 } from '../imap/keywords';
+import { addressOf, buildDraftMime, buildOutgoingMime, senderOf } from './outgoing-mime';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { hasFlag, LOCAL_LABEL_TERMS, messageTags } from '../imap/message-tags';
-import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
 import { sanitizeContext, StandardizedError } from './errors';
@@ -819,9 +819,7 @@ export class CloudflareMailManager implements MailManager {
   private async sendRaw(data: IOutgoingMessage) {
     // Suspension is checked by the send pool, in the transaction that counts the send.
     // Hosted mailboxes send only as themselves.
-    const from = this.settings.displayName
-      ? `"${this.settings.displayName.replace(/"/g, '')}" <${this.email}>`
-      : this.email;
+    const from = senderOf(this.settings.displayName, this.email);
     const messageId = this.messageIdFor();
     const { raw, recipients } = await buildOutgoingMime(
       { ...data, fromEmail: from, headers: this.threadingHeaders(data) },
@@ -982,7 +980,12 @@ export class CloudflareMailManager implements MailManager {
           data.id && this.draftLocations(data.id).length ? this.store.message(data.id) : null;
         const messageId = existing?.messageId ? `<${existing.messageId}>` : this.messageIdFor();
         const raw = encoder.encode(
-          crlf(await buildDraftMime(data, { from: this.email, messageId })),
+          crlf(
+            await buildDraftMime(data, {
+              from: senderOf(this.settings.displayName, this.email),
+              messageId,
+            }),
+          ),
         );
         const key = stableId('m', messageId.slice(1, -1));
         // Same Message-ID, same key: dropping its only location frees the key for the new bytes.
@@ -1248,6 +1251,10 @@ export class CloudflareMailManager implements MailManager {
 
   async getUserInfo() {
     return { address: this.email, name: this.settings.displayName ?? '', photo: '' };
+  }
+
+  setSenderName(name: string) {
+    this.settings.displayName = name;
   }
 
   async getEmailAliases() {

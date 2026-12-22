@@ -8,6 +8,7 @@ import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
 import { CredentialCipher } from '../../lib/crypto/credentials';
 import { IMAP_TOKEN_MARKER } from '../../lib/connection-status';
 import { discoverMailSettings } from '../../lib/imap/discovery';
+import { senderNameOrNone } from '../../lib/mailbox-profile';
 import { testImapSmtpSettings } from '../../lib/driver/imap';
 import { ReasonError } from '../../lib/error-reasons';
 import { TRPCError } from '@trpc/server';
@@ -36,7 +37,7 @@ const serverSchema = z.object({
 
 const settingsSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
-  name: z.string().trim().max(200).optional(),
+  name: senderNameOrNone.optional(),
   password: z.string().min(1).max(1024),
   imap: serverSchema,
   smtp: serverSchema,

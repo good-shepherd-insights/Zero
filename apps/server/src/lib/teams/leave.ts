@@ -12,6 +12,7 @@ import { clearChatArchive, moveWithoutChats } from '../chat-attachments';
 import { findMailProvider, mailProviders } from '../mail-providers';
 import { removeMailboxesAndPlans } from '../remove-mailbox-plans';
 import { withDb, withFreshDb } from '../server-utils';
+import { profilesPassed } from '../mailbox-profile';
 import { ReasonError } from '../error-reasons';
 import { logError } from '../log-error';
 import type { DB } from '../../db';
@@ -88,7 +89,8 @@ export const handOverMailboxes = async (
     return theirs.map((c) => c.id);
   });
   // Their chats stay theirs, out of reach of whoever gets the mailbox next.
-  return moveWithoutChats({ connectionIds, userId, name: handoverId }, () =>
+  let passed: string[] = [];
+  const moved = await moveWithoutChats({ connectionIds, userId, name: handoverId }, () =>
     db.transaction(async (tx) => {
       await lockBusinesses(tx, [organizationId]);
       const [heir] = await tx
@@ -108,6 +110,7 @@ export const handOverMailboxes = async (
       const still = await mailboxesOf(tx, organizationId, userId, true);
       if (still.some((c) => !connectionIds.includes(c.id))) return false;
       if (leave && !(await leave(tx))) return false;
+      passed = still.map((c) => c.id);
       // Each through the provider that hosts it.
       for (const providerId of new Set(still.map((c) => c.providerId)))
         await holdMailboxes(tx, findMailProvider(providerId), {
@@ -132,6 +135,8 @@ export const handOverMailboxes = async (
       return true;
     }),
   );
+  if (moved) await profilesPassed(passed);
+  return moved;
 };
 
 /**

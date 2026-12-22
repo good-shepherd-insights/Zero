@@ -28,6 +28,23 @@ export const addressOf = (value: string) => {
   return (match ? match[1]! : value).trim();
 };
 
+// Characters that break out of the header, or that reorder or hide text. The joiners stay: emoji
+// and some scripts need them.
+const UNSAFE_IN_NAME = /[\p{Cc}\p{Cs}\p{Bidi_Control}\u2028\u2029\u200b\u2060\ufeff"\\<>]+/gu;
+const VISIBLE = /(?![\p{Default_Ignorable_Code_Point}\u2800])[\p{L}\p{N}\p{P}\p{S}]/u;
+
+/** A sender name safe inside a From header; empty when nothing in it can be seen. */
+export const cleanSenderName = (name: string) => {
+  const clean = name.replace(UNSAFE_IN_NAME, ' ').replace(/\s+/g, ' ').trim();
+  return VISIBLE.test(clean) ? clean : '';
+};
+
+/** `"Name" <address>`, or the bare address without a name. */
+export const senderOf = (name: string | null | undefined, address: string) => {
+  const clean = cleanSenderName(name ?? '');
+  return clean ? `"${clean}" <${address}>` : address;
+};
+
 export interface BuiltMime {
   raw: string;
   /** Envelope recipients (To + Cc + Bcc), deduplicated ignoring case. */
@@ -240,7 +257,7 @@ export const buildDraftMime = async (
 ): Promise<string> => {
   const { html: message, inlineImages } = await sanitizeTipTapHtml(data.message);
   const msg = createMimeMessage();
-  msg.setSender(data.fromEmail || options.from);
+  msg.setSender(options.from);
   const to = splitRecipients(data.to);
   // mimetext requires a recipient; drafts may legitimately have none yet.
   if (to.length) msg.setTo(to);

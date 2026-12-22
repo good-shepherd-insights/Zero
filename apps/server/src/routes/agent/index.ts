@@ -106,6 +106,7 @@ import { MailDraftStore } from '../../lib/mail-draft-store';
 import { MailCountStore } from '../../lib/mail-count-store';
 import { Migratable, Queryable, Transfer } from 'dormroom';
 import { logAiCall, modelFor } from '../../lib/ai-models';
+import { namedMailbox } from '../../lib/mailbox-profile';
 import { FactQueue } from '../../lib/memory/fact-queue';
 import { withRetry } from '../../lib/gmail-rate-limit';
 import { forgetMemory } from '../../lib/memory/forget';
@@ -765,6 +766,22 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       await this.agent?.broadcastChatMessage({ type: OutgoingMessageType.Mail_SyncStatus });
       this.lastSyncProgress = digest;
     }
+  }
+
+  private readingName: Promise<unknown> | undefined;
+
+  /** The sender name was changed: a mailbox already open reads it again. */
+  async readSenderName() {
+    // One at a time, each reading after its own change, so the last one read is the newest.
+    const reading = Promise.resolve(this.readingName).then(async () => {
+      // One still opening may have read the old name; one not open reads the new when it opens.
+      await this.authSetup?.catch(() => undefined);
+      if (!this.driver?.setSenderName) return;
+      const mailbox = await withFreshDb((db) => namedMailbox(db, this.name));
+      this.driver?.setSenderName?.(mailbox?.name ?? '');
+    });
+    this.readingName = reading.catch(() => undefined);
+    return reading;
   }
 
   async retryMailboxSync() {
@@ -1821,9 +1838,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       const { db, conn } = createDb(this.env.HYPERDRIVE.connectionString);
       try {
         // In a transaction, as withFreshDb's: a cached row could hold the login just replaced.
-        const _connection = await db.transaction((tx) =>
-          tx.query.connection.findFirst({ where: eq(connection.id, this.name) }),
-        );
+        const _connection = await db.transaction((tx) => namedMailbox(tx, this.name));
         if (_connection) {
           if (!isConnectionActive(_connection)) {
             throw Object.assign(new Error('Connection requires reauthorization'), { code: 401 });

@@ -57,11 +57,11 @@ import {
 } from '../imap/folders';
 import { ImapIndexStore, headersFromBlock, stableId, type StoredMessage } from '../imap/imap-store';
 import { OAuthRefreshError, refreshAccessToken, type OAuthClientCredentials } from '../imap/oauth';
+import { addressOf, buildDraftMime, buildOutgoingMime, senderOf } from './outgoing-mime';
 import { MailConnectionError, type SocketFactory } from '../mail-transport/socket';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { HEADER_FIELDS, ImapSyncEngine, defaultSyncOptions } from '../imap/sync';
 import { hasFlag, LOCAL_LABEL_TERMS, messageTags } from '../imap/message-tags';
-import { addressOf, buildDraftMime, buildOutgoingMime } from './outgoing-mime';
 import { compileLocalLabelQuery } from '../mail-search-overlay';
 import { sanitizeContext, StandardizedError } from './errors';
 import { CredentialCipher } from '../crypto/credentials';
@@ -815,17 +815,20 @@ export class ImapMailManager implements MailManager {
     return null;
   }
 
+  /** Who mail goes out as: the address the app picked, always under the name kept here. */
+  private sender(fromEmail?: string | null) {
+    const address = fromEmail ? addressOf(fromEmail) : this.email;
+    if (/[\s\p{Cc}<>]/u.test(address))
+      throw new MailSendError('Invalid sender address', 'E_VALIDATION_ERROR', NOT_SENT);
+    return { address, from: senderOf(this.settings.displayName, address) };
+  }
+
   private async sendRaw(data: IOutgoingMessage) {
-    const from = data.fromEmail || this.email;
-    const messageId = this.messageIdFor(from);
+    const { address, from } = this.sender(data.fromEmail);
+    const messageId = this.messageIdFor(address);
     const { raw, recipients } = await buildOutgoingMime(
-      { ...data, headers: this.threadingHeaders(data) },
-      {
-        defaultFrom: this.settings.displayName
-          ? `"${this.settings.displayName.replace(/"/g, '')}" <${this.email}>`
-          : this.email,
-        messageId,
-      },
+      { ...data, fromEmail: from, headers: this.threadingHeaders(data) },
+      { defaultFrom: from, messageId },
     );
     const smtpClient = await this.connectSmtp().catch((error: unknown) => {
       // Nothing was handed over yet, whatever failed; a refused login says so itself.
@@ -840,10 +843,7 @@ export class ImapMailManager implements MailManager {
       );
     });
     try {
-      await smtpClient.send(
-        { from: addressOf(from), recipients },
-        encoder.encode(stripBccHeader(raw)),
-      );
+      await smtpClient.send({ from: address, recipients }, encoder.encode(stripBccHeader(raw)));
     } finally {
       await smtpClient.quit();
     }
@@ -914,10 +914,11 @@ export class ImapMailManager implements MailManager {
       'createDraft',
       async () => {
         const existing = data.id ? this.store.message(data.id) : null;
+        const { address, from } = this.sender(data.fromEmail);
         const messageId = existing?.messageId
           ? `<${existing.messageId}>`
-          : this.messageIdFor(data.fromEmail || this.email);
-        const raw = await buildDraftMime(data, { from: this.email, messageId });
+          : this.messageIdFor(address);
+        const raw = await buildDraftMime(data, { from, messageId });
         return this.withImap(async (client) => {
           const drafts = await this.systemFolder(client, 'DRAFT');
           const oldUids =
@@ -1457,6 +1458,10 @@ export class ImapMailManager implements MailManager {
 
   async getUserInfo() {
     return { address: this.email, name: this.settings.displayName ?? '', photo: '' };
+  }
+
+  setSenderName(name: string) {
+    this.settings.displayName = name;
   }
 
   async getEmailAliases() {

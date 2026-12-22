@@ -16,6 +16,8 @@ export const microsoft = {
     heldByBusiness: false,
     // Sending without a web request, from its stored login, is new and not yet tried for held mail.
     holds: [],
+    keepsProfile: true,
+    profileUrl: 'https://outlook.office.com/mail/options',
     recall: false,
   },
   available: (env) => oauthConfigured('microsoft', env),

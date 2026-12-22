@@ -156,6 +156,8 @@ export interface MailManager {
     keyword: string[];
     graph: string[];
   };
+  /** Drivers that write the From name themselves: the open mailbox sends with `name` from now on. */
+  setSenderName?(name: string): void;
   /** Each thread's newest message, in brief, in the order given; unknown ids are left out. */
   threadBriefs?(threadIds: string[]): ThreadBrief[];
   sendingStatus?(): Promise<SendingStatus>;

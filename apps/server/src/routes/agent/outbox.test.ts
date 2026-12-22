@@ -22,7 +22,7 @@ class FakeAgent {
   }
 }
 const row = {
-  mailbox: { id: 'box', userId: 'ann', accessToken: 'a', refreshToken: 'r' },
+  mailbox: { id: 'box', userId: 'ann', name: 'Ann', accessToken: 'a', refreshToken: 'r' },
   settings: { undoSeconds: 10 },
 };
 const learnWritingStyle = vi.fn();
@@ -134,4 +134,15 @@ it('puts an undone email back in its draft and never sends it', async () => {
   expect(driver.sendDraft).not.toHaveBeenCalled();
   await box.deleteDraft('d1');
   expect(driver.deleteDraft).toHaveBeenCalledWith('d1');
+});
+
+it('ends on the newest sender name when two renames cross', async () => {
+  const { box, driver } = mailbox();
+  const setSenderName = vi.fn();
+  Object.assign(driver, { setSenderName });
+  const first = box.readSenderName();
+  row.mailbox.name = 'Ann Lee';
+  await Promise.all([first, box.readSenderName()]);
+  expect(setSenderName).toHaveBeenCalledTimes(2);
+  expect(setSenderName).toHaveBeenLastCalledWith('Ann Lee');
 });

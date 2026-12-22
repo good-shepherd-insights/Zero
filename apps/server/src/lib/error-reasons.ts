@@ -20,6 +20,7 @@ export const ERROR_REASONS = {
   mailboxLimit: 'FORBIDDEN',
   receivedLimit: 'FORBIDDEN',
   mailboxLacksFeature: 'FORBIDDEN',
+  photoRefused: 'BAD_REQUEST',
   ruleUnsupported: 'BAD_REQUEST',
   notThisMailbox: 'NOT_FOUND',
   ownersAndAdminsOnly: 'FORBIDDEN',
@@ -80,6 +81,7 @@ export type ErrorReason = keyof typeof ERROR_REASONS;
 type ReasonParams = {
   scheduleOutOfRange: { days: number };
   outboxFull: { max: number };
+  photoRefused: { max: number };
   inviteFromOwnAddress: { domain: string };
   templateNameTaken: { name: string };
   templateNameTooLong: { max: number };
@@ -117,7 +119,7 @@ export class ReasonError<R extends ErrorReason = ErrorReason> extends TRPCError 
 }
 
 // A bare `instanceof` on the generic class would narrow to ReasonError<any>.
-const isReasonError = (error: TRPCError): error is ReasonError => error instanceof ReasonError;
+export const isReasonError = (error: unknown): error is ReasonError => error instanceof ReasonError;
 
 /** What a failed call tells the client; an unexpected error's message can carry internals. */
 export const errorShapeOf = (error: TRPCError, message: string) => {

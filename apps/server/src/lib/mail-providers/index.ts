@@ -27,6 +27,14 @@ type Registered = (typeof byIdTable)[MailProviderId];
 
 export type { MailProviderId };
 
+/**
+ * The providers whose mailboxes' photos are shown to the business: kept here, on addresses the
+ * business holds. A person can type any address for their own login, so its photo proves nothing.
+ */
+export const photoProviders = mailProviders
+  .filter(({ capabilities }) => capabilities.heldByBusiness && !capabilities.keepsProfile)
+  .map(({ id }) => id);
+
 /** Every provider's setup API by id, for `connections.<id>` (see trpc/routes/connections.ts). */
 export const setupRouters = Object.fromEntries(
   registered.flatMap((provider) => ('setup' in provider ? [[provider.id, provider.setup]] : [])),

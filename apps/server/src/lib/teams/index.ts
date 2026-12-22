@@ -13,11 +13,22 @@ import {
   organizationDomain,
   user,
 } from '../../db/schema';
-import { and, eq, inArray, isNull, notExists, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  notExists,
+  sql,
+  type SQL,
+  type SQLWrapper,
+} from 'drizzle-orm';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import type { MailProvider } from '../mail-providers/types';
 import type { MailProviderId } from '../mail-providers/ids';
 import { organization } from 'better-auth/plugins';
+import { alias } from 'drizzle-orm/pg-core';
 import type { DB } from '../../db';
 
 /** How long an invite link works. */
@@ -85,6 +96,17 @@ export const lockBusinesses = async (tx: Pick<DB, 'select'>, ids: string[]) =>
     .for('update');
 
 /**
+ * What a mailbox's row becomes when it passes to `userId`: theirs, under their own name, without
+ * the last holder's photo. Call `profilesPassed` (lib/mailbox-profile.ts) once it is committed.
+ */
+export const passedTo = (userId: string) => ({
+  userId,
+  name: sql`(select ${user.name} from ${user} where ${user.id} = ${userId})`,
+  picture: null,
+  updatedAt: new Date(),
+});
+
+/**
  * Gives `fromUserId`'s mailboxes to `toUserId`: their rows, then the provider's own state (see
  * transferMailbox). Throws, for the transaction to undo, if one is no longer `fromUserId`'s.
  */
@@ -95,7 +117,7 @@ const moveMailboxes = async (
 ) => {
   const moved = await db
     .update(connection)
-    .set({ userId: toUserId, updatedAt: new Date() })
+    .set(passedTo(toUserId))
     .where(and(inArray(connection.id, ids), eq(connection.userId, fromUserId)))
     .returning({ id: connection.id });
   if (moved.length !== ids.length) throw new Error('A mailbox changed hands during its move');
@@ -202,6 +224,42 @@ export const memberBusiness = (
           : eq(organizationDomain.organizationId, mailbox.organizationId),
       ),
     );
+
+/**
+ * The photos `viewerId` sees of the people they share a business with (themselves included): those
+ * on the business's domains, from `providerIds` (`photoProviders`). `connectionId` narrows to one mailbox.
+ */
+export const colleaguePhotos = (
+  db: Pick<DB, 'selectDistinct'>,
+  viewerId: string,
+  providerIds: MailProviderId[],
+  connectionId?: string,
+) => {
+  const viewer = alias(member, 'viewer');
+  return db
+    .selectDistinct({
+      email: connection.email,
+      picture: connection.picture,
+    })
+    .from(viewer)
+    .innerJoin(member, eq(member.organizationId, viewer.organizationId))
+    .innerJoin(connection, eq(connection.userId, member.userId))
+    .innerJoin(
+      organizationDomain,
+      and(
+        eq(organizationDomain.organizationId, viewer.organizationId),
+        eq(organizationDomain.domain, sql`lower(split_part(${connection.email}, '@', 2))`),
+      ),
+    )
+    .where(
+      and(
+        eq(viewer.userId, viewerId),
+        isNotNull(connection.picture),
+        inArray(connection.providerId, providerIds),
+        connectionId === undefined ? undefined : eq(connection.id, connectionId),
+      ),
+    );
+};
 
 /**
  * Of a member's mailboxes, the ones the business keeps when they leave: on its domains, from a

@@ -1,11 +1,23 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const deleteConnection = vi.fn();
 const endLogin = vi.fn();
 const scheduleWipe = vi.fn();
 const mailboxesKeptByBusiness = vi.fn(async () => [] as string[]);
 
+const saveProfile = vi.fn();
+const readSenderName = vi.fn();
+const getZeroAgent = vi.fn(async () => ({ scheduleWipe, readSenderName }));
+
 vi.mock('../../env', () => ({ env: { prompts_storage: { delete: vi.fn() } } }));
+vi.mock('../../lib/mailbox-profile', async (original) => ({
+  ...(await original<object>()),
+  saveProfile,
+}));
+vi.mock('../../lib/rate-limit-store', async (original) => ({
+  ...(await original<object>()),
+  durableObjectStore: { limit: async () => ({ success: true, limit: 1, remaining: 1, reset: 0 }) },
+}));
 vi.mock('../../lib/services', () => ({ redis: () => ({}) }));
 vi.mock('../../lib/oauth-login', () => ({ endLogin }));
 vi.mock('../../lib/teams/leave', () => ({ mailboxesKeptByBusiness }));
@@ -13,9 +25,10 @@ vi.mock('../../lib/server-utils', () => ({
   withDb: (run: (db: unknown) => unknown) => run({}),
   withFreshDb: (run: (db: unknown) => unknown) => run({}),
   getActiveConnection: async () => ({ id: 'mine' }),
-  getZeroAgent: async () => ({ scheduleWipe }),
+  getZeroAgent,
   getZeroDB: async () => ({
-    findUserConnection: async (id: string) => (id === 'mine' ? { id } : undefined),
+    findUserConnection: async (id: string) =>
+      ({ mine: { id, providerId: 'cloudflare' }, gmail: { id, providerId: 'google' } })[id],
     deleteConnection,
     updateUser: vi.fn(),
   }),
@@ -29,7 +42,10 @@ vi.mock('../../lib/mail-providers/aiinbx-links', async (actual) => ({
 }));
 
 const { connectionsRouter } = await import('./connections');
-const caller = connectionsRouter.createCaller({ sessionUser: { id: 'user-1' } } as never);
+const caller = connectionsRouter.createCaller({
+  sessionUser: { id: 'user-1' },
+  c: { res: new Response() },
+} as never);
 
 describe('connections.delete', () => {
   it("refuses another user's mailbox and leaves its login alone", async () => {
@@ -56,7 +72,7 @@ describe('connections.delete', () => {
   it('deletes the caller’s own mailbox', async () => {
     expect(await caller.delete({ connectionId: 'mine' })).toEqual({ renews: false });
     expect(deleteConnection).toHaveBeenCalledWith('mine');
-    expect(endLogin).toHaveBeenCalledWith({ id: 'mine' });
+    expect(endLogin).toHaveBeenCalledWith(expect.objectContaining({ id: 'mine' }));
     expect(scheduleWipe).toHaveBeenCalledOnce();
     // Queued first, so a crash after the row goes can't leave the mail behind.
     expect(scheduleWipe.mock.invocationCallOrder[0]).toBeLessThan(
@@ -85,5 +101,34 @@ describe('connections.delete', () => {
       removeMailboxesAndPlans(['mine'], () => Promise.reject(new Error('refused'))),
     ).rejects.toThrow('refused');
     expect(stop).not.toHaveBeenCalled();
+  });
+});
+
+describe('connections.setName', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("refuses another user's mailbox, and one whose provider keeps the name", async () => {
+    await expect(caller.setName({ connectionId: 'theirs', name: 'X' })).rejects.toHaveProperty(
+      'reason',
+      'mailboxNotFound',
+    );
+    await expect(caller.setName({ connectionId: 'gmail', name: 'X' })).rejects.toHaveProperty(
+      'reason',
+      'mailboxLacksFeature',
+    );
+    expect(saveProfile).not.toHaveBeenCalled();
+  });
+
+  it('saves the name cleaned and tells the open mailbox, even one waiting to be reconnected', async () => {
+    expect(await caller.setName({ connectionId: 'mine', name: ' Ann\r\n"Lee" ' })).toEqual({
+      name: 'Ann Lee',
+    });
+    expect(saveProfile).toHaveBeenCalledWith('mine', 'user-1', { name: 'Ann Lee' });
+    // Signing in would fail for one waiting to be reconnected.
+    expect(getZeroAgent).toHaveBeenCalledWith('mine', { initializeAuth: false });
+    expect(readSenderName).toHaveBeenCalledOnce();
+    for (const name of [' "" ', '\u200d', 'x'.repeat(101)])
+      await expect(caller.setName({ connectionId: 'mine', name })).rejects.toThrow();
+    expect(saveProfile).toHaveBeenCalledOnce();
   });
 });

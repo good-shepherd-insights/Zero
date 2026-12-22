@@ -1,12 +1,25 @@
-import { findMailProvider, isOffered, mailProviders, setupRouters } from '../../lib/mail-providers';
+import {
+  findMailProvider,
+  photoProviders,
+  isOffered,
+  mailProviders,
+  setupRouters,
+} from '../../lib/mail-providers';
+import {
+  getActiveConnection,
+  getZeroAgent,
+  getZeroDB,
+  withDb,
+  withFreshDb,
+} from '../../lib/server-utils';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
-import { getActiveConnection, getZeroDB, withDb, withFreshDb } from '../../lib/server-utils';
 import { removeMailboxesAndPlans } from '../../lib/remove-mailbox-plans';
+import { saveProfile, senderName } from '../../lib/mailbox-profile';
 import { isConnectionActive } from '../../lib/connection-status';
 import { mailboxesKeptByBusiness } from '../../lib/teams/leave';
 import { ReasonError } from '../../lib/error-reasons';
+import { colleaguePhotos } from '../../lib/teams';
 import { endLogin } from '../../lib/oauth-login';
-
 import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -47,6 +60,25 @@ export const connectionsRouter = router({
         disconnectedIds,
       };
     }),
+  /** Sets the sender name of a mailbox that keeps it here. Its photo: routes/mailbox-photos.ts. */
+  setName: privateProcedure
+    .use(createRateLimiterMiddleware('mailbox-name'))
+    .input(z.object({ connectionId: z.string(), name: senderName }))
+    .mutation(async ({ input: { connectionId, name }, ctx }) => {
+      const { id: userId } = ctx.sessionUser;
+      const mailbox = await (await getZeroDB(userId)).findUserConnection(connectionId);
+      if (!mailbox) throw new ReasonError('mailboxNotFound');
+      if (findMailProvider(mailbox.providerId)?.capabilities.keepsProfile !== false)
+        throw new ReasonError('mailboxLacksFeature');
+      await saveProfile(connectionId, userId, { name });
+      // Without signing in: a mailbox waiting to be reconnected can be renamed too.
+      await (await getZeroAgent(connectionId, { initializeAuth: false })).readSenderName();
+      return { name };
+    }),
+  /** The photos of people in the caller's businesses, by address. */
+  photos: privateProcedure
+    .use(createRateLimiterMiddleware('mailbox-photos'))
+    .query(({ ctx }) => withDb((db) => colleaguePhotos(db, ctx.sessionUser.id, photoProviders))),
   setDefault: privateProcedure
     .input(z.object({ connectionId: z.string() }))
     .mutation(async ({ input, ctx }) => {

@@ -38,6 +38,7 @@ import { findMailProvider, mailProviders } from './lib/mail-providers';
 export { RateLimiter } from './routes/rate-limiter';
 import { sealStoredTokens, sealToken } from './lib/crypto/stored-tokens';
 import { chatAttachmentsRouter } from './routes/chat-attachments';
+import { mailboxPhotosRouter } from './routes/mailbox-photos';
 import { connectionPages } from './lib/connection-pages';
 import { clientErrorsOf } from './lib/client-error';
 import { imapOAuthApi } from './routes/imap-oauth';
@@ -482,7 +483,7 @@ class ZeroDB extends DurableObject<ZeroEnv> {
       if (existing) {
         await tx
           .update(connection)
-          .set({ ...tokens, name: input.name, updatedAt: now })
+          .set({ ...tokens, name: input.name ?? undefined, updatedAt: now })
           .where(eq(connection.id, id));
       } else {
         try {
@@ -655,6 +656,7 @@ const api = new Hono<HonoContext>()
   })
   .route('/ai', aiRouter)
   .route('/chat-attachments', chatAttachmentsRouter)
+  .route('/mailbox-photos', mailboxPhotosRouter)
   .route('/imap-oauth', imapOAuthApi)
   .route('/public', publicRouter)
   .on(['GET', 'POST', 'OPTIONS'], '/auth/*', (c) => {

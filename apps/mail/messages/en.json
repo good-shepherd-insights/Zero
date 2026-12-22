@@ -1493,6 +1493,7 @@
     "mailboxLimit": "Your plan allows no more mailboxes of this kind",
     "receivedLimit": "This account reached its received mail limit for the month. You can connect it again next month.",
     "mailboxLacksFeature": "This mailbox does not offer this",
+    "photoRefused": "Choose a JPG, PNG or WebP under {max} MB.",
     "ruleUnsupported": "This mailbox does not offer this rule",
     "notThisMailbox": "That isn't in this mailbox",
     "ownersAndAdminsOnly": "Only owners and admins can change sending for the whole business",

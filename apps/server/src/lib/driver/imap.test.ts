@@ -3,9 +3,11 @@ import { MemoryImapServer, sampleMessage } from '../imap/testing/memory-server';
 import { FakeMailServer } from '../mail-transport/fake-socket';
 import type { SocketFactory } from '../mail-transport/socket';
 import { CredentialCipher } from '../crypto/credentials';
+import { unwrapGmailError } from '../gmail-quota-error';
 import type { LabelStorage } from '../mail-label-store';
 import { describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
+import { NOT_SENT } from './types';
 
 const KEY = `1:${btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))}`;
 
@@ -239,6 +241,47 @@ describe('ImapMailManager', () => {
 
     await driver.deleteDraft(created.id!);
     expect(imap.folders.get('Drafts')!.messages).toHaveLength(0);
+    await driver.dispose();
+  });
+
+  it('takes only the address from the browser, and sends and saves under its own name', async () => {
+    const { imap, smtp, driver } = await setup();
+    await syncAll(driver);
+    driver.setSenderName('Ann Lee');
+    const mail = { subject: 'Hi', message: '<p>x</p>', threadId: undefined };
+    const send = (fromEmail?: string) =>
+      driver.create({
+        ...mail,
+        to: [{ email: 'bob@example.com' }],
+        attachments: [],
+        headers: {},
+        fromEmail,
+      });
+    const draft = (fromEmail: string | null) =>
+      driver.createDraft({ ...mail, to: 'bob@example.com', id: null, threadId: null, fromEmail });
+    const from = (raw: string) => /^From: (.+?)\r?$/m.exec(raw)![1];
+
+    await send('The CEO <alias@example.com>');
+    expect(smtp.messages[0]!.from).toBe('alias@example.com');
+    expect(from(smtp.messages[0]!.data)).toMatch(/Ann Lee|=\?utf-8\?B\?QW5uIExlZQ==\?=/);
+    expect(from(smtp.messages[0]!.data)).toContain('<alias@example.com>');
+    expect(smtp.messages[0]!.data).not.toContain('CEO');
+
+    await draft('The CEO <alias@example.com>');
+    const saved = String(imap.folders.get('Drafts')!.messages[0]!.raw);
+    expect(from(saved)).toBe(from(smtp.messages[0]!.data));
+
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const bad of [
+      'a@example.com\r\nBcc: x@evil.test',
+      'A <a@example.com\nBcc: x@evil.test>',
+    ]) {
+      const refused = unwrapGmailError(await send(bad).catch((error: unknown) => error));
+      expect(refused).toMatchObject({ message: 'Invalid sender address', fate: NOT_SENT });
+      await expect(draft(bad)).rejects.toThrow('Invalid sender address');
+    }
+    log.mockRestore();
+    expect(smtp.messages).toHaveLength(1);
     await driver.dispose();
   });
 

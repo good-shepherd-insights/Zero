@@ -1,0 +1,10 @@
+{
+  "nameMaxLength": 100,
+  "photoUploads": false,
+  "photoMaxBytes": 5242880,
+  "photoTypes": {
+    "image/jpeg": "^\\xff\\xd8\\xff",
+    "image/png": "^\\x89PNG\\r\\n\\x1a\\n",
+    "image/webp": "^RIFF[\\s\\S]{4}WEBP"
+  }
+}

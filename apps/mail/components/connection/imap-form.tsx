@@ -193,7 +193,8 @@ export function ImapConnectionForm({
     try {
       const result = await createConnection({
         email,
-        name: name || undefined,
+        // Asked for only when the mailbox is new.
+        name: initial ? undefined : name || undefined,
         password,
         imap,
         smtp,
@@ -233,6 +234,7 @@ export function ImapConnectionForm({
           <Input
             id="imap-name"
             autoComplete="name"
+            maxLength={100}
             value={name}
             onChange={(event) => setName(event.target.value)}
           />

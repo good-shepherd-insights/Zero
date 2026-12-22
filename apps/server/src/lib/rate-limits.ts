@@ -26,6 +26,10 @@ export const RATE_LIMITS = {
     // Far above one client's cap, so no single client can use it up for everyone.
     global: { tokens: 600, window: '1m' },
   },
+  'mailbox-name': { tokens: 30, window: '10m' },
+  'mailbox-photos': { tokens: 120, window: '1m' },
+  // Each upload is stored.
+  'mailbox-photo-change': { tokens: 20, window: '10m', failClosed: true },
   // IMAP probes reach outside servers with what the user typed.
   'imap-discover': { tokens: 30, window: '10m', failClosed: true },
   'imap-test': { tokens: 20, window: '10m', failClosed: true },

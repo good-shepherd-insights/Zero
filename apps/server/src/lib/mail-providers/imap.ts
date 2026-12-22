@@ -99,6 +99,7 @@ export const imap = {
     reconnect: 'server-settings',
     heldByBusiness: false,
     holds: ['undo'],
+    keepsProfile: false,
     recall: false,
   },
   available: (env) => env.IMAP_ENABLED === 'true',

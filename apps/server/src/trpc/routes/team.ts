@@ -35,6 +35,7 @@ import { findMailProvider, mailProviders } from '../../lib/mail-providers';
 import { dropChatArchive, handOverMailboxes } from '../../lib/teams/leave';
 import { moveWithoutChats } from '../../lib/chat-attachments';
 import { inviteEmail } from '../../lib/teams/invite-email';
+import { profilesPassed } from '../../lib/mailbox-profile';
 import { ReasonError } from '../../lib/error-reasons';
 import { localPartSchema } from '../../lib/schemas';
 import { and, eq, inArray, lt } from 'drizzle-orm';
@@ -577,6 +578,7 @@ export const teamRouter = router({
                 take,
               )
             : await take();
+        if (taken) await profilesPassed([claim.connectionId]);
         // Lost the claim: fine if the winner was this same account (a retried accept).
         const mine = await withFreshDb((db) =>
           db.query.connection.findFirst({

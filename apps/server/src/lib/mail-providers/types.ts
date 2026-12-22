@@ -50,6 +50,13 @@ export interface ProviderCapabilities {
    * covers providers that schedule themselves.
    */
   holds: ('undo' | 'later')[];
+  /**
+   * The provider keeps the sender name and photo, so they are changed there; otherwise they are
+   * kept here (`connection.name` and `picture`) and changed in settings.
+   */
+  keepsProfile: boolean;
+  /** The provider's own page for changing the sender name and photo, if it has one. */
+  profileUrl?: string;
   /** Its driver recalls threads for AI memory, so its mail can be read across inboxes or shared. */
   recall: boolean;
   /**

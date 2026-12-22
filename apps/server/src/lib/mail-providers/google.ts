@@ -17,6 +17,8 @@ export const google = {
     reconnect: 'oauth',
     heldByBusiness: false,
     holds: ['undo'],
+    keepsProfile: true,
+    profileUrl: 'https://mail.google.com/mail/#settings/accounts',
     recall: false,
   },
   available: (env) => oauthConfigured('google', env),

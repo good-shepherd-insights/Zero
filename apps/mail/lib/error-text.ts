@@ -17,6 +17,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   mailboxLimit: m['errors.mailboxLimit'],
   receivedLimit: m['errors.receivedLimit'],
   mailboxLacksFeature: m['errors.mailboxLacksFeature'],
+  photoRefused: m['errors.photoRefused'],
   ruleUnsupported: m['errors.ruleUnsupported'],
   notThisMailbox: m['errors.notThisMailbox'],
   ownersAndAdminsOnly: m['errors.ownersAndAdminsOnly'],

@@ -17,8 +17,8 @@ import {
 } from '../lib/imap/oauth';
 import { cloudflareSocketFactory } from '../lib/mail-transport/cloudflare-socket';
 import { getZeroAgent, getZeroDB, withDb } from '../lib/server-utils';
-import { oauthStateStore } from '../lib/imap/oauth-state';
 import { CredentialCipher } from '../lib/crypto/credentials';
+import { oauthStateStore } from '../lib/imap/oauth-state';
 import { testImapSmtpSettings } from '../lib/driver/imap';
 import type { HonoContext } from '../ctx';
 import { env } from '../env';
@@ -137,7 +137,8 @@ export const imapOAuthApi = new Hono<HonoContext>()
       const result = await db.upsertImapConnection({
         id,
         email,
-        name: identity?.name ?? null,
+        // Reconnecting keeps the name chosen here.
+        name: existing ? null : (identity?.name ?? null),
         accessToken: tokens.accessToken,
         accessTokenExpiresAt: new Date(tokens.expiresAt),
         settings: {
