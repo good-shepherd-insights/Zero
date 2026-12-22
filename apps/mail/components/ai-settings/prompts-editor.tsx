@@ -45,6 +45,10 @@ const PROMPTS: {
 
 /** Editor for the per-connection AI system prompts. */
 export function PromptsEditor() {
+  // react-hook-form changes dirtyFields in place and keeps watch stable, so the React Compiler's
+  // cache never sees an edit: the counter, unsaved state and Save stayed stale. Opt this one out;
+  // remove once react-hook-form's form state works under the compiler.
+  'use no memo';
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const { data: prompts } = useQuery(trpc.brain.getPrompts.queryOptions());
