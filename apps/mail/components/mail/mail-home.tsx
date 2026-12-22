@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useGettingStarted } from '@/components/getting-started/use-getting-started';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Checklist } from '@/components/getting-started/checklist';
 import { UsageMeter } from '@/components/usage/usage-meter';
 import type { UserSettings } from '@zero/server/schemas';
@@ -7,6 +7,7 @@ import { isMac } from '@/lib/hotkeys/use-hotkey-utils';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
 import type { Outputs } from '@zero/server/trpc';
+import { formatDateTime } from '@/lib/timezones';
 import { useStats } from '@/hooks/use-stats';
 import { Eye, EyeOff } from 'lucide-react';
 import { m } from '@/paraglide/messages';
@@ -41,7 +42,8 @@ export function MailHome() {
     sending && !sending.active && !sending.pending && m['mailHome.sendingPaused'](),
   ].filter(Boolean);
   const now = new Date();
-  const month = now.toLocaleDateString(undefined, { month: 'long' });
+  // Sending counts in UTC months (lib/usage), so the meter names the UTC month.
+  const month = formatDateTime(now, { month: 'long', timeZone: 'UTC' });
   const meters = sending?.active
     ? [
         {
@@ -81,7 +83,7 @@ export function MailHome() {
         <>
           <div className="m-auto flex w-[420px] max-w-full flex-col items-center px-4 text-center">
             <p className="text-muted-foreground">
-              {now.toLocaleDateString(undefined, {
+              {formatDateTime(now, {
                 weekday: 'long',
                 month: 'long',
                 day: 'numeric',

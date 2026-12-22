@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { EmptyStateIcon } from '../icons/empty-state-svg';
+import { formatDateTime } from '@/lib/timezones';
 import { PRINT_CSS } from '@/lib/print-css';
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -60,7 +61,6 @@ import { RememberButton } from '../ai-memory';
 import { brand } from '@zero/server/brand';
 import { Inbox } from 'lucide-react';
 import { useQueryState } from 'nuqs';
-import { format } from 'date-fns';
 import { useAtom } from 'jotai';
 import { toast } from 'sonner';
 
@@ -488,7 +488,7 @@ export function ThreadDisplay() {
 
                   <div class="meta-row">
                     <span class="meta-label">Date:</span>
-                    <span class="meta-value">${format(new Date(message.receivedOn), 'PPpp')}</span>
+                    <span class="meta-value">${formatDateTime(message.receivedOn, { dateStyle: 'medium', timeStyle: 'short' })}</span>
                   </div>
                 </div>
               </div>

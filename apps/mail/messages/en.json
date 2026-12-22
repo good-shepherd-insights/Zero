@@ -702,6 +702,7 @@
         "selectLanguage": "Select a language",
         "timezone": "Timezone",
         "selectTimezone": "Select a timezone",
+        "deviceTime": "Device time ({timezone})",
         "languageChangedTo": "Language changed to {locale}",
         "customPrompt": "Custom AI Prompt",
         "customPromptPlaceholder": "Enter your custom prompt for the AI...",

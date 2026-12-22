@@ -3,6 +3,7 @@ import { useActiveConnection } from '@/hooks/use-connections';
 import { scheduleBounds, when } from '@/lib/outreach/rules';
 import { useTRPC } from '@/providers/query-provider';
 import { nextOpening } from '@/lib/outreach/hours';
+import { fromDisplayTime } from '@/lib/timezones';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -61,7 +62,7 @@ export function SendingNote({
                 event.preventDefault();
                 if (!at) return;
                 setOpen(false);
-                onSchedule(new Date(at).toISOString());
+                onSchedule(fromDisplayTime(at).toISOString());
               }}
             >
               <Input

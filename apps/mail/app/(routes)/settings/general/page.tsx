@@ -48,17 +48,21 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import * as z from 'zod';
 
+const timezoneLabel = (timezone: string) =>
+  timezone || m['pages.settings.general.deviceTime']({ timezone: getBrowserTimezone() });
+
 const TimezoneSelect = memo(
   ({ field }: { field: ControllerRenderProps<z.input<typeof userSettingsSchema>, 'timezone'> }) => {
     const [open, setOpen] = useState(false);
     const [timezoneSearch, setTimezoneSearch] = useState('');
 
-    const timezones = useMemo(() => Intl.supportedValuesOf('timeZone'), []);
+    // Device time ('') first: it follows the browser, so travelling users keep local times.
+    const timezones = useMemo(() => ['', ...Intl.supportedValuesOf('timeZone')], []);
 
     const filteredTimezones = useMemo(() => {
       if (!timezoneSearch) return timezones;
       return timezones.filter((timezone) =>
-        timezone.toLowerCase().includes(timezoneSearch.toLowerCase()),
+        timezoneLabel(timezone).toLowerCase().includes(timezoneSearch.toLowerCase()),
       );
     }, [timezones, timezoneSearch]);
 
@@ -76,7 +80,7 @@ const TimezoneSelect = memo(
               )}
             >
               <Clock className="text-iconLight dark:text-iconDark shrink-0" />
-              <span className="truncate">{field.value}</span>
+              <span className="truncate">{timezoneLabel(field.value)}</span>
             </Button>
           </FormControl>
         </PopoverTrigger>
@@ -108,7 +112,7 @@ const TimezoneSelect = memo(
                     setOpen(false);
                   }}
                 >
-                  {timezone}
+                  {timezoneLabel(timezone)}
                 </div>
               ))}
             </div>
@@ -167,7 +171,7 @@ export default function GeneralPage() {
     resolver: zodResolver(userSettingsSchema),
     defaultValues: {
       language: locale,
-      timezone: getBrowserTimezone(),
+      timezone: '',
       customPrompt: '',
       defaultEmailAlias: '',
       animations: false,

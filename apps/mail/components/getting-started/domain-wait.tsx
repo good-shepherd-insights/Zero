@@ -6,6 +6,7 @@ import { useTRPC } from '@/providers/query-provider';
 import { localPartOf } from '@zero/server/schemas';
 import { useSettings } from '@/hooks/use-settings';
 import { useQuery } from '@tanstack/react-query';
+import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
 import { rowList } from '@/lib/row-styles';
@@ -81,11 +82,13 @@ export function DomainWait() {
     {
       done: true as const,
       title: m['gettingStarted.waitAdded'](),
-      detail: pending.since?.toLocaleString(undefined, {
-        weekday: 'long',
-        hour: 'numeric',
-        minute: '2-digit',
-      }),
+      detail:
+        pending.since &&
+        formatDateTime(pending.since, {
+          weekday: 'long',
+          hour: 'numeric',
+          minute: '2-digit',
+        }),
     },
     {
       done: 'now' as const,

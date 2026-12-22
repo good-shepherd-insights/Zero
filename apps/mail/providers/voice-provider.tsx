@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from 'react';
 import { useConversation } from '@elevenlabs/react';
+import { formatDateTime } from '@/lib/timezones';
 import { useSession } from '@/lib/auth-client';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
@@ -88,7 +89,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         dynamicVariables: {
           user_name: session?.user.name.split(' ')[0] || 'User',
           user_email: session?.user.email || '',
-          current_time: new Date().toLocaleString(),
+          current_time: formatDateTime(Date.now(), { dateStyle: 'full', timeStyle: 'long' }),
           has_open_email: context?.hasOpenEmail ? 'yes' : 'no',
           current_thread_id: context?.currentThreadId || 'none',
           email_context_info: context?.hasOpenEmail

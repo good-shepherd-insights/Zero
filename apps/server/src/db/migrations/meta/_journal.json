@@ -442,6 +442,13 @@
       "when": 1797906607645,
       "tag": "0061_add_on_state",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797913202303,
+      "tag": "0062_device_time_default",
+      "breakpoints": true
     }
   ]
 }

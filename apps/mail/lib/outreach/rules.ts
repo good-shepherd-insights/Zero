@@ -1,3 +1,4 @@
+import { displayDay, formatDateTime, toDisplayTime } from '@/lib/timezones';
 /** Words and helpers shared by the Sending folders, the composer note and Settings › Sending. */
 import type { inferRouterInputs } from '@trpc/server';
 import type { AppRouter } from '@zero/server/trpc';
@@ -39,7 +40,7 @@ export const limitText = (rule: { amount: number; perSeconds: number; scope: Sco
 /** Short weekday names, Monday first, in the viewer's language. */
 export const days = () =>
   Array.from({ length: 7 }, (_, day) =>
-    new Date(Date.UTC(2024, 0, 1 + day)).toLocaleDateString(undefined, {
+    formatDateTime(Date.UTC(2024, 0, 1 + day), {
       weekday: 'short',
       timeZone: 'UTC',
     }),
@@ -47,28 +48,24 @@ export const days = () =>
 
 /** "9:00 AM" from minutes past midnight. */
 export const clock = (minute: number) =>
-  new Date(Date.UTC(2000, 0, 1, Math.floor(minute / 60), minute % 60)).toLocaleTimeString(
-    undefined,
-    { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' },
-  );
+  formatDateTime(Date.UTC(2000, 0, 1, Math.floor(minute / 60), minute % 60), {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'UTC',
+  });
 
 /** "9:00 AM", or "Thu, Jan 4, 9:00 AM" past today. */
 export const when = (iso: string) => {
-  const date = new Date(iso);
-  const today = date.toDateString() === new Date().toDateString();
-  return date.toLocaleString(undefined, {
+  const today = displayDay(iso) === displayDay(Date.now());
+  return formatDateTime(iso, {
     ...(today ? {} : { weekday: 'short', month: 'short', day: 'numeric' }),
     hour: 'numeric',
     minute: '2-digit',
   });
 };
 
-/** The value a datetime-local input takes for a time in milliseconds, in the viewer's zone. */
-export const localInput = (ms: number) =>
-  new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-
 /** min and max for a send-time input: now until the provider's scheduling limit. */
 export const scheduleBounds = (maxDays: number) => ({
-  min: localInput(Date.now()),
-  max: localInput(addDays(Date.now(), maxDays).getTime()),
+  min: toDisplayTime(Date.now()),
+  max: toDisplayTime(addDays(Date.now(), maxDays)),
 });

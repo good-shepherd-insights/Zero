@@ -3,6 +3,7 @@ import { Check, Inbox, Loader2, Send, X } from 'lucide-react';
 import type { Approval, ToolCall } from './chat-parts';
 import { useTRPC } from '@/providers/query-provider';
 import { createContext, useContext } from 'react';
+import { formatDateTime } from '@/lib/timezones';
 import { defaultPageSize } from '@/lib/utils';
 import { Card, Rows } from './tool-results';
 import { ToolStatusLine } from './thinking';
@@ -10,7 +11,6 @@ import { Tools } from '../../types/tools';
 import { m } from '@/paraglide/messages';
 import { Archive } from '../icons/icons';
 import { Button } from '../ui/button';
-import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { z } from 'zod';
 
@@ -107,7 +107,9 @@ function ArchiveApproval({ call, approval }: { call: ToolCall; approval: Approva
 
   const senders = [...new Set(latest.map((mail) => mail.sender.name || mail.sender.email))];
   const dates = latest.map((mail) => new Date(mail.receivedOn).getTime()).sort((a, b) => a - b);
-  const [from, to] = [dates[0], dates.at(-1)].map((time) => time && format(time, 'MMM d'));
+  const [from, to] = [dates[0], dates.at(-1)].map(
+    (time) => time && formatDateTime(time, { month: 'short', day: 'numeric' }),
+  );
   const subjects = latest.map((mail) => mail.subject).filter(Boolean);
 
   return (

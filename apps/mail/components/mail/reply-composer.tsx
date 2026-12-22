@@ -21,6 +21,7 @@ import { useHotkeysContext } from 'react-hotkeys-hook';
 import { useTRPC } from '@/providers/query-provider';
 import { useEffect, useMemo, useState } from 'react';
 import { useSettings } from '@/hooks/use-settings';
+import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { useThread } from '@/hooks/use-threads';
 import { signatureHtml } from '@/lib/signature';
@@ -354,7 +355,7 @@ function ReplyComposerBody({
     const fromEmail = userName.trim() ? `${userName} <${fromAddress}>` : fromAddress;
 
     const originalDate = original.receivedOn
-      ? new Date(original.receivedOn).toLocaleString(undefined, {
+      ? formatDateTime(original.receivedOn, {
           dateStyle: 'medium',
           timeStyle: 'short',
         })

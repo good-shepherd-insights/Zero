@@ -37,6 +37,7 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command';
+import { formatDateTime, formatInDisplayTimezone, getBrowserTimezone } from '@/lib/timezones';
 import { getMainSearchTerm, parseNaturalLanguageSearch } from '@/lib/utils';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useMutation, useQueries } from '@tanstack/react-query';
@@ -121,6 +122,15 @@ export function useCommandPalette() {
   }
   return context;
 }
+
+// A calendar pick is midnight on this device, so it is shown in the device's zone to keep its day.
+const pickedDay = (date: Date, withYear = false) =>
+  formatDateTime(date, {
+    month: 'short',
+    day: 'numeric',
+    ...(withYear && { year: 'numeric' }),
+    timeZone: getBrowserTimezone(),
+  });
 
 const RECENT_SEARCHES_KEY = 'mail-recent-searches';
 const SAVED_SEARCHES_KEY = 'mail-saved-searches';
@@ -525,7 +535,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
         title: m['common.commandPalette.quick.lastWeek'](),
         icon: Clock,
         onClick: () => {
-          const date = format(subDays(new Date(), 7), 'yyyy/MM/dd');
+          const date = formatInDisplayTimezone(subDays(new Date(), 7), 'yyyy/MM/dd');
           const filter: ActiveFilter = {
             id: 'quick-recent',
             type: 'date',
@@ -1348,7 +1358,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                         id: `filter-${Date.now()}`,
                         type: 'dateRange',
                         value: filterValue,
-                        display: `${format(date, 'MMM d')} - ${format(dateRangeEnd, 'MMM d, yyyy')}`,
+                        display: `${pickedDay(date)} - ${pickedDay(dateRangeEnd, true)}`,
                       };
                       addFilter(activeFilter);
                       executeSearch(filterValue);
@@ -1373,7 +1383,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                         id: `filter-${Date.now()}`,
                         type: 'dateRange',
                         value: filterValue,
-                        display: `${format(dateRangeStart, 'MMM d')} - ${format(date, 'MMM d, yyyy')}`,
+                        display: `${pickedDay(dateRangeStart)} - ${pickedDay(date, true)}`,
                       };
                       addFilter(activeFilter);
                       executeSearch(filterValue);
@@ -1414,7 +1424,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                       id: `filter-${Date.now()}`,
                       type: selectedDateFilter,
                       value: filterValue,
-                      display: `${selectedDateFilter === 'after' ? 'After' : 'Before'} ${format(date, 'MMM d, yyyy')}`,
+                      display: `${selectedDateFilter === 'after' ? 'After' : 'Before'} ${pickedDay(date, true)}`,
                     };
                     addFilter(activeFilter);
                     executeSearch(filterValue);
@@ -1706,11 +1716,11 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                 });
 
                 if (filterBuilderState.afterDate) {
-                  const date = format(new Date(filterBuilderState.afterDate), 'yyyy/MM/dd');
+                  const date = filterBuilderState.afterDate.replaceAll('-', '/');
                   filters.push(`after:${date}`);
                 }
                 if (filterBuilderState.beforeDate) {
-                  const date = format(new Date(filterBuilderState.beforeDate), 'yyyy/MM/dd');
+                  const date = filterBuilderState.beforeDate.replaceAll('-', '/');
                   filters.push(`before:${date}`);
                 }
 

@@ -1,4 +1,5 @@
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
+import { formatDateTime } from '@/lib/timezones';
 import { useThread } from '@/hooks/use-threads';
 import { MailLabels } from '../mail/mail-list';
 import { cn, getEmailLogo } from '@/lib/utils';
@@ -7,7 +8,6 @@ import { Check, Copy } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { Tools } from '../../types/tools';
 import { m } from '@/paraglide/messages';
-import { format } from 'date-fns-tz';
 import { useQueryState } from 'nuqs';
 
 /** The card shown in place of a status line for tools in DISPLAY_TOOL_NAMES. */
@@ -88,7 +88,9 @@ export function ThreadPreview({ threadId }: { threadId: string }) {
         <div className="flex items-center justify-between gap-2">
           <p className="text-copy text-neutral truncate font-medium">{latest.sender?.name}</p>
           <span className="text-copy-sm text-neutral-weak shrink-0">
-            {latest.receivedOn ? format(latest.receivedOn, 'MMM d') : ''}
+            {latest.receivedOn
+              ? formatDateTime(latest.receivedOn, { month: 'short', day: 'numeric' })
+              : ''}
           </span>
         </div>
         <div className="flex items-center justify-between gap-2">

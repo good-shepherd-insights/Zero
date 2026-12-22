@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/timezones';
 import { brand } from '@zero/server/brand';
 export interface MailboxSyncViewState {
   importedThreads: number;
@@ -33,9 +34,7 @@ export function mailboxSyncView(data: MailboxSyncViewState, now = Date.now()) {
     ? Math.max(data.backfillResumeAt ?? 0, data.quota?.retryAt ?? 0, data.reason ? data.retryAt : 0)
     : data.retryAt;
   const retry =
-    retryAt > now
-      ? ` at ${new Date(retryAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`
-      : '';
+    retryAt > now ? ` at ${formatDateTime(retryAt, { hour: 'numeric', minute: '2-digit' })}` : '';
   let stateDetail = '';
   if (attention) {
     stateDetail =

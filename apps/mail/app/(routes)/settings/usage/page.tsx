@@ -7,6 +7,7 @@ import type { inferRouterOutputs } from '@trpc/server';
 import { useTRPC } from '@/providers/query-provider';
 import type { AppRouter } from '@zero/server/trpc';
 import { useQuery } from '@tanstack/react-query';
+import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
@@ -25,12 +26,12 @@ type Row = {
 /** Pool days are UTC calendar days, so dates are read and shown in UTC unless a local time is asked for. */
 const utc = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d));
 const shortDate = (date: Date) =>
-  date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  formatDateTime(date, { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 const calendar = (day: string) => {
   const [y, m, d] = day.split('-').map(Number) as [number, number, number];
   return {
-    month: utc(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', timeZone: 'UTC' }),
+    month: formatDateTime(utc(y, m - 1, 1), { month: 'long', timeZone: 'UTC' }),
     length: utc(y, m, 0).getUTCDate(),
     today: d,
     first: utc(y, m - 1, 1),
@@ -155,7 +156,7 @@ export default function UsagePage() {
             <p className="text-warning mt-0.5">
               {reached === 'day'
                 ? m['pages.settings.usage.blockedDay']({
-                    time: cal.dayResets.toLocaleTimeString(undefined, {
+                    time: formatDateTime(cal.dayResets, {
                       hour: 'numeric',
                       minute: '2-digit',
                       timeZoneName: 'short',

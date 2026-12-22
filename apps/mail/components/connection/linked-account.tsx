@@ -9,6 +9,7 @@ import { useTRPC } from '@/providers/query-provider';
 import { UsageMeter } from '../usage/usage-meter';
 import { useBilling } from '@/hooks/use-billing';
 import { formatPrice } from '@/lib/format-price';
+import { formatDateTime } from '@/lib/timezones';
 import { errorText } from '@/lib/error-text';
 import { BrandLogo } from '../brand-logo';
 import { m } from '@/paraglide/messages';
@@ -33,10 +34,8 @@ const resets = () => {
   const now = new Date();
   const [year, month, day] = [now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()];
   return {
-    day: new Date(Date.UTC(year, month, day + 1)).toLocaleTimeString(undefined, {
-      timeStyle: 'short',
-    }),
-    month: new Date(Date.UTC(year, month + 1)).toLocaleDateString(undefined, {
+    day: formatDateTime(Date.UTC(year, month, day + 1), { timeStyle: 'short' }),
+    month: formatDateTime(Date.UTC(year, month + 1), {
       month: 'long',
       day: 'numeric',
       timeZone: 'UTC',
@@ -315,7 +314,7 @@ export function LinkedAccountStatus({
       </div>
     );
   }
-  const month = new Date().toLocaleDateString(undefined, { month: 'long', timeZone: 'UTC' });
+  const month = formatDateTime(Date.now(), { month: 'long', timeZone: 'UTC' });
   const [monthFull, dayFull] = [
     usage.sentThisMonth >= usage.monthlyLimit,
     usage.sentToday >= usage.dailyLimit,

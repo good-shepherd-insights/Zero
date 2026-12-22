@@ -365,7 +365,8 @@ export const userSettingsPatchSchema = z.object(
 
 export const defaultUserSettings: UserSettings = {
   language: 'en',
-  timezone: 'UTC',
+  /** '' is Device time: dates follow the browser's timezone. */
+  timezone: '',
   externalImages: true,
   customPrompt: '',
   trustedSenders: [],

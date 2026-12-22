@@ -1,6 +1,4 @@
-import { isToday, isThisMonth, differenceInCalendarMonths } from 'date-fns';
-import { getBrowserTimezone } from './timezones';
-import { formatInTimeZone } from 'date-fns-tz';
+import { displayDay, displayTimezone, formatDateTime, refreshBrowserTimezone } from './timezones';
 import { MAX_URL_LENGTH } from './constants';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -98,6 +96,12 @@ export const parseAndValidateDate = (dateString: string): Date | null => {
   }
 };
 
+/** Calendar months from one 'yyyy-MM-dd' day to another (Dec to Jan is 1). */
+const monthsBetween = (from: string, to: string) =>
+  (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 +
+  Number(to.slice(5, 7)) -
+  Number(from.slice(5, 7));
+
 /**
  * Helper function to determine if a separate time display is needed
  * Returns false for emails from today or within last 12 hours since formatDate already shows time for these
@@ -111,7 +115,7 @@ export const shouldShowSeparateTime = (dateString: string | undefined): boolean 
   const now = new Date();
 
   // Don't show separate time if email is from today
-  if (isToday(dateObj)) return false;
+  if (displayDay(dateObj) === displayDay(now)) return false;
 
   // Don't show separate time if email is within the last 12 hours
   const hoursDifference = (now.getTime() - dateObj.getTime()) / (1000 * 60 * 60);
@@ -132,8 +136,7 @@ export function formatDate(dateInput: string | Date | number): string {
 
   // Notes formatting logic (when date is a Date object)
   if (dateInput instanceof Date) {
-    const date = typeof dateInput === 'string' ? new Date(dateInput) : (dateInput as Date);
-    return date.toLocaleString(undefined, {
+    return formatDateTime(dateInput, {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
@@ -149,12 +152,13 @@ export function formatDate(dateInput: string | Date | number): string {
   }
 
   try {
-    const timezone = getBrowserTimezone();
     const now = new Date();
+    // The calendar days in the user's timezone, worked out once.
+    const [day, today] = [displayDay(dateObj), displayDay(now)];
 
     // If it's today, always show the time
-    if (isToday(dateObj)) {
-      return formatInTimeZone(dateObj, timezone, 'h:mm a');
+    if (day === today) {
+      return formatDateTime(dateObj, { hour: 'numeric', minute: '2-digit' });
     }
 
     // Calculate hours difference between now and the email date
@@ -162,16 +166,17 @@ export function formatDate(dateInput: string | Date | number): string {
 
     // If it's not today but within the last 12 hours, show the time
     if (hoursDifference <= 12) {
-      return formatInTimeZone(dateObj, timezone, 'h:mm a');
+      return formatDateTime(dateObj, { hour: 'numeric', minute: '2-digit' });
     }
 
     // If it's this month or last month, show the month and day
-    if (isThisMonth(dateObj) || differenceInCalendarMonths(now, dateObj) === 1) {
-      return formatInTimeZone(dateObj, timezone, 'MMM dd');
+    const monthsAgo = monthsBetween(day, today);
+    if (monthsAgo === 0 || monthsAgo === 1) {
+      return formatDateTime(dateObj, { month: 'short', day: '2-digit' });
     }
 
-    // Otherwise show the date in MM/DD/YY format
-    return formatInTimeZone(dateObj, timezone, 'MM/dd/yy');
+    // Otherwise the short numeric date (MM/DD/YY in English)
+    return formatDateTime(dateObj, { year: '2-digit', month: '2-digit', day: '2-digit' });
   } catch (error) {
     console.error('Error formatting date', error);
     return '';
@@ -192,11 +197,14 @@ export function formatListDate(dateInput: string): string {
   if (minute !== listDateCacheMinute || listDateCache.size > LIST_DATE_CACHE_MAX) {
     listDateCache.clear();
     listDateCacheMinute = minute;
+    refreshBrowserTimezone();
   }
-  let formatted = listDateCache.get(dateInput);
+  // Keyed by timezone too, so changing the setting shows at once.
+  const key = `${displayTimezone()} ${dateInput}`;
+  let formatted = listDateCache.get(key);
   if (formatted === undefined) {
     formatted = formatDate(dateInput);
-    listDateCache.set(dateInput, formatted);
+    listDateCache.set(key, formatted);
   }
   return formatted;
 }
@@ -208,10 +216,7 @@ export const formatTime = (date: string) => {
   }
 
   try {
-    const timezone = getBrowserTimezone();
-
-    // Always return the time in h:mm a format
-    return formatInTimeZone(dateObj, timezone, 'h:mm a');
+    return formatDateTime(dateObj, { hour: 'numeric', minute: '2-digit' });
   } catch (error) {
     console.error('Error formatting time', error);
     return '';

@@ -4,9 +4,9 @@ import {
   type ConversationSummary,
 } from './use-conversations';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { formatDistanceToNowStrict } from 'date-fns';
 import { BrandLogo } from '@/components/brand-logo';
 import { Button } from '@/components/ui/button';
+import { formatTimeAgo } from '@/lib/timezones';
 import { History, Trash2 } from 'lucide-react';
 import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
@@ -110,7 +110,7 @@ function ConversationRow({
         <span className="text-copy text-neutral w-full truncate">{conversation.title}</span>
         <span className="text-copy-sm text-neutral-weak">
           {isCurrent ? 'Current · ' : ''}
-          {formatDistanceToNowStrict(conversation.updatedAt, { addSuffix: true })}
+          {formatTimeAgo(conversation.updatedAt)}
         </span>
       </button>
       <button

@@ -24,6 +24,7 @@ import { BrandLogo } from '@/components/brand-logo';
 import { Spinner } from '@/components/ui/spinner';
 import { atom, useAtom, useSetAtom } from 'jotai';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { brand } from '@zero/server/brand';
@@ -52,8 +53,7 @@ const FIRST_FACTS = 5;
 /** The thread whose saved facts are shown open. */
 const openThreadAtom = atom<string | null>(null);
 
-const shortDate = (date: number) =>
-  new Date(date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const shortDate = (date: number) => formatDateTime(date, { month: 'short', day: 'numeric' });
 
 /** The active mailbox's memory: whether it can remember, its mode and facts, and their edits. */
 function useMemory() {

@@ -1,5 +1,6 @@
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
+import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Link2 } from 'lucide-react';
 import { createSectionId } from '@/lib/utils';
@@ -19,7 +20,7 @@ const fill = (text: string) => text.replace(/\{(\w+)\}/g, (match, key) => values
 export function LegalPage({ document }: { document: keyof typeof legal.documents }) {
   const { title, updated, sections } = legal.documents[document];
   const { copiedValue, copyToClipboard } = useCopyToClipboard();
-  const date = new Date(`${updated}T00:00:00`).toLocaleDateString(undefined, { dateStyle: 'long' });
+  const date = formatDateTime(`${updated}T00:00:00Z`, { dateStyle: 'long', timeZone: 'UTC' });
 
   return (
     <div className="bg-background relative flex min-h-screen w-full flex-col overflow-auto">

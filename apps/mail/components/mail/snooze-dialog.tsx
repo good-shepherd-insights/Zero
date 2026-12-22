@@ -7,6 +7,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { displayTimezone, formatInDisplayTimezone, fromDisplayTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { m } from '@/paraglide/messages';
@@ -29,40 +30,16 @@ export function SnoozeDialog({
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen;
   const setOpen = onOpenChange ?? setUncontrolledOpen;
+  // Dates and times are read and shown in the user's timezone setting, not the browser's.
   const now = new Date();
-  const pad = (n: number) => n.toString().padStart(2, '0');
-  const defaultDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  const defaultTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const defaultDate = formatInDisplayTimezone(now, 'yyyy-MM-dd');
+  const defaultTime = formatInDisplayTimezone(now, 'HH:mm');
 
   const [date, setDate] = useState<string>(defaultDate);
   const [time, setTime] = useState<string>(defaultTime);
 
-  const timeZoneLabel = (() => {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone;
-    } catch {
-      const offsetMin = new Date().getTimezoneOffset();
-      const sign = offsetMin > 0 ? '-' : '+';
-      const abs = Math.abs(offsetMin);
-      const hrs = Math.floor(abs / 60)
-        .toString()
-        .padStart(2, '0');
-      const mins = (abs % 60).toString().padStart(2, '0');
-      return `UTC${sign}${hrs}:${mins}`;
-    }
-  })();
-
   const handleSubmit = () => {
-    let wakeDate: Date;
-
-    if (date) {
-      wakeDate = new Date(`${date}T${time || defaultTime}`);
-    } else {
-      const today = new Date();
-      const [hours, minutes] = (time || defaultTime).split(':').map((v) => parseInt(v, 10));
-      today.setHours(hours, minutes, 0, 0);
-      wakeDate = today;
-    }
+    const wakeDate = fromDisplayTime(`${date || defaultDate}T${time || defaultTime}`);
 
     if (wakeDate.getTime() <= Date.now()) {
       toast.error(m['common.mail.snoozeFuture']());
@@ -95,7 +72,7 @@ export function SnoozeDialog({
           </label>
           <label className="text-sm font-medium">
             Time{' '}
-            <span className="text-muted-foreground text-xs font-normal">({timeZoneLabel})</span>
+            <span className="text-muted-foreground text-xs font-normal">({displayTimezone()})</span>
             <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
           </label>
         </div>

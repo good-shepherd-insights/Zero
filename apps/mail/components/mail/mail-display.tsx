@@ -49,6 +49,7 @@ import { Markdown } from '@react-email/components';
 import { AttachmentName } from './attachment-name';
 import { useSummary } from '@/hooks/use-summary';
 import { TextShimmer } from '../ui/text-shimmer';
+import { formatDateTime } from '@/lib/timezones';
 import { useThread } from '@/hooks/use-threads';
 import { BimiAvatar } from '../ui/bimi-avatar';
 import { RenderLabels } from './render-labels';
@@ -61,7 +62,6 @@ import { useParams } from 'react-router';
 import { FileText } from 'lucide-react';
 import { useQueryState } from 'nuqs';
 import { Badge } from '../ui/badge';
-import { format } from 'date-fns';
 import { toast } from 'sonner';
 
 // HTML escaping function to prevent XSS attacks
@@ -1318,7 +1318,10 @@ const MailDisplay = ({
                                   <span className="text-muted-foreground ml-3 text-nowrap">
                                     {emailData?.receivedOn &&
                                     !isNaN(new Date(emailData.receivedOn).getTime())
-                                      ? format(new Date(emailData.receivedOn), 'PPpp')
+                                      ? formatDateTime(emailData.receivedOn, {
+                                          dateStyle: 'medium',
+                                          timeStyle: 'short',
+                                        })
                                       : ''}
                                   </span>
                                 </div>

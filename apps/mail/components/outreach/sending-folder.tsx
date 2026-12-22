@@ -1,5 +1,6 @@
-import { limitText, localInput, scheduleBounds, when } from '@/lib/outreach/rules';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { limitText, scheduleBounds, when } from '@/lib/outreach/rules';
+import { fromDisplayTime, toDisplayTime } from '@/lib/timezones';
 import { useSendingCapabilities } from './sending-nav';
 import { useTRPC } from '@/providers/query-provider';
 import { Button } from '@/components/ui/button';
@@ -147,7 +148,7 @@ export function SendingFolder({ view }: { view: 'waiting' | 'scheduled' }) {
                       void act(
                         reschedule.mutateAsync({
                           id: row.id,
-                          at: new Date(editing.at).toISOString(),
+                          at: fromDisplayTime(editing.at).toISOString(),
                         }),
                         m['sending.timeChanged'](),
                       ).then(() => setEditing(null));
@@ -181,7 +182,7 @@ export function SendingFolder({ view }: { view: 'waiting' | 'scheduled' }) {
                       onClick={() =>
                         setEditing({
                           id: row.id,
-                          at: localInput(row.at ? Date.parse(row.at) : Date.now()),
+                          at: toDisplayTime(row.at ?? Date.now()),
                         })
                       }
                     >

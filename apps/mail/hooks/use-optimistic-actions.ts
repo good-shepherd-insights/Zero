@@ -1,6 +1,7 @@
 import { addOptimisticActionAtom, removeOptimisticActionAtom } from '@/store/optimistic-updates';
 import { optimisticActionsManager, type PendingAction } from '@/lib/optimistic-actions-manager';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { formatDateTime } from '@/lib/timezones';
 
 import { backgroundQueueAtom } from '@/store/backgroundQueue';
 import type { ThreadDestination } from '@/lib/thread-actions';
@@ -486,7 +487,7 @@ export function useOptimisticActions() {
       undo: () => {
         removeOptimisticAction(optimisticId);
       },
-      toastMessage: `Snoozed until ${wakeAt.toLocaleString()}`,
+      toastMessage: `Snoozed until ${formatDateTime(wakeAt, { dateStyle: 'medium', timeStyle: 'short' })}`,
       folders: [currentFolder, 'snoozed'],
     });
   }

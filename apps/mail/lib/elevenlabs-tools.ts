@@ -1,5 +1,6 @@
 import { DEFAULT_LABEL_COLOR } from '@/lib/label-colors';
 import { trpcClient } from '@/providers/query-provider';
+import { formatDateTime } from '@/lib/timezones';
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const getCurrentThreadId = () => {
   if (typeof window !== 'undefined') {
@@ -270,7 +271,7 @@ export const toolExecutors = {
       const from = thread.latest?.sender?.email || 'Unknown sender';
       const senderName = cleanNameDisplay(thread.latest?.sender?.name);
       const receivedDate = thread.latest?.receivedOn
-        ? new Date(thread.latest.receivedOn).toLocaleString()
+        ? formatDateTime(thread.latest.receivedOn, { dateStyle: 'medium', timeStyle: 'short' })
         : 'Unknown date';
       const messageCount = thread.messages?.length || 0;
 
@@ -323,7 +324,7 @@ export const toolExecutors = {
         const from = thread.latest?.sender?.email || 'Unknown sender';
         const senderName = cleanNameDisplay(thread.latest?.sender?.name);
         const receivedDate = thread.latest?.receivedOn
-          ? new Date(thread.latest.receivedOn).toLocaleString()
+          ? formatDateTime(thread.latest.receivedOn, { dateStyle: 'medium', timeStyle: 'short' })
           : 'Unknown date';
         const messageCount = thread.messages?.length || 0;
 

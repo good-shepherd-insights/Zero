@@ -21,7 +21,9 @@ import { useActiveConnection } from '@/hooks/use-connections';
 import { useTRPC } from '@/providers/query-provider';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { Window } from '@/lib/outreach/hours';
+import { displayTimezone } from '@/lib/timezones';
 import { formatPrice } from '@/lib/format-price';
+import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { SendingUsage } from './sending-usage';
 import { Input } from '@/components/ui/input';
@@ -175,9 +177,7 @@ function SendingHours({
   const [days, setDays] = useState(first?.days ?? [0, 1, 2, 3, 4]);
   const [start, setStart] = useState(hhmm(first?.startMinute ?? NEW_RULE.startMinute));
   const [end, setEnd] = useState(hhmm(first?.endMinute ?? NEW_RULE.endMinute));
-  const [timezone, setTimezone] = useState(
-    current?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-  );
+  const [timezone, setTimezone] = useState(current?.timezone ?? displayTimezone());
   const [jitter, setJitter] = useState((current?.jitterMinutes ?? JITTER) > 0);
   const valid = days.length > 0 && minutes(start) < minutes(end);
 
@@ -359,7 +359,7 @@ function OptOuts({ list }: { list: { address: string; reason: string; createdAt:
             title={entry.address}
             description={m['sending.optOutEntry']({
               reason: entry.reason,
-              date: new Date(entry.createdAt).toLocaleDateString(),
+              date: formatDateTime(entry.createdAt, { dateStyle: 'short' }),
             })}
           />
         ))}

@@ -1,4 +1,4 @@
-import { getLocale } from '@/paraglide/runtime';
+import { formatDateTime } from '@/lib/timezones';
 
 export type Role = 'member' | 'admin';
 export const isRole = (value: string): value is Role => value === 'member' || value === 'admin';
@@ -11,7 +11,4 @@ export type Invite = {
 };
 
 export const day = (date: Date | string) =>
-  new Date(date).toLocaleDateString(getLocale().replace('_', '-'), {
-    month: 'short',
-    day: 'numeric',
-  });
+  formatDateTime(date, { month: 'short', day: 'numeric' });
