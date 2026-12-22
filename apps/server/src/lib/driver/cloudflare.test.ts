@@ -444,6 +444,47 @@ describe('CloudflareMailManager', () => {
     expect((await driver.list({ folder: 'archive' })).threads).toHaveLength(0);
   });
 
+  it('bins and reports archived mail too, as the app sends it (with INBOX removed)', async () => {
+    const { driver } = setup();
+    for (const folder of ['trash', 'spam'] as const) {
+      const { threadId } = await driver.deliver(raw({ From: `${folder}@else.test` }, 'body'));
+      await driver.modifyLabels([threadId], { addLabels: [], removeLabels: ['INBOX'] });
+      await driver.modifyLabels([threadId], {
+        addLabels: [folder.toUpperCase()],
+        removeLabels: ['INBOX'],
+      });
+      expect((await driver.list({ folder })).threads.map((t) => t.id)).toEqual([threadId]);
+      expect((await driver.list({ folder: 'archive' })).threads).toHaveLength(0);
+    }
+  });
+
+  it('keeps your own replies in Sent through Bin, Spam and restore; sent-only mail goes back to Sent', async () => {
+    const { driver } = setup();
+    const ids = async (folder: string) => (await driver.list({ folder })).threads.map((t) => t.id);
+    for (const label of ['TRASH', 'SPAM']) {
+      const folder = label === 'TRASH' ? 'trash' : 'spam';
+      const { threadId } = await driver.deliver(
+        raw({ From: `${folder}@else.test`, Subject: `Quote ${label}` }),
+      );
+      await driver.create(outgoing({ threadId }));
+      await driver.modifyLabels([threadId], { addLabels: [label], removeLabels: ['INBOX'] });
+      expect(await ids(folder)).toContain(threadId);
+      expect(await ids('sent')).toContain(threadId);
+      await driver.modifyLabels([threadId], { addLabels: ['INBOX'], removeLabels: [label] });
+      expect(await ids('inbox')).toContain(threadId);
+      expect(await ids('sent')).toContain(threadId);
+      expect(await ids(folder)).not.toContain(threadId);
+
+      const sentOnly = (await driver.create(outgoing({ subject: `Only mine ${label}` }))).threadId!;
+      await driver.modifyLabels([sentOnly], { addLabels: [label], removeLabels: ['INBOX'] });
+      expect(await ids(folder)).toContain(sentOnly);
+      expect(await ids('sent')).not.toContain(sentOnly);
+      await driver.modifyLabels([sentOnly], { addLabels: ['INBOX'], removeLabels: [label] });
+      expect(await ids('sent')).toContain(sentOnly);
+      expect(await ids('inbox')).not.toContain(sentOnly);
+    }
+  });
+
   it('never lets mail reusing a stored Message-ID replace that message, nor a draft write over mail', async () => {
     const { driver } = setup();
     const original = await driver.deliver(

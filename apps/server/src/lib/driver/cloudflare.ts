@@ -1141,16 +1141,33 @@ export class CloudflareMailManager implements MailManager {
           removeLabels.map((l) => l.toUpperCase()).filter(isFolderLabel),
         );
         if (!addFolder && !removed.size) return;
-        const current = this.threadLocations(threadIds);
         const labelOf = (folder: string) => this.store.folder(folder)?.labelId ?? folder;
+        // `sent`: mail this mailbox sent, which the store indexes without a sender. Hosted mail
+        // stored before the sender column also has none; only old dev mail, so accepted here.
+        const current = threadIds.flatMap((id) =>
+          this.store
+            .threadMessages(id)
+            .flatMap((message) =>
+              message.locations.map((l) => ({ ...l, sent: message.sender === null })),
+            ),
+        );
+        const inSent = (l: { folder: string }) => labelOf(l.folder) === 'SENT';
         let destination: string;
         let sources: typeof current;
         if (addFolder) {
           destination = FOLDERS[addFolder];
-          if (removed.size) sources = current.filter((l) => removed.has(labelOf(l.folder)));
-          else if (addFolder === 'TRASH' || addFolder === 'SPAM')
-            // Trashing/reporting a conversation takes all of it, except drafts.
-            sources = current.filter((l) => !['DRAFT', addFolder].includes(labelOf(l.folder)));
+          // Trashing/reporting a conversation takes all of it wherever it is (the app always
+          // sends it with INBOX removed, even for archived or snoozed mail), except drafts and your
+          // own replies, which stay in Sent unless the whole thread is mail you sent.
+          if (addFolder === 'TRASH' || addFolder === 'SPAM') {
+            const movable = current.filter(
+              (l) => !['DRAFT', addFolder].includes(labelOf(l.folder)),
+            );
+            const sentOnly = current.every(
+              (l) => inSent(l) || labelOf(l.folder) === 'DRAFT' || l.sent,
+            );
+            sources = sentOnly ? movable : movable.filter((l) => !inSent(l));
+          } else if (removed.size) sources = current.filter((l) => removed.has(labelOf(l.folder)));
           // Back to the inbox (unarchive, a snooze waking) takes the archived copies.
           else if (addFolder === 'INBOX')
             sources = current.filter((l) => labelOf(l.folder) === 'ARCHIVE');
@@ -1159,6 +1176,14 @@ export class CloudflareMailManager implements MailManager {
           // Archive = leave INBOX; un-spam / restore = back to INBOX.
           destination = FOLDERS[removed.has('SPAM') || removed.has('TRASH') ? 'INBOX' : 'ARCHIVE'];
           sources = current.filter((l) => removed.has(labelOf(l.folder)));
+        }
+        // Restoring from Bin or Spam takes mail you sent back to Sent, not the Inbox.
+        if (destination === FOLDERS.INBOX && (removed.has('TRASH') || removed.has('SPAM'))) {
+          this.move(
+            sources.filter((l) => l.sent),
+            FOLDERS.SENT,
+          );
+          sources = sources.filter((l) => !l.sent);
         }
         this.move(sources, destination);
       },
