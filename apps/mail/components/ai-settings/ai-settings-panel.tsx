@@ -47,6 +47,7 @@ import { MemorySettings } from '../ai-memory';
 import { useEffect, useState } from 'react';
 import { brand } from '@zero/server/brand';
 import { m } from '@/paraglide/messages';
+import { useQueryState } from 'nuqs';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -244,7 +245,7 @@ function DisableAiCheckbox() {
 
 function PlanStatus() {
   const { brainActivity, isLoading } = useBilling();
-  const navigate = useNavigate();
+  const [, setPricingDialog] = useQueryState('pricingDialog');
 
   if (isLoading) return <Skeleton className="h-[72px] w-full rounded-xl" />;
 
@@ -270,7 +271,7 @@ function PlanStatus() {
         <Button
           size="xs"
           className="bg-ai text-ai-foreground hover:bg-ai/90 h-8 shrink-0 rounded-lg px-3 text-[13px]"
-          onClick={() => navigate('/pricing')}
+          onClick={() => setPricingDialog('true')}
         >
           {m['pages.settings.ai.plan.upgrade']()}
         </Button>
