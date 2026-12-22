@@ -78,6 +78,8 @@ interface CommandItem {
   disabled?: boolean;
   keywords?: string[];
   description?: string;
+  /** Opens another view of the palette, so the palette stays open. */
+  opensView?: boolean;
 }
 
 interface FilterOption {
@@ -318,7 +320,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
     () => [
       {
         id: 'from',
-        name: 'From',
+        name: m['common.searchBar.from'](),
         keywords: ['sender', 'from', 'author', 'sent by'],
         action: (currentSearch: string) => `from:${currentSearch}`,
         requiresInput: true,
@@ -326,7 +328,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
       },
       {
         id: 'to',
-        name: 'To',
+        name: m['common.commandPalette.filters.to'](),
         keywords: ['recipient', 'to', 'receiver', 'sent to'],
         action: (currentSearch: string) => `to:${currentSearch}`,
         requiresInput: true,
@@ -334,7 +336,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
       },
       {
         id: 'subject',
-        name: 'Subject',
+        name: m['common.searchBar.subject'](),
         keywords: ['title', 'subject', 'about', 'regarding'],
         action: (currentSearch: string) => `subject:"${currentSearch}"`,
         requiresInput: true,
@@ -342,28 +344,28 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
       },
       {
         id: 'has:attachment',
-        name: 'Has Attachment',
+        name: m['common.commandPalette.quick.attachmentsChip'](),
         keywords: ['attachment', 'file', 'document', 'attached'],
         action: () => 'has:attachment',
         icon: Paperclip,
       },
       {
         id: 'is:starred',
-        name: 'Is Starred',
+        name: m['common.commandPalette.filters.starred'](),
         keywords: ['starred', 'favorite', 'important', 'star'],
         action: () => 'is:starred',
         icon: Star,
       },
       {
         id: 'is:unread',
-        name: 'Is Unread',
+        name: m['common.commandPalette.filters.unread'](),
         keywords: ['unread', 'new', 'unopened', 'not read'],
         action: () => 'is:unread',
         icon: Mail,
       },
       {
         id: 'after',
-        name: 'After Date',
+        name: m['common.commandPalette.filters.after'](),
         keywords: ['date', 'after', 'since', 'newer than'],
         action: (currentSearch: string) => `after:${currentSearch}`,
         requiresInput: true,
@@ -371,7 +373,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
       },
       {
         id: 'before',
-        name: 'Before Date',
+        name: m['common.commandPalette.filters.before'](),
         keywords: ['date', 'before', 'until', 'older than'],
         action: (currentSearch: string) => `before:${currentSearch}`,
         requiresInput: true,
@@ -379,7 +381,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
       },
       {
         id: 'between',
-        name: 'Date Range',
+        name: m['common.commandPalette.builder.dateRange'](),
         keywords: ['between', 'date range', 'from to', 'period'],
         action: (...args: string[]) => `after:${args[0]} before:${args[1]}`,
         requiresInput: true,
@@ -387,7 +389,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
       },
       {
         id: 'has:label',
-        name: 'Has Label',
+        name: m['common.commandPalette.filters.label'](),
         keywords: ['label', 'tag', 'category', 'labeled'],
         action: (currentSearch: string) => `label:${currentSearch}`,
         requiresInput: true,
@@ -463,7 +465,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
           id: `search-${Date.now()}`,
           type: 'search',
           value: query,
-          display: `Search: "${query}"`,
+          display: m['common.commandPalette.chips.search']({ query }),
         };
         addFilter(searchFilter);
       }
@@ -568,7 +570,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
             id: `ai-search-${Date.now()}`,
             type: 'search',
             value: finalQuery,
-            display: `AI Search: "${query}"`,
+            display: m['common.commandPalette.chips.aiSearch']({ query }),
           };
           addFilter(searchFilter);
 
@@ -591,7 +593,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
             id: `search-${Date.now()}`,
             type: 'search',
             value: query,
-            display: `Search: "${query}"`,
+            display: m['common.commandPalette.chips.search']({ query }),
           };
           addFilter(searchFilter);
         }
@@ -690,6 +692,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
       title: m['common.commandPalette.commands.searchEmails'](),
       icon: Search,
       shortcut: 's',
+      opensView: true,
       onClick: () => {
         setCurrentView('search');
       },
@@ -700,6 +703,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
       title: m['common.commandPalette.commands.filterEmails'](),
       icon: Filter,
       shortcut: 'f',
+      opensView: true,
       onClick: () => {
         setCurrentView('filter');
       },
@@ -765,15 +769,15 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
 
     const result: CommandGroup[] = [
       {
-        group: 'Search',
+        group: m['common.commandPalette.groups.search'](),
         items: searchCommands,
       },
       {
-        group: 'Mail',
+        group: m['common.commandPalette.groups.mail'](),
         items: mailCommands,
       },
       {
-        group: 'Settings',
+        group: m['common.commandPalette.groups.settings'](),
         items: settingsCommands,
       },
     ];
@@ -877,18 +881,8 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                   <CommandItem
                     key={item.url || item.title}
                     onSelect={() => {
-                      if (
-                        [
-                          'Search Emails',
-                          'Filter Emails',
-                          'Saved Searches',
-                          'Filter Builder',
-                        ].includes(item.title)
-                      ) {
-                        if (item.onClick) {
-                          item.onClick();
-                          return false;
-                        }
+                      if (item.opensView) {
+                        item.onClick?.();
                       } else {
                         runCommand(() => {
                           if (item.onClick) {
@@ -931,7 +925,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
           </Fragment>
         ))}
 
-        <CommandGroup heading="Help">
+        <CommandGroup heading={m['common.commandPalette.groups.help']()}>
           <CommandItem onSelect={() => setCurrentView('help')}>
             <Info className="h-4 w-4 opacity-60" />
             <span className="ml-2">{m['common.commandPalette.help.title']()}</span>
@@ -977,7 +971,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
           <CommandEmpty>{m['common.commandPalette.typeToSearch']()}</CommandEmpty>
 
           {recentSearches.length > 0 && !searchQuery && (
-            <CommandGroup heading="Recent Searches">
+            <CommandGroup heading={m['common.commandPalette.recentSearches']()}>
               {recentSearches.map((search) => (
                 <CommandItem
                   key={search}
@@ -992,7 +986,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
           )}
 
           {quickSearchResults.length > 0 && (
-            <CommandGroup heading="Quick Results">
+            <CommandGroup heading={m['common.commandPalette.quickResults']()}>
               {quickSearchResults.map((thread) => (
                 <CommandItem
                   key={thread.id}
@@ -1012,7 +1006,9 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                 >
                   <Mail className="h-4 w-4 opacity-60" />
                   <div className="ml-2 flex flex-1 flex-col overflow-hidden">
-                    <span className="truncate font-medium">{thread.subject || 'No Subject'}</span>
+                    <span className="truncate font-medium">
+                      {thread.subject || m['common.mailDisplay.noSubject']()}
+                    </span>
                     <span className="text-muted-foreground truncate text-xs">
                       {thread.from?.name ||
                         thread.from?.email ||
@@ -1026,7 +1022,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
           )}
 
           {searchQuery && (
-            <CommandGroup heading="Search Suggestions">
+            <CommandGroup heading={m['common.commandPalette.searchSuggestions']()}>
               <CommandItem onSelect={() => handleSearch(searchQuery, true)} disabled={isProcessing}>
                 <Search className="h-4 w-4 opacity-60" />
                 <span className="ml-2">
@@ -1044,7 +1040,9 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                 disabled={isProcessing}
               >
                 <Search className="relative top-2 h-4 w-4 opacity-60" />
-                <span className="ml-2">Exact match: &quot;{searchQuery}&quot;</span>
+                <span className="ml-2">
+                  {m['common.commandPalette.exactMatch']({ query: searchQuery })}
+                </span>
               </CommandItem>
 
               {searchQuery.includes('@') && (
@@ -1053,7 +1051,9 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                   disabled={isProcessing}
                 >
                   <Mail className="h-4 w-4 opacity-60" />
-                  <span className="ml-2">From: {searchQuery}</span>
+                  <span className="ml-2">
+                    {m['common.searchBar.from']()}: {searchQuery}
+                  </span>
                 </CommandItem>
               )}
 
@@ -1062,7 +1062,9 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                 disabled={isProcessing}
               >
                 <FileText className="h-4 w-4 opacity-60" />
-                <span className="ml-2">Subject contains: &quot;{searchQuery}&quot;</span>
+                <span className="ml-2">
+                  {m['common.commandPalette.subjectContains']({ query: searchQuery })}
+                </span>
               </CommandItem>
 
               <CommandItem
@@ -1070,19 +1072,21 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                 disabled={isProcessing}
               >
                 <Hash className="h-4 w-4 opacity-60" />
-                <span className="ml-2">Body contains: &quot;{searchQuery}&quot;</span>
+                <span className="ml-2">
+                  {m['common.commandPalette.bodyContains']({ query: searchQuery })}
+                </span>
               </CommandItem>
             </CommandGroup>
           )}
 
           {!searchQuery && (
-            <CommandGroup heading="Try Natural Language">
+            <CommandGroup heading={m['common.commandPalette.tryNaturalLanguage']()}>
               {[
-                'emails from john',
-                'emails from last week',
-                'unread emails with attachments',
-                'emails about meeting',
-                'emails from december 2023',
+                m['common.commandPalette.exampleQueries.john'](),
+                m['common.commandPalette.exampleQueries.lastWeek'](),
+                m['common.commandPalette.exampleQueries.attachments'](),
+                m['common.commandPalette.exampleQueries.meeting'](),
+                m['common.commandPalette.exampleQueries.december'](),
               ].map((example) => (
                 <CommandItem
                   key={example}
@@ -1166,7 +1170,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
             ) : null}
 
             {!searchQuery ? (
-              <CommandGroup heading="Available Filters">
+              <CommandGroup heading={m['common.commandPalette.filters.available']()}>
                 {filterOptions.map((filter) => (
                   <CommandItem
                     key={filter.id}
@@ -1209,7 +1213,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
               </CommandGroup>
             ) : (
               <>
-                <CommandGroup heading="Matching Filters">
+                <CommandGroup heading={m['common.commandPalette.filters.matching']()}>
                   {filterOptions
                     .filter(
                       (option) =>
@@ -1257,7 +1261,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                     ))}
                 </CommandGroup>
 
-                <CommandGroup heading="Apply Search Term">
+                <CommandGroup heading={m['common.commandPalette.filters.applyTerm']()}>
                   {['from', 'to', 'subject'].map((filterId) => {
                     const filter = filterOptions.find((f) => f.id === filterId);
                     if (!filter) return null;
@@ -1299,7 +1303,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                                 id: `filter-${Date.now()}`,
                                 type: 'from',
                                 value: newQuery,
-                                display: `From: ${email}`,
+                                display: `${filter.name}: ${email}`,
                               };
                               addFilter(activeFilter);
                               executeSearch(newQuery);
@@ -1314,7 +1318,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
               </>
             )}
 
-            <CommandGroup heading="Examples">
+            <CommandGroup heading={m['common.commandPalette.examples']()}>
               <CommandItem disabled>
                 <CalendarIcon className="h-4 w-4 opacity-60" />
                 <span className="ml-2">after:2024/01/01</span>
@@ -1424,7 +1428,11 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                       id: `filter-${Date.now()}`,
                       type: selectedDateFilter,
                       value: filterValue,
-                      display: `${selectedDateFilter === 'after' ? 'After' : 'Before'} ${pickedDay(date, true)}`,
+                      display: m[
+                        selectedDateFilter === 'after'
+                          ? 'common.commandPalette.chips.after'
+                          : 'common.commandPalette.chips.before'
+                      ]({ date: pickedDay(date, true) }),
                     };
                     addFilter(activeFilter);
                     executeSearch(filterValue);
@@ -1481,7 +1489,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                           id: `filter-${Date.now()}`,
                           type: 'label',
                           value: filterValue,
-                          display: `Label: ${label.name}`,
+                          display: m['common.commandPalette.chips.label']({ name: label.name }),
                         };
                         addFilter(activeFilter);
                         executeSearch(filterValue);
@@ -1494,7 +1502,9 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                         style={{ backgroundColor: label.color.backgroundColor }}
                       />
                     )}
-                    <span className="text-sm">{label.name || 'Unnamed Label'}</span>
+                    <span className="text-sm">
+                      {label.name || m['common.commandPalette.unnamedLabel']()}
+                    </span>
                     {/* {selectedLabels.includes(label.id || '') && (
                       <Check className="ml-auto h-4 w-4" />
                     )} */}
@@ -1612,7 +1622,9 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
                 <div key={filterType}>
                   <Label className="text-sm">{filter.name}</Label>
                   <Input
-                    placeholder={`Enter ${filter.name.toLowerCase()}...`}
+                    placeholder={m['common.commandPalette.filters.enter']({
+                      name: filter.name.toLowerCase(),
+                    })}
                     value={filterBuilderState[filterType] || ''}
                     onChange={(e) =>
                       setFilterBuilderState({

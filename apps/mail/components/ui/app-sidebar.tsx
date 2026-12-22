@@ -138,11 +138,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 <div className="flex-1 space-y-1">
                   <div className="flex items-center gap-2">
                     <h3 className="text-foreground dark:text-foreground/90 text-sm font-semibold">
-                      Get {brand.name} Pro
+                      {m['layout.upgrade.title']({ brand: brand.name })}
                     </h3>
                   </div>
                   <p className="text-muted-foreground text-[13px] leading-snug">
-                    Get unlimited AI chats, auto-labeling, writing assistant, and more.
+                    {m['layout.upgrade.text']()}
                   </p>
                 </div>
               </div>
@@ -152,7 +152,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               >
                 <div className="flex items-center justify-center gap-2.5 px-0.5">
                   <div className="text-ai-foreground justify-start whitespace-nowrap text-xs leading-none md:text-sm">
-                    Start 7 day free trial
+                    {m['common.aiChat.startTrial']()}
                   </div>
                 </div>
               </button>

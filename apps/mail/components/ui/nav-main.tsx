@@ -174,9 +174,9 @@ export function NavMain({ items }: NavMainProps) {
 
   const onSubmit = async (data: LabelType) => {
     toast.promise(createLabel(data), {
-      loading: 'Creating label...',
-      success: 'Label created successfully',
-      error: 'Failed to create label',
+      loading: m['common.labels.creatingLabel'](),
+      success: m['common.labels.createLabelSuccess'](),
+      error: m['common.labels.failedToCreateLabel'](),
       finally: () => {
         refetch();
       },
@@ -194,7 +194,9 @@ export function NavMain({ items }: NavMainProps) {
               className="hover:bg-subtleWhite dark:hover:bg-raised flex cursor-pointer items-center"
             >
               <OldPhone className="fill-muted-foreground relative mr-2.5 h-2 w-2" />
-              <p className="relative bottom-0.5 mt-0.5 truncate text-[13px]">Live Support</p>
+              <p className="relative bottom-0.5 mt-0.5 truncate text-[13px]">
+                {m['navigation.sidebar.livesupport']()}
+              </p>
             </SidebarMenuButton>
             {brand.feedbackUrl && (
               <NavItem
@@ -243,7 +245,9 @@ export function NavMain({ items }: NavMainProps) {
             <SidebarMenuItem className="mb-4" style={{ height: 'auto' }}>
               <div className="mx-2 mb-4 flex items-center justify-between">
                 <span className="text-muted-foreground text-[13px]">
-                  {activeAccount?.capabilities?.labels.noun === 'labels' ? 'Labels' : 'Folders'}
+                  {activeAccount?.capabilities?.labels.noun === 'labels'
+                    ? m['common.mail.labels']()
+                    : m['common.mail.folders']()}
                 </span>
                 {activeAccount?.capabilities?.labels.create ? (
                   <LabelDialog

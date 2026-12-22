@@ -70,9 +70,9 @@ const Sidebar = React.forwardRef<
             }
             side={side}
           >
-            <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
+            <SheetTitle className="sr-only">{m['layout.navigationMenu']()}</SheetTitle>
             <SheetDescription className="sr-only">
-              Application navigation sidebar containing menu items and actions
+              {m['layout.navigationMenuDescription']()}
             </SheetDescription>
             <div className="flex h-full w-full flex-col">{children}</div>
           </SheetContent>
@@ -147,7 +147,7 @@ const SidebarTrigger = React.forwardRef<
       {...props}
     >
       <Menu className="h-12" />
-      <span className="sr-only">Toggle Sidebar</span>
+      <span className="sr-only">{m['layout.toggleSidebar']()}</span>
     </Button>
   );
 });

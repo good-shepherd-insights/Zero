@@ -3,6 +3,7 @@ import { RecursiveFolder } from './recursive-folder';
 import type { Label as LabelType } from '@/types';
 import { useStats } from '@/hooks/use-stats';
 import { Tree } from '../magicui/file-tree';
+import { m } from '@/paraglide/messages';
 import { useCallback } from 'react';
 
 type Props = {
@@ -124,7 +125,7 @@ const SidebarLabels = ({ data }: Props) => {
             if (groups.brackets.length > 0) {
               const bracketsFolder = {
                 id: 'group-other',
-                name: 'Other',
+                name: m['common.labels.other'](),
                 type: 'folder',
                 labels: groups.brackets.map((label) => ({
                   id: label.id,

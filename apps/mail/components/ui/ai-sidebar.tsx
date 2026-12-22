@@ -127,7 +127,11 @@ function ChatHeader({
                     <span className="sr-only"></span>
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Go to {isPopup ? 'sidebar' : 'popup'}</TooltipContent>
+                <TooltipContent>
+                  {isPopup
+                    ? m['common.aiSidebar.goToSidebar']()
+                    : m['common.aiSidebar.goToPopup']()}
+                </TooltipContent>
               </Tooltip>
             </TooltipProvider>
           </>
@@ -162,7 +166,7 @@ function ChatHeader({
                     }}
                     className="h-8 w-full"
                   >
-                    Start 7 day free trial
+                    {m['common.aiChat.startTrial']()}
                   </Button>
                 </TooltipContent>
               </Tooltip>

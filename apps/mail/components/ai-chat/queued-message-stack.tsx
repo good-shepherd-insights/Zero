@@ -1,6 +1,7 @@
 import { ArrowUp, Clock, Pencil, X } from 'lucide-react';
 import type { FocusEvent, ReactNode } from 'react';
 import { useEffect, useState } from 'react';
+import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 
 export type QueuedMessageItem = { id: string; preview: string; attachmentCount: number };
@@ -49,7 +50,7 @@ export function QueuedMessageStack({
             onClick={() => setIsExpanded(false)}
             className="text-copy-sm text-neutral-subtle hover:text-neutral hover:bg-surface-strong cursor-pointer rounded-md px-2 py-0.5 transition-colors"
           >
-            Collapse
+            {m['chat.queue.collapse']()}
           </button>
         </div>
         {items.map((item) => (
@@ -83,13 +84,13 @@ export function QueuedMessageStack({
         >
           <button
             type="button"
-            aria-label={`Show ${items.length - 1} more queued messages`}
+            aria-label={m['chat.queue.showMore']({ count: items.length - 1 })}
             onClick={() => {
               setIsExpanded(true);
               setIsPreviewing(false);
             }}
             className={cn(
-              'text-copy-sm text-neutral-subtle bg-surface border-neutral ease-out-expo grid size-7 cursor-pointer place-items-center rounded-full border-2 transition-[transform,opacity] duration-500 select-none',
+              'text-copy-sm text-neutral-subtle bg-surface border-neutral ease-out-expo grid size-7 cursor-pointer select-none place-items-center rounded-full border-2 transition-[transform,opacity] duration-500',
               isPreviewing
                 ? 'translate-y-0 scale-100 opacity-100'
                 : 'translate-y-2 scale-50 opacity-0',
@@ -145,29 +146,29 @@ function QueuedMessageRow({
   previewOnly?: boolean;
 }) {
   return (
-    <div className="group/queued bg-surface/95 border-neutral-subtle flex items-center gap-2 overflow-hidden rounded-[14px] border py-1 pr-1 pl-2.5 shadow-xs backdrop-blur-sm">
+    <div className="group/queued bg-surface/95 border-neutral-subtle shadow-xs flex items-center gap-2 overflow-hidden rounded-[14px] border py-1 pl-2.5 pr-1 backdrop-blur-sm">
       <Clock className="text-neutral-subtle size-3.5 shrink-0" />
       <div className="flex min-w-0 flex-1 flex-col py-0.5">
         <span className="text-copy text-neutral truncate">{item.preview}</span>
         {item.attachmentCount > 0 && (
           <span className="text-copy-sm text-neutral-subtle truncate">
-            {item.attachmentCount} attachment{item.attachmentCount === 1 ? '' : 's'}
+            {m['chat.queue.attachments']({ count: item.attachmentCount })}
           </span>
         )}
       </div>
       {!previewOnly && (
         <div className="flex shrink-0 items-center">
           <RowButton
-            label="Dismiss queued message"
+            label={m['chat.queue.dismiss']()}
             onClick={() => onDismiss(item.id)}
             className="opacity-0 group-focus-within/queued:opacity-100 group-hover/queued:opacity-100"
           >
             <X className="size-3.5" />
           </RowButton>
-          <RowButton label="Edit queued message" onClick={() => onEdit(item.id)}>
+          <RowButton label={m['chat.queue.edit']()} onClick={() => onEdit(item.id)}>
             <Pencil className="size-3.5" />
           </RowButton>
-          <RowButton label="Send queued message now" onClick={() => onSendNow(item.id)}>
+          <RowButton label={m['chat.queue.sendNow']()} onClick={() => onSendNow(item.id)}>
             <ArrowUp className="size-3.5" />
           </RowButton>
         </div>

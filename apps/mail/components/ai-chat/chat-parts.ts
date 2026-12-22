@@ -1,5 +1,6 @@
 import { getToolOrDynamicToolName, isToolUIPart, type FileUIPart, type UIMessage } from 'ai';
 import { Tools } from '../../types/tools';
+import { m } from '@/paraglide/messages';
 
 /** Chat messages as `useAgentChat` gives them, and the helpers the chat kit renders them with. */
 
@@ -67,62 +68,94 @@ export const DISPLAY_TOOL_NAMES = new Set<string>([
   Tools.ComposeEmail,
 ]);
 
-type ToolLabels = { loading: string; done: (call: ToolCall) => string };
+type ToolLabels = { loading: () => string; done: (call: ToolCall) => string };
 
-const count = (value: unknown) => (Array.isArray(value) ? value.length : undefined);
+/** 'unknown' picks the wording without a number. */
+const count = (value: unknown) => (Array.isArray(value) ? value.length : 'unknown');
 const threadIdCount = (args: unknown) =>
   count((args as { threadIds?: unknown } | undefined)?.threadIds);
-const plural = (n: number | undefined, one: string, many: string) =>
-  n === undefined ? many : `${n} ${n === 1 ? one : many}`;
 
 const TOOL_LABELS: Record<string, ToolLabels> = {
   [Tools.InboxRag]: {
-    loading: 'Searching your inbox...',
+    loading: m['chat.tools.searchingInbox'],
     done: (c) => {
       const n = count(c.result);
-      return n === 0 ? 'No matching emails' : `Found ${plural(n, 'email', 'emails')}`;
+      return n === 0 ? m['chat.tools.noEmails']() : m['chat.tools.foundEmails']({ count: n });
     },
   },
-  [Tools.GetThreadSummary]: { loading: 'Reading email...', done: () => 'Read email' },
-  [Tools.GetThread]: { loading: 'Opening email...', done: () => 'Opened email' },
-  [Tools.ComposeEmail]: { loading: 'Drafting email...', done: () => 'Drafted email' },
-  [Tools.SendEmail]: { loading: 'Sending email...', done: () => 'Sent email' },
+  [Tools.GetThreadSummary]: {
+    loading: m['chat.tools.readingEmail'],
+    done: () => m['chat.tools.readEmail'](),
+  },
+  [Tools.GetThread]: {
+    loading: m['chat.tools.openingEmail'],
+    done: () => m['chat.tools.openedEmail'](),
+  },
+  [Tools.ComposeEmail]: {
+    loading: m['chat.tools.draftingEmail'],
+    done: () => m['chat.tools.draftedEmail'](),
+  },
+  [Tools.SendEmail]: {
+    loading: m['chat.tools.sendingEmail'],
+    done: () => m['chat.tools.sentEmail'](),
+  },
   [Tools.MarkThreadsRead]: {
-    loading: 'Marking as read...',
-    done: (c) => `Marked ${plural(threadIdCount(c.args), 'email', 'emails')} as read`,
+    loading: m['chat.tools.markingRead'],
+    done: (c) => m['chat.tools.markedRead']({ count: threadIdCount(c.args) }),
   },
   [Tools.MarkThreadsUnread]: {
-    loading: 'Marking as unread...',
-    done: (c) => `Marked ${plural(threadIdCount(c.args), 'email', 'emails')} as unread`,
+    loading: m['chat.tools.markingUnread'],
+    done: (c) => m['chat.tools.markedUnread']({ count: threadIdCount(c.args) }),
   },
-  [Tools.ModifyLabels]: { loading: 'Updating labels...', done: () => 'Updated labels' },
-  [Tools.GetUserLabels]: { loading: 'Checking your labels...', done: () => 'Checked labels' },
-  [Tools.CreateLabel]: { loading: 'Creating label...', done: () => 'Created label' },
-  [Tools.DeleteLabel]: { loading: 'Deleting label...', done: () => 'Deleted label' },
+  [Tools.ModifyLabels]: {
+    loading: m['chat.tools.updatingLabels'],
+    done: () => m['chat.tools.updatedLabels'](),
+  },
+  [Tools.GetUserLabels]: {
+    loading: m['chat.tools.checkingLabels'],
+    done: () => m['chat.tools.checkedLabels'](),
+  },
+  [Tools.CreateLabel]: {
+    loading: m['common.labels.creatingLabel'],
+    done: () => m['chat.tools.createdLabel'](),
+  },
+  [Tools.DeleteLabel]: {
+    loading: m['common.labels.deletingLabel'],
+    done: () => m['chat.tools.deletedLabel'](),
+  },
   [Tools.BulkDelete]: {
-    loading: 'Deleting emails...',
-    done: (c) => `Deleted ${plural(threadIdCount(c.args), 'email', 'emails')}`,
+    loading: m['chat.tools.deletingEmails'],
+    done: (c) => m['chat.tools.deletedEmails']({ count: threadIdCount(c.args) }),
   },
   [Tools.BulkArchive]: {
-    loading: 'Archiving emails...',
-    done: (c) => `Archived ${plural(threadIdCount(c.args), 'email', 'emails')}`,
+    loading: m['chat.tools.archivingEmails'],
+    done: (c) => m['chat.tools.archivedEmails']({ count: threadIdCount(c.args) }),
   },
   [Tools.WebSearch]: {
-    loading: 'Searching the web...',
+    loading: m['chat.tools.searchingWeb'],
     done: (c) => {
       const n = count((c.result as { results?: unknown } | undefined)?.results);
-      return n === 0 ? 'No web results' : `Found ${plural(n, 'web result', 'web results')}`;
+      return n === 0
+        ? m['chat.tools.noWebResults']()
+        : m['chat.tools.foundWebResults']({ count: n });
     },
   },
   [Tools.BuildGmailSearchQuery]: {
-    loading: 'Building a search...',
-    done: () => 'Built a search',
+    loading: m['chat.tools.buildingSearch'],
+    done: () => m['chat.tools.builtSearch'](),
   },
-  [Tools.GetCurrentDate]: { loading: 'Checking the date...', done: () => 'Checked the date' },
+  [Tools.GetCurrentDate]: {
+    loading: m['chat.tools.checkingDate'],
+    done: () => m['chat.tools.checkedDate'](),
+  },
   [Tools.SearchOtherMailbox]: {
-    loading: 'Searching your other inbox...',
-    done: (c) =>
-      `Searched ${(c.args as { mailbox?: string } | undefined)?.mailbox ?? 'your other inbox'}`,
+    loading: m['chat.tools.searchingOtherInbox'],
+    done: (c) => {
+      const mailbox = (c.args as { mailbox?: string } | undefined)?.mailbox;
+      return mailbox
+        ? m['chat.tools.searchedInbox']({ mailbox })
+        : m['chat.tools.searchedOtherInbox']();
+    },
   },
 };
 
@@ -134,12 +167,14 @@ const humanize = (toolName: string) =>
     .replace(/^\w/, (c) => c.toUpperCase());
 
 export function getToolStatusLabel(toolName: string): string {
-  return TOOL_LABELS[toolName]?.loading ?? `${humanize(toolName)}...`;
+  return TOOL_LABELS[toolName]?.loading() ?? `${humanize(toolName)}...`;
 }
 
 export function getToolLabel(call: ToolCall): string {
   if (call.status === 'thinking') return getToolStatusLabel(call.toolName);
-  if (call.status === 'error') return `Couldn't ${humanize(call.toolName).toLowerCase()}`;
+  if (call.status === 'error') {
+    return m['chat.tools.failed']({ tool: humanize(call.toolName).toLowerCase() });
+  }
   return TOOL_LABELS[call.toolName]?.done(call) ?? humanize(call.toolName);
 }
 

@@ -84,7 +84,8 @@
         "settings": "Settings",
         "actions": "Actions",
         "help": "Help",
-        "navigation": "Navigation"
+        "navigation": "Navigation",
+        "search": "Search"
       },
       "commands": {
         "goToInbox": "Go to Inbox",
@@ -191,7 +192,41 @@
         "after": "After",
         "before": "Before",
         "apply": "Apply Filters"
-      }
+      },
+      "dialogTitle": "Command",
+      "recentSearches": "Recent Searches",
+      "searchSuggestions": "Search Suggestions",
+      "tryNaturalLanguage": "Try Natural Language",
+      "exampleQueries": {
+        "john": "emails from john",
+        "lastWeek": "emails from last week",
+        "attachments": "unread emails with attachments",
+        "meeting": "emails about meeting",
+        "december": "emails from december 2023"
+      },
+      "exactMatch": "Exact match: \"{query}\"",
+      "subjectContains": "Subject contains: \"{query}\"",
+      "bodyContains": "Body contains: \"{query}\"",
+      "filters": {
+        "available": "Available Filters",
+        "matching": "Matching Filters",
+        "applyTerm": "Apply Search Term",
+        "to": "To",
+        "starred": "Is Starred",
+        "unread": "Is Unread",
+        "after": "After Date",
+        "before": "Before Date",
+        "label": "Has Label",
+        "enter": "Enter {name}..."
+      },
+      "chips": {
+        "search": "Search: \"{query}\"",
+        "aiSearch": "AI Search: \"{query}\"",
+        "after": "After {date}",
+        "before": "Before {date}",
+        "label": "Label: {name}"
+      },
+      "unnamedLabel": "Unnamed Label"
     },
     "searchBar": {
       "pickDateRange": "Pick a date or a range",
@@ -232,7 +267,15 @@
       "failedToSwitchAccount": "Failed to switch accounts. Please try again.",
       "cacheCleared": "Cache cleared successfully",
       "connectionIdCopied": "Connection ID copied to clipboard",
-      "getVerified": "Get verified"
+      "getVerified": "Get verified",
+      "user": "User",
+      "privacy": "Privacy",
+      "terms": "Terms",
+      "switchTo": "Switch to {email}",
+      "billing": "Billing",
+      "debug": "Debug",
+      "copyConnectionId": "Copy Connection ID",
+      "clearCache": "Clear Local Cache"
     },
     "unifiedInbox": {
       "empty": "No emails in any of your inboxes",
@@ -551,7 +594,12 @@
         }
       ],
       "selectAllConversations": "Select all conversations",
-      "folderNotFoundText": "The folder you're looking for doesn't exist. Redirecting to inbox..."
+      "folderNotFoundText": "The folder you're looking for doesn't exist. Redirecting to inbox...",
+      "unsnooze": "Unsnooze",
+      "deleting": "Deleting...",
+      "deleted": "Deleted",
+      "deleteFailed": "Failed to delete",
+      "folders": "Folders"
     },
     "units": {
       "mb": "{amount} MB"
@@ -572,7 +620,12 @@
       "savingLabel": "Saving label...",
       "failedToSavingLabel": "Failed to save label",
       "saveLabelSuccess": "Label saved successfully",
-      "namePlaceholder": "Enter label name"
+      "namePlaceholder": "Enter label name",
+      "creatingLabel": "Creating label...",
+      "createLabelSuccess": "Label created successfully",
+      "failedToCreateLabel": "Failed to create label",
+      "errorDeletingLabel": "Error deleting label",
+      "other": "Other"
     },
     "composer": {
       "compressionFailed": "Image compression failed, using original files",
@@ -694,14 +747,18 @@
       "fullScreen": "Go to full screen",
       "usage": "You've used {used} out of {included} chat messages.",
       "upgrade": "Upgrade for unlimited messages!",
-      "newChat": "New chat"
+      "newChat": "New chat",
+      "goToSidebar": "Go to sidebar",
+      "goToPopup": "Go to popup"
     },
     "chatHistory": {
       "title": "Chat history",
       "chats": "Chats",
       "none": "No chats yet.",
       "deleteNamed": "Delete chat \"{title}\"",
-      "delete": "Delete chat"
+      "delete": "Delete chat",
+      "loadFailed": "Couldn't load your chats.",
+      "current": "Current"
     },
     "draftCard": {
       "noRecipients": "No recipients",
@@ -742,7 +799,8 @@
         "workFeedback": "Show recent work feedback",
         "workMeetings": "Find all work meetings",
         "upcomingProjects": "What projects do I have coming up"
-      }
+      },
+      "talkTo": "Talk to {brand}"
     },
     "theme": {
       "selectTheme": "Select theme"
@@ -1710,7 +1768,14 @@
     "moreCategories": "More categories",
     "copyAddress": "Copy address",
     "copied": "Copied",
-    "copyFailed": "Could not copy"
+    "copyFailed": "Could not copy",
+    "navigationMenu": "Navigation Menu",
+    "navigationMenuDescription": "Application navigation sidebar containing menu items and actions",
+    "toggleSidebar": "Toggle Sidebar",
+    "upgrade": {
+      "title": "Get {brand} Pro",
+      "text": "Get unlimited AI chats, auto-labeling, writing assistant, and more."
+    }
   },
   "chat": {
     "rows": {
@@ -1779,6 +1844,188 @@
       "allowedAlways": "Always allowed: it won't ask for this inbox again",
       "searchDenied": "Denied. That inbox wasn't searched.",
       "searchFailed": "Allowed, but the search failed."
+    },
+    "copyEmail": "Copy",
+    "attachments": {
+      "attachment": "Attachment",
+      "file": "File",
+      "drop": "Drop to attach",
+      "tooMany": "You can attach up to {count} files.",
+      "tooLarge": "\"{name}\" is larger than 10 MB.",
+      "uploadFailed": "Couldn't upload \"{name}\"."
+    },
+    "queue": {
+      "collapse": "Collapse",
+      "showMore": "Show {count} more queued messages",
+      "attachments": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "{count} attachment",
+            "countPlural=other": "{count} attachments"
+          }
+        }
+      ],
+      "dismiss": "Dismiss queued message",
+      "edit": "Edit queued message",
+      "sendNow": "Send queued message now"
+    },
+    "sources": {
+      "show": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "Show {count} source",
+            "countPlural=other": "Show {count} sources"
+          }
+        }
+      ],
+      "label": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "Source",
+            "countPlural=other": "Sources"
+          }
+        }
+      ]
+    },
+    "thinking": {
+      "reasoning": "Reasoning...",
+      "analyzing": "Analyzing...",
+      "considering": "Considering...",
+      "processing": "Processing...",
+      "reflecting": "Reflecting...",
+      "evaluating": "Evaluating...",
+      "writing": "Writing response...",
+      "composing": "Composing...",
+      "drafting": "Drafting a reply...",
+      "puttingTogether": "Putting it together...",
+      "crafting": "Crafting response...",
+      "wrappingUp": "Wrapping up...",
+      "thought": "Thought",
+      "thoughtSeconds": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "Thought for {count} second",
+            "countPlural=other": "Thought for {count} seconds"
+          }
+        }
+      ],
+      "thoughtMinutes": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "Thought for {count} minute",
+            "countPlural=other": "Thought for {count} minutes"
+          }
+        }
+      ],
+      "thoughtMinutesSeconds": "Thought for {minutes}m {seconds}s"
+    },
+    "tools": {
+      "searchingInbox": "Searching your inbox...",
+      "noEmails": "No matching emails",
+      "foundEmails": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["count", "countPlural"],
+          "match": {
+            "count=unknown, countPlural=*": "Found emails",
+            "count=*, countPlural=one": "Found {count} email",
+            "count=*, countPlural=other": "Found {count} emails"
+          }
+        }
+      ],
+      "readingEmail": "Reading email...",
+      "readEmail": "Read email",
+      "openingEmail": "Opening email...",
+      "openedEmail": "Opened email",
+      "draftingEmail": "Drafting email...",
+      "draftedEmail": "Drafted email",
+      "sendingEmail": "Sending email...",
+      "sentEmail": "Sent email",
+      "markingRead": "Marking as read...",
+      "markedRead": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["count", "countPlural"],
+          "match": {
+            "count=unknown, countPlural=*": "Marked emails as read",
+            "count=*, countPlural=one": "Marked {count} email as read",
+            "count=*, countPlural=other": "Marked {count} emails as read"
+          }
+        }
+      ],
+      "markingUnread": "Marking as unread...",
+      "markedUnread": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["count", "countPlural"],
+          "match": {
+            "count=unknown, countPlural=*": "Marked emails as unread",
+            "count=*, countPlural=one": "Marked {count} email as unread",
+            "count=*, countPlural=other": "Marked {count} emails as unread"
+          }
+        }
+      ],
+      "updatingLabels": "Updating labels...",
+      "updatedLabels": "Updated labels",
+      "checkingLabels": "Checking your labels...",
+      "checkedLabels": "Checked labels",
+      "createdLabel": "Created label",
+      "deletedLabel": "Deleted label",
+      "deletingEmails": "Deleting emails...",
+      "deletedEmails": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["count", "countPlural"],
+          "match": {
+            "count=unknown, countPlural=*": "Deleted emails",
+            "count=*, countPlural=one": "Deleted {count} email",
+            "count=*, countPlural=other": "Deleted {count} emails"
+          }
+        }
+      ],
+      "archivingEmails": "Archiving emails...",
+      "archivedEmails": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["count", "countPlural"],
+          "match": {
+            "count=unknown, countPlural=*": "Archived emails",
+            "count=*, countPlural=one": "Archived {count} email",
+            "count=*, countPlural=other": "Archived {count} emails"
+          }
+        }
+      ],
+      "searchingWeb": "Searching the web...",
+      "noWebResults": "No web results",
+      "foundWebResults": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["count", "countPlural"],
+          "match": {
+            "count=unknown, countPlural=*": "Found web results",
+            "count=*, countPlural=one": "Found {count} web result",
+            "count=*, countPlural=other": "Found {count} web results"
+          }
+        }
+      ],
+      "buildingSearch": "Building a search...",
+      "builtSearch": "Built a search",
+      "checkingDate": "Checking the date...",
+      "checkedDate": "Checked the date",
+      "searchingOtherInbox": "Searching your other inbox...",
+      "searchedInbox": "Searched {mailbox}",
+      "searchedOtherInbox": "Searched your other inbox",
+      "failed": "Couldn't {tool}"
     }
   },
   "aiSharing": {

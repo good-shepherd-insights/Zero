@@ -16,7 +16,7 @@ export function VoiceButton() {
   if (status !== 'connected') {
     return (
       <ComposerIconButton
-        title={`Talk to ${brand.name}`}
+        title={m['common.aiChat.talkTo']({ brand: brand.name })}
         onClick={() =>
           startConversation({ hasOpenEmail: !!threadId, currentThreadId: threadId || null })
         }

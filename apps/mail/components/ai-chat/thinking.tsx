@@ -9,9 +9,10 @@ import {
 } from 'react';
 import { getToolLabel, type AIStatus, type ToolCall } from './chat-parts';
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronRight } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { BrandLogo } from '@/components/brand-logo';
+import { ChevronRight } from 'lucide-react';
+import { m } from '@/paraglide/messages';
+import { cn } from '@/lib/utils';
 
 export function statusDotClass(status: AIStatus): string {
   switch (status) {
@@ -65,19 +66,21 @@ function useElapsedSeconds(isComplete: boolean) {
   return seconds;
 }
 
-function formatDuration(seconds: number): string {
+function thoughtFor(seconds: number): string {
   const s = Math.max(1, Math.round(seconds));
-  if (s < 60) return `${s} second${s !== 1 ? 's' : ''}`;
-  const mins = Math.floor(s / 60);
+  if (s < 60) return m['chat.thinking.thoughtSeconds']({ count: s });
+  const minutes = Math.floor(s / 60);
   const rest = s % 60;
-  return rest === 0 ? `${mins} minute${mins !== 1 ? 's' : ''}` : `${mins}m ${rest}s`;
+  return rest === 0
+    ? m['chat.thinking.thoughtMinutes']({ count: minutes })
+    : m['chat.thinking.thoughtMinutesSeconds']({ minutes, seconds: rest });
 }
 
 /** Model reasoning, collapsed behind "Thinking..." / "Thought for N seconds". */
 export function ThinkingBlock({ content, isComplete }: { content: string; isComplete: boolean }) {
   const [open, setOpen] = useState(false);
   const seconds = useElapsedSeconds(isComplete);
-  const title = isComplete ? `Thought for ${formatDuration(seconds)}` : 'Thinking...';
+  const title = isComplete ? thoughtFor(seconds) : thinkingLabel();
 
   return (
     <div>
@@ -97,8 +100,8 @@ export function ThinkingBlock({ content, isComplete }: { content: string; isComp
       </button>
       <Collapse open={open}>
         <div className="relative">
-          <div className="bg-neutral-inverse/20 absolute top-0 bottom-0 left-[10.5px] w-px" />
-          <div className="text-neutral-subtle bg-surface-subtle mt-1 ml-[22px] max-h-60 overflow-auto rounded-lg px-3 py-2 text-sm whitespace-pre-wrap">
+          <div className="bg-neutral-inverse/20 absolute bottom-0 left-[10.5px] top-0 w-px" />
+          <div className="text-neutral-subtle bg-surface-subtle ml-[22px] mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded-lg px-3 py-2 text-sm">
             {content}
           </div>
         </div>
@@ -107,27 +110,27 @@ export function ThinkingBlock({ content, isComplete }: { content: string; isComp
   );
 }
 
+export const thinkingLabel = m['common.mailDisplay.thinking'];
+export const writingLabel = m['chat.thinking.writing'];
+
 const THINKING_VARIANTS = [
-  'Thinking...',
-  'Reasoning...',
-  'Analyzing...',
-  'Considering...',
-  'Processing...',
-  'Reflecting...',
-  'Evaluating...',
+  thinkingLabel,
+  m['chat.thinking.reasoning'],
+  m['chat.thinking.analyzing'],
+  m['chat.thinking.considering'],
+  m['chat.thinking.processing'],
+  m['chat.thinking.reflecting'],
+  m['chat.thinking.evaluating'],
 ];
 
 const WRITING_VARIANTS = [
-  'Writing response...',
-  'Composing...',
-  'Drafting a reply...',
-  'Putting it together...',
-  'Crafting response...',
-  'Wrapping up...',
+  writingLabel,
+  m['chat.thinking.composing'],
+  m['chat.thinking.drafting'],
+  m['chat.thinking.puttingTogether'],
+  m['chat.thinking.crafting'],
+  m['chat.thinking.wrappingUp'],
 ];
-
-export const THINKING_LABEL = 'Thinking...';
-export const WRITING_LABEL = 'Writing response...';
 
 /**
  * The loader. While the turn runs it shows a spinning Zero mark and an animated
@@ -144,7 +147,7 @@ export function ThinkingGroup({
   activeLabel: string | null;
 }) {
   const [open, setOpen] = useState(false);
-  const [displayLabel, setDisplayLabel] = useState(THINKING_LABEL);
+  const [displayLabel, setDisplayLabel] = useState(() => thinkingLabel());
   const phaseRef = useRef(0);
   const items = Children.toArray(children);
   const hasChildren = items.length > 0;
@@ -152,14 +155,14 @@ export function ThinkingGroup({
   useEffect(() => {
     if (!activeLabel || isComplete) return;
     const n = phaseRef.current++;
-    if (activeLabel === THINKING_LABEL)
-      setDisplayLabel(THINKING_VARIANTS[n % THINKING_VARIANTS.length]!);
-    else if (activeLabel === WRITING_LABEL)
-      setDisplayLabel(WRITING_VARIANTS[n % WRITING_VARIANTS.length]!);
+    if (activeLabel === thinkingLabel())
+      setDisplayLabel(THINKING_VARIANTS[n % THINKING_VARIANTS.length]!());
+    else if (activeLabel === writingLabel())
+      setDisplayLabel(WRITING_VARIANTS[n % WRITING_VARIANTS.length]!());
     else setDisplayLabel(activeLabel);
   }, [activeLabel, isComplete]);
 
-  const title = isComplete ? 'Thought' : displayLabel;
+  const title = isComplete ? m['chat.thinking.thought']() : displayLabel;
 
   return (
     <div className="flex flex-col">
@@ -189,7 +192,7 @@ export function ThinkingGroup({
         {hasChildren && <Chevron open={open} />}
       </button>
       <Collapse open={open}>
-        <div className="mt-2 ml-1 flex flex-col opacity-75">
+        <div className="ml-1 mt-2 flex flex-col opacity-75">
           {items.map((child, i) => (
             <Fragment key={isValidElement(child) && child.key != null ? child.key : `item-${i}`}>
               {i > 0 && (

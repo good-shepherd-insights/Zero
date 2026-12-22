@@ -159,7 +159,7 @@ function ComposedEmailResult({ call }: { call: ToolCall }) {
           className="text-copy-sm text-neutral-subtle hover:text-neutral hover:bg-surface-subtle flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 transition-colors"
         >
           {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
-          {copied ? 'Copied' : 'Copy'}
+          {copied ? m['layout.copied']() : m['chat.copyEmail']()}
         </button>
       </div>
     </Card>

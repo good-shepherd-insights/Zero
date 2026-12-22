@@ -1,8 +1,9 @@
 import { FileText, Image as ImageIcon, Paperclip, X } from 'lucide-react';
 import type { PendingAttachment } from './use-chat-attachments';
-import type { ChatAttachment } from './chat-parts';
-import { cn } from '@/lib/utils';
 import { BrandLogo } from '@/components/brand-logo';
+import type { ChatAttachment } from './chat-parts';
+import { m } from '@/paraglide/messages';
+import { cn } from '@/lib/utils';
 
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -72,9 +73,9 @@ export function AttachmentChip({
       {onRemove && (
         <button
           type="button"
-          aria-label={`Remove ${name}`}
+          aria-label={m['common.composer.removeAttachment']({ name })}
           onClick={onRemove}
-          className="bg-surface border-neutral text-neutral-subtle hover:text-neutral absolute -top-1.5 -right-1.5 grid size-4 cursor-pointer place-items-center rounded-full border opacity-0 shadow-xs transition-opacity group-hover:opacity-100"
+          className="bg-surface border-neutral text-neutral-subtle hover:text-neutral shadow-xs absolute -right-1.5 -top-1.5 grid size-4 cursor-pointer place-items-center rounded-full border opacity-0 transition-opacity group-hover:opacity-100"
         >
           <X className="size-2.5" />
         </button>
@@ -155,9 +156,9 @@ function ImageThumb({
       )}
       <button
         type="button"
-        aria-label={`Remove ${name}`}
+        aria-label={m['common.composer.removeAttachment']({ name })}
         onClick={onRemove}
-        className="bg-surface border-neutral text-neutral-subtle hover:text-neutral absolute -top-1.5 -right-1.5 grid size-4 cursor-pointer place-items-center rounded-full border opacity-0 shadow-xs transition-opacity group-hover:opacity-100"
+        className="bg-surface border-neutral text-neutral-subtle hover:text-neutral shadow-xs absolute -right-1.5 -top-1.5 grid size-4 cursor-pointer place-items-center rounded-full border opacity-0 transition-opacity group-hover:opacity-100"
       >
         <X className="size-2.5" />
       </button>
@@ -185,7 +186,7 @@ export function MessageAttachments({ attachments }: { attachments: ChatAttachmen
             >
               <img
                 src={image.url}
-                alt={image.filename ?? 'Attachment'}
+                alt={image.filename ?? m['chat.attachments.attachment']()}
                 className="max-h-40 max-w-[200px] object-contain"
               />
             </a>
@@ -197,7 +198,7 @@ export function MessageAttachments({ attachments }: { attachments: ChatAttachmen
           {files.map((file) => (
             <AttachmentChip
               key={file.url}
-              name={file.filename ?? 'File'}
+              name={file.filename ?? m['chat.attachments.file']()}
               contentType={file.mediaType}
               href={file.url}
             />
@@ -216,8 +217,8 @@ export function FileDropOverlay() {
       <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-4">
         <div className="bg-surface border-neutral-subtle flex items-center gap-2 rounded-full border px-3 py-2 shadow-lg">
           <Paperclip className="text-neutral size-3.5 shrink-0" />
-          <span className="text-copy-sm text-neutral font-medium whitespace-nowrap">
-            Drop to attach
+          <span className="text-copy-sm text-neutral whitespace-nowrap font-medium">
+            {m['chat.attachments.drop']()}
           </span>
         </div>
       </div>

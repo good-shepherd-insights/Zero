@@ -1,6 +1,7 @@
 import { useActiveConnection } from '@/hooks/use-connections';
 import { useCallback, useMemo, useState } from 'react';
 import type { ChatAttachment } from './chat-parts';
+import { m } from '@/paraglide/messages';
 import { toast } from 'sonner';
 
 export type PendingAttachment = {
@@ -30,11 +31,12 @@ export function useChatAttachments() {
       if (!connectionId || files.length === 0) return;
 
       const accepted = files.slice(0, Math.max(0, MAX_FILES - items.length));
-      if (accepted.length < files.length) toast.error(`You can attach up to ${MAX_FILES} files.`);
+      if (accepted.length < files.length)
+        toast.error(m['chat.attachments.tooMany']({ count: MAX_FILES }));
 
       for (const file of accepted) {
         if (file.size > MAX_BYTES) {
-          toast.error(`"${file.name}" is larger than 10 MB.`);
+          toast.error(m['chat.attachments.tooLarge']({ name: file.name }));
           continue;
         }
         const localId = crypto.randomUUID();
@@ -68,7 +70,7 @@ export function useChatAttachments() {
             error?: string;
           };
           if (!res.ok || !json.url)
-            throw new Error(json.error ?? `Couldn't upload "${file.name}".`);
+            throw new Error(json.error ?? m['chat.attachments.uploadFailed']({ name: file.name }));
           setItems((current) =>
             current.map((item) =>
               item.localId === localId
@@ -83,7 +85,11 @@ export function useChatAttachments() {
           );
         } catch (error) {
           setItems((current) => current.filter((item) => item.localId !== localId));
-          toast.error(error instanceof Error ? error.message : `Couldn't upload "${file.name}".`);
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : m['chat.attachments.uploadFailed']({ name: file.name }),
+          );
         }
       }
     },

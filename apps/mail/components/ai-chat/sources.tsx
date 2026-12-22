@@ -1,6 +1,7 @@
 import { ChevronRight, Link as LinkIcon, Mail } from 'lucide-react';
 import type { MessageSources as Sources } from './chat-parts';
 import { useThread } from '@/hooks/use-threads';
+import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
@@ -16,13 +17,13 @@ export function MessageSources({ sources }: { sources: Sources }) {
       <button
         type="button"
         aria-expanded={open}
-        aria-label={count === 1 ? 'Show 1 source' : `Show ${count} sources`}
+        aria-label={m['chat.sources.show']({ count })}
         onClick={() => setOpen((v) => !v)}
         className="text-copy text-neutral-subtle hover:text-neutral inline-flex w-fit cursor-pointer items-center gap-1 transition-colors"
       >
         <LinkIcon className="size-3 shrink-0" />
         <span className="tabular-nums">{count}</span>
-        <span>{count === 1 ? 'Source' : 'Sources'}</span>
+        <span>{m['chat.sources.label']({ count })}</span>
         <ChevronRight
           className={cn(
             'size-3 shrink-0 transition-transform duration-200 ease-out',
@@ -89,7 +90,7 @@ function ThreadSource({ threadId }: { threadId: string }) {
       className={cn(rowClass, 'cursor-pointer')}
     >
       <Mail className="size-4 shrink-0 opacity-60" />
-      <span className="truncate">{latest.subject || '(no subject)'}</span>
+      <span className="truncate">{latest.subject || m['contacts.noSubject']()}</span>
       <span className="text-neutral-weak shrink-0 truncate">{latest.sender?.name}</span>
     </button>
   );

@@ -6,6 +6,7 @@ import {
   type DialogProps,
 } from '@/components/ui/dialog';
 import { Command as CommandPrimitive } from 'cmdk';
+import { m } from '@/paraglide/messages';
 import { Search } from '../icons/icons';
 import { cn } from '@/lib/utils';
 import * as React from 'react';
@@ -28,8 +29,10 @@ Command.displayName = CommandPrimitive.displayName;
 const CommandDialog = ({ children, ...props }: DialogProps) => {
   return (
     <Dialog {...props}>
-      <DialogTitle className="sr-only">Command</DialogTitle>
-      <DialogDescription className="sr-only">Command</DialogDescription>
+      <DialogTitle className="sr-only">{m['common.commandPalette.dialogTitle']()}</DialogTitle>
+      <DialogDescription className="sr-only">
+        {m['common.commandPalette.dialogTitle']()}
+      </DialogDescription>
       <DialogContent
         showOverlay={true}
         className="dark:bg-panelDark bg-surface w-full overflow-hidden rounded-xl border-none p-0 sm:max-w-lg [&>button:last-child]:hidden"

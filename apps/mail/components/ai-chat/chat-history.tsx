@@ -52,7 +52,9 @@ export function ChatHistoryButton({
             <BrandLogo alt="" className="text-neutral-subtle size-3.5 animate-spin" />
           </div>
         ) : list.isError ? (
-          <p className="text-copy text-neutral-subtle px-2.5 py-4">{"Couldn't load your chats."}</p>
+          <p className="text-copy text-neutral-subtle px-2.5 py-4">
+            {m['common.chatHistory.loadFailed']()}
+          </p>
         ) : conversations.length === 0 ? (
           <p className="text-copy text-neutral-subtle px-2.5 py-4">
             {m['common.chatHistory.none']()}
@@ -109,7 +111,7 @@ function ConversationRow({
       >
         <span className="text-copy text-neutral w-full truncate">{conversation.title}</span>
         <span className="text-copy-sm text-neutral-weak">
-          {isCurrent ? 'Current · ' : ''}
+          {isCurrent ? `${m['common.chatHistory.current']()} · ` : ''}
           {formatTimeAgo(conversation.updatedAt)}
         </span>
       </button>

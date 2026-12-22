@@ -126,9 +126,9 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
 
   const handleLogout = async () => {
     toast.promise(signOut(), {
-      loading: 'Signing out...',
-      success: () => 'Signed out successfully!',
-      error: 'Error signing out',
+      loading: m['common.actions.signingOut'](),
+      success: m['common.actions.signedOutSuccess'](),
+      error: m['common.actions.signOutError'](),
       async finally() {
         // Ends the Zitadel session too, which then returns to /login.
         window.location.href = `${import.meta.env.VITE_PUBLIC_BACKEND_URL}/api/public/end-session`;
@@ -247,11 +247,13 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                             (activeAccount.picture ?? undefined) ||
                             (session.user.image ?? undefined)
                           }
-                          alt={activeAccount.name || session.user.name || 'User'}
+                          alt={
+                            activeAccount.name || session.user.name || m['common.navUser.user']()
+                          }
                         />
                         <AvatarFallback className="rounded-xl">
                           <span>
-                            {(activeAccount.name || session.user.name || 'User')
+                            {(activeAccount.name || session.user.name || m['common.navUser.user']())
                               .split(' ')
                               .map((n) => n[0])
                               .join('')
@@ -262,7 +264,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                       </Avatar>
                       <div className="w-full">
                         <div className="flex items-center justify-center gap-0.5 text-sm font-medium">
-                          {activeAccount.name || session.user.name || 'User'}
+                          {activeAccount.name || session.user.name || m['common.navUser.user']()}
                           {isPro && (
                             <BadgeCheck className="fill-primary text-primary-foreground h-4 w-4" />
                           )}
@@ -363,11 +365,11 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                   <DropdownMenuSeparator className="mt-1" />
                   <div className="text-muted-foreground/60 flex items-center justify-center gap-1 px-2 pb-2 pt-1 text-[10px]">
                     <a href="/privacy" className="hover:underline">
-                      Privacy
+                      {m['common.navUser.privacy']()}
                     </a>
                     <span>·</span>
                     <a href="/terms" className="hover:underline">
-                      Terms
+                      {m['common.navUser.terms']()}
                     </a>
                   </div>
                 </>
@@ -410,7 +412,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                       <TooltipTrigger asChild>
                         <button
                           type="button"
-                          aria-label={`Switch to ${connection.email}`}
+                          aria-label={m['common.navUser.switchTo']({ email: connection.email })}
                           onClick={handleAccountSwitch(connection.id)}
                           className="flex shrink-0 cursor-pointer items-center"
                         >
@@ -521,7 +523,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                       <DropdownMenuItem onClick={() => openBillingPortal()}>
                         <div className="flex items-center gap-2">
                           <BanknoteIcon size={16} className="opacity-60" />
-                          <p className="text-[13px] opacity-60">Billing</p>
+                          <p className="text-[13px] opacity-60">{m['common.navUser.billing']()}</p>
                         </div>
                       </DropdownMenuItem>
                     ) : null}
@@ -561,25 +563,29 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                   <DropdownMenuSeparator className="mt-1" />
                   <div className="text-muted-foreground/60 flex items-center justify-center gap-1 px-2 pb-2 pt-1 text-[10px]">
                     <a href="/privacy" className="hover:underline">
-                      Privacy
+                      {m['common.navUser.privacy']()}
                     </a>
                     <span>·</span>
                     <a href="/terms" className="hover:underline">
-                      Terms
+                      {m['common.navUser.terms']()}
                     </a>
                   </div>
                   <DropdownMenuSeparator className="mt-1" />
-                  <p className="text-muted-foreground px-2 py-1 text-[11px] font-medium">Debug</p>
+                  <p className="text-muted-foreground px-2 py-1 text-[11px] font-medium">
+                    {m['common.navUser.debug']()}
+                  </p>
                   <DropdownMenuItem onClick={handleCopyConnectionId}>
                     <div className="flex items-center gap-2">
                       <CopyCheckIcon size={16} className="opacity-60" />
-                      <p className="text-[13px] opacity-60">Copy Connection ID</p>
+                      <p className="text-[13px] opacity-60">
+                        {m['common.navUser.copyConnectionId']()}
+                      </p>
                     </div>
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={handleClearCache}>
                     <div className="flex items-center gap-2">
                       <HelpCircle size={16} className="opacity-60" />
-                      <p className="text-[13px] opacity-60">Clear Local Cache</p>
+                      <p className="text-[13px] opacity-60">{m['common.navUser.clearCache']()}</p>
                     </div>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -594,7 +600,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                 <TooltipTrigger asChild>
                   <button
                     type="button"
-                    aria-label={`Switch to ${connection.email}`}
+                    aria-label={m['common.navUser.switchTo']({ email: connection.email })}
                     onClick={handleAccountSwitch(connection.id)}
                     className="flex shrink-0 cursor-pointer items-center"
                   >
@@ -631,7 +637,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
           <div className="mt-[2px] flex flex-col items-start gap-1 space-y-1">
             <div className="text-foreground flex items-center gap-1 text-[13px] leading-none">
               <p className="line-clamp-2 select-text break-words text-[13px] leading-tight">
-                {activeAccount?.name || session.user.name || 'User'}
+                {activeAccount?.name || session.user.name || m['common.navUser.user']()}
               </p>
               {isPro ? (
                 <BadgeCheck className="fill-primary text-primary-foreground h-4 w-4" />

@@ -419,9 +419,9 @@ function ThreadContextMenuItems({
         }),
       ),
       {
-        loading: 'Deleting...',
-        success: 'Deleted',
-        error: 'Failed to delete',
+        loading: m['common.mail.deleting'](),
+        success: m['common.mail.deleted'](),
+        error: m['common.mail.deleteFailed'](),
       },
     );
   };
@@ -468,7 +468,7 @@ function ThreadContextMenuItems({
       return [
         {
           id: 'unsnooze',
-          label: 'Unsnooze',
+          label: m['common.mail.unsnooze'](),
           icon: <Inbox className="mr-2.5 h-4 w-4 opacity-60" />,
           action: () => {
             const targets = mail.bulkSelected.length ? mail.bulkSelected : [threadId];
@@ -584,7 +584,7 @@ function ThreadContextMenuItems({
     },
     {
       id: 'snooze',
-      label: 'Snooze',
+      label: m['common.snooze.confirm'](),
       icon: <Clock className="mr-2.5 h-4 w-4 opacity-60" />,
       action: onSnooze,
       disabled: false,

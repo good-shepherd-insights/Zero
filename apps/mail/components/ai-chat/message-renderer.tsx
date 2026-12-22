@@ -14,9 +14,9 @@ import {
 import {
   ThinkingBlock,
   ThinkingGroup,
-  THINKING_LABEL,
   ToolStatusLine,
-  WRITING_LABEL,
+  thinkingLabel,
+  writingLabel,
 } from './thinking';
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import { Message, MessageContent } from './message';
@@ -207,18 +207,18 @@ function getActiveLabel(parts: ChatPart[]): string {
   for (let i = parts.length - 1; i >= 0; i--) {
     const part = parts[i];
     if (isTextPart(part)) {
-      if (part.text.trim()) return WRITING_LABEL;
+      if (part.text.trim()) return writingLabel();
       continue;
     }
     if (isReasoningPart(part)) {
-      if (i === parts.length - 1) return THINKING_LABEL;
+      if (i === parts.length - 1) return thinkingLabel();
       continue;
     }
     if (isToolPart(part) && part.state !== 'output-available') {
       return getToolStatusLabel(getToolOrDynamicToolName(part));
     }
   }
-  return THINKING_LABEL;
+  return thinkingLabel();
 }
 
 /**
