@@ -6,7 +6,7 @@ import type {
   User,
 } from '@microsoft/microsoft-graph-types';
 import {
-  deleteActiveConnection,
+  markNeedsReconnect,
   FatalErrors,
   fromBase64Url,
   sanitizeContext,
@@ -1416,9 +1416,7 @@ export class OutlookMailManager implements MailManager {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       // Adapt error checking for Microsoft Graph errors
-      const isFatal =
-        FatalErrors.includes(error.message) ||
-        (error.statusCode >= 400 && error.statusCode < 500 && error.statusCode !== 429); // Consider 4xx errors other than 429 as potentially fatal depending on the error
+      const isFatal = FatalErrors.includes(error.message) || error.statusCode === 401;
       console.error(
         `[${isFatal ? 'FATAL_ERROR' : 'ERROR'}] [Outlook Driver] Operation: ${operation}`,
         {
@@ -1430,7 +1428,7 @@ export class OutlookMailManager implements MailManager {
           isFatal,
         },
       );
-      if (isFatal) await deleteActiveConnection();
+      if (isFatal) await markNeedsReconnect('microsoft', this.config.auth);
       throw new StandardizedError(error, operation, context);
     }
   }
@@ -1443,9 +1441,7 @@ export class OutlookMailManager implements MailManager {
       return fn();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
-      const isFatal =
-        FatalErrors.includes(error.message) ||
-        (error.statusCode >= 400 && error.statusCode < 500 && error.statusCode !== 429);
+      const isFatal = FatalErrors.includes(error.message) || error.statusCode === 401;
       console.error(`[Outlook Driver Error] Operation: ${operation}`, {
         error: error.message,
         code: error.code,
@@ -1454,7 +1450,7 @@ export class OutlookMailManager implements MailManager {
         stack: error.stack,
         isFatal,
       });
-      if (isFatal) void deleteActiveConnection();
+      if (isFatal) void markNeedsReconnect('microsoft', this.config.auth);
       throw new StandardizedError(error, operation, context);
     }
   }

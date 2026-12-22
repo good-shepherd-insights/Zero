@@ -1,24 +1,43 @@
-import { getActiveConnection, getZeroDB } from '../server-utils';
-import { getContext } from 'hono/context-storage';
+import type { MailProviderId } from '../mail-providers/ids';
+import { disconnectedTokens } from '../connection-status';
+import { openToken } from '../crypto/stored-tokens';
 import type { gmail_v1 } from '@googleapis/gmail';
-import type { HonoContext } from '../../ctx';
+import { connection } from '../../db/schema';
+import type { ManagerConfig } from './types';
+import { withDb } from '../server-utils';
+import { logError } from '../log-error';
+import { and, eq } from 'drizzle-orm';
 
 import { toByteArray } from 'base64-js';
 export const FatalErrors = ['invalid_grant'];
 
-export const deleteActiveConnection = async () => {
-  const c = getContext<HonoContext>();
-  const activeConnection = await getActiveConnection();
-  if (!activeConnection) return console.log('No connection ID found');
-  const session = await c.var.auth.api.getSession({ headers: c.req.raw.headers });
-  if (!session) return console.log('No session found');
+/**
+ * The provider refused this login: its mailbox is marked for reconnect, and nothing else is. A
+ * login with no mailbox yet marks none, nor does an old one after its mailbox got a new login.
+ * Never throws: the caller is already reporting the refusal.
+ */
+export const markNeedsReconnect = async (
+  providerId: MailProviderId,
+  { userId, email, refreshToken }: ManagerConfig['auth'],
+) => {
   try {
-    await c.var.auth.api.signOut({ headers: c.req.raw.headers });
-    const db = await getZeroDB(session.user.id);
-    await db.deleteActiveConnection(activeConnection.id);
+    await withDb(async (db) => {
+      const mailbox = await db.query.connection.findFirst({
+        where: and(
+          eq(connection.userId, userId),
+          eq(connection.email, email),
+          eq(connection.providerId, providerId),
+        ),
+      });
+      const stored = mailbox?.refreshToken;
+      if (!stored || (await openToken(stored, mailbox)) !== refreshToken) return;
+      await db
+        .update(connection)
+        .set({ ...disconnectedTokens, updatedAt: new Date() })
+        .where(and(eq(connection.id, mailbox.id), eq(connection.refreshToken, stored)));
+    });
   } catch (error) {
-    console.error('Server: Error deleting connection:', error);
-    throw error;
+    logError('reconnect mark', error);
   }
 };
 

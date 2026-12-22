@@ -1,5 +1,5 @@
 import {
-  deleteActiveConnection,
+  markNeedsReconnect,
   FatalErrors,
   findHtmlBody,
   fromBase64Url,
@@ -1375,13 +1375,7 @@ export class GoogleMailManager implements MailManager {
           isFatal,
         },
       );
-      if (isFatal) {
-        try {
-          await deleteActiveConnection();
-        } catch {
-          console.warn('[Gmail Driver] Reauthorization required outside request context');
-        }
-      }
+      if (isFatal) await markNeedsReconnect('google', this.config.auth);
       throw new StandardizedError(error, operation, context);
     }
   }
@@ -1402,7 +1396,7 @@ export class GoogleMailManager implements MailManager {
         stack: error.stack,
         isFatal,
       });
-      if (isFatal) void deleteActiveConnection();
+      if (isFatal) void markNeedsReconnect('google', this.config.auth);
       throw new StandardizedError(error, operation, context);
     }
   }

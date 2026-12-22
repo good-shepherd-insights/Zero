@@ -200,10 +200,6 @@ export class DbRpcDO extends RpcTarget {
     return await this.mainDo.findWritingStyleMatrix(connectionId);
   }
 
-  async deleteActiveConnection(connectionId: string) {
-    return await this.mainDo.deleteActiveConnection(this.userId, connectionId);
-  }
-
   async updateConnection(
     connectionId: string,
     updatingInfo: Partial<typeof connection.$inferInsert>,
@@ -627,12 +623,6 @@ class ZeroDB extends DurableObject<ZeroEnv> {
         connectionId: true,
       },
     });
-  }
-
-  async deleteActiveConnection(userId: string, connectionId: string) {
-    return await this.db
-      .delete(connection)
-      .where(and(eq(connection.userId, userId), eq(connection.id, connectionId)));
   }
 
   async updateConnection(
