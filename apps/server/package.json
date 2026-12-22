@@ -69,6 +69,7 @@
     "mime-types": "3.0.1",
     "mimetext": "^3.0.27",
     "p-retry": "6.2.1",
+    "parse5-htmlparser2-tree-adapter": "7.1.0",
     "partyserver": "^0.0.71",
     "postal-mime": "4.0.5",
     "postcss": "8.5.3",

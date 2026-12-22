@@ -11,14 +11,15 @@ import { signedPart } from './signed-part';
 import { logError } from './log-error';
 import { eq } from 'drizzle-orm';
 
-/** The message of the failures below: an error keeps its message, not its class, out of a mailbox. */
+/** What the failures below say: an error keeps its message, not its class, out of a mailbox. */
 export const SIGNATURES_UNAVAILABLE = 'Could not load the signatures';
+export const SIGNING_FAILED = 'Could not add the signatures';
 
 /** Nobody got the email: without the organization's signature it must not go. */
-const unsignable = (fate: SendFate) => (error: unknown) => {
+const unsignable = (message: string, fate: SendFate) => (error: unknown) => {
   if (error instanceof MailSendError) throw error;
   logError('Signing mail', error);
-  throw new MailSendError(SIGNATURES_UNAVAILABLE, 'E_SIGNATURE', fate, [], { cause: error });
+  throw new MailSendError(message, 'E_SIGNATURE', fate, [], { cause: error });
 };
 
 /**
@@ -27,7 +28,7 @@ const unsignable = (fate: SendFate) => (error: unknown) => {
  * the outbox) an email is signed once, and a draft never holds a signature.
  */
 export const signed = (connectionId: string, mail: IOutgoingMessage) =>
-  sign(connectionId, mail).catch(unsignable(NOT_SENT));
+  sign(connectionId, mail).catch(unsignable(SIGNING_FAILED, NOT_SENT));
 
 const sign = async (
   connectionId: string,
@@ -44,7 +45,7 @@ const sign = async (
         .where(eq(connection.id, connectionId)),
       organizationSignatures(db, eq(connection.id, connectionId)),
     ]),
-  ).catch(unsignable(TRY_AGAIN));
+  ).catch(unsignable(SIGNATURES_UNAVAILABLE, TRY_AGAIN));
   const { settings, badFields } = readUserSettings(row?.settings);
   const unread = badFields.filter((field) => field.startsWith('signature'));
   if (unread.length) logError('Saved signatures', new Error(`Unreadable: ${unread.join(', ')}`));

@@ -679,6 +679,9 @@ importers:
       p-retry:
         specifier: 6.2.1
         version: 6.2.1
+      parse5-htmlparser2-tree-adapter:
+        specifier: 7.1.0
+        version: 7.1.0
       partyserver:
         specifier: ^0.0.71
         version: 0.0.71(@cloudflare/workers-types@5.20261216.1)

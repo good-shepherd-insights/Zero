@@ -10,9 +10,9 @@ vi.mock('cloudflare:workers', () => ({
 vi.mock('agents', () => ({ Agent: class {} }));
 vi.mock('@cloudflare/ai-chat', () => ({ AIChatAgent: class {} }));
 vi.mock('../../lib/sign-mail', () => ({
-  signed: async (connectionId: string, mail: { message: string }) => ({
+  signed: async (connectionId: string, mail: { message: string; signatureId?: string | null }) => ({
     ...mail,
-    message: `${mail.message} signed by ${connectionId}`,
+    message: `${mail.message} signed by ${connectionId} with ${mail.signatureId}`,
   }),
 }));
 const { ZeroDriver } = await import('.');
@@ -22,8 +22,8 @@ it('signs everything a mailbox sends, a draft or not, before its provider gets i
   const mailbox = Object.create(ZeroDriver.prototype, {
     name: { value: 'box' },
     driver: { value: driver },
-    outboxStore: { value: { holdsDraft: () => false } },
-    ctx: { value: { storage: { delete: async () => true } } },
+    outboxStore: { value: { sendDraft: (_: string, send: () => unknown) => send() } },
+    ctx: { value: { storage: { get: async () => null, delete: async () => true } } },
     invalidateDrafts: { value: () => {} },
     invalidateSearches: { value: () => {} },
     afterImapMutation: { value: async () => {} },
@@ -31,7 +31,15 @@ it('signs everything a mailbox sends, a draft or not, before its provider gets i
   const mail = { to: [], subject: '', message: 'Hello', attachments: [], headers: {} };
   await mailbox.create(mail);
   await mailbox.sendDraft('draft', mail);
-  const signed = { ...mail, message: 'Hello signed by box' };
-  expect(driver.create).toHaveBeenCalledWith(signed);
-  expect(driver.sendDraft).toHaveBeenCalledWith('draft', signed);
+  await mailbox.sendDraft('draft', { ...mail, signatureId: 'short' });
+  const messages = [
+    ...driver.create.mock.calls,
+    ...driver.sendDraft.mock.calls.map(([, m]) => [m]),
+  ];
+  expect(messages.map(([sent]) => sent.message)).toEqual([
+    'Hello signed by box with undefined',
+    // The draft was saved with "No signature", and the sender names none.
+    'Hello signed by box with null',
+    'Hello signed by box with short',
+  ]);
 });

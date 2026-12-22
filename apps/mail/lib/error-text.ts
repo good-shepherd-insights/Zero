@@ -35,6 +35,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   scheduleOutOfRange: m['errors.scheduleOutOfRange'],
   forwardAttachmentsMissing: m['errors.forwardAttachmentsMissing'],
   signaturesUnavailable: m['errors.signaturesUnavailable'],
+  signingFailed: m['errors.signingFailed'],
   signaturesTooLarge: m['errors.signaturesTooLarge'],
   invalidEmailAddress: m['errors.invalidEmailAddress'],
   addressTaken: m['errors.addressTaken'],

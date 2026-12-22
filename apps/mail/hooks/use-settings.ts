@@ -24,9 +24,11 @@ function useSettingsMutation() {
   const key = trpc.settings.get.queryKey();
   return {
     scope: { id: 'settings' },
-    onSuccess: ({ settings }: Outputs['settings']['get']) => {
+    onSuccess: async ({ settings }: Outputs['settings']['get']) => {
       // Another save is waiting: what is on screen is newer than this answer.
       if (queryClient.isMutating({ mutationKey: trpc.settings.pathKey() }) > 1) return;
+      // A read that began before this save would put the old settings back.
+      await queryClient.cancelQueries({ queryKey: key });
       queryClient.setQueryData(key, { settings });
     },
     onError: () => queryClient.invalidateQueries({ queryKey: key }),

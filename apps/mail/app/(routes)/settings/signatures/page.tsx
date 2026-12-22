@@ -95,6 +95,11 @@ function Signatures({
   /** Saves what changed here. What changed elsewhere meanwhile is replaced only by saving again. */
   const save = async (next = signatures) => {
     setSaving(true);
+    // What is typed while this runs stays, unsaved.
+    const show = (saved: typeof loaded) => {
+      setSignatures((current) => (current === next ? saved.signatures : current));
+      setPicks((current) => (current === picks ? saved.picks : current));
+    };
     try {
       const changes = {
         ...(!isDeepEqual(next, loaded.signatures) && { signatures: next }),
@@ -112,9 +117,11 @@ function Signatures({
         ('signaturePicks' in changes && moved(now.picks, loaded.picks, picks)) ||
         Object.entries(edited).some(([id, { html, was }]) => moved(htmlNow(id), was, html))
       ) {
+        show({
+          signatures: 'signatures' in changes ? next : now.signatures,
+          picks: 'signaturePicks' in changes ? picks : now.picks,
+        });
         setLoaded(now);
-        if (!('signatures' in changes)) setSignatures(now.signatures);
-        if (!('signaturePicks' in changes)) setPicks(now.picks);
         setEdited((all) =>
           Object.fromEntries(
             Object.entries(all).map(([id, { html }]) => [id, { html, was: htmlNow(id) }]),
@@ -127,13 +134,18 @@ function Signatures({
         ? stored((await saveSettings(changes)).settings)
         : now;
       setLoaded(after);
-      setSignatures(after.signatures);
-      setPicks(after.picks);
-      for (const [organizationId, { html }] of Object.entries(edited)) {
+      show(after);
+      for (const [organizationId, { html, was }] of Object.entries(edited)) {
         await setSignature({ organizationId, html });
-        await refetchOrganizations();
+        const { data } = await refetchOrganizations();
+        const saved = data?.find((o) => o.organizationId === organizationId)?.html ?? null;
         // Each on its own: if the next one fails, this one is saved.
-        setEdited(({ [organizationId]: _, ...others }) => others);
+        setEdited(({ [organizationId]: current, ...others }) => {
+          const typed = current?.html ?? was ?? '';
+          return typed === html
+            ? others
+            : { ...others, [organizationId]: { html: typed, was: saved } };
+        });
       }
       setPhoneOpen(null);
       toast.success(m['common.settings.saved']());

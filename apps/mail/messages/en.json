@@ -1544,6 +1544,7 @@
     "scheduleOutOfRange": "Pick a time in the next {days} days",
     "forwardAttachmentsMissing": "Some attachments of the original message could not be loaded",
     "signaturesUnavailable": "Your signatures could not be loaded, so the email was not sent. Try again.",
+    "signingFailed": "Your signatures could not be added, so the email was not sent. Check them in Settings.",
     "signaturesTooLarge": "Your signatures are too large to save. Use smaller images.",
     "invalidEmailAddress": "That email address isn't valid",
     "addressTaken": "This address is already taken",

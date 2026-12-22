@@ -1,5 +1,5 @@
+import { SIGNATURES_UNAVAILABLE, SIGNING_FAILED } from '../../lib/sign-mail';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SIGNATURES_UNAVAILABLE } from '../../lib/sign-mail';
 
 const agent = {
   create: vi.fn(async (_mail: Record<string, unknown>) => {}),
@@ -42,9 +42,11 @@ describe('sending', () => {
     expect(agent.sendDraft.mock.calls[0]![1].signatureId).toBe('short');
   });
 
-  it('says why when the signatures could not be loaded', async () => {
+  it('says why it was not signed, and whether to try again', async () => {
     agent.create.mockRejectedValueOnce(new Error(`TRPCError: ${SIGNATURES_UNAVAILABLE}`));
     await expect(send(mail)).rejects.toMatchObject({ reason: 'signaturesUnavailable' });
+    agent.create.mockRejectedValueOnce(new Error(`MailSendError: ${SIGNING_FAILED}`));
+    await expect(send(mail)).rejects.toMatchObject({ reason: 'signingFailed' });
   });
 
   it('leaves an unsubscribe request unsigned, which no client can ask for itself', async () => {

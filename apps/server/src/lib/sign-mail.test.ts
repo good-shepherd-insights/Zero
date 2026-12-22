@@ -139,7 +139,7 @@ describe('signing mail', () => {
   it('keeps a style sheet in the quoted email off the signatures', async () => {
     const originalMessage = '<style>div{display:none}</style><p>earlier</p>';
     const sent = await signed('work', { ...mail, originalMessage });
-    expect(sent.originalMessage).toContain('.mail-quoted div{display:none}');
+    expect(sent.originalMessage).toContain('.mail-quoted div {display:none}');
   });
 
   it('keeps web, email and phone links, and data only in images', () => {

@@ -1434,7 +1434,12 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     if (!this.driver) {
       throw new Error('No driver available');
     }
-    const mail = await signed(this.name, data);
+    // Who sends a draft without naming a signature (the assistant) keeps the one chosen for it.
+    const signatureId =
+      data.signatureId === undefined && draftId
+        ? await this.ctx.storage.get<string | null>(draftSignature(draftId))
+        : data.signatureId;
+    const mail = await signed(this.name, { ...data, signatureId });
     const result: { id?: string | null; threadId?: string | null } | void = await (draftId
       ? this.driver.sendDraft(draftId, mail)
       : this.driver.create(mail));

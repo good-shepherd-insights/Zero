@@ -4,6 +4,7 @@ import {
   type IGetThreadsResponse,
 } from '../../lib/driver/types';
 import { checkHolds, checkSendTime, holdMail, ownMailbox, sendFromElsewhere } from './sending';
+import { SIGNATURES_UNAVAILABLE, SIGNING_FAILED } from '../../lib/sign-mail';
 import { activeDriverProcedure, router, privateProcedure } from '../trpc';
 import { learnWritingStyle } from '../../services/writing-style-service';
 import { pickForwardedAttachments } from '../../lib/forward-attachments';
@@ -11,7 +12,6 @@ import { withThreadListSummaries } from '../../lib/thread-list-page';
 import { isConnectionActive } from '../../lib/connection-status';
 import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
 import { processEmailHtml } from '../../lib/email-processor';
-import { SIGNATURES_UNAVAILABLE } from '../../lib/sign-mail';
 import { notHeld, type DraftSource } from '../../lib/outbox';
 import { withServerTiming } from '../../lib/server-timing';
 import { defaultPageSize, FOLDERS } from '../../lib/utils';
@@ -556,9 +556,11 @@ export const mailRouter = router({
       }
 
       const failed = (error: unknown): never => {
-        throw error instanceof Error && error.message.includes(SIGNATURES_UNAVAILABLE)
-          ? new ReasonError('signaturesUnavailable')
-          : error;
+        const { message = '' } = Object(error) as { message?: string };
+        if (message.includes(SIGNATURES_UNAVAILABLE))
+          throw new ReasonError('signaturesUnavailable');
+        if (message.includes(SIGNING_FAILED)) throw new ReasonError('signingFailed');
+        throw error;
       };
       // A draft lives in the active mailbox; sending it from another one sends a copy.
       const ownDraft = sendFrom === ctx.activeConnection ? draftId : undefined;

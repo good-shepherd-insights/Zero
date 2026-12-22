@@ -38,6 +38,7 @@ export const ERROR_REASONS = {
   scheduleOutOfRange: 'BAD_REQUEST',
   forwardAttachmentsMissing: 'PRECONDITION_FAILED',
   signaturesUnavailable: 'SERVICE_UNAVAILABLE',
+  signingFailed: 'INTERNAL_SERVER_ERROR',
   signaturesTooLarge: 'PAYLOAD_TOO_LARGE',
   invalidEmailAddress: 'BAD_REQUEST',
   addressTaken: 'CONFLICT',
