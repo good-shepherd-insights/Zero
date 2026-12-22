@@ -93,6 +93,7 @@ const { linkEvent, memberLeft, startLink } = await import('../mail-providers/aii
 const { settleAddOns, tellUnusedAddOns, linkingAddOns } = await import('./add-ons');
 const { userRouter } = await import('../../trpc/routes/user');
 const { billingRouter } = await import('../../trpc/routes/billing');
+const { aiInbxLinkedRouter } = await import('../../trpc/routes/aiinbx-linked');
 const { removeMailboxesAndPlans } = await import('../remove-mailbox-plans');
 const { leaveAndDelete } = await import('../teams/leave');
 const { linkedCover } = await import('.');
@@ -244,6 +245,15 @@ describe('removing linked accounts', () => {
     expect(canceled()).toBe(true);
   });
 
+  it('waits for nobody signing in again to the account that goes', async () => {
+    await link('one', 'ann');
+    await aiInbxLinkedRouter
+      .createCaller({ sessionUser: { id: 'ann' } } as never)
+      .start({ account: 'google', connectionId: 'one' });
+    expect(await remove('one')).toEqual({ renews: false });
+    expect(canceled()).toBe(true);
+  });
+
   it('never reads a refusal by billing as nothing to cancel', async () => {
     await link('one', 'ann');
     company.refuses = 403;
@@ -258,6 +268,19 @@ describe('removing linked accounts', () => {
     await remove('one');
     expect(canceled()).toBe(false);
     // Nothing is linked, so its owner is told.
+    expect(await marks()).toHaveLength(1);
+  });
+
+  it('tells the owners once only accounts whose link ended are left', async () => {
+    await link('one', 'ann');
+    await link('two', 'bo', null);
+    // The daily job runs between the note and the delete, and finds the account still linked.
+    await removeMailboxesAndPlans(['one'], async () => {
+      await tellUnusedAddOns(db);
+      expect(await marks()).toEqual([]);
+      await pg.query("DELETE FROM mail0_connection WHERE id = 'one'");
+    });
+    expect(canceled()).toBe(false);
     expect(await marks()).toHaveLength(1);
   });
 
@@ -358,9 +381,11 @@ describe('a cancel that has to wait', () => {
     await tellUnusedAddOns(db);
     // Each account with what can be done about it, and by whom.
     const [mail] = sent;
-    expect(mail?.text).toMatch(/one@gmail.test is disconnected. Only bo@acme.test can sign in/);
-    expect(mail?.text).toMatch(/two@gmail.test is disconnected. You can sign in to it again/);
-    expect(mail?.text).toMatch(/three@gmail.test is disconnected. .* next month/);
+    expect(mail?.text).toMatch(/one@gmail.test is disconnected. bo@acme.test can sign in/);
+    expect(mail?.text).toMatch(/two@gmail.test is disconnected. ann@acme.test can sign in/);
+    expect(mail?.text).toMatch(
+      /three@gmail.test is disconnected. .* ann@acme.test can .* next month/,
+    );
     expect(mail?.text).toMatch(/may still renew, but none is connected/);
     expect(mail?.text).toMatch(/choose Billing/);
     await settleAddOns(db, await owner());
@@ -480,6 +505,23 @@ describe('deleting an account', () => {
     ).toEqual([{ payer_id: 'biz', linked_id: 'mbx_one' }]);
   });
 
+  it('tells nobody their account ends while another plan covers it', async () => {
+    company.plans = [held(ADD_ON), held('mail-pro')];
+    await link('one', 'bo');
+    await leaveAndDelete('ann');
+    expect(canceled()).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
+  it('says beforehand that the only owner takes the plan with them', async () => {
+    const onlyOwner = async (id: string) =>
+      (await aiInbxLinkedRouter.createCaller({ sessionUser: { id } } as never).offer()).onlyOwner;
+    expect(await onlyOwner('ann')).toBe(true);
+    expect(await onlyOwner('bo')).toBe(false);
+    await pg.exec("UPDATE mail0_member SET role = 'owner' WHERE user_id = 'bo'");
+    expect(await onlyOwner('ann')).toBe(false);
+  });
+
   it('leaves the plan to another owner', async () => {
     await pg.exec("UPDATE mail0_member SET role = 'owner' WHERE user_id = 'bo'");
     await link('one', 'bo');
@@ -560,6 +602,25 @@ describe('plans held together', () => {
     await settleAddOns(db, await owner());
     expect(company.asked).toBe(0);
   });
+});
+
+it('links nothing again for someone who left the business, even an account still linked', async () => {
+  await link('one', 'bo');
+  await pg.exec("DELETE FROM mail0_member WHERE user_id = 'bo'");
+  await signedIn('one', 'bo');
+  const { rows } = await pg.query('SELECT linked_id FROM mail0_hosted_mailbox');
+  expect(rows).toEqual([{ linked_id: 'mbx_one' }]);
+  expect(unlink).toHaveBeenCalledWith('key', 'new_one');
+});
+
+it('signs a linked account in again when the plan has no place left', async () => {
+  await link('one', 'ann');
+  await link('two', 'ann');
+  await signedIn('one', 'ann');
+  const { rows } = await pg.query(
+    "SELECT linked_id FROM mail0_hosted_mailbox WHERE connection_id = 'one'",
+  );
+  expect(rows).toEqual([{ linked_id: 'new_one' }]);
 });
 
 it('gives the one place to the first of two ended accounts signed in again', async () => {

@@ -24,7 +24,8 @@ const {
   const linkedThere: { id: string; address: string; metadata: Record<string, string> }[] = [];
   const sets: unknown[] = [];
   const chain: Record<string, unknown> = {};
-  for (const step of ['select', 'from', 'innerJoin', 'where', 'update']) chain[step] = () => chain;
+  for (const step of ['select', 'from', 'innerJoin', 'where', 'update', 'for'])
+    chain[step] = () => chain;
   chain.set = (values: unknown) => (sets.push(values), chain);
   chain.limit = async () => rows.next.shift() ?? [];
   chain.returning = async () => [{ payerId: 'biz' }];
@@ -57,6 +58,9 @@ vi.mock('../cloudflare-mail/open-mailbox', () => ({ openHostedMailbox }));
 vi.mock('../usage', async (actual) => ({
   ...(await actual<typeof import('../usage')>()),
   countReceived,
+  assertMailboxAllowance: vi.fn(),
+  lockMailboxes: vi.fn(),
+  lockPayer: vi.fn(),
 }));
 vi.mock('../usage/add-ons', () => ({ clearAddOns: vi.fn(), endAddOns, markAddOns }));
 vi.mock('../zitadel', () => ({ personOf: async (_db: unknown, id: string) => ({ sub: id }) }));
@@ -137,7 +141,7 @@ describe('linked accounts', () => {
     calls.rows.next = [[mailbox]];
     await linkEvent('key', connected(await signedLink()), later);
     expect(openHostedMailbox).not.toHaveBeenCalled();
-    expect(calls.sets).toMatchObject([{ linkedId: 'mbx_1' }, { accessToken: expect.any(String) }]);
+    expect(calls.sets).toMatchObject([{ accessToken: expect.any(String) }, { linkedId: 'mbx_1' }]);
   });
 
   it('ends a link no mailbox may use, unless another mailbox holds it', async () => {
@@ -157,7 +161,8 @@ describe('linked accounts', () => {
     expect(deliverMail).toHaveBeenCalledOnce();
     expect(driver.aiInbxUnlink).not.toHaveBeenCalled();
 
-    calls.rows.next = [[mailbox]];
+    // Read to file it, then who pays, then again under the locks.
+    calls.rows.next = [[mailbox], [mailbox], [mailbox]];
     countReceived.mockResolvedValueOnce(false);
     await linkEvent('key', mail(), later);
     expect(deliverMail).toHaveBeenCalledTimes(2);
@@ -191,7 +196,8 @@ describe('linked accounts', () => {
   });
 
   it("ends every link a business pays for someone who left it, past one's failure", async () => {
-    calls.rows.next = [[mailbox], [{ ...mailbox, id: 'c2', linkedId: 'mbx_2' }]];
+    const second = { ...mailbox, id: 'c2', linkedId: 'mbx_2' };
+    calls.rows.next = [[mailbox], [second], [second], [second]];
     driver.aiInbxUnlink.mockRejectedValueOnce(new Error('down'));
     const left = { userId: 'ann', organizationId: 'biz', removedBy: 'boss' };
     endAddOns.mockResolvedValueOnce(false);
@@ -220,10 +226,14 @@ describe('linked accounts', () => {
   });
 
   it('marks an account to sign in again, and leaves other events alone', async () => {
-    calls.rows.next = [[mailbox]];
+    calls.rows.next = [[mailbox], [mailbox]];
     const event = { type: 'mailbox.needs_reauth', data: { mailbox_id: 'mbx_1' } };
     expect((await linkEvent('key', event, later))?.status).toBe(204);
     expect(calls.sets).toMatchObject([{ accessToken: null }]);
+    // Signed in again meanwhile: the event is about the link before.
+    calls.rows.next = [[mailbox], [{ ...mailbox, linkedId: 'mbx_new' }]];
+    await linkEvent('key', event, later);
+    expect(calls.sets).toHaveLength(1);
     const hosted = { ...mail(), data: { mailbox_id: null, email_id: 'eml_1' } };
     expect(await linkEvent('key', hosted, later)).toBeNull();
   });

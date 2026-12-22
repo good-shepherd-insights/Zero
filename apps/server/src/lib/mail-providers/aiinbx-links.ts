@@ -12,7 +12,13 @@ import {
   aiInbxUnlink,
   fetchAiInbxEmail,
 } from '../driver/aiinbx';
-import { assertMailboxAllowance, countReceived, MailboxLimitError } from '../usage';
+import {
+  assertMailboxAllowance,
+  countReceived,
+  lockMailboxes,
+  lockPayer,
+  MailboxLimitError,
+} from '../usage';
 import { addOnsToEnd, clearAddOns, endAddOns, markAddOns } from '../usage/add-ons';
 import { disconnectedTokens, HOSTED_TOKEN_MARKER } from '../connection-status';
 import { openHostedMailbox } from '../cloudflare-mail/open-mailbox';
@@ -35,7 +41,9 @@ declare module './types' {
   interface ProviderEnv {
     /**
      * The AI Inbx OAuth apps people link their accounts through, comma-separated
-     * `<google|microsoft>:<app id>`. An account kind left out is not offered.
+     * `<google|microsoft>:<app id>`. An account kind left out is not offered. Before emptying it,
+     * check billing for companies still on the add-on: one bought and never used leaves no trace
+     * here, so deleting its owner's account wouldn't ask billing, and it would go on renewing.
      */
     AIINBX_LINK_APPS?: string;
     /** Days of existing mail a newly linked account brings in, 0–90 (default 7). Each email costs. */
@@ -123,9 +131,24 @@ export const linkedMailbox = async (db: Pick<DB, 'select'>, ...where: SQL[]) => 
 /**
  * Marks the account as needing a new sign-in; `ended` when AI Inbx no longer holds it at all, which
  * may leave its plan paying for nothing: its owners are told, but only they can say it is over.
+ * Nothing changes once the account has another link than `linkedId`, the one this is about.
  */
-const disconnect = (db: DB, connectionId: string, ended: boolean) =>
+const disconnect = (db: DB, connectionId: string, linkedId: string | null, ended: boolean) =>
   db.transaction(async (tx) => {
+    const payerId = ended && (await linkedMailbox(tx, eq(connection.id, connectionId)))?.payerId;
+    if (payerId) {
+      // Before the account changes, so a count that still finds it linked can't undo the mark.
+      await lockPayer(tx, payerId);
+      await lockMailboxes(tx, LINKED, `business:${payerId}`);
+    }
+    // Signing in again changes the connection first, so what is read after this lock stays.
+    await tx
+      .select({ id: connection.id })
+      .from(connection)
+      .where(eq(connection.id, connectionId))
+      .for('update');
+    const current = await linkedMailbox(tx, eq(connection.id, connectionId));
+    if (!current || current.linkedId !== linkedId) return;
     await tx
       .update(connection)
       .set({ ...disconnectedTokens, updatedAt: new Date() })
@@ -231,7 +254,7 @@ export const memberLeft = async ({
     );
     try {
       if (linkedId) await aiInbxUnlink(apiKeyOf(), linkedId);
-      await withDb((db) => disconnect(db, id, true));
+      await withDb((db) => disconnect(db, id, linkedId, true));
     } catch (error) {
       logError('aiinbx unlink of a member who left', error, undefined, { id });
     }
@@ -240,8 +263,8 @@ export const memberLeft = async ({
 };
 
 /**
- * Links `linkedId` to the mailbox the account had here before; false if it had none. One whose link
- * ended, or whom nobody pays for, takes a place on the plan again: refused once they left its business.
+ * Links `linkedId` to the mailbox the account had here before; false if it had none. Refused once
+ * they left the business that pays, or when one whose link ended finds no place on its plan.
  */
 const relink = (
   { userId, email, payerId }: { userId: string; email: string; payerId: string },
@@ -253,20 +276,23 @@ const relink = (
       const existing = await linkedMailbox(tx, ...own);
       if (!existing) return false;
       const payer = existing.payerId ?? payerId;
-      if (!existing.linkedId || !existing.payerId)
-        await assertMailboxAllowance(tx, { userId, email, providerId: LINKED, payerId: payer });
-      await tx
-        .update(hostedMailbox)
-        .set({ linkedId, payerId: payer, updatedAt: new Date() })
-        .where(eq(hostedMailbox.connectionId, existing.id));
-      await tx
+      await assertMailboxAllowance(tx, { userId, email, providerId: LINKED, payerId: payer });
+      // The connection first, as when a link ends or a mailbox is deleted.
+      const [kept] = await tx
         .update(connection)
         .set({
           accessToken: HOSTED_TOKEN_MARKER,
           refreshToken: HOSTED_TOKEN_MARKER,
           updatedAt: new Date(),
         })
-        .where(eq(connection.id, existing.id));
+        .where(eq(connection.id, existing.id))
+        .returning({ id: connection.id });
+      // Removed meanwhile: it is opened anew.
+      if (!kept) return false;
+      await tx
+        .update(hostedMailbox)
+        .set({ linkedId, payerId: payer, updatedAt: new Date() })
+        .where(eq(hostedMailbox.connectionId, existing.id));
       await clearAddOns(tx, { payerId: payer, providerId: LINKED });
       return true;
     }),
@@ -330,7 +356,7 @@ const received = async (
   const counted = { ...mailbox, providerId: LINKED, eventId: event.id };
   if (!(await withDb((db) => countReceived(db, counted)))) {
     await aiInbxUnlink(apiKey, linkedId);
-    await withDb((db) => disconnect(db, mailbox.id, true));
+    await withDb((db) => disconnect(db, mailbox.id, linkedId, true));
     console.info('[aiinbx] link ended: received limit or plan', { connectionId: mailbox.id });
   }
   return new Response(null, { status: 204 });
@@ -368,7 +394,7 @@ export const linkEvent = async (
     const ended = event.type === 'mailbox.disconnected';
     await withDb(async (db) => {
       const mailbox = await linkedMailbox(db, eq(hostedMailbox.linkedId, event.data.mailbox_id));
-      if (mailbox) await disconnect(db, mailbox.id, ended);
+      if (mailbox) await disconnect(db, mailbox.id, mailbox.linkedId, ended);
     });
   }
   return new Response(null, { status: 204 });

@@ -2,12 +2,14 @@
  * Paid add-ons: plans sold only for one provider's accounts (send-plans.json `addOnFor`). One stops
  * renewing once its business pays for no such account, or holds another plan that covers them. An
  * add-on that may have to stop is noted in `add_on_state` first, so a cancel that fails is tried
- * again when an owner opens the app, and the daily job tells the owners.
+ * again when an owner opens the app after signing in anew (billing takes only a fresh sign-in), and
+ * the daily job tells the owners.
  */
 import {
   billing,
   linkedAccounts,
   lockMailboxes,
+  lockPayer,
   receivedThisMonth,
   type BillingProvider,
   type PlanHolder,
@@ -46,19 +48,22 @@ const stateOf = (payerId: string, plans: string[]) =>
 
 /** Notes that the add-ons for these accounts may have to stop, before anything makes it so. */
 export const markAddOns = async (
-  db: Pick<DB, 'insert'>,
+  db: Pick<DB, 'transaction'>,
   { payerId, providerId }: Paid,
   provider = billing,
 ) => {
   const plans = addOnsFor(providerId);
   if (!provider || !plans.length) return;
-  await db
-    .insert(addOnState)
-    .values(plans.map((planId) => ({ organizationId: payerId, planId, unusedAt: new Date() })))
-    .onConflictDoUpdate({
-      target: [addOnState.organizationId, addOnState.planId],
-      set: { unusedAt: sql`coalesce(${addOnState.unusedAt}, excluded.unused_at)` },
-    });
+  await db.transaction(async (tx) => {
+    await lockPayer(tx, payerId);
+    await tx
+      .insert(addOnState)
+      .values(plans.map((planId) => ({ organizationId: payerId, planId, unusedAt: new Date() })))
+      .onConflictDoUpdate({
+        target: [addOnState.organizationId, addOnState.planId],
+        set: { unusedAt: sql`coalesce(${addOnState.unusedAt}, excluded.unused_at)` },
+      });
+  });
 };
 
 /** An account was linked, so its add-ons are in use. */
@@ -73,22 +78,25 @@ const LINKING_LIMIT = sql.raw("interval '7 days'");
  * nothing uses waits no longer than LINKING_LIMIT in all, however often linking is started.
  */
 export const linkingAddOns = async (
-  db: Pick<DB, 'insert'>,
+  db: Pick<DB, 'transaction'>,
   { payerId, providerId, hours }: Paid & { hours: number },
 ) => {
   const plans = addOnsFor(providerId);
   if (!plans.length) return;
   const linkingUntil = new Date(Date.now() + hours * 3_600_000);
-  await db
-    .insert(addOnState)
-    .values(plans.map((planId) => ({ organizationId: payerId, planId, linkingUntil })))
-    .onConflictDoUpdate({
-      target: [addOnState.organizationId, addOnState.planId],
-      // `least` skips a null: with nothing unused yet, there is no wait to limit.
-      set: {
-        linkingUntil: sql`least(excluded.linking_until, ${addOnState.unusedAt} + ${LINKING_LIMIT})`,
-      },
-    });
+  await db.transaction(async (tx) => {
+    await lockPayer(tx, payerId);
+    await tx
+      .insert(addOnState)
+      .values(plans.map((planId) => ({ organizationId: payerId, planId, linkingUntil })))
+      .onConflictDoUpdate({
+        target: [addOnState.organizationId, addOnState.planId],
+        // `least` skips a null: with nothing unused yet, there is no wait to limit.
+        set: {
+          linkingUntil: sql`least(excluded.linking_until, ${addOnState.unusedAt} + ${LINKING_LIMIT})`,
+        },
+      });
+  });
 };
 
 /** The company bought `planId`: a cancel that waited for the one it had before must not end this one. */
@@ -161,8 +169,12 @@ export const endAddOns = async (
 ) => {
   if (!provider) return true;
   const { payerId, providerId } = paid;
-  const { held } = await countAccounts(db, paid);
-  if (held && !last) return true;
+  const { held, linked } = await countAccounts(db, paid);
+  if (held && !last) {
+    // Again, for a mark cleared while this account was still linked: the others' links all ended.
+    if (!linked) await markAddOns(db, paid, provider);
+    return true;
+  }
   const plans = addOnsFor(providerId);
   if (!last) {
     const linking = await db
@@ -181,8 +193,28 @@ export const endAddOns = async (
     else ended = false;
   // Again, for a mark cleared while this account was still linked.
   if (!ended) await markAddOns(db, paid, provider);
-  else if (held) await tellMembers(db, paid);
+  else if (held && !(await coveredAnyway(provider, db, paid, held))) await tellMembers(db, paid);
   return ended;
+};
+
+/** Whether a plan the business keeps pays for its `accounts` without an add-on. */
+const coveredAnyway = async (
+  provider: BillingProvider,
+  db: DB,
+  { payerId, providerId }: Paid,
+  accounts: number,
+) => {
+  const plans = planCatalog.plans();
+  // Unknown counts as not covered: a needless notice does less harm than none.
+  const held = await provider.held(db, holderOf(payerId)).catch(() => []);
+  return held.some(
+    ({ id, active, renews }) =>
+      active &&
+      renews !== false &&
+      Object.hasOwn(plans, id) &&
+      !plans[id]!.addOnFor &&
+      accountPlaces(plans[id]!, providerId) >= accounts,
+  );
 };
 
 /**
@@ -242,8 +274,8 @@ export const addOnsToEnd = async (
 };
 
 /**
- * An owner opened the app: cancels their add-ons that wait to stop, and those another plan they
- * keep covers, which would charge twice for the same accounts.
+ * An owner opened the app: with a sign-in billing still takes, cancels their add-ons that wait to
+ * stop, and those another plan they keep covers, which would charge twice for the same accounts.
  */
 export const settleAddOns = async (db: DB, person: Person, provider = billing) => {
   if (!provider || person.role !== 'owner') return;
@@ -306,7 +338,6 @@ const accountsOf = (db: Pick<DB, 'select'>, { payerId, providerId }: Paid) =>
     .select({
       id: connection.id,
       address: connection.email,
-      userId: user.id,
       email: user.email,
       linkedId: hostedMailbox.linkedId,
     })
@@ -327,7 +358,7 @@ const tellMembers = async (db: DB, paid: Paid) => {
 
 const tellOwners = async (db: DB, paid: Paid, certain: boolean) => {
   const owners = await db
-    .select({ id: user.id, email: user.email })
+    .select({ email: user.email })
     .from(member)
     .innerJoin(user, eq(user.id, member.userId))
     .where(and(eq(member.organizationId, paid.payerId), eq(member.role, 'owner')));
@@ -335,16 +366,13 @@ const tellOwners = async (db: DB, paid: Paid, certain: boolean) => {
   const renews = certain ? 'still renews' : 'may still renew';
   const lines: string[] = [];
   const limit = planCatalog.mailboxLimits(paid.providerId)?.received ?? Infinity;
-  for (const { id, address, userId, email } of await accountsOf(db, paid)) {
-    const theirs = !owners.some((owner) => owner.id === userId);
-    const what =
+  // One email goes to every owner, so it names who holds each account: nobody else can sign in to it.
+  for (const { id, address, email } of await accountsOf(db, paid))
+    lines.push(
       (await receivedThisMonth(db, id)) > limit
-        ? 'It received more mail this month than the plan covers. It can be signed in to again next month.'
-        : theirs
-          ? `Only ${email} can sign in to it again, or remove it.`
-          : 'You can sign in to it again, or remove it, in Settings, Connections.';
-    lines.push(`${address} is disconnected. ${what}`);
-  }
+        ? `${address} is disconnected. It received more mail this month than the plan covers. ${email} can sign in to it again next month, or remove it, in Settings, Connections.`
+        : `${address} is disconnected. ${email} can sign in to it again, or remove it, in Settings, Connections.`,
+    );
   await send(
     owners.map((owner) => owner.email),
     `Your linked account plan ${renews}`,
@@ -356,7 +384,7 @@ const tellOwners = async (db: DB, paid: Paid, certain: boolean) => {
         ]
       : [
           `No linked account uses your monthly plan any more, but it ${renews}. Only you can cancel it.`,
-          `Sign in to ${brand.name} and we cancel it for you. Or open the menu beside your name and choose Billing.`,
+          `Sign out of ${brand.name} and sign in again, and we cancel it for you. Or open the menu beside your name and choose Billing.`,
         ],
   );
 };

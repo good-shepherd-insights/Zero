@@ -230,14 +230,31 @@ export function LinkedPlanNote({ connectionId }: { connectionId: string }) {
   const price = formatPrice(usage.plan.price);
   return (
     <p className="text-muted-foreground text-center text-[13px] sm:text-left">
-      {offer.canBuy
-        ? m['linkedAccount.planEnds']({ price })
-        : m['linkedAccount.planStays']({
-            price,
-            business: offer.business ?? m['linkedAccount.yourBusiness'](),
-          })}
+      {offer.ending
+        ? m['linkedAccount.planCanceled']({ price })
+        : offer.canBuy
+          ? m['linkedAccount.planEnds']({ price })
+          : m['linkedAccount.planStays']({
+              price,
+              business: offer.business ?? m['linkedAccount.yourBusiness'](),
+            })}
     </p>
   );
+}
+
+/**
+ * Before a person's own account goes, with the linked accounts `connectionIds`: what happens to the
+ * plan. A business's only owner takes it with them, also when only others use it.
+ */
+export function DeletedPlanNotes({ connectionIds }: { connectionIds: string[] }) {
+  const { data: offer } = useQuery(useTRPC().connections.aiinbxLinked.offer.queryOptions());
+  if (offer?.onlyOwner && offer.addOn && !offer.ending)
+    return (
+      <p className="text-muted-foreground text-center text-[13px] sm:text-left">
+        {m['linkedAccount.planEndsWithYou']({ price: formatPrice(offer.addOn.price) })}
+      </p>
+    );
+  return connectionIds.map((id) => <LinkedPlanNote key={id} connectionId={id} />);
 }
 
 /** Opens the account's sending hours and pace. That page is about the mailbox in use. */

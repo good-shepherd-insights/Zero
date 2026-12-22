@@ -238,7 +238,9 @@ describe('postgresSendPool', () => {
 describe("a provider's own limits (send-plans.json mailboxLimits)", () => {
   const setup = async () => {
     const pg = new PGlite();
-    await pg.exec(`CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
+    await pg.exec(`CREATE TABLE mail0_organization (id text PRIMARY KEY);
+      INSERT INTO mail0_organization VALUES ('biz');
+      CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
       CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
       CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, name text, provider_id text NOT NULL);
       CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL, payer_id text, linked_id text);

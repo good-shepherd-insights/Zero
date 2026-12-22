@@ -14,7 +14,7 @@ import {
   field as field_,
 } from '@/components/settings/settings-ui';
 import { Form, FormControl, FormDescription, FormField, FormItem } from '@/components/ui/form';
-import { LinkedPlanNote } from '@/components/connection/linked-account';
+import { DeletedPlanNotes } from '@/components/connection/linked-account';
 import { SettingsCard } from '@/components/settings/settings-card';
 import { useConnections } from '@/hooks/use-connections';
 import { useSession, signOut } from '@/lib/auth-client';
@@ -105,9 +105,13 @@ function DeleteAccountDialog() {
           <span>{m['pages.settings.dangerZone.warning']()}</span>
         </div>
 
-        {held?.connections
-          .filter((connection) => connection.capabilities?.connect === 'link')
-          .map(({ id }) => <LinkedPlanNote key={id} connectionId={id} />)}
+        <div className="mt-2 space-y-2 empty:hidden">
+          <DeletedPlanNotes
+            connectionIds={(held?.connections ?? [])
+              .filter((connection) => connection.capabilities?.connect === 'link')
+              .map(({ id }) => id)}
+          />
+        </div>
 
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="mt-2 space-y-2">

@@ -9,14 +9,14 @@ import {
   startLink,
 } from '../../lib/mail-providers/aiinbx-links';
 import { linkedCover, planCatalog, postgresSendPool, receivedThisMonth } from '../../lib/usage';
-import { connection, zitadelOrganization } from '../../db/schema';
+import { connection, member, zitadelOrganization } from '../../db/schema';
 import { linkingAddOns } from '../../lib/usage/add-ons';
 import { ReasonError } from '../../lib/error-reasons';
 import { privateProcedure, router } from '../trpc';
 import { withDb } from '../../lib/server-utils';
 import { personOf } from '../../lib/zitadel';
+import { and, eq, ne } from 'drizzle-orm';
 import type { DB } from '../../db';
-import { eq } from 'drizzle-orm';
 import { env } from '../../env';
 import { z } from 'zod';
 
@@ -58,6 +58,17 @@ export const aiInbxLinkedRouter = router({
         accounts: [...linkApps(env).keys()],
         business: payer.name,
         canBuy: payer.canBuy,
+        /** Their account's deletion cancels the add-on, whoever's accounts it pays for. */
+        onlyOwner:
+          payer.canBuy &&
+          !(await db.$count(
+            member,
+            and(
+              eq(member.organizationId, payer.id),
+              eq(member.role, 'owner'),
+              ne(member.userId, ctx.sessionUser.id),
+            ),
+          )),
         limits: limits(),
         backfillDays: linkBackfillDays(),
         ...(await linkedCover(db, payer.id, LINKED)),
@@ -71,7 +82,7 @@ export const aiInbxLinkedRouter = router({
       const userId = ctx.sessionUser.id;
       const appId = linkApps(env).get(input.account);
       if (!appId || !env.AIINBX_API_KEY) throw new ReasonError('connectionUnavailable');
-      const { payerId, linkedId } = await withDb(async (db) => {
+      const { payerId, linkedId, counted } = await withDb(async (db) => {
         const again = input.connectionId
           ? await ownAccount(db, userId, input.connectionId)
           : undefined;
@@ -82,7 +93,7 @@ export const aiInbxLinkedRouter = router({
           throw new ReasonError('mailboxLimit');
         if (again && (await receivedThisMonth(db, again.id)) > (limits().received ?? Infinity))
           throw new ReasonError('receivedLimit');
-        return { payerId, linkedId: again?.linkedId ?? undefined };
+        return { payerId, linkedId: again?.linkedId ?? undefined, counted: !!again?.payerId };
       });
       const url = await startLink(env.AIINBX_API_KEY, {
         userId,
@@ -91,7 +102,10 @@ export const aiInbxLinkedRouter = router({
         appId,
         account: input.account,
       });
-      await withDb((db) => linkingAddOns(db, { payerId, providerId: LINKED, hours: LINK_HOURS }));
+      // One the business pays for already keeps the plan until it is removed, and then nobody waits
+      // for this sign-in.
+      if (!counted)
+        await withDb((db) => linkingAddOns(db, { payerId, providerId: LINKED, hours: LINK_HOURS }));
       return { url };
     }),
   usage: privateProcedure

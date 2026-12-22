@@ -8,11 +8,12 @@ import {
   hostedDeliveryEvent,
   hostedMailbox,
   member,
+  organization,
   sendUsage,
   sendUsageSender,
 } from '../../db/schema';
 import { accountPlaces, allowanceOf, planCatalog, UNLIMITED, type Plan } from './plans';
-import { and, asc, count, eq, exists, gte, lt, sql } from 'drizzle-orm';
+import { and, asc, count, eq, exists, gte, isNotNull, lt, sql } from 'drizzle-orm';
 import type { MailProviderId } from '../mail-providers/ids';
 import { billingManagementProvider } from '../billing';
 import { MAIL_TYPES } from '../mail-types';
@@ -228,6 +229,26 @@ export const linkedAccounts = async (
   return counted ?? { held: 0, linked: 0 };
 };
 
+/**
+ * Keeps the business, and `userId` in it if given, until the transaction ends; false once they left.
+ * First of a transaction's locks, before lockMailboxes and the mailbox's connection: taking someone
+ * out of a business locks it first too, so neither ever waits on the other in a circle.
+ */
+export const lockPayer = async (tx: Pick<DB, 'select'>, payerId: string, userId?: string) => {
+  await tx
+    .select({ id: organization.id })
+    .from(organization)
+    .where(eq(organization.id, payerId))
+    .for('key share');
+  if (!userId) return true;
+  const kept = await tx
+    .select({ id: member.id })
+    .from(member)
+    .where(and(eq(member.organizationId, payerId), eq(member.userId, userId)))
+    .for('share');
+  return kept.length > 0;
+};
+
 /** Held until the transaction ends: `holder`'s `providerId` mailboxes are added and counted in turn. */
 export const lockMailboxes = (
   tx: Pick<DB, 'execute'>,
@@ -246,7 +267,8 @@ export class MailboxLimitError extends Error {
  * Refuses another `providerId` mailbox at `email` for `userId` once their plan's allowance is
  * used: counted across the business when they are a member of the domain's business, else across
  * their own mailboxes; a linked account counts against the business paying for it, and is refused
- * once `userId` left that. Call inside the transaction that inserts the mailbox: the lock it takes
+ * once `userId` left that, but not for its place while it is still linked. Call inside the
+ * transaction that inserts the mailbox, before it changes anything: the lock it takes
  * is held until that commits, so two creates can't both take the last place. With no billing
  * provider no plan is paid for, so no allowance is.
  */
@@ -255,25 +277,35 @@ export const assertMailboxAllowance = async (
   mailbox: { userId: string; email: string; providerId: MailProviderId; payerId?: string },
   plan?: (holder: PlanHolder) => Plan | Promise<Plan>,
 ) => {
-  if (mailbox.payerId) {
-    // Kept until this commits, so leaving the business waits and then finds the account.
-    const [payerMember] = await tx
-      .select({ id: member.id })
-      .from(member)
-      .where(and(eq(member.organizationId, mailbox.payerId), eq(member.userId, mailbox.userId)))
-      .for('share');
-    if (!payerMember) throw new MailboxLimitError();
-  }
   const planFor = plan ?? (billing && ((holder: PlanHolder) => billing.planOf(tx, holder)));
-  // Unbilled plans come from the mailboxes held, so limiting mailboxes by them would be circular.
-  if (!planFor) return;
   const [business] = mailbox.payerId
     ? [{ id: mailbox.payerId }]
     : await memberBusiness(tx, mailbox);
   const holder: PlanHolder = business ? `business:${business.id}` : `user:${mailbox.userId}`;
-  const allowed = allowanceOf(await planFor(holder), mailbox.providerId);
+  // Billing answers before anything is locked. Unbilled plans come from the mailboxes held, so
+  // limiting mailboxes by them would be circular.
+  const allowed = planFor ? allowanceOf(await planFor(holder), mailbox.providerId) : UNLIMITED;
+  // Kept until this commits, so leaving the business waits and then finds the account.
+  if (mailbox.payerId && !(await lockPayer(tx, mailbox.payerId, mailbox.userId)))
+    throw new MailboxLimitError();
   if (allowed === UNLIMITED) return;
   await lockMailboxes(tx, mailbox.providerId, holder);
+  if (mailbox.payerId) {
+    const [linked] = await tx
+      .select({ id: connection.id })
+      .from(hostedMailbox)
+      .innerJoin(connection, eq(connection.id, hostedMailbox.connectionId))
+      .where(
+        and(
+          eq(connection.userId, mailbox.userId),
+          eq(connection.email, mailbox.email),
+          eq(connection.providerId, mailbox.providerId),
+          eq(hostedMailbox.payerId, mailbox.payerId),
+          isNotNull(hostedMailbox.linkedId),
+        ),
+      );
+    if (linked) return;
+  }
   const [held] = mailbox.payerId
     ? [{ count: (await linkedAccounts(tx, mailbox.payerId, mailbox.providerId)).linked }]
     : await tx
