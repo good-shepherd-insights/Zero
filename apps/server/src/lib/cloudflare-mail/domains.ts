@@ -7,6 +7,7 @@ import { cloudflareMailDomain, connectSession, hostedMailbox } from '../../db/sc
 import { desc, eq, like, ne, or } from 'drizzle-orm';
 import type { ZeroEnv } from '../../env';
 import type { DB } from '../../db';
+import { brand } from '../brand';
 import { z } from 'zod';
 
 export interface DnsRecord {
@@ -364,6 +365,12 @@ export const RESERVED_RECORDS: ConnectRecord[] = [
   { type: 'TXT', name: '_dmarc', content: 'v=DMARC1; p=reject;' },
 ];
 
+/** The brand name as connect shows it, or nothing when connect would refuse the whole session
+ * for it (connect's src/index.ts: one trimmed-nonempty line of up to 100 UTF-16 units, no control,
+ * format or separator characters); connect then shows our registered name. */
+export const connectProductName = (name: string) =>
+  name.trim() && name.length <= 100 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name) ? name : undefined;
+
 /**
  * Setup through the connect service: its pages take the customer from "Add a domain" to their
  * nameservers pointing at our Cloudflare account, then it posts `domain.live` (connect-webhook.ts),
@@ -389,6 +396,7 @@ export class ConnectDomainSetup extends ManualDomainSetup {
         reserved,
         ownerEmail: user.email,
         businessName: user.name || undefined,
+        productName: connectProductName(brand.name),
       }),
     });
     if (!response.ok) {

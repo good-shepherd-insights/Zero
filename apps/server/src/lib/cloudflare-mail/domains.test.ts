@@ -1,6 +1,7 @@
 import {
   cloudflareApi,
   ConnectDomainSetup,
+  connectProductName,
   ManualDomainSetup,
   domainSetup,
   errorCodesOf,
@@ -9,6 +10,7 @@ import {
   RESERVED_RECORDS,
 } from './domains';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { brand } from '../brand';
 import { z } from 'zod';
 
 const env = {
@@ -95,7 +97,15 @@ describe('ConnectDomainSetup', () => {
       ]),
       ownerEmail: 'ann@example.com',
       businessName: 'Ann',
+      productName: brand.name,
     });
+  });
+
+  it('names the product only in a form connect accepts', () => {
+    expect(connectProductName('Maryland Insights')).toBe('Maryland Insights');
+    expect(connectProductName('x'.repeat(100))).toBe('x'.repeat(100));
+    for (const bad of ['', '  ', 'x'.repeat(101), 'Mail\nApp', 'Mail\u200bApp', 'Mail\u2028App'])
+      expect(connectProductName(bad)).toBeUndefined();
   });
 
   it('fails with the status and error codes, never the response text', async () => {
