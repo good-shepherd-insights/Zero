@@ -1,13 +1,11 @@
-import { symmetricDecrypt } from 'better-auth/crypto';
+import { copyToken, sealToken } from './crypto/stored-tokens';
 import { findMailProvider } from './mail-providers';
 import { tokenAuth } from './mail-providers/types';
-import { sealToken } from './crypto/stored-tokens';
 import { account, connection } from '../db/schema';
 import { withDb } from './server-utils';
 import { logError } from './log-error';
 import { and, eq } from 'drizzle-orm';
 import type { DB } from '../db';
-import { env } from '../env';
 
 type Login = Pick<typeof connection.$inferInsert, 'userId' | 'email' | 'providerId' | 'scope'> & {
   accessToken: string;
@@ -38,10 +36,6 @@ export const saveLogin = async (db: Pick<DB, 'insert'>, login: Login) => {
     .returning({ id: connection.id });
 };
 
-/** Better Auth's copy of a token, readable; one that can't be read matches nothing. */
-const readable = (stored: string | null) =>
-  stored ? symmetricDecrypt({ key: env.BETTER_AUTH_SECRET, data: stored }).catch(() => null) : null;
-
 /**
  * Ends the login of a mailbox whose row is gone: the auth library's copy of it goes, and the
  * provider is told to revoke it, unless another mailbox here, anyone's, still signs in with the
@@ -67,7 +61,7 @@ export const endLogin = async (mailbox: typeof connection.$inferSelect) => {
       // shortcut: the copy doesn't name its address, so beside another mailbox of the provider it is
       // found by its token; one already disconnected keeps its copy until the last mailbox goes.
       for (const copy of await db.select().from(account).where(mine))
-        if (!others || (login && (await readable(copy.refreshToken)) === login.refreshToken))
+        if (!others || (login && (await copyToken(copy.refreshToken)) === login.refreshToken))
           await db.delete(account).where(eq(account.id, copy.id));
       return !!(await db.query.connection.findFirst({
         columns: { id: true },

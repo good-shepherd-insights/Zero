@@ -1,5 +1,7 @@
 import { oauthConfigured, tokenAuth, type MailProvider } from './types';
 import { OutlookMailManager } from '../driver/microsoft';
+import { replaceLogin } from '../crypto/stored-tokens';
+import { withDb } from '../server-utils';
 
 export const microsoft = {
   id: 'microsoft' as const,
@@ -22,6 +24,12 @@ export const microsoft = {
     recall: false,
   },
   available: (env) => oauthConfigured('microsoft', env),
-  open: async (conn) => new OutlookMailManager({ auth: await tokenAuth(conn) }),
+  open: async (conn) =>
+    new OutlookMailManager({
+      auth: await tokenAuth(conn),
+      settings: {
+        onReplaced: (old, next) => withDb((db) => replaceLogin(db, conn, old, next)),
+      },
+    }),
   oauthDriver: (auth) => new OutlookMailManager({ auth }),
 } satisfies MailProvider;

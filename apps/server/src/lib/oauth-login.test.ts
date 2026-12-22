@@ -22,7 +22,7 @@ vi.mock('./mail-providers', () => ({
     id === 'google' ? { oauthDriver: () => ({ revokeToken }) } : {},
 }));
 const { endLogin, saveLogin } = await import('./oauth-login');
-const { openToken } = await import('./crypto/stored-tokens');
+const { openToken, replaceLogin } = await import('./crypto/stored-tokens');
 
 const login = (userId: string, email: string, refreshToken: string, providerId = 'google') =>
   saveLogin(db, {
@@ -76,6 +76,27 @@ describe('the login behind a mailbox', () => {
     expect(await login('ann', 'ann@acme.test', 'newer', 'cloudflare')).toEqual([
       { id: mailbox!.id },
     ]);
+  });
+
+  it('is replaced in the mailbox and its copy, unless the mailbox got another login since', async () => {
+    await login('ann', 'one@gmail.test', 'r1');
+    await login('ann', 'two@gmail.test', 'r2');
+    await copy('one', 'ann', 'r1');
+    await copy('two', 'ann', 'r2');
+    const one = (await mailboxes()).find((m) => m.email === 'one@gmail.test')!;
+    const token = async () => {
+      const row = (await mailboxes()).find((m) => m.id === one.id)!;
+      return openToken(row.refreshToken!, row);
+    };
+    await replaceLogin(db, one, 'r1', 'r1b');
+    expect(await token()).toBe('r1b');
+    await login('ann', 'one@gmail.test', 'reconnected');
+    await replaceLogin(db, one, 'r1b', 'r1c');
+    expect(await token()).toBe('reconnected');
+    // Its copy followed each time, so removing the mailbox finds and removes it.
+    await login('ann', 'one@gmail.test', 'r1c');
+    await remove('ann', 'one@gmail.test');
+    expect(await copies()).toEqual(['two', 'z']);
   });
 
   it("goes with its mailbox and is revoked, leaving other mailboxes' logins and the sign-in", async () => {

@@ -3,8 +3,8 @@
  * Anything without the prefix (a token stored before this, or a provider's marker) reads as it is.
  */
 import { HOSTED_TOKEN_MARKER, IMAP_TOKEN_MARKER } from '../connection-status';
+import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import { and, eq, notInArray, notLike, sql } from 'drizzle-orm';
-import { symmetricEncrypt } from 'better-auth/crypto';
 import { account, connection } from '../../db/schema';
 import { CredentialCipher } from './credentials';
 import type { DB } from '../../db';
@@ -29,6 +29,44 @@ export const openToken = async (stored: string, owner: Owner) => {
     aad(owner),
   );
 };
+
+/** Better Auth's copy of a token, readable; one that can't be read matches nothing. */
+export const copyToken = (stored: string | null) =>
+  stored ? symmetricDecrypt({ key: env.BETTER_AUTH_SECRET, data: stored }).catch(() => null) : null;
+const sealCopy = (data: string) => symmetricEncrypt({ key: env.BETTER_AUTH_SECRET, data });
+
+/**
+ * Saves the refresh token a provider gave in place of `old`: in the mailbox, unless it was given
+ * another login since, and in Better Auth's copy, by which `endLogin` finds it. Both or neither.
+ */
+export const replaceLogin = (
+  db: DB,
+  mailbox: Owner & { id: string; providerId: string },
+  old: string,
+  next: string,
+) =>
+  db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ token: connection.refreshToken })
+      .from(connection)
+      .where(eq(connection.id, mailbox.id))
+      .for('update');
+    if (row?.token && (await openToken(row.token, mailbox)) === old)
+      await tx
+        .update(connection)
+        .set({ refreshToken: await sealToken(next, mailbox), updatedAt: new Date() })
+        .where(eq(connection.id, mailbox.id));
+    const copies = await tx
+      .select({ id: account.id, token: account.refreshToken })
+      .from(account)
+      .where(and(eq(account.userId, mailbox.userId), eq(account.providerId, mailbox.providerId)));
+    for (const copy of copies)
+      if ((await copyToken(copy.token)) === old)
+        await tx
+          .update(account)
+          .set({ refreshToken: await sealCopy(next) })
+          .where(eq(account.id, copy.id));
+  });
 
 /** What providers without OAuth tokens store in their place. */
 const MARKERS = [IMAP_TOKEN_MARKER, HOSTED_TOKEN_MARKER];
@@ -62,7 +100,7 @@ export const sealStoredTokens = async (db: DB) => {
     for (const row of copies)
       await db
         .update(account)
-        .set({ [field]: await symmetricEncrypt({ key: env.BETTER_AUTH_SECRET, data: row.token! }) })
+        .set({ [field]: await sealCopy(row.token!) })
         .where(and(eq(account.id, row.id), eq(copy, row.token!)));
     found += rows.length + copies.length;
   }

@@ -14,13 +14,12 @@ import {
 } from './utils';
 import { Client, RetryHandlerOptions } from '@microsoft/microsoft-graph-client';
 import type { IOutgoingMessage, Label, ParsedMessage } from '../../types';
+import { outlookLogin, type OutlookSettings } from '../outlook/login';
 import type { MailManager, ManagerConfig, SendFate } from './types';
-import { refreshAccessToken, type TokenSet } from '../imap/oauth';
 import { sanitizeTipTapHtml } from '../sanitize-tip-tap-html';
 import { withoutSignatures } from '../signed-part';
 import type { CreateDraftData } from '../schemas';
 import { httpFate, judged } from './send-fate';
-import { env } from '../../env';
 import * as he from 'he';
 
 /** The token endpoint's error reaches here inside a longer message; Graph's own is a 401. */
@@ -40,27 +39,10 @@ export const graphFate = (error: unknown): SendFate => {
 export class OutlookMailManager implements MailManager {
   private graphClient: Client;
 
-  constructor(public config: ManagerConfig) {
+  constructor(public config: ManagerConfig<OutlookSettings>) {
     // With this mailbox's own login: a person may have several Outlook accounts.
-    // shortcut: a refresh token Microsoft rotates is not saved; the stored one works until Microsoft
-    // expires it, then the mailbox asks for a reconnect. Save it when Outlook sign-in is offered.
-    let current: TokenSet | undefined;
-    const getAccessToken = async () => {
-      if (!current || current.expiresAt < Date.now() + 60_000)
-        current = await refreshAccessToken(
-          'microsoft',
-          { clientId: env.MICROSOFT_CLIENT_ID!, clientSecret: env.MICROSOFT_CLIENT_SECRET! },
-          config.auth.refreshToken,
-          undefined,
-          this.getScope().split(' '),
-        );
-      return current.accessToken;
-    };
-
     this.graphClient = Client.initWithMiddleware({
-      authProvider: {
-        getAccessToken,
-      },
+      authProvider: { getAccessToken: outlookLogin(config, this.getScope().split(' ')) },
     });
   }
 
