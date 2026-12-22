@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const deleteConnection = vi.fn();
-const clearMailboxChatData = vi.fn();
+const endLogin = vi.fn();
 const scheduleWipe = vi.fn();
 const mailboxesKeptByBusiness = vi.fn(async () => [] as string[]);
 
 vi.mock('../../env', () => ({ env: { prompts_storage: { delete: vi.fn() } } }));
 vi.mock('../../lib/services', () => ({ redis: () => ({}) }));
-vi.mock('../../lib/chat-attachments', () => ({ clearMailboxChatData }));
+vi.mock('../../lib/oauth-login', () => ({ endLogin }));
 vi.mock('../../lib/teams/leave', () => ({ mailboxesKeptByBusiness }));
 vi.mock('../../lib/server-utils', () => ({
   withDb: (run: (db: unknown) => unknown) => run({}),
@@ -24,13 +24,13 @@ const { connectionsRouter } = await import('./connections');
 const caller = connectionsRouter.createCaller({ sessionUser: { id: 'user-1' } } as never);
 
 describe('connections.delete', () => {
-  it("refuses another user's mailbox and leaves its chat data alone", async () => {
+  it("refuses another user's mailbox and leaves its login alone", async () => {
     await expect(caller.delete({ connectionId: 'theirs' })).rejects.toHaveProperty(
       'reason',
       'mailboxNotFound',
     );
     expect(deleteConnection).not.toHaveBeenCalled();
-    expect(clearMailboxChatData).not.toHaveBeenCalled();
+    expect(endLogin).not.toHaveBeenCalled();
     expect(scheduleWipe).not.toHaveBeenCalled();
   });
 
@@ -47,7 +47,7 @@ describe('connections.delete', () => {
   it('deletes the caller’s own mailbox', async () => {
     await caller.delete({ connectionId: 'mine' });
     expect(deleteConnection).toHaveBeenCalledWith('mine');
-    expect(clearMailboxChatData).toHaveBeenCalledWith('mine');
+    expect(endLogin).toHaveBeenCalledWith({ id: 'mine' });
     expect(scheduleWipe).toHaveBeenCalledOnce();
     // Queued first, so a crash after the row goes can't leave the mail behind.
     expect(scheduleWipe.mock.invocationCallOrder[0]).toBeLessThan(

@@ -31,6 +31,7 @@ import { defaultUserSettings } from './lib/schemas';
 import { bearerUserId } from './lib/bearer-user';
 import { trpcServer } from '@hono/trpc-server';
 import { agentsMiddleware } from 'hono-agents';
+import { saveLogin } from './lib/oauth-login';
 import { publicRouter } from './routes/auth';
 import { WorkflowRunner } from './pipelines';
 export { GmailQuota } from './routes/gmail-quota';
@@ -460,31 +461,7 @@ class ZeroDB extends DurableObject<ZeroEnv> {
       scope: string;
     },
   ): Promise<{ id: string }[]> {
-    const owner = { userId, email };
-    const tokens = {
-      ...updatingInfo,
-      accessToken: await sealToken(updatingInfo.accessToken, owner),
-      refreshToken: await sealToken(updatingInfo.refreshToken, owner),
-    };
-    return await this.db
-      .insert(connection)
-      .values({
-        ...tokens,
-        providerId,
-        id: crypto.randomUUID(),
-        email,
-        userId,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: [connection.email, connection.userId],
-        set: {
-          ...tokens,
-          updatedAt: new Date(),
-        },
-      })
-      .returning({ id: connection.id });
+    return await saveLogin(this.db, { ...updatingInfo, userId, email, providerId });
   }
 
   /**

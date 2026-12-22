@@ -77,13 +77,13 @@ import {
   type RecallInput,
   type Within,
 } from '../../lib/memory/recall';
+import { findMailProvider, mailProvider, type RoutedMailbox } from '../../lib/mail-providers';
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
 import { htmlToText, threadToXML } from '../../thread-workflow-utils/workflow-utils';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
 import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
 import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
-import { findMailProvider, mailProvider } from '../../lib/mail-providers';
 import { gmailDeliveryFailure } from '../../lib/gmail-delivery-failure';
 import { drainFacts, rememberThreadNow } from '../../lib/memory/facts';
 import { compileLabelMatcher } from '../../lib/mail-search-overlay';
@@ -1581,11 +1581,12 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     );
     const prefixes =
       (mailbox && (await findMailProvider(mailbox.providerId)?.stores?.(mailbox))) ?? [];
-    await this.schedule(5 * 60, 'wipeRemoved', { prefixes });
+    const route = mailbox && { providerId: mailbox.providerId, email: mailbox.email };
+    await this.schedule(5 * 60, 'wipeRemoved', { prefixes, route });
   }
 
   /** Deletes all this mailbox holds, once its connection row is gone; retried until it works. */
-  async wipeRemoved({ prefixes }: { prefixes: string[] }) {
+  async wipeRemoved(left: { prefixes: string[]; route?: RoutedMailbox }) {
     try {
       const kept = await withDb((db) =>
         db.query.connection.findFirst({
@@ -1595,11 +1596,11 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       );
       if (kept) return; // The delete failed or was refused.
       this.driver = null;
-      const wiped = await wipeMailbox(this.name, { prefixes, ...this.labelStore.everSeen() });
+      const wiped = await wipeMailbox(this.name, { ...left, ...this.labelStore.everSeen() });
       console.info('[mailbox] wiped', { connectionId: this.name, ...wiped });
     } catch (error) {
       logError('mailbox wipe', error, undefined, { id: this.name });
-      await this.schedule(10 * 60, 'wipeRemoved', { prefixes });
+      await this.schedule(10 * 60, 'wipeRemoved', left);
       return;
     }
     await this.destroy();
@@ -3204,8 +3205,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       return { result: 'Not enabled', data: [] };
     }
 
+    // Never the query: it is the person's own words about their mail.
     console.log(`[inboxRag] Executing AI search with parameters:`, {
-      query,
       max_num_results: 3,
       score_threshold: 0.3,
       folder_filter: `${this.name}/`,

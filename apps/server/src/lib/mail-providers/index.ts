@@ -4,10 +4,12 @@
  */
 import type { MailProvider, ProviderCapabilities } from './types';
 import { aiinbxLinked } from './aiinbx-linked';
+import { connection } from '../../db/schema';
 import type { MailProviderId } from './ids';
+import { and, eq, sql } from 'drizzle-orm';
 import { cloudflare } from './cloudflare';
+import { withDb } from '../server-utils';
 import type { ZeroEnv } from '../../env';
-import { logError } from '../log-error';
 import { microsoft } from './microsoft';
 import { google } from './google';
 import { aiinbx } from './aiinbx';
@@ -68,16 +70,26 @@ export const signupStep = (
 /** Undefined for an id no provider registered, e.g. a row left by a removed provider. */
 export const findMailProvider = (id: string) => byId.get(id);
 
+export type RoutedMailbox = { providerId: string; email: string };
+
 /**
- * After a mailbox's row is gone, its address stops routing (unregisterAddress). A failure leaves
- * an unused rule, never a mailbox without its route, so it is only logged.
+ * After a mailbox's row is gone, its address stops routing (unregisterAddress), unless a mailbox
+ * opened on it since: that one needs the route.
  */
-export const unrouteMailbox = (mailbox: { id: string; providerId: string; email: string }) =>
-  findMailProvider(mailbox.providerId)
-    ?.unregisterAddress?.(mailbox.email)
-    .catch((error) =>
-      logError('mailbox route removal', error, undefined, { id: mailbox.id, level: 'warn' }),
-    );
+export const unrouteMailbox = async ({ providerId, email }: RoutedMailbox) => {
+  const provider = findMailProvider(providerId);
+  if (!provider?.unregisterAddress) return;
+  const reopened = await withDb((db) =>
+    db.query.connection.findFirst({
+      columns: { id: true },
+      where: and(
+        eq(connection.providerId, providerId),
+        eq(sql`lower(${connection.email})`, email.toLowerCase()),
+      ),
+    }),
+  );
+  if (!reopened) await provider.unregisterAddress(email);
+};
 
 export const mailProvider = (id: string): MailProvider => {
   const provider = byId.get(id);

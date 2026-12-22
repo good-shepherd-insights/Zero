@@ -22,7 +22,6 @@ import {
 } from './zitadel';
 import { getBrowserTimezone, isValidTimezone } from './timezones';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
-import { mailProvider, unrouteMailbox } from './mail-providers';
 import { handOverMailboxes, mailboxHeirs } from './teams/leave';
 import { phoneNumber, jwt, bearer } from 'better-auth/plugins';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
@@ -30,15 +29,16 @@ import { decryptOAuthToken } from 'better-auth/oauth2';
 import { clearChatArchive } from './chat-attachments';
 import { getSocialProviders } from './auth-providers';
 import { getAuthRecoveryURL } from './auth-recovery';
-import { tokenAuth } from './mail-providers/types';
 import { removeMailboxes } from './remove-mailbox';
 import { getZeroDB, withDb } from './server-utils';
 import { redis, resend, twilio } from './services';
 import { getContext } from 'hono/context-storage';
 import { teamsGuard, teamsPlugin } from './teams';
 import type { CreateEmailOptions } from 'resend';
+import { mailProvider } from './mail-providers';
 import { defaultUserSettings } from './schemas';
 import type { HonoContext } from '../ctx';
+import { endLogin } from './oauth-login';
 import { billing } from './billing';
 import { createDb } from '../db';
 import { brand } from './brand';
@@ -165,6 +165,13 @@ const connectionHandlerHook = async (stored: Account, ctx: GenericEndpointContex
 
   const db = await getZeroDB(account.userId);
   const [result] = await db.createConnection(account.providerId, userInfo.address, updatingInfo);
+  if (!result) {
+    // The address already has a mailbox here from another provider, which this must not replace.
+    await ctx.context.internalAdapter.deleteAccount(stored.id);
+    throw new APIError('CONFLICT', {
+      message: 'This address is already connected with another provider',
+    });
+  }
 
   if (env.NODE_ENV === 'production' && brand.welcomeEmails) {
     await Effect.runPromise(
@@ -257,35 +264,12 @@ export const createAuth = () => {
             }
           }
 
-          const revokedAccounts = (
-            await Promise.allSettled(
-              connections.map(async (connection) => {
-                if (!connection.accessToken || !connection.refreshToken) return false;
-                // Non-OAuth credentials are deleted with the connection row; nothing to revoke.
-                const oauthDriver = mailProvider(connection.providerId).oauthDriver;
-                if (!oauthDriver) return true;
-                const auth = await tokenAuth(connection);
-                return await oauthDriver(auth).revokeToken(auth.refreshToken);
-              }),
-            )
-          ).map((result) => {
-            if (result.status === 'fulfilled') {
-              return result.value;
-            }
-            return false;
-          });
-
-          if (!revokedAccounts.every((value) => !!value)) {
-            console.log('Failed to revoke some accounts');
-          }
-
           await clearChatArchive(user.id);
           await removeMailboxes(
             connections.map((connection) => connection.id),
             () => db.deleteUser(),
           );
-          // unrouteMailbox logs and swallows its own failures, so routing never blocks a delete.
-          await Promise.all(connections.map(unrouteMailbox));
+          await Promise.all(connections.map(endLogin));
         },
       },
     },

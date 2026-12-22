@@ -305,12 +305,6 @@ export async function deleteAllAttachments(connectionId: string) {
   );
 }
 
-/** Drops a mailbox's AI chat history and attachments. Never throws. */
-export async function clearMailboxChatData(connectionId: string) {
-  try {
-    await untilDestroyed(chatAgent(connectionId).clearChatData());
-  } catch (error) {
-    console.warn('[chat] clearing chat data failed; deleting attachments directly', error);
-    await deleteAllAttachments(connectionId).catch(() => {});
-  }
-}
+/** Drops a mailbox's AI chat history and attachments. */
+export const clearMailboxChatData = (connectionId: string) =>
+  untilDestroyed(chatAgent(connectionId).clearChatData());

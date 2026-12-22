@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const objects = new Set<string>();
 const remove = vi.fn();
 const deleteByIds = vi.fn();
+const clearMailboxChatData = vi.fn();
+const clearPrompts = vi.fn();
+const unrouteMailbox = vi.fn();
+vi.mock('./chat-attachments', () => ({ clearMailboxChatData }));
+vi.mock('./prompt-store', () => ({ clearPrompts }));
+vi.mock('./mail-providers', () => ({ unrouteMailbox }));
 vi.mock('./memory/meaning', () => ({
   meaningConfig: { deleteBatch: 2 },
   meaningIndex: (scope: { connectionId: string }) => ({
@@ -50,6 +56,18 @@ describe('wipeMailbox', () => {
     await expect(wipeMailbox('a', mail)).rejects.toThrow('offline');
     expect((await wipeMailbox('a', mail)).objects).toBe(4);
     expect((await wipeMailbox('a', mail)).objects).toBe(0);
+  });
+
+  it('clears chats, prompts and the route, and fails while any of them does, so it is retried', async () => {
+    const route = { providerId: 'cloudflare', email: 'a@x.test' };
+    for (const step of [clearMailboxChatData, clearPrompts, unrouteMailbox]) {
+      step.mockRejectedValueOnce(new Error('offline'));
+      await expect(wipeMailbox('a', { ...mail, route })).rejects.toThrow('offline');
+    }
+    await wipeMailbox('a', { ...mail, route });
+    expect(clearMailboxChatData).toHaveBeenLastCalledWith('a');
+    expect(clearPrompts).toHaveBeenLastCalledWith('a');
+    expect(unrouteMailbox).toHaveBeenLastCalledWith(route);
   });
 
   it('refuses an empty name or prefix, which would match every mailbox', async () => {
