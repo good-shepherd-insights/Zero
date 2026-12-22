@@ -22,7 +22,7 @@ export const inviteEmail = (invite: {
     message: [
       `<p>Hi ${escapeXml(first)}, ${escapeXml(invite.inviter)} set up an address for you:</p>`,
       `<p><strong>${escapeXml(invite.address)}</strong></p>`,
-      `<p>Accept the invite to choose a password and open your inbox.</p>`,
+      `<p>Accept the invite to open your inbox.</p>`,
       `<p><a href="${escapeXml(invite.link)}">Accept invite</a></p>`,
       `<p>This link works until ${until}. If you weren't expecting this, you can ignore it and nothing will be set up.</p>`,
     ].join(''),
