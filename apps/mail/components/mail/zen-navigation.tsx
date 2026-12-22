@@ -59,7 +59,7 @@ export function ZenBulkActions() {
   return (
     <div className="flex items-center gap-1.5">
       <span className="text-muted-foreground mr-2 text-sm">
-        {mail.bulkSelected.length} selected
+        {m['common.mail.selected']({ count: mail.bulkSelected.length })}
       </span>
       {actions.map((action) => (
         <Tooltip key={action.label}>

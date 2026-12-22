@@ -27,7 +27,7 @@ export const NOTE_COLORS = [
   },
   {
     value: 'yellow',
-    label: 'Yellow',
+    label: m['common.notes.colors.yellow'](),
     class: 'border-l-warning',
     bgClass: 'hover:bg-warning-subtle dark:hover:bg-warning-subtle/20',
     style: { borderLeftColor: 'var(--warning)' },
@@ -93,16 +93,16 @@ export function formatRelativeTime(dateInput: string | Date): string {
   const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
 
   if (diffInSeconds < 60) {
-    return 'just now';
+    return m['common.notes.ago.justNow']();
   } else if (diffInSeconds < 3600) {
     const minutes = Math.floor(diffInSeconds / 60);
-    return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
+    return m['common.notes.ago.minutes']({ count: minutes });
   } else if (diffInSeconds < 86400) {
     const hours = Math.floor(diffInSeconds / 3600);
-    return `${hours} ${hours === 1 ? 'hour' : 'hours'} ago`;
+    return m['common.notes.ago.hours']({ count: hours });
   } else if (diffInSeconds < 604800) {
     const days = Math.floor(diffInSeconds / 86400);
-    return `${days} ${days === 1 ? 'day' : 'days'} ago`;
+    return m['common.notes.ago.days']({ count: days });
   } else {
     return formatDate(date);
   }

@@ -366,7 +366,19 @@
       "noSubject": "No Subject",
       "download": "Download",
       "openAttachment": "Open",
-      "attachmentsCount": "Attachments ({count})"
+      "attachmentsCount": "Attachments ({count})",
+      "threadAttachments": "Thread Attachments",
+      "moreAbout": "More about {name}",
+      "others": [
+        {
+          "declarations": ["input count", "local countPlural = count: plural"],
+          "selectors": ["countPlural"],
+          "match": {
+            "countPlural=one": "+{count} other",
+            "countPlural=other": "+{count} others"
+          }
+        }
+      ]
     },
     "threadDisplay": {
       "exitFullscreen": "Exit fullscreen",
@@ -397,7 +409,8 @@
       "printTitle": "Print Thread - {subject}",
       "emptyHere": "It's empty here",
       "previousEmail": "Previous email",
-      "nextEmail": "Next email"
+      "nextEmail": "Next email",
+      "chat": "{brand} chat"
     },
     "notes": {
       "title": "Notes",
@@ -467,6 +480,39 @@
         "delete": "Delete note",
         "copy": "Copy note",
         "changeColor": "Change color"
+      },
+      "ago": {
+        "justNow": "just now",
+        "minutes": [
+          {
+            "declarations": ["input count", "local countPlural = count: plural"],
+            "selectors": ["countPlural"],
+            "match": {
+              "countPlural=one": "{count} minute ago",
+              "countPlural=other": "{count} minutes ago"
+            }
+          }
+        ],
+        "hours": [
+          {
+            "declarations": ["input count", "local countPlural = count: plural"],
+            "selectors": ["countPlural"],
+            "match": {
+              "countPlural=one": "{count} hour ago",
+              "countPlural=other": "{count} hours ago"
+            }
+          }
+        ],
+        "days": [
+          {
+            "declarations": ["input count", "local countPlural = count: plural"],
+            "selectors": ["countPlural"],
+            "match": {
+              "countPlural=one": "{count} day ago",
+              "countPlural=other": "{count} days ago"
+            }
+          }
+        ]
       }
     },
     "settings": {
@@ -734,7 +780,8 @@
       "fromLabel": "From:",
       "forwarding": "Forwarding:",
       "dontForward": "Don't forward {name}",
-      "removeAttachment": "Remove {name}"
+      "removeAttachment": "Remove {name}",
+      "startNewReply": "Start a new reply"
     },
     "aiToggle": {
       "label": "AI Assistant",
@@ -774,7 +821,9 @@
       "continueDraft": "Continue draft",
       "continueDraftTo": "Continue draft to {recipient}",
       "discardFailed": "Couldn't discard the draft",
-      "suggestionDismissed": "Suggestion dismissed"
+      "suggestionDismissed": "Suggestion dismissed",
+      "loadFailed": "Couldn't load this draft.",
+      "to": "to"
     },
     "aiChat": {
       "error": "Something went wrong.",
@@ -953,7 +1002,10 @@
           "addLater": "You can add {labels} later in Settings.",
           "continue": "Continue",
           "pickOne": "Pick one you can add now"
-        }
+        },
+        "gmailHint": "Google Workspace or a gmail.com account",
+        "outlookHint": "Microsoft 365, Outlook.com or Hotmail",
+        "icloudHint": "iCloud requires an app-specific password. Create one at account.apple.com under Sign-In and Security → App-Specific Passwords."
       },
       "appearance": {
         "title": "Appearance",
@@ -1080,7 +1132,8 @@
           "bulkSelect": "Bulk select",
           "bulkArchive": "Bulk archive",
           "bulkStar": "Bulk star"
-        }
+        },
+        "showCategory": "Show {name}"
       },
       "labels": {
         "title": "Labels",
@@ -1348,7 +1401,9 @@
     "early_access_required": "Early access is required to log in",
     "unauthorized": "{brand} could not load your data from the 3rd party provider. Please try again.",
     "boundaryTitle": "Something went wrong!",
-    "boundaryHint": "See the console for more information."
+    "boundaryHint": "See the console for more information.",
+    "refresh": "Refresh",
+    "logOutAndRefresh": "Log Out and Refresh"
   },
   "sending": {
     "title": "Sending",
@@ -1851,7 +1906,7 @@
       "file": "File",
       "drop": "Drop to attach",
       "tooMany": "You can attach up to {count} files.",
-      "tooLarge": "\"{name}\" is larger than 10 MB.",
+      "tooLarge": "\"{name}\" is larger than {size} MB.",
       "uploadFailed": "Couldn't upload \"{name}\"."
     },
     "queue": {
@@ -2434,6 +2489,7 @@
     "remove": "Remove",
     "undoSetting": "Undo send",
     "undoSettingHint": "How long you can take back an email after you press Send.",
-    "seconds": "{count} seconds"
+    "seconds": "{count} seconds",
+    "reopen": "Reopen"
   }
 }

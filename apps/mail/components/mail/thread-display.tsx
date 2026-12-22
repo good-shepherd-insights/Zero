@@ -467,7 +467,7 @@ export function ThreadDisplay() {
                         <Sparkles className="fill-muted-foreground mr-1 h-3.5 w-3.5" />
                         <div className="flex items-center justify-center gap-2.5 px-0.5">
                           <div className="text-base-gray-950 justify-start text-sm leading-none">
-                            {brand.name} chat
+                            {m['common.threadDisplay.chat']({ brand: brand.name })}
                           </div>
                         </div>
                       </button>

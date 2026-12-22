@@ -49,7 +49,9 @@ export default function ShortcutsPage() {
                 if (shortcut.action in categoryActionIndex && categorySettings.length) {
                   const idx = categoryActionIndex[shortcut.action];
                   const cat = categorySettings[idx];
-                  label = cat ? `Show ${cat.name}` : actionLabel;
+                  label = cat
+                    ? m['pages.settings.shortcuts.showCategory']({ name: cat.name })
+                    : actionLabel;
                 } else {
                   label = actionLabel;
                 }

@@ -238,7 +238,7 @@ export function ThreadDraftCard({
           <span className="text-muted-foreground min-w-0 truncate text-[13px]">
             {recipientLabel ? (
               <>
-                to{' '}
+                {m['common.draftCard.to']()}{' '}
                 <span className="text-foreground/80 dark:text-foreground/85 font-medium">
                   {recipientLabel}
                 </span>

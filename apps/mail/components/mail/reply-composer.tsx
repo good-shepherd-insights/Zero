@@ -29,6 +29,7 @@ import { useSession } from '@/lib/auth-client';
 import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
 import type { ParsedMessage } from '@/types';
+import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
 import posthog from 'posthog-js';
 
@@ -142,13 +143,13 @@ export default function ReplyCompose({ messageId }: ReplyComposeProps) {
   if (draftId && draftQuery.isError && !shown) {
     return (
       <div className="flex items-center justify-between gap-3 rounded-2xl border px-3 py-2 text-sm">
-        <span className="text-muted-foreground">Couldn&apos;t load this draft.</span>
+        <span className="text-muted-foreground">{m['common.draftCard.loadFailed']()}</span>
         <div className="flex gap-2">
           <Button size="xs" variant="secondary" onClick={() => void draftQuery.refetch()}>
-            Retry
+            {m['common.mail.retry']()}
           </Button>
           <Button size="xs" variant="ghost" onClick={() => void setDraftId(null)}>
-            Start a new reply
+            {m['common.composer.startNewReply']()}
           </Button>
         </div>
       </div>

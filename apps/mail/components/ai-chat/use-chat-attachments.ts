@@ -36,7 +36,9 @@ export function useChatAttachments() {
 
       for (const file of accepted) {
         if (file.size > MAX_BYTES) {
-          toast.error(m['chat.attachments.tooLarge']({ name: file.name }));
+          toast.error(
+            m['chat.attachments.tooLarge']({ name: file.name, size: MAX_BYTES / 1024 / 1024 }),
+          );
           continue;
         }
         const localId = crypto.randomUUID();

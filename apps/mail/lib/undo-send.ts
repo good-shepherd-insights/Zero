@@ -37,7 +37,7 @@ export function sendWithUndo({
 
   let toastId: string | number = '';
   const timer = setTimeout(async () => {
-    toast.loading('Sending…', { id: toastId, action: undefined, duration: Infinity });
+    toast.loading(m['outbox.sending'](), { id: toastId, action: undefined, duration: Infinity });
     try {
       await send();
       onSent?.();
@@ -47,17 +47,17 @@ export function sendWithUndo({
       toast.error(errorText(error, m['pages.createEmail.failedToSendEmail']()), {
         id: toastId,
         duration: 10000,
-        action: { label: 'Reopen', onClick: reopen },
+        action: { label: m['outbox.reopen'](), onClick: reopen },
       });
     } finally {
       settle();
     }
   }, UNDO_SEND_MS);
 
-  toastId = toast('Sending…', {
+  toastId = toast(m['outbox.sending'](), {
     duration: Infinity,
     action: {
-      label: 'Undo',
+      label: m['outbox.undo'](),
       onClick: () => {
         clearTimeout(timer);
         settle();

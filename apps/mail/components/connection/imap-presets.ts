@@ -1,3 +1,5 @@
+import { m } from '@/paraglide/messages';
+
 /**
  * IMAP/SMTP providers with their own tile in the Connect Email dialog. Choosing one skips
  * server autodiscovery and fills in these settings (username = the email address).
@@ -22,7 +24,7 @@ export const ICLOUD_PRESET: ImapPreset = {
   smtp: { host: 'smtp.mail.me.com', port: 587, security: 'starttls' },
   serverSavesSent: true,
   placeholder: 'you@icloud.com',
-  note: 'iCloud requires an app-specific password. Create one at account.apple.com under Sign-In and Security → App-Specific Passwords.',
+  note: m['pages.settings.connections.icloudHint'](),
   helpUrl: 'https://support.apple.com/en-us/102654',
 };
 

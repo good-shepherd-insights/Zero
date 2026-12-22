@@ -1,4 +1,5 @@
 import { GmailColor, OutlookColor } from '../components/icons/icons';
+import { m } from '@/paraglide/messages';
 
 export const I18N_LOCALE_COOKIE_NAME = 'i18n:locale';
 export const SIDEBAR_COOKIE_NAME = 'sidebar:state';
@@ -28,13 +29,13 @@ export const CACHE_BURST_KEY = 'cache-burst:v0.0.7';
 export const emailProviders = [
   {
     name: 'Gmail',
-    hint: 'Google Workspace or a gmail.com account',
+    hint: m['pages.settings.connections.gmailHint'](),
     icon: GmailColor,
     providerId: 'google',
   },
   {
     name: 'Outlook',
-    hint: 'Microsoft 365, Outlook.com or Hotmail',
+    hint: m['pages.settings.connections.outlookHint'](),
     icon: OutlookColor,
     providerId: 'microsoft',
   },

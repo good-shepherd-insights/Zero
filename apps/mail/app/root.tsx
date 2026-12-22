@@ -187,7 +187,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
             onClick={() => window.location.reload()}
             className="text-muted-foreground gap-2"
           >
-            Refresh
+            {m['errorMessages.refresh']()}
           </Button>
           <Button
             variant="outline"
@@ -197,7 +197,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
             }}
             className="text-muted-foreground gap-2"
           >
-            Log Out and Refresh
+            {m['errorMessages.logOutAndRefresh']()}
           </Button>
         </div>
       </div>

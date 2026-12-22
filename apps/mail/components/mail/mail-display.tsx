@@ -312,7 +312,8 @@ const ThreadAttachments = ({ attachments }: { attachments: Attachment[] }) => {
     <div className="mt-2 w-full">
       <div className="flex items-center gap-2">
         <span className="text-sm font-medium">
-          Thread Attachments <span className="text-muted-foreground">[{attachments.length}]</span>
+          {m['common.mailDisplay.threadAttachments']()}{' '}
+          <span className="text-muted-foreground">[{attachments.length}]</span>
         </span>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
@@ -607,7 +608,9 @@ const MoreAboutPerson = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent showOverlay>
         <DialogHeader>
-          <DialogTitle>More about {cleanNameDisplay(person.name)}</DialogTitle>
+          <DialogTitle>
+            {m['common.mailDisplay.moreAbout']({ name: cleanNameDisplay(person.name) })}
+          </DialogTitle>
         </DialogHeader>
         <div className="mt-4 flex justify-center">
           {isPending ? (
@@ -999,8 +1002,7 @@ const MailDisplay = ({
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <span className="text-sm">
-                                  +{people.length - 2}{' '}
-                                  {people.length - 2 === 1 ? 'other' : 'others'}
+                                  {m['common.mailDisplay.others']({ count: people.length - 2 })}
                                 </span>
                               </TooltipTrigger>
                               <TooltipContent className="flex flex-col gap-1">
@@ -1290,7 +1292,7 @@ const MailDisplay = ({
                                     </span>
                                   ))}
                                   {remainingCount > 0 && (
-                                    <span key="others">{`, +${remainingCount} others`}</span>
+                                    <span key="others">{`, ${m['common.mailDisplay.others']({ count: remainingCount })}`}</span>
                                   )}
                                 </>
                               );
@@ -1298,7 +1300,7 @@ const MailDisplay = ({
                           </p>
                           {(emailData?.bcc?.length || 0) > 0 && (
                             <p className="text-muted-foreground text-sm font-medium">
-                              Bcc:{' '}
+                              {m['common.mailDisplay.bcc']()}:{' '}
                               {emailData?.bcc?.map((recipient, index) => (
                                 <span key={recipient.email}>
                                   {cleanNameDisplay(recipient.name) ||
