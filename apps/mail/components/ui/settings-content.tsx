@@ -93,7 +93,8 @@ export function SettingsLayoutContent({ children }: { children: React.ReactNode 
               >
                 <item.icon
                   className={cn(
-                    'size-4 shrink-0',
+                    // Lucide's icons are drawn in lines, ours are filled.
+                    'size-4 shrink-0 [&.lucide]:fill-none',
                     item.active ? 'fill-foreground' : 'fill-iconLight dark:fill-iconDark',
                   )}
                 />
@@ -103,7 +104,9 @@ export function SettingsLayoutContent({ children }: { children: React.ReactNode 
           </nav>
 
           <ScrollArea className="min-h-0 flex-1">
-            <div className="mx-auto w-full max-w-[700px] px-4 pb-16 pt-4 md:px-6">{children}</div>
+            <div className="mx-auto w-full max-w-[700px] px-4 pb-16 pt-4 has-[[data-wide]]:max-w-[1200px] md:px-6">
+              {children}
+            </div>
           </ScrollArea>
         </div>
       </div>

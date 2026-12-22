@@ -472,26 +472,6 @@
         "theme": "Temas",
         "inboxType": "Tipo de bandeja de entrada"
       },
-      "signatures": {
-        "title": "Firmas de correo electrónico",
-        "description": "Crea y gestiona tu firma de correo electrónico que aparece al final de tus mensajes.",
-        "enableSignature": "Activar firma",
-        "enableSignatureDescription": "Añade tu firma al final de todos los mensajes salientes.",
-        "includeByDefault": "Incluir por defecto",
-        "includeByDefaultDescription": "Añadir automáticamente tu firma al redactar nuevos correos.",
-        "signatureContent": "Contenido de la firma",
-        "signatureContentPlaceholder": "Crea tu firma con formato, enlaces e imágenes.",
-        "signaturePreview": "Vista previa de la firma",
-        "signatureSaved": "Firma guardada correctamente",
-        "signaturePreviewDescription": "Así es como aparecerá tu firma en los correos.",
-        "editorType": "Tipo de editor",
-        "editorTypeDescription": "Elige entre texto plano/HTML o un editor de texto enriquecido para tu firma.",
-        "plainText": "Texto plano / HTML",
-        "richText": "Editor de texto enriquecido",
-        "richTextDescription": "Usa el editor de texto enriquecido para formatear tu firma.",
-        "richTextPlaceholder": "Formatea tu firma con el editor de texto enriquecido...",
-        "signatureContentHelp": "Puedes usar HTML para añadir formato, enlaces e imágenes a tu firma."
-      },
       "shortcuts": {
         "title": "Atajos de teclado",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "Correo enviado",
       "emailSentSuccessfully": "E-mail enviado con éxito",
       "failedToSendEmail": "Error al enviar el correo electrónico. Por favor, inténtalo de nuevo.",
-      "signature": {
-        "title": "Firma",
-        "include": "Incluir firma",
-        "remove": "Eliminar firma",
-        "enable": "Activar firma",
-        "disable": "Desactivar firma",
-        "add": "Añadir firma"
-      },
       "addLink": "Añadir enlace",
       "addUrlToCreateALink": "Añade URL para crear un enlace. El enlace se abrirá en una nueva pestaña.",
       "editor": {

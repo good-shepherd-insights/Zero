@@ -472,26 +472,6 @@
         "theme": "テーマ",
         "inboxType": "受信トレイの種類"
       },
-      "signatures": {
-        "title": "メール署名",
-        "description": "メッセージの末尾に表示されるメール署名を作成・管理します。",
-        "enableSignature": "署名を有効にする",
-        "enableSignatureDescription": "すべての送信メッセージの末尾に署名を追加します。",
-        "includeByDefault": "デフォルトで含める",
-        "includeByDefaultDescription": "新しいメールを作成する際に自動的に署名を追加します。",
-        "signatureContent": "署名の内容",
-        "signatureContentPlaceholder": "書式設定、リンク、画像を含む署名を作成してください。",
-        "signaturePreview": "署名のプレビュー",
-        "signatureSaved": "署名が正常に保存されました",
-        "signaturePreviewDescription": "メールでの署名の表示例です。",
-        "editorType": "エディタの種類",
-        "editorTypeDescription": "署名用にプレーンテキスト/HTML入力またはリッチテキストエディタを選択してください。",
-        "plainText": "プレーンテキスト / HTML",
-        "richText": "リッチテキストエディタ",
-        "richTextDescription": "リッチテキストエディタを使用して署名を書式設定します。",
-        "richTextPlaceholder": "リッチテキストエディタで署名を書式設定してください...",
-        "signatureContentHelp": "HTMLを使用して、署名に書式設定、リンク、画像を追加できます。"
-      },
       "shortcuts": {
         "title": "キーボードショートカット",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "メールを送信しました",
       "emailSentSuccessfully": "メールを送信しました",
       "failedToSendEmail": "メールを送信できませんでした。もう一度やり直してください。",
-      "signature": {
-        "title": "署名",
-        "include": "署名を含める",
-        "remove": "署名を削除",
-        "enable": "署名を有効にする",
-        "disable": "署名を無効にする",
-        "add": "署名を追加"
-      },
       "addLink": "リンクを追加",
       "addUrlToCreateALink": "リンクを作成するにはURLを追加してください。リンクは新しいタブで開きます。",
       "editor": {

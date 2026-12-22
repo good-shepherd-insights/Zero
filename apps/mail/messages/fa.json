@@ -472,26 +472,6 @@
         "theme": "قالب",
         "inboxType": "نوع صندوق ورودی"
       },
-      "signatures": {
-        "title": "امضاهای ایمیل",
-        "description": "ایجاد و مدیریت امضای ایمیل خود که در پایین پیام‌های شما نمایش داده می‌شود.",
-        "enableSignature": "فعال‌سازی امضا",
-        "enableSignatureDescription": "افزودن امضای خود به انتهای تمام پیام‌های خروجی.",
-        "includeByDefault": "گنجاندن به صورت پیش‌فرض",
-        "includeByDefaultDescription": "افزودن خودکار امضای شما هنگام نوشتن ایمیل‌های جدید.",
-        "signatureContent": "محتوای امضا",
-        "signatureContentPlaceholder": "امضای خود را با قالب‌بندی، لینک‌ها و تصاویر ایجاد کنید.",
-        "signaturePreview": "پیش‌نمایش امضا",
-        "signatureSaved": "امضا با موفقیت ذخیره شد",
-        "signaturePreviewDescription": "امضای شما در ایمیل‌ها به این شکل نمایش داده خواهد شد.",
-        "editorType": "نوع ویرایشگر",
-        "editorTypeDescription": "بین ورودی متن ساده/HTML یا ویرایشگر متن غنی برای امضای خود انتخاب کنید.",
-        "plainText": "متن ساده / HTML",
-        "richText": "ویرایشگر متن غنی",
-        "richTextDescription": "از ویرایشگر متن غنی برای قالب‌بندی امضای خود استفاده کنید.",
-        "richTextPlaceholder": "امضای خود را با ویرایشگر متن غنی قالب‌بندی کنید...",
-        "signatureContentHelp": "می‌توانید از HTML برای افزودن قالب‌بندی، لینک‌ها و تصاویر به امضای خود استفاده کنید."
-      },
       "shortcuts": {
         "title": "میانبرهای صفحه‌کلید",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "ایمیل ارسال شد",
       "emailSentSuccessfully": "ایمیل با موفقیت ارسال شد",
       "failedToSendEmail": "ارسال ایمیل ناموفق بود. لطفاً دوباره تلاش کنید.",
-      "signature": {
-        "title": "امضا",
-        "include": "شامل کردن امضا",
-        "remove": "حذف امضا",
-        "enable": "فعال‌سازی امضا",
-        "disable": "غیرفعال‌سازی امضا",
-        "add": "افزودن امضا"
-      },
       "addLink": "افزودن پیوند",
       "addUrlToCreateALink": "برای ایجاد پیوند، URL را اضافه کنید. پیوند در زبانه جدید باز خواهد شد.",
       "editor": {

@@ -18,7 +18,7 @@ import {
   LockIcon,
   Clock,
 } from '@/components/icons/icons';
-import { ChartColumn, ListChecks, MessageSquareIcon, Send } from 'lucide-react';
+import { ChartColumn, ListChecks, Send, Signature } from 'lucide-react';
 import { m } from '@/paraglide/messages';
 
 export interface NavItem {
@@ -212,8 +212,7 @@ export const navigationConfig: Record<string, NavConfig> = {
           {
             title: m['navigation.settings.signatures'](),
             url: '/settings/signatures',
-            icon: MessageSquareIcon,
-            disabled: true,
+            icon: Signature,
           },
           {
             title: m['navigation.settings.shortcuts'](),
@@ -221,12 +220,6 @@ export const navigationConfig: Record<string, NavConfig> = {
             icon: Tabs,
             shortcut: '?',
           },
-          // {
-          //   title: 'navigation.settings.signatures',
-          //   url: '/settings/signatures',
-          //   icon: MessageSquareIcon,
-          //   disabled: true,
-          // },
           // {
           //   title: 'navigation.settings.shortcuts',
           //   url: '/settings/shortcuts',

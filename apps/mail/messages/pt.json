@@ -472,26 +472,6 @@
         "theme": "Tema",
         "inboxType": "Tipo de Caixa de E-mail"
       },
-      "signatures": {
-        "title": "Assinaturas de email",
-        "description": "Crie e gerencie sua assinatura de email que aparece no final das suas mensagens.",
-        "enableSignature": "Ativar assinatura",
-        "enableSignatureDescription": "Adicione sua assinatura ao final de todas as mensagens enviadas.",
-        "includeByDefault": "Incluir por padrão",
-        "includeByDefaultDescription": "Adicionar automaticamente sua assinatura ao compor novos emails.",
-        "signatureContent": "Conteúdo da assinatura",
-        "signatureContentPlaceholder": "Crie sua assinatura com formatação, links e imagens.",
-        "signaturePreview": "Pré-visualização da assinatura",
-        "signatureSaved": "Assinatura salva com sucesso",
-        "signaturePreviewDescription": "É assim que sua assinatura aparecerá nos emails.",
-        "editorType": "Tipo de editor",
-        "editorTypeDescription": "Escolha entre texto simples/HTML ou um editor de texto rico para sua assinatura.",
-        "plainText": "Texto simples / HTML",
-        "richText": "Editor de texto rico",
-        "richTextDescription": "Use o editor de texto rico para formatar sua assinatura.",
-        "richTextPlaceholder": "Formate sua assinatura com o editor de texto rico...",
-        "signatureContentHelp": "Você pode usar HTML para adicionar formatação, links e imagens à sua assinatura."
-      },
       "shortcuts": {
         "title": "Atalhos do Teclado",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "E-mail enviado",
       "emailSentSuccessfully": "E-mail enviado com sucesso",
       "failedToSendEmail": "Não foi possível enviar o e-mail. Por favor, tente novamente.",
-      "signature": {
-        "title": "Assinatura",
-        "include": "Incluir assinatura",
-        "remove": "Remover assinatura",
-        "enable": "Ativar assinatura",
-        "disable": "Desativar assinatura",
-        "add": "Adicionar assinatura"
-      },
       "addLink": "Adicionar link",
       "addUrlToCreateALink": "Adicione URL para criar um link. O link abrirá em uma nova aba.",
       "editor": {

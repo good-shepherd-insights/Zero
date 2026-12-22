@@ -472,26 +472,6 @@
         "theme": "Tema",
         "inboxType": "Gelen Kutusu Tipi"
       },
-      "signatures": {
-        "title": "E-posta İmzaları",
-        "description": "Mesajlarınızın altında görünen e-posta imzanızı oluşturun ve yönetin.",
-        "enableSignature": "İmzayı etkinleştir",
-        "enableSignatureDescription": "Tüm giden mesajlarınızın sonuna imzanızı ekleyin.",
-        "includeByDefault": "Varsayılan olarak ekle",
-        "includeByDefaultDescription": "Yeni e-postalar oluştururken imzanızı otomatik olarak ekleyin.",
-        "signatureContent": "İmza İçeriği",
-        "signatureContentPlaceholder": "Biçimlendirme, bağlantılar ve görsellerle imzanızı oluşturun.",
-        "signaturePreview": "İmza Önizleme",
-        "signatureSaved": "İmza başarıyla kaydedildi",
-        "signaturePreviewDescription": "İmzanız e-postalarda bu şekilde görünecek.",
-        "editorType": "Düzenleyici Türü",
-        "editorTypeDescription": "İmzanız için düz metin/HTML girişi veya zengin metin düzenleyici arasında seçim yapın.",
-        "plainText": "Düz Metin / HTML",
-        "richText": "Zengin Metin Düzenleyici",
-        "richTextDescription": "İmzanızı biçimlendirmek için zengin metin düzenleyiciyi kullanın.",
-        "richTextPlaceholder": "Zengin metin düzenleyici ile imzanızı biçimlendirin...",
-        "signatureContentHelp": "İmzanıza biçimlendirme, bağlantılar ve görseller eklemek için HTML kullanabilirsiniz."
-      },
       "shortcuts": {
         "title": "Klavye Kısayolları",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "E-posta gönderildi",
       "emailSentSuccessfully": "E-posta başarıyla gönderildi",
       "failedToSendEmail": "E-posta gönderilemedi. Lütfen tekrar deneyin.",
-      "signature": {
-        "title": "İmza",
-        "include": "İmza ekle",
-        "remove": "İmzayı kaldır",
-        "enable": "İmzayı etkinleştir",
-        "disable": "İmzayı devre dışı bırak",
-        "add": "İmza ekle"
-      },
       "addLink": "Bağlantı Ekle",
       "addUrlToCreateALink": "Bağlantı oluşturmak için URL ekleyin. Bağlantı yeni sekmede açılacaktır.",
       "editor": {

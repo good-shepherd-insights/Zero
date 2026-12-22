@@ -472,26 +472,6 @@
         "theme": "Chủ đề",
         "inboxType": "Kiểu hộp thư đến"
       },
-      "signatures": {
-        "title": "Chữ ký email",
-        "description": "Tạo và quản lý chữ ký email xuất hiện ở cuối tin nhắn của bạn.",
-        "enableSignature": "Bật chữ ký",
-        "enableSignatureDescription": "Thêm chữ ký của bạn vào cuối tất cả các tin nhắn gửi đi.",
-        "includeByDefault": "Bao gồm theo mặc định",
-        "includeByDefaultDescription": "Tự động thêm chữ ký khi soạn email mới.",
-        "signatureContent": "Nội dung chữ ký",
-        "signatureContentPlaceholder": "Tạo chữ ký của bạn với định dạng, liên kết và hình ảnh.",
-        "signaturePreview": "Xem trước chữ ký",
-        "signatureSaved": "Đã lưu chữ ký thành công",
-        "signaturePreviewDescription": "Đây là cách chữ ký của bạn sẽ xuất hiện trong email.",
-        "editorType": "Loại trình soạn thảo",
-        "editorTypeDescription": "Chọn giữa văn bản thuần túy/HTML hoặc trình soạn thảo văn bản phong phú cho chữ ký của bạn.",
-        "plainText": "Văn bản thuần túy / HTML",
-        "richText": "Trình soạn thảo văn bản phong phú",
-        "richTextDescription": "Sử dụng trình soạn thảo văn bản phong phú để định dạng chữ ký của bạn.",
-        "richTextPlaceholder": "Định dạng chữ ký của bạn với trình soạn thảo văn bản phong phú...",
-        "signatureContentHelp": "Bạn có thể sử dụng HTML để thêm định dạng, liên kết và hình ảnh vào chữ ký của bạn."
-      },
       "shortcuts": {
         "title": "Phím tắt",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "Đã gửi email",
       "emailSentSuccessfully": "Email đã được gửi thành công",
       "failedToSendEmail": "Không thể gửi email. Vui lòng thử lại.",
-      "signature": {
-        "title": "Chữ ký",
-        "include": "Bao gồm chữ ký",
-        "remove": "Xóa chữ ký",
-        "enable": "Bật chữ ký",
-        "disable": "Tắt chữ ký",
-        "add": "Thêm chữ ký"
-      },
       "addLink": "Thêm liên kết",
       "addUrlToCreateALink": "Thêm URL để tạo liên kết. Liên kết sẽ mở trong tab mới.",
       "editor": {

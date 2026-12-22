@@ -472,26 +472,6 @@
         "theme": "主題",
         "inboxType": "收件匣類型"
       },
-      "signatures": {
-        "title": "電子郵件簽名檔",
-        "description": "建立和管理顯示在郵件底部的電子郵件簽名檔。",
-        "enableSignature": "啟用簽名檔",
-        "enableSignatureDescription": "在所有外發郵件的結尾加入您的簽名檔。",
-        "includeByDefault": "預設包含",
-        "includeByDefaultDescription": "撰寫新郵件時自動加入您的簽名檔。",
-        "signatureContent": "簽名檔內容",
-        "signatureContentPlaceholder": "建立包含格式、連結和圖片的簽名檔。",
-        "signaturePreview": "簽名檔預覽",
-        "signatureSaved": "簽名檔已成功儲存",
-        "signaturePreviewDescription": "這是您的簽名檔在郵件中的顯示方式。",
-        "editorType": "編輯器類型",
-        "editorTypeDescription": "為您的簽名檔選擇純文字/HTML輸入或豐富文字編輯器。",
-        "plainText": "純文字 / HTML",
-        "richText": "豐富文字編輯器",
-        "richTextDescription": "使用豐富文字編輯器來格式化您的簽名檔。",
-        "richTextPlaceholder": "使用豐富文字編輯器格式化您的簽名檔...",
-        "signatureContentHelp": "您可以使用HTML來為簽名檔添加格式、連結和圖片。"
-      },
       "shortcuts": {
         "title": "鍵盤快捷鍵",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "電子郵件已發送",
       "emailSentSuccessfully": "電子郵件發送成功",
       "failedToSendEmail": "發送電子郵件失敗。請再試一次。",
-      "signature": {
-        "title": "簽名檔",
-        "include": "包含簽名檔",
-        "remove": "移除簽名檔",
-        "enable": "啟用簽名檔",
-        "disable": "停用簽名檔",
-        "add": "新增簽名檔"
-      },
       "addLink": "新增連結",
       "addUrlToCreateALink": "新增網址以建立連結。連結將在新分頁中開啟。",
       "editor": {

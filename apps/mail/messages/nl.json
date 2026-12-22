@@ -472,26 +472,6 @@
         "theme": "Thema",
         "inboxType": "Inbox-type"
       },
-      "signatures": {
-        "title": "E-mailhandtekeningen",
-        "description": "Maak en beheer je e-mailhandtekening die onderaan je berichten verschijnt.",
-        "enableSignature": "Handtekening inschakelen",
-        "enableSignatureDescription": "Voeg je handtekening toe aan het einde van alle uitgaande berichten.",
-        "includeByDefault": "Standaard toevoegen",
-        "includeByDefaultDescription": "Voeg automatisch je handtekening toe bij het opstellen van nieuwe e-mails.",
-        "signatureContent": "Inhoud handtekening",
-        "signatureContentPlaceholder": "Maak je handtekening met opmaak, links en afbeeldingen.",
-        "signaturePreview": "Voorbeeld handtekening",
-        "signatureSaved": "Handtekening succesvol opgeslagen",
-        "signaturePreviewDescription": "Zo zal je handtekening in e-mails verschijnen.",
-        "editorType": "Type editor",
-        "editorTypeDescription": "Kies tussen platte tekst/HTML-invoer of een rijke tekstbewerker voor je handtekening.",
-        "plainText": "Platte tekst / HTML",
-        "richText": "Rijke tekstbewerker",
-        "richTextDescription": "Gebruik de rijke tekstbewerker om je handtekening op te maken.",
-        "richTextPlaceholder": "Maak je handtekening op met de rijke tekstbewerker...",
-        "signatureContentHelp": "Je kunt HTML gebruiken om opmaak, links en afbeeldingen aan je handtekening toe te voegen."
-      },
       "shortcuts": {
         "title": "Sneltoetsen",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "E-mail verzonden",
       "emailSentSuccessfully": "E-mail succesvol verzonden",
       "failedToSendEmail": "E-mail verzenden mislukt. Probeer het opnieuw.",
-      "signature": {
-        "title": "Handtekening",
-        "include": "Handtekening toevoegen",
-        "remove": "Handtekening verwijderen",
-        "enable": "Handtekening inschakelen",
-        "disable": "Handtekening uitschakelen",
-        "add": "Handtekening toevoegen"
-      },
       "addLink": "Link toevoegen",
       "addUrlToCreateALink": "Voeg URL toe om een link te maken. De link opent in een nieuw tabblad.",
       "editor": {

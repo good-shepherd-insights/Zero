@@ -472,26 +472,6 @@
         "theme": "Thème",
         "inboxType": "Type de boîte de réception"
       },
-      "signatures": {
-        "title": "Signatures d'e-mail",
-        "description": "Créez et gérez votre signature d'e-mail qui apparaît au bas de vos messages.",
-        "enableSignature": "Activer la signature",
-        "enableSignatureDescription": "Ajoutez votre signature à la fin de tous les messages sortants.",
-        "includeByDefault": "Inclure par défaut",
-        "includeByDefaultDescription": "Ajouter automatiquement votre signature lors de la rédaction de nouveaux e-mails.",
-        "signatureContent": "Contenu de la signature",
-        "signatureContentPlaceholder": "Créez votre signature avec mise en forme, liens et images.",
-        "signaturePreview": "Aperçu de la signature",
-        "signatureSaved": "Signature enregistrée avec succès",
-        "signaturePreviewDescription": "Voici comment votre signature apparaîtra dans les e-mails.",
-        "editorType": "Type d'éditeur",
-        "editorTypeDescription": "Choisissez entre texte brut/HTML ou un éditeur de texte enrichi pour votre signature.",
-        "plainText": "Texte brut / HTML",
-        "richText": "Éditeur de texte enrichi",
-        "richTextDescription": "Utilisez l'éditeur de texte enrichi pour formater votre signature.",
-        "richTextPlaceholder": "Formatez votre signature avec l'éditeur de texte enrichi...",
-        "signatureContentHelp": "Vous pouvez utiliser HTML pour ajouter de la mise en forme, des liens et des images à votre signature."
-      },
       "shortcuts": {
         "title": "Raccourcis clavier",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "Email envoyé",
       "emailSentSuccessfully": "Email envoyé avec succès",
       "failedToSendEmail": "Échec d'envoi de l'email. Veuillez réessayer.",
-      "signature": {
-        "title": "Signature",
-        "include": "Inclure la signature",
-        "remove": "Supprimer la signature",
-        "enable": "Activer la signature",
-        "disable": "Désactiver la signature",
-        "add": "Ajouter une signature"
-      },
       "addLink": "Ajouter un lien",
       "addUrlToCreateALink": "Ajoutez une URL pour créer un lien. Le lien s'ouvrira dans un nouvel onglet.",
       "editor": {

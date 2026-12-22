@@ -472,26 +472,6 @@
         "theme": "Izskats",
         "inboxType": "Iesūtnes tips"
       },
-      "signatures": {
-        "title": "E-pasta paraksti",
-        "description": "Izveidojiet un pārvaldiet savu e-pasta parakstu, kas parādās jūsu ziņojumu beigās.",
-        "enableSignature": "Iespējot parakstu",
-        "enableSignatureDescription": "Pievienot parakstu visu izejošo ziņojumu beigās.",
-        "includeByDefault": "Iekļaut pēc noklusējuma",
-        "includeByDefaultDescription": "Automātiski pievienot parakstu, rakstot jaunus e-pastus.",
-        "signatureContent": "Paraksta saturs",
-        "signatureContentPlaceholder": "Izveidojiet savu parakstu ar formatējumu, saitēm un attēliem.",
-        "signaturePreview": "Paraksta priekšskatījums",
-        "signatureSaved": "Paraksts veiksmīgi saglabāts",
-        "signaturePreviewDescription": "Šādi jūsu paraksts izskatīsies e-pastos.",
-        "editorType": "Redaktora veids",
-        "editorTypeDescription": "Izvēlieties starp vienkāršu tekstu/HTML ievadi vai bagātinātu teksta redaktoru jūsu parakstam.",
-        "plainText": "Vienkāršs teksts / HTML",
-        "richText": "Bagātināts teksta redaktors",
-        "richTextDescription": "Izmantojiet bagātinātu teksta redaktoru, lai formatētu savu parakstu.",
-        "richTextPlaceholder": "Formatējiet savu parakstu ar bagātinātu teksta redaktoru...",
-        "signatureContentHelp": "Varat izmantot HTML, lai pievienotu formatējumu, saites un attēlus savam parakstam."
-      },
       "shortcuts": {
         "title": "Tastatūras īsceļi",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "E-pasts nosūtīts",
       "emailSentSuccessfully": "E-pasts veiksmīgi nosūtīts",
       "failedToSendEmail": "Neizdevās nosūtīt e-pastu. Lūdzu, mēģiniet vēlreiz.",
-      "signature": {
-        "title": "Paraksts",
-        "include": "Iekļaut parakstu",
-        "remove": "Noņemt parakstu",
-        "enable": "Ieslēgt parakstu",
-        "disable": "Izslēgt parakstu",
-        "add": "Pievienot parakstu"
-      },
       "addLink": "Pievienot saiti",
       "addUrlToCreateALink": "Pievienojiet URL, lai izveidotu saiti. Saite atvērsies jaunā cilnē.",
       "editor": {

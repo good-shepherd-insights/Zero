@@ -472,26 +472,6 @@
         "theme": "主题",
         "inboxType": "收件箱类型"
       },
-      "signatures": {
-        "title": "电子邮件签名",
-        "description": "创建和管理显示在邮件底部的电子邮件签名。",
-        "enableSignature": "启用签名",
-        "enableSignatureDescription": "在所有发出的邮件末尾添加您的签名。",
-        "includeByDefault": "默认包含",
-        "includeByDefaultDescription": "撰写新邮件时自动添加您的签名。",
-        "signatureContent": "签名内容",
-        "signatureContentPlaceholder": "创建包含格式、链接和图片的签名。",
-        "signaturePreview": "签名预览",
-        "signatureSaved": "签名保存成功",
-        "signaturePreviewDescription": "这是您的签名在邮件中的显示效果。",
-        "editorType": "编辑器类型",
-        "editorTypeDescription": "为您的签名选择纯文本/HTML输入或富文本编辑器。",
-        "plainText": "纯文本/HTML",
-        "richText": "富文本编辑器",
-        "richTextDescription": "使用富文本编辑器格式化您的签名。",
-        "richTextPlaceholder": "使用富文本编辑器格式化您的签名...",
-        "signatureContentHelp": "您可以使用HTML添加格式、链接和图片到您的签名。"
-      },
       "shortcuts": {
         "title": "键盘快捷键",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "邮件已发送",
       "emailSentSuccessfully": "邮件发送成功",
       "failedToSendEmail": "邮件发送失败。请重试。",
-      "signature": {
-        "title": "签名",
-        "include": "包含签名",
-        "remove": "移除签名",
-        "enable": "启用签名",
-        "disable": "禁用签名",
-        "add": "添加签名"
-      },
       "addLink": "添加链接",
       "addUrlToCreateALink": "添加URL创建链接。链接将在新标签页中打开。",
       "editor": {

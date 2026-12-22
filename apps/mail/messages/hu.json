@@ -472,26 +472,6 @@
         "theme": "Téma",
         "inboxType": "Bejövő levelek típusa"
       },
-      "signatures": {
-        "title": "E-mail aláírások",
-        "description": "Hozd létre és kezeld az e-mail aláírásod, amely az üzeneteid alján jelenik meg.",
-        "enableSignature": "Aláírás engedélyezése",
-        "enableSignatureDescription": "Aláírás hozzáadása minden kimenő üzenethez.",
-        "includeByDefault": "Alapértelmezett hozzáadás",
-        "includeByDefaultDescription": "Aláírás automatikus hozzáadása új e-mailek írásakor.",
-        "signatureContent": "Aláírás tartalma",
-        "signatureContentPlaceholder": "Hozd létre aláírásod formázással, linkekkel és képekkel.",
-        "signaturePreview": "Aláírás előnézete",
-        "signatureSaved": "Aláírás sikeresen mentve",
-        "signaturePreviewDescription": "Így fog megjelenni az aláírásod az e-mailekben.",
-        "editorType": "Szerkesztő típusa",
-        "editorTypeDescription": "Válassz sima szöveg/HTML bevitel vagy formázott szövegszerkesztő között az aláírásodhoz.",
-        "plainText": "Egyszerű szöveg / HTML",
-        "richText": "Formázott szövegszerkesztő",
-        "richTextDescription": "Használd a formázott szövegszerkesztőt az aláírásod formázásához.",
-        "richTextPlaceholder": "Formázd az aláírásodat a formázott szövegszerkesztővel...",
-        "signatureContentHelp": "HTML-t használhatsz formázás, linkek és képek hozzáadásához az aláírásodhoz."
-      },
       "shortcuts": {
         "title": "Billentyűparancsok",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "E-mail elküldve",
       "emailSentSuccessfully": "E-mail sikeresen elküldve",
       "failedToSendEmail": "Nem sikerült elküldeni az e-mailt. Kérjük, próbálja újra.",
-      "signature": {
-        "title": "Aláírás",
-        "include": "Aláírás hozzáadása",
-        "remove": "Aláírás eltávolítása",
-        "enable": "Aláírás engedélyezése",
-        "disable": "Aláírás letiltása",
-        "add": "Aláírás hozzáadása"
-      },
       "addLink": "Link hozzáadása",
       "addUrlToCreateALink": "Adjon meg egy URL-t a link létrehozásához. A link új lapon nyílik meg.",
       "editor": {

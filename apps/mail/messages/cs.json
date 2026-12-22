@@ -472,26 +472,6 @@
         "theme": "Motiv",
         "inboxType": "Typ doporučené pošty"
       },
-      "signatures": {
-        "title": "E-mailové podpisy",
-        "description": "Vytvářejte a spravujte svůj e-mailový podpis, který se zobrazuje na konci vašich zpráv.",
-        "enableSignature": "Povolit podpis",
-        "enableSignatureDescription": "Přidat váš podpis na konec všech odchozích zpráv.",
-        "includeByDefault": "Zahrnout ve výchozím nastavení",
-        "includeByDefaultDescription": "Automaticky přidat váš podpis při vytváření nových e-mailů.",
-        "signatureContent": "Obsah podpisu",
-        "signatureContentPlaceholder": "Vytvořte svůj podpis s formátováním, odkazy a obrázky.",
-        "signaturePreview": "Náhled podpisu",
-        "signatureSaved": "Podpis byl úspěšně uložen",
-        "signaturePreviewDescription": "Takto bude váš podpis vypadat v e-mailech.",
-        "editorType": "Typ editoru",
-        "editorTypeDescription": "Vyberte mezi prostým textem/HTML nebo editorem formátovaného textu pro váš podpis.",
-        "plainText": "Prostý text / HTML",
-        "richText": "Editor formátovaného textu",
-        "richTextDescription": "Použijte editor formátovaného textu pro formátování vašeho podpisu.",
-        "richTextPlaceholder": "Formátujte svůj podpis pomocí editoru formátovaného textu...",
-        "signatureContentHelp": "Můžete použít HTML pro přidání formátování, odkazů a obrázků do vašeho podpisu."
-      },
       "shortcuts": {
         "title": "Klávesové zkratky",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "E-mail odeslán",
       "emailSentSuccessfully": "Email úspěšně odeslán",
       "failedToSendEmail": "Odeslání emailu se nazdrařilo. Zkuste to prosím znovu.",
-      "signature": {
-        "title": "Podpis",
-        "include": "Zahrnout podpis",
-        "remove": "Odstranit podpis",
-        "enable": "Povolit podpis",
-        "disable": "Zakázat podpis",
-        "add": "Přidat podpis"
-      },
       "addLink": "Přidat odkaz",
       "addUrlToCreateALink": "Přidejte URL pro vytvoření odkazu. Odkaz se otevře v nové záložce.",
       "editor": {

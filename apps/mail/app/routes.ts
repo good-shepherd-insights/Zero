@@ -48,6 +48,7 @@ export default [
         route('/labels', '(routes)/settings/labels/page.tsx'),
         route('/privacy', '(routes)/settings/privacy/page.tsx'),
         route('/shortcuts', '(routes)/settings/shortcuts/page.tsx'),
+        route('/signatures', '(routes)/settings/signatures/page.tsx'),
         route('/team', '(routes)/settings/team/page.tsx'),
         route('/sending', '(routes)/settings/sending/page.tsx'),
         route('/usage', '(routes)/settings/usage/page.tsx'),

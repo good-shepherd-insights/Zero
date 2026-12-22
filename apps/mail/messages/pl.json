@@ -472,26 +472,6 @@
         "theme": "Motyw",
         "inboxType": "Typ skrzynki odbiorczej"
       },
-      "signatures": {
-        "title": "Podpisy e-mail",
-        "description": "Twórz i zarządzaj swoim podpisem e-mail, który pojawia się na końcu twoich wiadomości.",
-        "enableSignature": "Włącz podpis",
-        "enableSignatureDescription": "Dodaj swój podpis na końcu wszystkich wychodzących wiadomości.",
-        "includeByDefault": "Dołączaj domyślnie",
-        "includeByDefaultDescription": "Automatycznie dodawaj swój podpis podczas tworzenia nowych e-maili.",
-        "signatureContent": "Treść podpisu",
-        "signatureContentPlaceholder": "Utwórz swój podpis z formatowaniem, linkami i obrazami.",
-        "signaturePreview": "Podgląd podpisu",
-        "signatureSaved": "Podpis został pomyślnie zapisany",
-        "signaturePreviewDescription": "Tak będzie wyglądał twój podpis w e-mailach.",
-        "editorType": "Typ edytora",
-        "editorTypeDescription": "Wybierz między zwykłym tekstem/HTML a edytorem tekstu sformatowanego dla swojego podpisu.",
-        "plainText": "Zwykły tekst / HTML",
-        "richText": "Edytor tekstu sformatowanego",
-        "richTextDescription": "Użyj edytora tekstu sformatowanego, aby sformatować swoją sygnaturę.",
-        "richTextPlaceholder": "Sformatuj swoją sygnaturę za pomocą edytora tekstu sformatowanego...",
-        "signatureContentHelp": "Możesz użyć HTML, aby dodać formatowanie, linki i obrazy do swojej sygnatury."
-      },
       "shortcuts": {
         "title": "Skróty klawiaturowe",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "E-mail wysłany",
       "emailSentSuccessfully": "E-mail wysłany pomyślnie",
       "failedToSendEmail": "Nie udało się wysłać e-maila. Spróbuj ponownie.",
-      "signature": {
-        "title": "Podpis",
-        "include": "Dołącz podpis",
-        "remove": "Usuń podpis",
-        "enable": "Włącz podpis",
-        "disable": "Wyłącz podpis",
-        "add": "Dodaj podpis"
-      },
       "addLink": "Dodaj link",
       "addUrlToCreateALink": "Dodaj URL, aby utworzyć link. Link otworzy się w nowej karcie.",
       "editor": {

@@ -472,26 +472,6 @@
         "theme": "Tema",
         "inboxType": "Tipus de safata d'entrada"
       },
-      "signatures": {
-        "title": "Signatures de correu",
-        "description": "Crea i gestiona la teva signatura de correu que apareix al final dels teus missatges.",
-        "enableSignature": "Activar signatura",
-        "enableSignatureDescription": "Afegeix la teva signatura al final de tots els missatges sortints.",
-        "includeByDefault": "Incloure per defecte",
-        "includeByDefaultDescription": "Afegeix automàticament la teva signatura quan escriguis nous correus.",
-        "signatureContent": "Contingut de la signatura",
-        "signatureContentPlaceholder": "Crea la teva signatura amb format, enllaços i imatges.",
-        "signaturePreview": "Previsualització de la signatura",
-        "signatureSaved": "Signatura desada correctament",
-        "signaturePreviewDescription": "Així és com apareixerà la teva signatura als correus.",
-        "editorType": "Tipus d'editor",
-        "editorTypeDescription": "Tria entre text pla/HTML o un editor de text enriquit per a la teva signatura.",
-        "plainText": "Text pla / HTML",
-        "richText": "Editor de text enriquit",
-        "richTextDescription": "Utilitza l'editor de text enriquit per formatar la teva signatura.",
-        "richTextPlaceholder": "Formata la teva signatura amb l'editor de text enriquit...",
-        "signatureContentHelp": "Pots utilitzar HTML per afegir format, enllaços i imatges a la teva signatura."
-      },
       "shortcuts": {
         "title": "Dreceres de Teclat",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "Correu electrònic enviat",
       "emailSentSuccessfully": "Correu electrònic enviat amb èxit",
       "failedToSendEmail": "No s'ha pogut enviar el correu. Si us plau, intenta-ho de nou.",
-      "signature": {
-        "title": "Signatura",
-        "include": "Incloure signatura",
-        "remove": "Eliminar signatura",
-        "enable": "Activar signatura",
-        "disable": "Desactivar signatura",
-        "add": "Afegir signatura"
-      },
       "addLink": "Afegir enllaç",
       "addUrlToCreateALink": "Afegeix una URL per crear un enllaç. L'enllaç s'obrirà en una nova pestanya.",
       "editor": {

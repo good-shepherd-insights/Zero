@@ -5,4 +5,7 @@
 export const EMAIL_COLOURS = {
   /** Gmail's own quote rule, so replies thread the same way in every client. */
   quoteBorder: 'rgb(204,204,204)',
+  /** What most people read mail on, for showing how a signature looks to them. */
+  paper: 'white',
+  ink: 'black',
 };

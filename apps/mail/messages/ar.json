@@ -472,26 +472,6 @@
         "theme": "السمة",
         "inboxType": "نوع صندوق الوارد"
       },
-      "signatures": {
-        "title": "توقيعات البريد الإلكتروني",
-        "description": "إنشاء وإدارة توقيع بريدك الإلكتروني الذي يظهر في أسفل رسائلك.",
-        "enableSignature": "تفعيل التوقيع",
-        "enableSignatureDescription": "إضافة توقيعك إلى نهاية جميع الرسائل الصادرة.",
-        "includeByDefault": "تضمين افتراضيًا",
-        "includeByDefaultDescription": "إضافة توقيعك تلقائيًا عند إنشاء رسائل إلكترونية جديدة.",
-        "signatureContent": "محتوى التوقيع",
-        "signatureContentPlaceholder": "أنشئ توقيعك مع التنسيق والروابط والصور.",
-        "signaturePreview": "معاينة التوقيع",
-        "signatureSaved": "تم حفظ التوقيع بنجاح",
-        "signaturePreviewDescription": "هكذا سيظهر توقيعك في رسائل البريد الإلكتروني.",
-        "editorType": "نوع المحرر",
-        "editorTypeDescription": "اختر بين إدخال النص العادي/HTML أو محرر النص المنسق لتوقيعك.",
-        "plainText": "نص عادي / HTML",
-        "richText": "محرر النص المنسق",
-        "richTextDescription": "استخدم محرر النص المنسق لتنسيق توقيعك.",
-        "richTextPlaceholder": "قم بتنسيق توقيعك باستخدام محرر النص المنسق...",
-        "signatureContentHelp": "يمكنك استخدام HTML لإضافة تنسيق وروابط وصور إلى توقيعك."
-      },
       "shortcuts": {
         "title": "اختصارات لوحة المفاتيح",
         "actions": {
@@ -578,14 +558,6 @@
       "emailSent": "تم إرسال البريد الإلكتروني",
       "emailSentSuccessfully": "تم إرسال البريد الإلكتروني بنجاح",
       "failedToSendEmail": "فشل في إرسال البريد الإلكتروني. يرجى المحاولة مرة أخرى.",
-      "signature": {
-        "title": "التوقيع",
-        "include": "تضمين التوقيع",
-        "remove": "إزالة التوقيع",
-        "enable": "تفعيل التوقيع",
-        "disable": "تعطيل التوقيع",
-        "add": "إضافة توقيع"
-      },
       "addLink": "إضافة رابط",
       "addUrlToCreateALink": "أضف عنوان URL لإنشاء رابط. سيفتح الرابط في علامة تبويب جديدة.",
       "editor": {
