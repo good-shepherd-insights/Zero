@@ -1,16 +1,17 @@
 import {
+  isZitadelCallback,
+  signInBusiness,
+  ZITADEL,
+  zitadelConfig,
+  zitadelOnly,
+  zitadelSignIn,
+} from './zitadel';
+import {
   type Account,
   betterAuth,
   type BetterAuthOptions,
   type GenericEndpointContext,
 } from 'better-auth';
-import {
-  isZitadelCallback,
-  signInBusiness,
-  ZITADEL,
-  zitadelConfig,
-  zitadelSignIn,
-} from './zitadel';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { getZeroAgent, getZeroDB, withDb } from './server-utils';
 import { phoneNumber, jwt, bearer } from 'better-auth/plugins';
@@ -117,6 +118,7 @@ export const createAuth = () => {
   return betterAuth({
     plugins: [
       zitadelSignIn(zitadelConfig(env)),
+      zitadelOnly,
       jwt(),
       bearer(),
       teamsPlugin(),

@@ -1,8 +1,9 @@
 import { account, member, organization, zitadelOrganization } from '../db/schema';
 import { authorizationCodeRequest, getOAuth2Tokens } from 'better-auth/oauth2';
 import { createRemoteJWKSet, customFetch, decodeJwt, jwtVerify } from 'jose';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
+import type { BetterAuthPlugin } from 'better-auth';
 import { genericOAuth } from 'better-auth/plugins';
-import { APIError } from 'better-auth/api';
 import { uncached, type DB } from '../db';
 import { lockBusinesses } from './teams';
 import { and, eq } from 'drizzle-orm';
@@ -143,6 +144,24 @@ export function zitadelSignIn(config: Config) {
     ],
   });
 }
+
+/**
+ * Google and Microsoft only add mailboxes to someone signed in (/link-social). The session hook
+ * would refuse their sign-in too, but only after a user or a link to an existing one was saved.
+ */
+export const zitadelOnly = {
+  id: 'zitadel-only',
+  hooks: {
+    before: [
+      {
+        matcher: (ctx) => ctx.path === '/sign-in/social' && ctx.body?.provider !== ZITADEL,
+        handler: createAuthMiddleware(async () => {
+          throw new APIError('FORBIDDEN');
+        }),
+      },
+    ],
+  },
+} satisfies BetterAuthPlugin;
 
 const callback = z.object({
   path: z.literal('/callback/:id'),
