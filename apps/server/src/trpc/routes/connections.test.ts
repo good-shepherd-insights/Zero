@@ -79,10 +79,10 @@ describe('connections.delete', () => {
 
   it('cancels nothing when the rows stay', async () => {
     stop.mockClear();
-    const { removeMailboxes } = await import('../../lib/remove-mailbox');
-    expect(await removeMailboxes(['mine'], async () => false)).toEqual({ renews: false });
+    const { removeMailboxesAndPlans } = await import('../../lib/remove-mailbox-plans');
+    expect(await removeMailboxesAndPlans(['mine'], async () => false)).toEqual({ renews: false });
     await expect(
-      removeMailboxes(['mine'], () => Promise.reject(new Error('refused'))),
+      removeMailboxesAndPlans(['mine'], () => Promise.reject(new Error('refused'))),
     ).rejects.toThrow('refused');
     expect(stop).not.toHaveBeenCalled();
   });

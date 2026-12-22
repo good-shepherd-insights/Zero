@@ -10,8 +10,8 @@ import { connection, invitation, member, organizationDomain, user } from '../../
 import { and, eq, exists, inArray, ne, notExists, sql } from 'drizzle-orm';
 import { clearChatArchive, moveWithoutChats } from '../chat-attachments';
 import { findMailProvider, mailProviders } from '../mail-providers';
+import { removeMailboxesAndPlans } from '../remove-mailbox-plans';
 import { withDb, withFreshDb } from '../server-utils';
-import { removeMailboxes } from '../remove-mailbox';
 import { ReasonError } from '../error-reasons';
 import { logError } from '../log-error';
 import type { DB } from '../../db';
@@ -252,7 +252,7 @@ export const leaveAndDelete = async (userId: string) => {
     const theirs = await withFreshDb((db) => heldBy(db, userId));
     const ids = theirs.map((mailbox) => mailbox.id);
     let deleted = false;
-    await removeMailboxes(
+    await removeMailboxesAndPlans(
       ids,
       async () => (deleted = await withDb((db) => deleteAccount(db, userId, ids))),
       userId,

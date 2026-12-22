@@ -86,7 +86,7 @@ const { linkEvent, memberLeft, startLink } = await import('../mail-providers/aii
 const { settleAddOns, tellUnusedAddOns, linkingAddOns } = await import('./add-ons');
 const { userRouter } = await import('../../trpc/routes/user');
 const { billingRouter } = await import('../../trpc/routes/billing');
-const { removeMailboxes } = await import('../remove-mailbox');
+const { removeMailboxesAndPlans } = await import('../remove-mailbox-plans');
 const { leaveAndDelete } = await import('../teams/leave');
 const { linkedCover } = await import('.');
 const { personOf } = await import('../zitadel');
@@ -117,7 +117,7 @@ const link = (id: string, user: string, linkedId: string | null = `mbx_${id}`) =
     INSERT INTO mail0_hosted_mailbox (address, domain, connection_id, payer_id, linked_id, linked_account, created_at, updated_at)
       VALUES ('${id}@gmail.test', 'gmail.test', '${id}', 'biz', ${linkedId ? `'${linkedId}'` : 'NULL'}, 'google', now(), now())`);
 const remove = (id: string) =>
-  removeMailboxes([id], () => pg.query('DELETE FROM mail0_connection WHERE id = $1', [id]));
+  removeMailboxesAndPlans([id], () => pg.query('DELETE FROM mail0_connection WHERE id = $1', [id]));
 const signIn = (user: string, role: string, expires = '1h') => {
   const token = new UnsecuredJWT({
     sub: user,
@@ -256,7 +256,7 @@ describe('removing linked accounts', () => {
 
   it('cancels nothing for a delete that was refused, and forgets it', async () => {
     await link('one', 'ann');
-    await removeMailboxes(['one'], async () => false);
+    await removeMailboxesAndPlans(['one'], async () => false);
     await wait(100);
     await settleAddOns(db, await owner());
     await tellUnusedAddOns(db);

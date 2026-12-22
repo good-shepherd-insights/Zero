@@ -1,9 +1,9 @@
 import { findMailProvider, isOffered, mailProviders, setupRouters } from '../../lib/mail-providers';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
 import { getActiveConnection, getZeroDB, withDb, withFreshDb } from '../../lib/server-utils';
+import { removeMailboxesAndPlans } from '../../lib/remove-mailbox-plans';
 import { isConnectionActive } from '../../lib/connection-status';
 import { mailboxesKeptByBusiness } from '../../lib/teams/leave';
-import { removeMailboxes } from '../../lib/remove-mailbox';
 import { ReasonError } from '../../lib/error-reasons';
 import { endLogin } from '../../lib/oauth-login';
 
@@ -68,7 +68,7 @@ export const connectionsRouter = router({
       if (!mailbox) throw new ReasonError('mailboxNotFound');
       if ((await withFreshDb((db) => mailboxesKeptByBusiness(db, user.id))).includes(connectionId))
         throw new ReasonError('businessKeepsMailbox');
-      const removed = await removeMailboxes([connectionId], () =>
+      const removed = await removeMailboxesAndPlans([connectionId], () =>
         db.deleteConnection(connectionId),
       );
       await endLogin(mailbox);
