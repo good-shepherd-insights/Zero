@@ -27,7 +27,7 @@ import { env } from '../../env';
 export { planCatalog, UNLIMITED, type Plan, type PlanCatalog } from './plans';
 
 export interface SendUsage {
-  plan: Pick<Plan, 'name' | 'price'>;
+  plan: Pick<Plan, 'id' | 'price'>;
   sentToday: number;
   dailyLimit: number;
   sentThisMonth: number;
@@ -438,7 +438,7 @@ export const linkedCover = async (
     .filter(([, plan]) => allowanceOf(plan, providerId) !== 0)
     .sort(([, a], [, b]) => a.price.amount - b.price.amount);
   if (!offer) throw new Error(`No plan covers ${providerId} mailboxes`);
-  const [id, { name, price }] = offer;
+  const [id, { price }] = offer;
   const holder = `business:${payerId}` as const;
   const current = await billing?.planOf(db, holder);
   const allowed = current ? allowanceOf(current, providerId) : UNLIMITED;
@@ -452,11 +452,11 @@ export const linkedCover = async (
   const addOn = covering.every(({ id }) => plans[id]!.addOnFor) ? covering[0] : undefined;
   const { linked } = await linkedAccounts(db, payerId, providerId);
   return {
-    plan: { id, name, price },
+    plan: { id, price },
     billed: !!billing,
     covered: allowed !== 0,
     /** The plan paying for the accounts and nothing else, which stops with the last of them. */
-    addOn: addOn && { name: plans[addOn.id]!.name, price: plans[addOn.id]!.price },
+    addOn: addOn && { id: addOn.id, price: plans[addOn.id]!.price },
     /** Covered only until the paid period of a canceled add-on is over. */
     ending: addOn?.renews === false,
     full: allowed !== 0 && allowed !== UNLIMITED && linked >= allowed,
@@ -596,7 +596,7 @@ export const postgresSendPool = (
         const ownDay = own && mine && own.daily - mine.today < limits.daily - sent.today;
         const ownMonth = own && mine && own.monthly - mine.month < limits.monthly - sent.month;
         return {
-          plan: { name: limits.name, price: limits.price },
+          plan: { id: limits.id, price: limits.price },
           sentToday: ownDay ? mine.today : sent.today,
           dailyLimit: ownDay ? own.daily : limits.daily,
           sentThisMonth: ownMonth ? mine.month : sent.month,
@@ -639,6 +639,6 @@ export const poolReport = async (
       .groupBy(sendUsageSender.mailboxId, connection.email, connection.name, connection.userId)
       .orderBy(sql`sum(${sendUsageSender.count}) desc`),
   ]);
-  const { name, daily, monthly } = await plan(db, pool);
-  return { day, plan: { name, daily, monthly }, days, senders };
+  const { id, daily, monthly } = await plan(db, pool);
+  return { day, plan: { id, daily, monthly }, days, senders };
 };

@@ -1,8 +1,9 @@
 /**
  * The kinds of mail a business can send, offered at signup. Each names its plan (an id in the plan
  * catalog, lib/usage/plans) and its sending provider; the client gets everything but the provider,
- * so the UI never names one. The list is mail-types.json, checked at startup: a new kind is one
- * entry there.
+ * so the UI never names one. Each type's words are the client's
+ * pages.settings.connections.mailType.types.<id> messages. The list is mail-types.json, checked at
+ * startup: a new kind is one entry there.
  */
 import { MAIL_PROVIDER_IDS } from './mail-providers/ids';
 import { planCatalog } from './usage/plans';
@@ -11,20 +12,15 @@ import { z } from 'zod';
 
 const mailTypeSchema = z.object({
   id: z.string().min(1),
-  label: z.string().min(1),
-  blurb: z.string(),
-  /** Inbox delivery, 1 to 5, and its word. Our labels, not measured placement. */
-  delivery: z.object({ tier: z.number().int().min(1).max(5), label: z.string() }),
+  /** Inbox delivery, 1 to 5. Our rating, not measured placement. */
+  delivery: z.number().int().min(1).max(5),
   /** Its plan's id in the plan catalog. */
   plan: z.string(),
   provider: z.enum(MAIL_PROVIDER_IDS),
-  /** Where its mail is sent from, as the signup card says it. */
-  sendsFrom: z.string(),
   /** The card's icon, by name. */
   icon: z.enum(['mail', 'megaphone']),
   /** An unsubscribe link is added to every send. */
   unsubscribeLink: z.boolean(),
-  notFor: z.string().optional(),
 });
 
 /** The mail types with their catalog plans; a bad entry or unknown plan fails the Worker's startup. */

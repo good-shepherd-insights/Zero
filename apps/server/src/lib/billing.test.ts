@@ -33,7 +33,7 @@ describe('billingManagementProvider', () => {
   it('puts a business on the catalog plan its company holds, and records its sends', async () => {
     const { env, calls } = binding({ status: 200, body: pro });
     const provider = billingManagementProvider(env);
-    expect((await provider.planOf(db, 'business:b1')).name).toBe('Pro');
+    expect((await provider.planOf(db, 'business:b1')).id).toBe('mail-pro');
     await provider.used(db, 'business:b1', 'sends', 3, 'msg-1');
     expect(calls.at(-1)).toMatchObject({
       path: '/v1/usage',
@@ -88,7 +88,7 @@ describe('billingManagementProvider', () => {
     const outreach = { ...addOn, id: 'outreach', canceledAt: undefined };
     const { env } = binding({ status: 200, body: { ...pro, plans: [addOn, outreach] } });
     const plan = await billingManagementProvider(env).planOf(db, 'business:b1');
-    expect(plan).toMatchObject({ name: 'Outreach', mailboxes: { aiinbx: 1, aiinbxLinked: 1 } });
+    expect(plan).toMatchObject({ id: 'outreach', mailboxes: { aiinbx: 1, aiinbxLinked: 1 } });
     expect(plan.mailboxes.google).toBe('unlimited');
   });
 

@@ -594,7 +594,7 @@ describe('plans held together', () => {
       covered: true,
       full: false,
       ending: false,
-      addOn: { name: 'Linked account' },
+      addOn: { id: 'mail-linked-account' },
     });
     company.plans = [held(ADD_ON), held('mail-pro')];
     expect((await linkedCover(db, 'biz', 'aiinbxLinked')).addOn).toBeUndefined();

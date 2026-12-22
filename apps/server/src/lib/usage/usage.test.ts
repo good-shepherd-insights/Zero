@@ -27,7 +27,7 @@ vi.mock('./owner-notice', () => ({ tellOwnersOfUnusedAddOn: tellOwners }));
 
 /** A plan for the tests, apart from send-plans.json; AI Inbx is left out, so it allows none. */
 const free: Plan = {
-  name: 'Free',
+  id: 'free',
   rank: 0,
   price: { amount: 0, currency: 'USD' },
   daily: 10,
@@ -83,7 +83,7 @@ describe('postgresSendPool', () => {
     expect(await solo.reserve(4, new Date())).toBeNull();
     // Last month's days don't count; the daily sweep removes them past the retention.
     expect(await bo.usage()).toEqual({
-      plan: { name: 'Free', price: { amount: 0, currency: 'USD' } },
+      plan: { id: 'free', price: { amount: 0, currency: 'USD' } },
       sentToday: 4,
       dailyLimit: 4,
       sentThisMonth: 9,
@@ -219,7 +219,7 @@ describe('postgresSendPool', () => {
     const report = await poolReport(db, 'business:biz', plan);
     expect(report).toEqual({
       day: '2026-12-15',
-      plan: { name: 'Free', daily: 5, monthly: 20 },
+      plan: { id: 'free', daily: 5, monthly: 20 },
       days: [
         { day: '2026-12-01', sent: 1 },
         { day: '2026-12-15', sent: 3 },
@@ -378,8 +378,8 @@ describe('plans without a billing provider', () => {
     const db = drizzle(pg, { schema }) as unknown as DB;
     const withDb = <T>(run: (db: DB) => Promise<T>) => run(db);
     const planOf = async (pool: `business:${string}`) => (await poolReport(db, pool)).plan;
-    const outreach = { name: 'Outreach', daily: 100, monthly: 1000 };
-    const free = { name: 'Free', daily: 10, monthly: 100 };
+    const outreach = { id: 'outreach', daily: 100, monthly: 1000 };
+    const free = { id: 'free', daily: 10, monthly: 100 };
 
     // An outreach mailbox puts the whole business on Outreach; business mail alone stays Free.
     expect(await planOf('business:biz')).toEqual(outreach);

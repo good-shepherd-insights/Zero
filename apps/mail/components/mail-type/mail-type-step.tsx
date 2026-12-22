@@ -1,3 +1,4 @@
+import { mailTypeText, planName } from '@/lib/catalog-text';
 import type { inferRouterOutputs } from '@trpc/server';
 import { Check, Mail, Megaphone } from 'lucide-react';
 import { useTRPC } from '@/providers/query-provider';
@@ -56,6 +57,7 @@ export function MailTypeStep({
         {types.map((type) => {
           const on = isChosen(type);
           const Icon = icons[type.icon];
+          const text = mailTypeText(type.id);
           const facts = [
             [
               m['pages.settings.connections.mailType.sending'](),
@@ -64,8 +66,8 @@ export function MailTypeStep({
                 monthly: number.format(type.plan.monthly),
               }),
             ],
-            [m['pages.settings.connections.mailType.sendsFrom'](), type.sendsFrom],
-            type.notFor ? [m['pages.settings.connections.mailType.notFor'](), type.notFor] : null,
+            [m['pages.settings.connections.mailType.sendsFrom'](), text.sendsFrom],
+            text.notFor ? [m['pages.settings.connections.mailType.notFor'](), text.notFor] : null,
             type.unsubscribeLink
               ? [
                   m['pages.settings.connections.mailType.everyEmail'](),
@@ -92,7 +94,7 @@ export function MailTypeStep({
                   >
                     <Icon className="size-4" />
                   </span>
-                  <span className="text-[15px] font-semibold">{type.label}</span>
+                  <span className="text-[15px] font-semibold">{text.label}</span>
                   <span className="bg-muted shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px]">
                     {priceOf(type.plan.price)}
                   </span>
@@ -110,7 +112,7 @@ export function MailTypeStep({
                 </span>
               </span>
               <span className="text-muted-foreground min-h-[38px] leading-[19px]">
-                {type.blurb}
+                {text.blurb}
               </span>
               <span className="flex w-full flex-col gap-2 border-t pt-3">
                 <span className="flex items-center justify-between">
@@ -121,8 +123,8 @@ export function MailTypeStep({
                     <span
                       role="img"
                       aria-label={m['pages.settings.connections.mailType.deliveryLabel']({
-                        label: type.delivery.label,
-                        tier: type.delivery.tier,
+                        label: text.delivery,
+                        tier: type.delivery,
                       })}
                       className="flex gap-[3px]"
                     >
@@ -131,12 +133,12 @@ export function MailTypeStep({
                           key={i}
                           className={cn(
                             'h-1.5 w-3 rounded-sm',
-                            i <= type.delivery.tier ? 'bg-primary' : 'bg-muted-foreground/30',
+                            i <= type.delivery ? 'bg-primary' : 'bg-muted-foreground/30',
                           )}
                         />
                       ))}
                     </span>
-                    <span className="min-w-8 text-right">{type.delivery.label}</span>
+                    <span className="min-w-8 text-right">{text.delivery}</span>
                   </span>
                 </span>
                 {facts.map(([k, v]) => (
@@ -153,7 +155,9 @@ export function MailTypeStep({
 
       {unavailable.map((type) => (
         <p key={type.id} className="text-muted-foreground m-0 text-xs">
-          {m['pages.settings.connections.mailType.notAvailable']({ label: type.label })}
+          {m['pages.settings.connections.mailType.notAvailable']({
+            label: mailTypeText(type.id).label,
+          })}
         </p>
       ))}
 
@@ -167,17 +171,19 @@ export function MailTypeStep({
             ? [
                 ...paid.map((t) =>
                   m['pages.settings.connections.mailType.adds']({
-                    plan: t.plan.name,
+                    plan: planName(t.plan.id),
                     price: priceOf(t.plan.price),
                   }),
                 ),
                 ...free.map((t) =>
-                  m['pages.settings.connections.mailType.staysFree']({ label: t.label }),
+                  m['pages.settings.connections.mailType.staysFree']({
+                    label: mailTypeText(t.id).label,
+                  }),
                 ),
               ].join(' ')
             : addLater.length > 0 &&
               m['pages.settings.connections.mailType.addLater']({
-                labels: addLater.map((t) => t.label).join(', '),
+                labels: addLater.map((t) => mailTypeText(t.id).label).join(', '),
               })}
         </span>
         <Button

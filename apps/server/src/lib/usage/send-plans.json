@@ -14,7 +14,6 @@
   },
   "plans": {
     "free": {
-      "name": "Free",
       "rank": 0,
       "price": {
         "amount": 0,
@@ -36,7 +35,6 @@
       }
     },
     "mail-linked-account": {
-      "name": "Linked account",
       "rank": 1,
       "addOnFor": "aiinbxLinked",
       "price": {
@@ -59,7 +57,6 @@
       }
     },
     "outreach": {
-      "name": "Outreach",
       "rank": 2,
       "price": {
         "amount": 5,
@@ -81,7 +78,6 @@
       }
     },
     "mail-pro": {
-      "name": "Pro",
       "rank": 3,
       "price": {
         "amount": 10,

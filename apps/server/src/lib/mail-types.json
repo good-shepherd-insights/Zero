@@ -1,24 +1,17 @@
 [
   {
     "id": "business",
-    "label": "Business email",
-    "blurb": "One-to-one mail your customers expect: replies, quotes, invoices, appointment reminders.",
-    "delivery": { "tier": 5, "label": "Best" },
+    "delivery": 5,
     "plan": "free",
     "provider": "cloudflare",
-    "sendsFrom": "Your business address",
     "icon": "mail",
-    "unsubscribeLink": false,
-    "notFor": "Newsletters or cold outreach"
+    "unsubscribeLink": false
   },
   {
     "id": "outreach",
-    "label": "Marketing and outreach",
-    "blurb": "One-to-many mail: newsletters, seasonal offers, and outreach to new customers, with pacing built in.",
-    "delivery": { "tier": 3, "label": "Good" },
+    "delivery": 3,
     "plan": "outreach",
     "provider": "aiinbx",
-    "sendsFrom": "A second domain, or Gmail or Outlook",
     "icon": "megaphone",
     "unsubscribeLink": true
   }

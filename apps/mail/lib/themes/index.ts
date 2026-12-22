@@ -4,6 +4,7 @@
  */
 import { themeSchema, type UserSettings } from '@zero/server/schemas';
 import Color, { type ColorInstance } from 'color';
+import { message } from '@/lib/catalog-text';
 import { m } from '@/paraglide/messages';
 import config from './themes.json';
 
@@ -20,8 +21,6 @@ const asTheme = (id: string, colours: string[] = []): Theme | undefined =>
   themeSchema.safeParse({ id, colours: colours.map((c) => c.toLowerCase()) }).data;
 
 /** A preset's name is the signup.theme.presets.<id> message, so a preset needs one. */
-const message = (key: string) =>
-  (m as unknown as Record<string, (() => string) | undefined>)[key]?.();
 export const presetName = (id: string) => message(`signup.theme.presets.${id}`);
 
 const sources: Source[] = [

@@ -27,6 +27,7 @@ import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { SendingUsage } from './sending-usage';
 import { Input } from '@/components/ui/input';
+import { planName } from '@/lib/catalog-text';
 import { errorText } from '@/lib/error-text';
 import { brand } from '@zero/server/brand';
 import { m } from '@/paraglide/messages';
@@ -82,7 +83,7 @@ export function SendingSettings() {
       title={m['sending.title']()}
       description={
         usage?.plan
-          ? m['sending.descriptionPlan']({ email: active.email, plan: usage.plan.name })
+          ? m['sending.descriptionPlan']({ email: active.email, plan: planName(usage.plan.id) })
           : m['sending.description']({ email: active.email })
       }
     >
@@ -92,10 +93,10 @@ export function SendingSettings() {
             <p className="font-medium">
               {usage.plan.price.amount > 0
                 ? m['sending.planPrice']({
-                    name: usage.plan.name,
+                    name: planName(usage.plan.id),
                     price: formatPrice(usage.plan.price),
                   })
-                : m['sending.plan']({ name: usage.plan.name })}
+                : m['sending.plan']({ name: planName(usage.plan.id) })}
             </p>
             <SendingUsage usage={usage} />
           </div>

@@ -1,7 +1,8 @@
 /**
- * Sending plans: name, monthly price, limits and mailbox allowances, by plan id. They come from a
- * `PlanCatalog`; the one in use is send-plans.json, checked at startup. A catalog kept elsewhere
- * (KV, a database, a billing service) implements the same interface.
+ * Sending plans: monthly price, limits and mailbox allowances, by plan id (its name is the client's
+ * plans.<id> message). They come from a `PlanCatalog`; the one in use is send-plans.json, checked
+ * at startup. A catalog kept elsewhere (KV, a database, a billing service) implements the same
+ * interface.
  */
 import { MAIL_PROVIDER_IDS, type MailProviderId } from '../mail-providers/ids';
 import sendPlans from './send-plans.json';
@@ -14,7 +15,6 @@ type Allowance = number | typeof UNLIMITED;
 const count = z.number().int().min(0);
 
 const planSchema = z.object({
-  name: z.string().min(1),
   /** Precedence: where several plans apply, the highest rank wins. Unique across the catalog. */
   rank: count,
   price: z.object({ amount: z.number().min(0), currency: z.string().length(3) }),
@@ -60,7 +60,10 @@ const catalogSchema = z
     mailboxLimits: z.partialRecord(z.enum(MAIL_PROVIDER_IDS), mailboxLimitsSchema),
     plans: z.record(z.string(), planSchema),
   })
-  .transform(({ default: id, withoutBilling, mailboxLimits, plans }, ctx) => {
+  .transform(({ default: id, withoutBilling, mailboxLimits, plans: config }, ctx) => {
+    const plans = Object.fromEntries(
+      Object.entries(config).map(([id, plan]) => [id, { id, ...plan }]),
+    );
     const defaultPlan = plans[id];
     if (!defaultPlan) ctx.addIssue({ code: 'custom', message: `default names no plan: ${id}` });
     const ranks = Object.values(plans).map((plan) => plan.rank);
@@ -69,7 +72,7 @@ const catalogSchema = z
     return defaultPlan ? { plans, defaultPlan, withoutBilling, mailboxLimits } : z.NEVER;
   });
 
-export type Plan = z.infer<typeof planSchema>;
+export type Plan = z.infer<typeof planSchema> & { id: string };
 type MailboxLimits = z.infer<typeof mailboxLimitsSchema>;
 
 export interface PlanCatalog {

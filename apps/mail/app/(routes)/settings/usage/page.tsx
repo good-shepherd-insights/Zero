@@ -9,6 +9,7 @@ import type { AppRouter } from '@zero/server/trpc';
 import { useQuery } from '@tanstack/react-query';
 import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
+import { planName } from '@/lib/catalog-text';
 import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
@@ -130,7 +131,7 @@ export default function UsagePage() {
   const cal = calendar(report.day);
   const sentToday = report.days.find((d) => d.day === report.day)?.sent ?? 0;
   const sentThisMonth = report.days.reduce((sum, d) => sum + d.sent, 0);
-  const { name, daily, monthly } = report.plan;
+  const { id, daily, monthly } = report.plan;
   const reached = sentToday >= daily ? 'day' : sentThisMonth >= monthly ? 'month' : null;
 
   return (
@@ -171,7 +172,9 @@ export default function UsagePage() {
       <div className={cn(surface, 'flex flex-col gap-4 p-4 text-[13px]')}>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <span className="flex flex-wrap items-center gap-x-2">
-            <span className="font-medium">{m['pages.settings.usage.plan']({ name })}</span>
+            <span className="font-medium">
+              {m['pages.settings.usage.plan']({ name: planName(id) })}
+            </span>
             <span className="text-muted-foreground">
               {m['pages.settings.usage.planLimits']({
                 daily: daily.toLocaleString(),

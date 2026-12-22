@@ -292,7 +292,7 @@ describe('AiInbxMailManager', () => {
             reserve: async () => null,
             release: async () => {},
             usage: async () => ({
-              plan: { name: 'Free', price: { amount: 0, currency: 'USD' } },
+              plan: { id: 'free', price: { amount: 0, currency: 'USD' } },
               sentToday: 0,
               dailyLimit: 10,
               sentThisMonth: 0,

@@ -10,6 +10,7 @@ import { UsageMeter } from '../usage/usage-meter';
 import { useBilling } from '@/hooks/use-billing';
 import { formatPrice } from '@/lib/format-price';
 import { formatDateTime } from '@/lib/timezones';
+import { planName } from '@/lib/catalog-text';
 import { errorText } from '@/lib/error-text';
 import { BrandLogo } from '../brand-logo';
 import { m } from '@/paraglide/messages';
@@ -217,7 +218,7 @@ export function LinkedAccountPlan({ connectionId }: { connectionId: string }) {
   if (!plan?.price.amount) return null;
   return (
     <span className="bg-muted text-muted-foreground inline-block rounded-md px-2 py-0.5 text-xs">
-      {m['sending.planPrice']({ name: plan.name, price: formatPrice(plan.price) })}
+      {m['sending.planPrice']({ name: planName(plan.id), price: formatPrice(plan.price) })}
     </span>
   );
 }

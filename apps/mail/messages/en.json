@@ -1,5 +1,11 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
+  "plans": {
+    "free": "Free",
+    "mail-linked-account": "Linked account",
+    "outreach": "Outreach",
+    "mail-pro": "Pro"
+  },
   "common": {
     "usageMeter": "{name}: {used} of {limit}",
     "actions": {
@@ -1002,7 +1008,22 @@
           "staysFree": "{label} stays free.",
           "addLater": "You can add {labels} later in Settings.",
           "continue": "Continue",
-          "pickOne": "Pick one you can add now"
+          "pickOne": "Pick one you can add now",
+          "types": {
+            "business": {
+              "label": "Business email",
+              "blurb": "One-to-one mail your customers expect: replies, quotes, invoices, appointment reminders.",
+              "delivery": "Best",
+              "sendsFrom": "Your business address",
+              "notFor": "Newsletters or cold outreach"
+            },
+            "outreach": {
+              "label": "Marketing and outreach",
+              "blurb": "One-to-many mail: newsletters, seasonal offers, and outreach to new customers, with pacing built in.",
+              "delivery": "Good",
+              "sendsFrom": "A second domain, or Gmail or Outlook"
+            }
+          }
         },
         "gmailHint": "Google Workspace or a gmail.com account",
         "outlookHint": "Microsoft 365, Outlook.com or Hotmail",
