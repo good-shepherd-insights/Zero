@@ -30,6 +30,8 @@ export const brand = z
     appBackground: colour,
     /** Where the sidebar's Feedback link goes; no link when unset. */
     feedbackUrl: z.string().url().optional(),
+    /** Where Customer support and the pricing page's Contact us go; neither shows when unset. */
+    supportUrl: z.string().url().optional(),
     /** Base URL of the welcome tour's images; the tour shows text only when unset. */
     tourMediaUrl: z.string().url().optional(),
   })

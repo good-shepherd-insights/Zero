@@ -2,6 +2,7 @@ import { PurpleThickCheck, ThickCheck } from '../icons/icons';
 import { useSession, signIn } from '@/lib/auth-client';
 import { PricingSwitch } from '../ui/pricing-switch';
 import { useBilling } from '@/hooks/use-billing';
+import { brand } from '@zero/server/brand';
 import { useNavigate } from 'react-router';
 import { Badge } from '../ui/badge';
 import { cn } from '@/lib/utils';
@@ -279,16 +280,18 @@ export default function PricingCard() {
               ))}
             </div>
           </div>
-          <button
-            className="bg-foreground shadow-scrim/30 outline-muted-foreground z-30 mt-auto inline-flex h-10 items-center justify-center gap-2.5 self-stretch overflow-hidden rounded-lg p-3 shadow outline outline-1 -outline-offset-1"
-            onClick={() => window.open('https://cal.com/team/0/chat', '_blank')}
-          >
-            <div className="flex items-center justify-center gap-2.5 px-1">
-              <div className="text-background justify-start text-center font-semibold leading-none">
-                Contact us
+          {brand.supportUrl && (
+            <button
+              className="bg-foreground shadow-scrim/30 outline-muted-foreground z-30 mt-auto inline-flex h-10 items-center justify-center gap-2.5 self-stretch overflow-hidden rounded-lg p-3 shadow outline outline-1 -outline-offset-1"
+              onClick={() => window.open(brand.supportUrl, '_blank', 'noopener')}
+            >
+              <div className="flex items-center justify-center gap-2.5 px-1">
+                <div className="text-background justify-start text-center font-semibold leading-none">
+                  Contact us
+                </div>
               </div>
-            </div>
-          </button>
+            </button>
+          )}
         </div>
       </div>
     </div>

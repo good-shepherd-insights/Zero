@@ -1,27 +1,9 @@
-import { LinkedIn, Twitter, Discord } from '../icons/icons';
 import { BrandLogo } from '@/components/brand-logo';
+import { brand } from '@zero/server/brand';
 import { motion } from 'motion/react';
 import { Button } from '../ui/button';
 import { Link } from 'react-router';
 import { useRef } from 'react';
-
-const socialLinks = [
-  {
-    name: 'Twitter',
-    href: 'https://x.com/mail0dotcom',
-    icon: Twitter,
-  },
-  {
-    name: 'LinkedIn',
-    href: 'https://www.linkedin.com/company/mail0/',
-    icon: LinkedIn,
-  },
-  {
-    name: 'Discord',
-    href: 'https://discord.gg/mail0',
-    icon: Discord,
-  },
-];
 
 export default function Footer() {
   const ref = useRef(null);
@@ -63,8 +45,8 @@ export default function Footer() {
                 className="hidden flex-col items-center justify-start md:flex"
               >
                 <div className="justify-start text-center text-lg font-normal leading-7 text-white lg:text-2xl">
-                  Get started and see how 0.email helps you process your inbox in a fraction of the
-                  time.
+                  Get started and see how {brand.name} helps you process your inbox in a fraction of
+                  the time.
                 </div>
               </motion.div>
               <motion.div
@@ -89,37 +71,6 @@ export default function Footer() {
                 <BrandLogo size={100} />
               </a>
             </div>
-            <div className="inline-flex items-center justify-start gap-4">
-              {socialLinks.map((social) => (
-                <a
-                  key={social.name}
-                  href={social.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-center gap-2.5 rounded-[999px] bg-white/10 p-2 backdrop-blur-[20px] transition-colors hover:bg-white/20"
-                >
-                  <div className="relative h-3.5 w-3.5 overflow-hidden">
-                    <social.icon className="absolute h-3.5 w-3.5 fill-white" />
-                  </div>
-                </a>
-              ))}
-            </div>
-            <div className="flex items-center justify-start gap-3">
-              <div className="justify-start text-base font-normal leading-none text-white opacity-80">
-                Backed by
-              </div>
-              <a href="https://www.ycombinator.com" target="_blank" rel="noopener noreferrer">
-                <div className="relative w-36 overflow-hidden">
-                  <img
-                    src="/yc.svg"
-                    className="bg-transparent"
-                    alt="logo"
-                    width={100}
-                    height={100}
-                  />
-                </div>
-              </a>
-            </div>
           </div>
           <div className="flex flex-1 items-start justify-end gap-10 opacity-0 md:opacity-100">
             <div className="inline-flex flex-col items-start justify-start gap-5">
@@ -127,73 +78,9 @@ export default function Footer() {
                 Resources
               </div>
               <div className="flex flex-col items-start justify-start gap-4 self-stretch">
-                <a
-                  target="_blank"
-                  rel="noreferrer"
-                  href="https://trust.inc/zero"
-                  className="w-full"
-                >
-                  <div className="justify-start self-stretch text-base font-normal leading-none text-white opacity-80 transition-opacity hover:opacity-100">
-                    SOC2
-                  </div>
-                </a>
                 <a href="/privacy" className="w-full" target="_blank">
                   <div className="justify-start self-stretch text-base leading-none text-white opacity-80 transition-opacity hover:opacity-100">
                     Privacy Policy
-                  </div>
-                </a>
-              </div>
-            </div>
-            <div className="inline-flex flex-col items-start justify-start gap-5">
-              <div className="justify-start self-stretch text-sm font-normal text-white/40">
-                Product
-              </div>
-              <div className="flex flex-col items-start justify-start gap-4 self-stretch">
-                <a
-                  href="https://x.com/nizzyabi/status/1918064165530550286"
-                  className="w-full"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <div className="justify-start self-stretch text-base leading-none text-white opacity-80 transition-opacity hover:opacity-100">
-                    Chat with Zero
-                  </div>
-                </a>
-                <a
-                  href="https://x.com/nizzyabi/status/1918051282881069229"
-                  className="w-full"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <div className="justify-start self-stretch text-base leading-none text-white opacity-80 transition-opacity hover:opacity-100">
-                    Zero AI
-                  </div>
-                </a>
-                <a
-                  href="https://x.com/nizzyabi/status/1919292505260249486"
-                  className="w-full"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <div className="justify-start self-stretch text-base leading-none text-white opacity-80 transition-opacity hover:opacity-100">
-                    Shortcuts
-                  </div>
-                </a>
-              </div>
-            </div>
-            <div className="inline-flex flex-col items-start justify-start gap-5">
-              <div className="justify-start self-stretch text-sm font-normal text-white/40">
-                Company
-              </div>
-              <div className="flex flex-col items-start justify-start gap-4 self-stretch">
-                <a
-                  target="_blank"
-                  rel="noreferrer"
-                  href="https://github.com/Mail-0/Zero"
-                  className="w-full"
-                >
-                  <div className="justify-start self-stretch text-base font-normal leading-none text-white opacity-80 transition-opacity hover:opacity-100">
-                    Github
                   </div>
                 </a>
               </div>
@@ -204,7 +91,7 @@ export default function Footer() {
         <div className="flex flex-col items-start justify-start gap-6 self-stretch">
           <div className="inline-flex items-center justify-between self-stretch">
             <div className="justify-start text-xs font-medium leading-tight text-white opacity-80 sm:text-sm">
-              © 2025 Zero Email Inc, All Rights Reserved
+              © {new Date().getFullYear()} {brand.name}
             </div>
             <div className="flex items-center justify-start gap-4">
               <Link

@@ -7,45 +7,13 @@ import {
   ListItem,
 } from '@/components/ui/navigation-menu';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-import { GitHub, Twitter, Discord, LinkedIn, Star } from './icons/icons';
-import { AnimatedNumber } from '@/components/ui/animated-number';
 import { signIn, useSession } from '@/lib/auth-client';
-import { Separator } from '@/components/ui/separator';
 import { BrandLogo } from '@/components/brand-logo';
-import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/button';
-import { useState, useEffect } from 'react';
 import { Menu } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { useState } from 'react';
 import { toast } from 'sonner';
-
-const resources = [
-  {
-    title: 'GitHub',
-    href: 'https://github.com/Mail-0/Zero',
-    description: 'Check out our open-source projects and contributions.',
-    platform: 'github' as const,
-  },
-  {
-    title: 'Twitter',
-    href: 'https://x.com/mail0dotcom',
-    description: 'Follow us for the latest updates and announcements.',
-    platform: 'twitter' as const,
-  },
-  {
-    title: 'LinkedIn',
-    href: 'https://www.linkedin.com/company/mail0/',
-    description: 'Connect with us professionally and stay updated.',
-    platform: 'linkedin' as const,
-  },
-  {
-    title: 'Discord',
-    href: 'https://discord.gg/mail0',
-    description: 'Join our community and chat with the team.',
-    platform: 'discord' as const,
-  },
-];
 
 const aboutLinks = [
   {
@@ -60,43 +28,10 @@ const aboutLinks = [
   },
 ];
 
-const IconComponent = {
-  github: GitHub,
-  twitter: Twitter,
-  discord: Discord,
-  linkedin: LinkedIn,
-};
-
-interface GitHubApiResponse {
-  stargazers_count: number;
-}
-
 export function Navigation() {
   const [open, setOpen] = useState(false);
-  const [stars, setStars] = useState(0); // Default fallback value
   const { data: session } = useSession();
   const navigate = useNavigate();
-
-  const { data: githubData } = useQuery({
-    queryKey: ['githubStars'],
-    queryFn: async () => {
-      const response = await fetch('https://api.github.com/repos/Mail-0/Zero', {
-        headers: {
-          Accept: 'application/vnd.github.v3+json',
-        },
-      });
-      if (!response.ok) {
-        throw new Error('Failed to fetch GitHub stars');
-      }
-      return response.json() as Promise<GitHubApiResponse>;
-    },
-  });
-
-  useEffect(() => {
-    if (githubData) {
-      setStars(githubData.stargazers_count || 0);
-    }
-  }, [githubData]);
 
   return (
     <>
@@ -126,25 +61,6 @@ export function Navigation() {
                     </ul>
                   </NavigationMenuContent>
                 </NavigationMenuItem>
-                <NavigationMenuItem>
-                  <NavigationMenuTrigger className="text-foreground bg-transparent">
-                    Resources
-                  </NavigationMenuTrigger>
-                  <NavigationMenuContent>
-                    <ul className="grid w-[400px] gap-3 p-4 md:w-[500px] md:grid-cols-2 lg:w-[600px]">
-                      {resources.map((resource) => (
-                        <ListItem
-                          key={resource.title}
-                          title={resource.title}
-                          href={resource.href}
-                          platform={resource.platform}
-                        >
-                          {resource.description}
-                        </ListItem>
-                      ))}
-                    </ul>
-                  </NavigationMenuContent>
-                </NavigationMenuItem>
                 <NavigationMenuItem className="text-foreground bg-transparent">
                   <a href="/pricing">
                     <Button variant="ghost" className="h-9 bg-transparent">
@@ -163,24 +79,6 @@ export function Navigation() {
             </NavigationMenu>
           </div>
           <div className="flex gap-2">
-            <a
-              href="https://github.com/Mail-0/Zero"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={cn(
-                'bg-foreground text-background hover:bg-foreground/90 group inline-flex h-8 items-center gap-2 rounded-lg px-2 text-sm transition-colors',
-              )}
-            >
-              <div className="text-background flex items-center">
-                <GitHub className="fill-background mr-1 size-4" />
-                <span className="ml-1 lg:hidden">Star</span>
-                <span className="ml-1 hidden lg:inline">GitHub</span>
-              </div>
-              <div className="flex items-center gap-1 text-sm">
-                <Star className="fill-muted-foreground group-hover:fill-warning relative top-px size-4 transition-all duration-300 group-hover:drop-shadow-[0_0_8px_rgba(250,204,21,0.6)]" />
-                <AnimatedNumber value={stars} className="text-background font-medium" />
-              </div>
-            </a>
             <Button
               className="bg-surface text-foreground hover:bg-raised hover:text-foreground h-8"
               onClick={() => {
@@ -238,29 +136,6 @@ export function Navigation() {
                   </a>
                 ))}
               </div>
-              <a
-                target="_blank"
-                rel="noreferrer"
-                href="https://cal.com/team/0"
-                className="font-medium"
-              >
-                Contact Us
-              </a>
-            </div>
-            <Separator className="mt-8" />
-            <div className="mt-8 flex flex-row items-center justify-center gap-4">
-              {resources.map((resource) => {
-                const Icon = IconComponent[resource.platform];
-                return (
-                  <Link
-                    key={resource.title}
-                    to={resource.href}
-                    className="flex items-center gap-2 font-medium"
-                  >
-                    {resource.platform && <Icon className="dark:fill-muted-foreground h-5 w-5" />}
-                  </Link>
-                );
-              })}
             </div>
           </SheetContent>
         </Sheet>

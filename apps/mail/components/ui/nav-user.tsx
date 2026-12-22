@@ -33,6 +33,7 @@ import { useSidebar } from '@/components/ui/sidebar';
 import { useBilling } from '@/hooks/use-billing';
 import { SunIcon } from '../icons/animated/sun';
 import { clear as idbClear } from 'idb-keyval';
+import { brand } from '@zero/server/brand';
 import { m } from '@/paraglide/messages';
 import { useTheme } from 'next-themes';
 import { useQueryState } from 'nuqs';
@@ -338,21 +339,23 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                         </div>
                       </a>
                     </DropdownMenuItem>
-                    <DropdownMenuItem>
-                      <a
-                        href="https://discord.gg/mail0"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="w-full"
-                      >
-                        <div className="flex items-center gap-2">
-                          <HelpCircle size={16} className="opacity-60" />
-                          <p className="text-[13px] opacity-60">
-                            {m['common.navUser.customerSupport']()}
-                          </p>
-                        </div>
-                      </a>
-                    </DropdownMenuItem>
+                    {brand.supportUrl && (
+                      <DropdownMenuItem>
+                        <a
+                          href={brand.supportUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full"
+                        >
+                          <div className="flex items-center gap-2">
+                            <HelpCircle size={16} className="opacity-60" />
+                            <p className="text-[13px] opacity-60">
+                              {m['common.navUser.customerSupport']()}
+                            </p>
+                          </div>
+                        </a>
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem className="cursor-pointer" onClick={handleLogout}>
                       <div className="flex items-center gap-2">
                         <LogOut size={16} className="opacity-60" />
@@ -537,21 +540,23 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
                         <p className="text-[13px] opacity-60">{m['common.navUser.appTheme']()}</p>
                       </div>
                     </DropdownMenuItem>
-                    <DropdownMenuItem>
-                      <a
-                        href="https://discord.gg/mail0"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="w-full"
-                      >
-                        <div className="flex items-center gap-2">
-                          <HelpCircle size={16} className="opacity-60" />
-                          <p className="text-[13px] opacity-60">
-                            {m['common.navUser.customerSupport']()}
-                          </p>
-                        </div>
-                      </a>
-                    </DropdownMenuItem>
+                    {brand.supportUrl && (
+                      <DropdownMenuItem>
+                        <a
+                          href={brand.supportUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full"
+                        >
+                          <div className="flex items-center gap-2">
+                            <HelpCircle size={16} className="opacity-60" />
+                            <p className="text-[13px] opacity-60">
+                              {m['common.navUser.customerSupport']()}
+                            </p>
+                          </div>
+                        </a>
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem className="cursor-pointer" onClick={handleLogout}>
                       <div className="flex items-center gap-2">
                         <LogOut size={16} className="opacity-60" />
