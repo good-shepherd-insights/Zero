@@ -68,11 +68,15 @@ export function CreateEmail({
 
   const { data: aliases } = useEmailAliases();
   const [draftId, setDraftId] = useQueryState('draftId');
+  // The composer's own new draft is not loaded: that would replace the composer while it is used.
+  const [created, setCreated] = useState<string | null>(null);
+  const [opened, setOpened] = useState(draftId);
+  if (draftId !== created && draftId !== opened) setOpened(draftId);
   const {
     data: draft,
     isLoading: isDraftLoading,
     error: draftError,
-  } = useDraft(draftId ?? propDraftId ?? null);
+  } = useDraft(opened ?? propDraftId ?? null);
 
   const [, setIsDraftFailed] = useState(false);
   const trpc = useTRPC();
@@ -226,6 +230,7 @@ export function CreateEmail({
               className="mb-12 rounded-2xl border"
               onSendEmail={handleSendEmail}
               otherMailboxes
+              onDraftCreated={setCreated}
               displayNames={new Map(known?.people.map(({ email, name }) => [email, name]))}
               initialMessage={restored?.message ?? (typedDraft?.content || initialBody)}
               initialTo={

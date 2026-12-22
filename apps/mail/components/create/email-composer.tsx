@@ -144,6 +144,8 @@ interface EmailComposerProps {
     /** Send later (ISO time), where the mailbox can schedule. */
     scheduledAt?: string;
   }) => Promise<void>;
+  /** What is written here was first saved, as this draft. */
+  onDraftCreated?: (id: string) => void;
   onClose?: () => void;
   className?: string;
   autofocus?: boolean;
@@ -191,6 +193,7 @@ export function EmailComposer({
   forwardedAttachments,
   onRemoveForwardedAttachment,
   onSendEmail,
+  onDraftCreated,
   onClose,
   className,
   autofocus = false,
@@ -712,7 +715,10 @@ export function EmailComposer({
         if (id && id !== draftIdRef.current) {
           draftIdRef.current = id;
           // Never write into the URL after unmount: it would leak into the next composer.
-          if (mountedRef.current) void setDraftId(id);
+          if (mountedRef.current) {
+            onDraftCreated?.(id);
+            void setDraftId(id);
+          }
         }
         if (id) {
           const queryKey = trpc.drafts.get.queryKey({ id });
@@ -770,6 +776,7 @@ export function EmailComposer({
     signatureId,
     createDraft,
     setDraftId,
+    onDraftCreated,
     queryClient,
     trpc,
     draftThreading,
