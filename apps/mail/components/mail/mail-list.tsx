@@ -817,10 +817,9 @@ export const MailList = memo(
 
     const allCategories = useMailCategories();
 
-    // Skip category filtering for drafts, spam, sent, archive, and bin pages
-    const shouldFilter = !['draft', 'spam', 'sent', 'archive', 'bin'].includes(folder || '');
+    // Categories sort the inbox only, as the category bar does (mail.tsx).
+    const shouldFilter = folder === 'inbox';
 
-    // Set initial category search value only if not in special folders
     useEffect(() => {
       if (!shouldFilter) return;
 
@@ -834,7 +833,8 @@ export const MailList = memo(
         setSearchValue({
           value: initialValue,
           highlight: '',
-          folder: '',
+          // Marks it as the inbox's category filter, so other folders don't list by it.
+          folder: 'inbox',
         });
       }
     }, [allCategories, category, shouldFilter, searchValue.value, setSearchValue]);

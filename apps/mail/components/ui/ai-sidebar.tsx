@@ -5,10 +5,10 @@ import { useChatConversations } from '@/components/ai-chat/use-conversations';
 import type { AIChat as AIChatComponent } from '@/components/create/ai-chat';
 import { ArrowsPointingIn, PanelLeftOpen, Phone } from '../icons/icons';
 import { ChatHistoryButton } from '@/components/ai-chat/chat-history';
+import { listQuery, useSearchValue } from '@/hooks/use-search-value';
 import { useAiDisabled, useAiEnabled } from '@/hooks/use-ai-enabled';
 import { useActiveConnection } from '@/hooks/use-connections';
 import { ResizablePanel } from '@/components/ui/resizable';
-import { useSearchValue } from '@/hooks/use-search-value';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
 import { useBilling } from '@/hooks/use-billing';
@@ -431,7 +431,7 @@ function AISidebarPanel({ className }: AISidebarProps) {
     body: () => ({
       threadId: threadId ?? undefined,
       currentFolder: folder ?? undefined,
-      currentFilter: searchValue.value ?? undefined,
+      currentFilter: listQuery(searchValue, folder) || undefined,
     }),
     onError(error) {
       console.error('Error in useChat', error);
@@ -439,7 +439,7 @@ function AISidebarPanel({ className }: AISidebarProps) {
         error: error.message,
         threadId: threadId ?? undefined,
         currentFolder: folder ?? undefined,
-        currentFilter: searchValue.value ?? undefined,
+        currentFilter: listQuery(searchValue, folder) || undefined,
       });
       toast.error(chatErrorText(error.message));
     },

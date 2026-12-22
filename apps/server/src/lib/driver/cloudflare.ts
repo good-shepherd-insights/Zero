@@ -1103,6 +1103,9 @@ export class CloudflareMailManager implements MailManager {
           else if (addFolder === 'TRASH' || addFolder === 'SPAM')
             // Trashing/reporting a conversation takes all of it, except drafts.
             sources = current.filter((l) => !['DRAFT', addFolder].includes(labelOf(l.folder)));
+          // Back to the inbox (unarchive, a snooze waking) takes the archived copies.
+          else if (addFolder === 'INBOX')
+            sources = current.filter((l) => labelOf(l.folder) === 'ARCHIVE');
           else sources = current.filter((l) => labelOf(l.folder) === 'INBOX');
         } else {
           // Archive = leave INBOX; un-spam / restore = back to INBOX.

@@ -424,10 +424,10 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
     setSearchValue({
       value: '',
       highlight: '',
-      folder: searchValue.folder,
+      folder: '',
       isAISearching: false,
     });
-  }, [searchValue.folder, setSearchValue]);
+  }, [setSearchValue]);
 
   const executeSearch = useCallback(
     (query: string, isNaturalLanguage = false) => {
@@ -466,7 +466,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
       setSearchValue({
         value: finalQuery,
         highlight: getMainSearchTerm(finalQuery),
-        folder: searchValue.folder,
+        folder: '',
         isAISearching: isNaturalLanguage,
       });
 
@@ -474,7 +474,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
         description: finalQuery,
       });
     },
-    [activeFilters, searchValue.folder, setSearchValue, addFilter],
+    [activeFilters, setSearchValue, addFilter],
   );
 
   const quickFilterOptions = useMemo(
@@ -567,7 +567,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
           return setSearchValue({
             value: finalQuery,
             highlight: getMainSearchTerm(query),
-            folder: searchValue.folder,
+            folder: '',
             isAISearching: true,
             isLoading: true,
           });
@@ -599,7 +599,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
         setSearchValue({
           value: finalQuery,
           highlight: getMainSearchTerm(query),
-          folder: searchValue.folder,
+          folder: '',
           isAISearching: useAi,
           isLoading: true,
         });
@@ -616,7 +616,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
         setIsProcessing(false);
       }
     },
-    [activeFilters, searchValue.folder, isProcessing, aiEnabled],
+    [activeFilters, isProcessing, aiEnabled],
   );
 
   const quickSearchResults = useMemo(() => {

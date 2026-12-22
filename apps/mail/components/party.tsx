@@ -2,8 +2,8 @@ import { createCoalescedRunner, refreshMailboxQueries } from '@/lib/mail-cache-s
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { pruneSettledReadActionsAtom } from '@/store/optimistic-updates';
 import { useIsRestoring, useQueryClient } from '@tanstack/react-query';
+import { listQuery, useSearchValue } from '@/hooks/use-search-value';
 import { useActiveConnection } from '@/hooks/use-connections';
-import { useSearchValue } from '@/hooks/use-search-value';
 import useSearchLabels from '@/hooks/use-labels-search';
 import { useTRPC } from '@/providers/query-provider';
 import { usePartySocket } from 'partysocket/react';
@@ -137,7 +137,7 @@ export const NotificationProvider = () => {
             queryKey: trpc.mail.listThreads.infiniteQueryKey({
               folder,
               labelIds: labels,
-              q: searchValue.value,
+              q: listQuery(searchValue, folder),
             }),
           });
           homeRefresh.trigger();

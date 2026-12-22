@@ -423,6 +423,16 @@ describe('CloudflareMailManager', () => {
     );
   });
 
+  it('brings archived mail back to the inbox when INBOX is added (unarchive, snooze waking)', async () => {
+    const { driver } = setup();
+    const { threadId } = await driver.deliver(raw({ From: 'a@else.test' }, 'body'));
+    await driver.modifyLabels([threadId], { addLabels: [], removeLabels: ['INBOX'] });
+    expect((await driver.list({ folder: 'inbox' })).threads).toHaveLength(0);
+    await driver.modifyLabels([threadId], { addLabels: ['INBOX'], removeLabels: [] });
+    expect((await driver.list({ folder: 'inbox' })).threads.map((t) => t.id)).toEqual([threadId]);
+    expect((await driver.list({ folder: 'archive' })).threads).toHaveLength(0);
+  });
+
   it('never lets mail reusing a stored Message-ID replace that message, nor a draft write over mail', async () => {
     const { driver } = setup();
     const original = await driver.deliver(

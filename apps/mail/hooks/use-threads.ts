@@ -15,8 +15,8 @@ import { backgroundQueueAtom, isThreadInBackgroundQueueAtom } from '@/store/back
 import type { ThreadListSummary } from '../../server/src/lib/thread-list-summary';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { IGetThreadResponse } from '../../server/src/lib/driver/types';
+import { listQuery, useSearchValue } from '@/hooks/use-search-value';
 import { useTRPC, useTRPCClient } from '@/providers/query-provider';
-import { useSearchValue } from '@/hooks/use-search-value';
 import useSearchLabels from './use-labels-search';
 import { useSession } from '@/lib/auth-client';
 import { useAtom, useAtomValue } from 'jotai';
@@ -41,10 +41,8 @@ export const useThreads = () => {
   const queryClient = useQueryClient();
   const { labels } = useSearchLabels();
 
-  const listInput = useMemo(
-    () => ({ q: searchValue.value, folder, labelIds: labels }),
-    [searchValue.value, folder, labels],
-  );
+  const q = listQuery(searchValue, folder);
+  const listInput = useMemo(() => ({ q, folder, labelIds: labels }), [q, folder, labels]);
 
   const threadsQuery = useInfiniteQuery(
     trpc.mail.listThreads.infiniteQueryOptions(listInput, {

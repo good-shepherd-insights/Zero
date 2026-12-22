@@ -425,7 +425,7 @@ function ZenCategories({
     setSearchValue({
       value: buildCategorySearchValue(next, categories),
       highlight: '',
-      folder: '',
+      folder: 'inbox',
     });
   };
   // Short on room, the last unchosen categories fold into More (which takes one slot); with no

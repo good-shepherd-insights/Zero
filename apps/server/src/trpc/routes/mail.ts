@@ -187,7 +187,8 @@ export const mailRouter = router({
             try {
               const wakeAtIso = await env.snoozed_emails.get(keyName);
               if (!wakeAtIso) {
-                filtered.push(t);
+                // A search matches mail in any folder: only a wake time shows it is snoozed.
+                if (!q) filtered.push(t);
                 return;
               }
 

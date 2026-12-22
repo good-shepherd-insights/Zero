@@ -191,7 +191,7 @@ export function MailListHotkeys() {
         setSearchValue({
           value: `${cat.searchValue} ${cleanSearchValue(searchValue.value).trim().length ? `AND ${cleanSearchValue(searchValue.value)}` : ''}`,
           highlight: searchValue.highlight,
-          folder: '',
+          folder: 'inbox',
         });
       }
     },

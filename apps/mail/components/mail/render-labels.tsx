@@ -1,19 +1,23 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
-import { useSearchValue } from '@/hooks/use-search-value';
+import { listQuery, useSearchValue } from '@/hooks/use-search-value';
+import { useParams } from 'react-router';
 import type { MouseEvent } from 'react';
 import type { Label } from '@/types';
 import { cn } from '@/lib/utils';
 
 export const RenderLabels = ({ count = 1, labels }: { count?: number; labels: Label[] }) => {
   const [searchValue, setSearchValue] = useSearchValue();
+  const { folder } = useParams<{ folder: string }>();
   const handleFilterByLabel = (label: Label) => (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
-    const existingValue = searchValue.value;
+    // Builds on the search this folder uses, and stays tied to the folder that search was.
+    const existingValue = listQuery(searchValue, folder);
+    const scope = existingValue ? searchValue.folder : '';
     if (existingValue.includes(`label:${label.name}`)) {
       setSearchValue({
         value: existingValue.replace(`label:${label.name}`, ''),
         highlight: '',
-        folder: '',
+        folder: scope,
       });
       return;
     }
@@ -21,7 +25,7 @@ export const RenderLabels = ({ count = 1, labels }: { count?: number; labels: La
     setSearchValue({
       value: newValue,
       highlight: '',
-      folder: '',
+      folder: scope,
     });
   };
 
