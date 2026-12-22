@@ -1,10 +1,12 @@
 import {
+  IN_FOLDER_SQL,
   isDurableLabelMutation,
   normalizeDurableLabelMutation,
   splitLabelMutation,
   updatesLabelIndex,
 } from './mail-label-policy';
 import { describe, expect, it } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
 
 describe('durable label routing', () => {
   it('splits snooze and unsnooze while retaining provider custom IDs and unknown names', () => {
@@ -20,6 +22,11 @@ describe('durable label routing', () => {
     const unknown = splitLabelMutation(['Work', 'SNOOZED'], ['Label_123']);
     expect(unknown.providerAdd).toEqual(['Work']);
     expect(isDurableLabelMutation(unknown.providerAdd, unknown.providerRemove)).toBe(false);
+  });
+  it('ends a snooze when the mail is binned or reported, and only then', () => {
+    expect(splitLabelMutation(['TRASH'], ['INBOX']).syntheticRemove).toEqual(['SNOOZED']);
+    expect(splitLabelMutation(['SPAM'], ['SNOOZED']).syntheticRemove).toEqual(['SNOOZED']);
+    expect(splitLabelMutation(['Label_1'], ['INBOX']).syntheticRemove).toEqual([]);
   });
   it('records Gmail implicit inbox removal without mutating caller arrays', () => {
     for (const label of ['TRASH', 'SPAM']) {
@@ -59,5 +66,28 @@ describe('label changes that reach the label index', () => {
     expect(updatesLabelIndex(['Label_1'], [], false)).toBe(true);
     expect(updatesLabelIndex(['Work'], ['ARCHIVE'], false)).toBe(false);
     expect(updatesLabelIndex([], [], true)).toBe(false);
+  });
+});
+
+describe('IN_FOLDER_SQL', () => {
+  it('keeps snoozed mail out of Archive only, never out of Inbox, Sent or Bin', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('CREATE TABLE threads (id TEXT, latest_label_ids TEXT)');
+    const add = db.prepare('INSERT INTO threads VALUES (?, ?)');
+    add.run('archived', '["ARCHIVE"]');
+    add.run('snoozed', '["ARCHIVE","SNOOZED"]');
+    add.run('replied', '["ARCHIVE","INBOX","SNOOZED"]');
+    add.run('sent', '["SENT","SNOOZED"]');
+    add.run('binned', '["TRASH","SNOOZED"]');
+    const ids = (label: string) =>
+      db
+        .prepare(`SELECT id FROM threads WHERE ${IN_FOLDER_SQL} ORDER BY id`)
+        .all(label)
+        .map((row) => row.id);
+    expect(ids('ARCHIVE')).toEqual(['archived']);
+    expect(ids('SNOOZED')).toEqual(['binned', 'replied', 'sent', 'snoozed']);
+    expect(ids('INBOX')).toEqual(['replied']);
+    expect(ids('SENT')).toEqual(['sent']);
+    expect(ids('TRASH')).toEqual(['binned']);
   });
 });

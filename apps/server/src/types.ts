@@ -22,7 +22,6 @@ export interface IThreadBatch {
 export interface ISnoozeBatch {
   connectionId: string;
   threadIds: string[];
-  keyNames: string[];
 }
 
 export const defaultLabels = [

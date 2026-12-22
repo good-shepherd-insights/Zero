@@ -800,7 +800,7 @@ const renewPushSubscriptions = async (db: DB) => {
 const unsnoozeDue = async (ctx: ExecutionContext) => {
   const nowTs = Date.now();
 
-  const unsnoozeMap: Record<string, { threadIds: string[]; keyNames: string[] }> = {};
+  const unsnoozeMap: Record<string, string[]> = {};
 
   let cursor: string | undefined = undefined;
   do {
@@ -820,11 +820,7 @@ const unsnoozeDue = async (ctx: ExecutionContext) => {
         const [threadId, connectionId] = key.name.split('__');
         if (!threadId || !connectionId) continue;
 
-        if (!unsnoozeMap[connectionId]) {
-          unsnoozeMap[connectionId] = { threadIds: [], keyNames: [] };
-        }
-        unsnoozeMap[connectionId].threadIds.push(threadId);
-        unsnoozeMap[connectionId].keyNames.push(key.name);
+        (unsnoozeMap[connectionId] ??= []).push(threadId);
       } catch (error) {
         console.error('Failed to prepare unsnooze for key', key.name, error);
       }
@@ -832,10 +828,10 @@ const unsnoozeDue = async (ctx: ExecutionContext) => {
   } while (cursor);
 
   await Promise.all(
-    Object.entries(unsnoozeMap).map(async ([connectionId, { threadIds, keyNames }]) => {
+    Object.entries(unsnoozeMap).map(async ([connectionId, threadIds]) => {
       try {
         const agent = await getZeroClient(connectionId, ctx);
-        await agent.queue('unsnoozeThreadsHandler', { connectionId, threadIds, keyNames });
+        await agent.queue('unsnoozeThreadsHandler', { connectionId, threadIds });
       } catch (error) {
         console.error('Failed to enqueue unsnooze tasks', { connectionId, threadIds, error });
       }

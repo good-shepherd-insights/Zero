@@ -205,7 +205,6 @@ export const mailRouter = router({
               });
 
               await agent.modifyLabels([t.id], ['INBOX'], ['SNOOZED']);
-              await env.snoozed_emails.delete(keyName);
             } catch (error) {
               console.error('[UNSNOOZE_ON_ACCESS] Failed for', t.id, error);
               filtered.push(t);
@@ -662,12 +661,6 @@ export const mailRouter = router({
       const agent = await getZeroAgent(activeConnection.id);
       if (!input.ids.length) return { success: false, error: 'No thread IDs' };
       await agent.modifyLabels(input.ids, ['INBOX'], ['SNOOZED']);
-
-      await Promise.all(
-        input.ids.map((threadId) =>
-          env.snoozed_emails.delete(`${threadId}__${activeConnection.id}`),
-        ),
-      );
       return { success: true };
     }),
   getMessageAttachments: activeDriverProcedure

@@ -7,11 +7,15 @@ export function isSyntheticLabel(label: string) {
 }
 
 export function splitLabelMutation(add: string[], remove: string[]) {
+  // Binning or reporting snoozed mail ends its snooze, as in Gmail.
+  const endsSnooze = add.includes('TRASH') || add.includes('SPAM');
   return {
     providerAdd: add.filter((label) => !isSyntheticLabel(label)),
     providerRemove: remove.filter((label) => !isSyntheticLabel(label)),
     syntheticAdd: add.filter(isSyntheticLabel),
-    syntheticRemove: remove.filter(isSyntheticLabel),
+    syntheticRemove: [
+      ...new Set([...remove.filter(isSyntheticLabel), ...(endsSnooze ? ['SNOOZED'] : [])]),
+    ],
   };
 }
 
@@ -41,3 +45,11 @@ export function normalizeDurableLabelMutation(add: string[], remove: string[]) {
     removeLabels: [...new Set(leavesInbox ? [...remove, 'INBOX'] : remove)],
   };
 }
+
+/**
+ * SQL over `threads`: a thread in the folder whose label id is bound as ?1, as its list shows
+ * it. Snoozing files mail in Archive (hosted), but it shows in Snoozed, not also in Archive.
+ */
+export const IN_FOLDER_SQL = `EXISTS (SELECT 1 FROM json_each(latest_label_ids) WHERE value = ?1)
+  AND (?1 <> 'ARCHIVE' OR NOT EXISTS (
+    SELECT 1 FROM json_each(latest_label_ids) WHERE value = 'SNOOZED'))`;

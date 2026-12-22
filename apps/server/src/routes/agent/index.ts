@@ -27,6 +27,7 @@ import {
   isDurableLabelMutation,
   normalizeDurableLabelMutation,
   splitLabelMutation,
+  IN_FOLDER_SQL,
   isSyntheticLabel,
   updatesLabelIndex,
 } from '../../lib/mail-label-policy';
@@ -51,6 +52,7 @@ import { OutgoingMessageType, type OutgoingMessage } from './types';
 import { ownerAiScope, type AiScope } from '../../lib/ai/scope';
 import { logError, scrub } from '../../lib/log-error';
 import { ourAi } from '../../lib/ai/memory-gate';
+import { FOLDERS } from '../../lib/utils';
 
 const storedSummaryJson = (thread: IGetThreadResponse) => {
   const summary = toStoredThreadSummary(thread);
@@ -2253,8 +2255,20 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     if (!this.driver) {
       throw new Error('No driver available');
     }
-    if (!params.query?.trim() || !this.driver.batchModifyMessageLabels)
-      return this.driver.list(params);
+    const response = await this.listOrSearch(params);
+    // Search in Archive follows the Archive list: snoozed mail shows in Snoozed only.
+    if (params.folder !== FOLDERS.ARCHIVE) return response;
+    return {
+      ...response,
+      threads: response.threads.filter(
+        (thread) => !this.labelStore.getSyntheticThreadLabels(thread.id).includes('SNOOZED'),
+      ),
+    };
+  }
+
+  private async listOrSearch(params: Parameters<ZeroDriver['rawListThreads']>[0]) {
+    if (!params.query?.trim() || !this.driver!.batchModifyMessageLabels)
+      return this.driver!.list(params);
     this.historyStore.activate(Date.now());
     const state = this.historyStore.state();
     const response = await this.searchStore.read(
@@ -2370,20 +2384,36 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       addLabelIds,
       removeLabelIds,
     );
+    // An explicit unsnooze always drops the wake time; Bin or Spam only for mail that was snoozed,
+    // so binning a thousand threads isn't a thousand KV deletes.
+    const snoozeEnds = removeLabelIds.includes('SNOOZED')
+      ? threadIds
+      : syntheticRemove.includes('SNOOZED')
+        ? threadIds.filter((id) => this.labelStore.threadLabels(id).includes('SNOOZED'))
+        : [];
     if (!this.driver) await this.setupAuth();
-    if (updatesLabelIndex(providerAdd, providerRemove, !!this.driver?.applyTagLabels)) {
-      return this.setThreadLabels(
-        threadIds,
-        providerAdd,
-        providerRemove,
-        syntheticAdd,
-        syntheticRemove,
-      );
-    }
-    // Gmail and Outlook keep other ids (names, ARCHIVE) and synthetic labels in the app only.
-    if (!addLabelIds.length && !removeLabelIds.length) return [];
+    const result = updatesLabelIndex(providerAdd, providerRemove, !!this.driver?.applyTagLabels)
+      ? await this.setThreadLabels(
+          threadIds,
+          providerAdd,
+          providerRemove,
+          syntheticAdd,
+          syntheticRemove,
+        )
+      : // Gmail and Outlook keep other ids (names, ARCHIVE) and synthetic labels in the app only.
+        !addLabelIds.length && !removeLabelIds.length
+        ? []
+        : await Promise.all(
+            threadIds.map((id) => this.modifyThreadLabelsInDB(id, addLabelIds, removeLabelIds)),
+          );
+    if (snoozeEnds.length) await this.forgetWakeTimes(snoozeEnds);
+    return result;
+  }
+
+  /** Drops the wake times of threads no longer snoozed, so the wake cron leaves them alone. */
+  private forgetWakeTimes(threadIds: string[]) {
     return Promise.all(
-      threadIds.map((id) => this.modifyThreadLabelsInDB(id, addLabelIds, removeLabelIds)),
+      threadIds.map((id) => this.env.snoozed_emails.delete(`${id}__${this.name}`)),
     );
   }
 
@@ -2816,7 +2846,15 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     if (!this.driver) {
       throw new Error('No driver available');
     }
-    if (!this.driver.batchModifyMessageLabels) return this.driver.count();
+    if (!this.driver.batchModifyMessageLabels) {
+      // Archive counts the threads its list shows, so snoozed mail isn't counted there.
+      const [archived] = this.ctx.storage.sql
+        .exec(`SELECT COUNT(*) AS n FROM threads WHERE ${IN_FOLDER_SQL}`, 'ARCHIVE')
+        .toArray();
+      return (await this.driver.count()).map((row) =>
+        row.labelId === 'ARCHIVE' ? { ...row, count: Number(archived?.n ?? 0) } : row,
+      );
+    }
     const counts = await this.countStore.read(
       Date.now(),
       this.historyStore.state().cursor ? String(this.historyStore.state().cursor) : null,
@@ -2991,15 +3029,30 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         );
 
         result.normalizedReceivedOn = normalizedReceivedOn;
-        this.labelStore.importMessages(
+        const imported = threadData.messages.map((message) => ({
+          id: message.id,
+          labels: message.tags.map((tag) => tag.id),
+          at: Date.parse(message.receivedOn),
+        }));
+        const [held] = this.ctx.storage.sql
+          .exec('SELECT latest_received_on FROM threads WHERE thread_id = ?', threadId)
+          .toArray();
+        const woken = this.labelStore.wakesSnooze(
           threadId,
-          threadData.messages.map((message) => ({
-            id: message.id,
-            labels: message.tags.map((tag) => tag.id),
-          })),
-          threadData.providerHistoryId,
-          true,
+          imported,
+          held ? Date.parse(String(held.latest_received_on)) : Infinity,
         );
+        this.labelStore.importMessages(threadId, imported, threadData.providerHistoryId, true);
+        if (woken) {
+          this.labelStore.setSyntheticThreadLabels(threadId, [], ['SNOOZED']);
+          yield* Effect.tryPromise(() => this.forgetWakeTimes([threadId])).pipe(
+            Effect.catchAll((error) => {
+              // The wake cron then brings it back to the inbox, which it already is in.
+              console.warn(`[syncThread] Could not drop the wake time of ${threadId}:`, error);
+              return Effect.succeed(undefined);
+            }),
+          );
+        }
 
         // Store thread data in bucket
         yield* Effect.tryPromise(() =>
@@ -3528,16 +3581,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
             `;
         } else if (folder) {
           // Folder condition
-          const folderLabel = folder.toUpperCase();
-          result = this.sql`
-              SELECT id, latest_received_on
-              FROM threads
-              WHERE EXISTS (
-                SELECT 1 FROM json_each(latest_label_ids) WHERE value = ${folderLabel}
-              )
-              ORDER BY latest_received_on DESC
-              LIMIT ${maxResults}
-            `;
+          result = this.ctx.storage.sql
+            .exec(
+              `SELECT id, latest_received_on FROM threads WHERE ${IN_FOLDER_SQL}
+               ORDER BY latest_received_on DESC LIMIT ?2`,
+              folder.toUpperCase(),
+              maxResults,
+            )
+            .toArray();
         } else {
           // Single label condition
           const labelId = labelIds[0];
@@ -3555,16 +3606,15 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         // Multiple conditions - handle combinations
         if (folder && labelIds.length === 0 && pageToken) {
           // Folder + cursor
-          const folderLabel = folder.toUpperCase();
-          result = this.sql`
-              SELECT id, latest_received_on
-              FROM threads
-              WHERE EXISTS (
-                SELECT 1 FROM json_each(latest_label_ids) WHERE value = ${folderLabel}
-              ) AND latest_received_on < ${pageToken}
-              ORDER BY latest_received_on DESC
-              LIMIT ${maxResults}
-            `;
+          result = this.ctx.storage.sql
+            .exec(
+              `SELECT id, latest_received_on FROM threads WHERE ${IN_FOLDER_SQL}
+               AND latest_received_on < ?3 ORDER BY latest_received_on DESC LIMIT ?2`,
+              folder.toUpperCase(),
+              maxResults,
+              pageToken,
+            )
+            .toArray();
         } else if (labelIds.length === 1 && pageToken && !folder) {
           // Single label + cursor
           const labelId = labelIds[0];
@@ -3907,19 +3957,19 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   async unsnoozeThreadsHandler(payload: ISnoozeBatch) {
-    const { connectionId, threadIds, keyNames } = payload;
+    const { connectionId, threadIds } = payload;
     try {
       if (!this.driver) {
         await this.setupAuth();
       }
 
-      if (threadIds.length) {
-        await this.modifyLabels(threadIds, ['INBOX'], ['SNOOZED']);
-      }
-
-      if (keyNames.length) {
-        await Promise.all(keyNames.map((k: string) => this.env.snoozed_emails.delete(k)));
-      }
+      // Binned or replied to since: only drop its wake time, never pull it back to the inbox.
+      const snoozed = threadIds.filter((id) =>
+        this.labelStore.threadLabels(id).includes('SNOOZED'),
+      );
+      if (snoozed.length) await this.modifyLabels(snoozed, ['INBOX'], ['SNOOZED']);
+      const ended = threadIds.filter((id) => !snoozed.includes(id));
+      if (ended.length) await this.forgetWakeTimes(ended);
     } catch (error) {
       console.error('[AGENT][unsnoozeThreadsHandler] Failed', { connectionId, threadIds, error });
       throw error;

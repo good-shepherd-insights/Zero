@@ -173,6 +173,34 @@ export class MailLabelStore {
     });
   }
 
+  /**
+   * Whether this import brings a snoozed thread new mail in the inbox: a reply ends a snooze.
+   * Only mail newer than the newest held (`newestHeldAt`, ms) counts, not an older one backfilled.
+   */
+  wakesSnooze(
+    threadId: string,
+    messages: { id: string; labels: string[]; at: number }[],
+    newestHeldAt: number,
+  ) {
+    if (!this.getSyntheticThreadLabels(threadId).includes('SNOOZED')) return false;
+    const held = new Set(
+      [
+        ...this.storage.exec(
+          `SELECT message_id FROM mail_message_labels WHERE thread_id = ?1
+           UNION SELECT message_id FROM mail_dropped_messages WHERE thread_id = ?1`,
+          threadId,
+        ),
+      ].map((row) => String(row.message_id)),
+    );
+    return (
+      held.size > 0 &&
+      messages.some(
+        (message) =>
+          !held.has(message.id) && message.at > newestHeldAt && message.labels.includes('INBOX'),
+      )
+    );
+  }
+
   setUnread(threadId: string, unread: boolean, now: number, updateSummary: () => void = () => {}) {
     return this.setThreadLabels(
       [threadId],

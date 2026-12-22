@@ -79,6 +79,21 @@ describe('durable message label outbox', () => {
     expect(restored.pendingBatches(2000)[0]?.addLabelIds).toEqual(['INBOX', 'Label_123']);
   });
 
+  it('lets only new mail in the inbox wake a snoozed thread', () => {
+    const { store } = fixture();
+    const held = { id: 'm1', labels: ['ARCHIVE'], at: 100 };
+    const reply = { id: 'm2', labels: ['INBOX'], at: 200 };
+    expect(store.wakesSnooze('t', [held, reply], 100)).toBe(false);
+    store.importMessages('t', [held]);
+    expect(store.wakesSnooze('t', [held, reply], 100)).toBe(false);
+    store.setSyntheticThreadLabels('t', ['SNOOZED'], []);
+    expect(store.wakesSnooze('t', [{ ...held, labels: ['INBOX'] }], 100)).toBe(false);
+    expect(store.wakesSnooze('t', [held, { ...reply, labels: ['SENT'] }], 100)).toBe(false);
+    // An IMAP backfill bringing an older message later.
+    expect(store.wakesSnooze('t', [held, { ...reply, at: 50 }], 100)).toBe(false);
+    expect(store.wakesSnooze('t', [held, reply], 100)).toBe(true);
+  });
+
   it('migrates only recognized app state and never resurrects removed state from stale summaries', () => {
     const { store, db, reopen } = fixture();
     db.exec(`CREATE TABLE threads (thread_id TEXT PRIMARY KEY, latest_label_ids TEXT);
