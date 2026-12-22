@@ -5,8 +5,8 @@ import {
   type RateLimit,
   type RateLimitStore,
 } from '../lib/rate-limit-store';
-import { getActiveConnection, getZeroDB } from '../lib/server-utils';
 import { errorShapeOf, ReasonError } from '../lib/error-reasons';
+import { getActiveConnection } from '../lib/server-utils';
 import type { HonoContext, HonoVariables } from '../ctx';
 import { withServerTiming } from '../lib/server-timing';
 import { guardAi, mailboxWork } from '../lib/ai-access';

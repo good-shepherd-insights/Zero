@@ -35,7 +35,7 @@ const storage = (): LabelStorage => {
 
 /** A fetch that records requests and answers from `reply`. */
 const fakeFetch = (reply: (url: string, init?: RequestInit) => Response) => {
-  const calls: { url: string; init?: RequestInit; body?: any }[] = [];
+  const calls: { url: string; init?: RequestInit; body?: Record<string, unknown> }[] = [];
   const fetcher = (async (url: string, init?: RequestInit) => {
     calls.push({ url, init, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     return reply(url, init);
@@ -105,7 +105,7 @@ describe('aiInbxTransport', () => {
       recipients: ['lead@prospect.test'],
       raw: RAW.replace('"Me" <me@cold.test>', 'me@cold.test'),
     });
-    expect(calls[0]!.body.from).toEqual({ address: 'me@cold.test' });
+    expect(calls[0]!.body?.from).toEqual({ address: 'me@cold.test' });
   });
 
   it('reports AI Inbx problem codes and fully suppressed sends as MailSendError', async () => {
@@ -168,7 +168,7 @@ describe('aiInbxTransport with unsubscribe', () => {
       json({ message_id: `m${++n}@cold.test`, suppressed: [] }),
     );
     expect(await send(fetcher)).toEqual({ messageIds: ['m1@cold.test', 'm2@cold.test'] });
-    expect(calls.map((call) => call.body.to)).toEqual([
+    expect(calls.map((call) => call.body?.to)).toEqual([
       ['lead@prospect.test'],
       ['boss@prospect.test'],
     ]);
@@ -324,7 +324,7 @@ describe('AiInbxMailManager', () => {
       headers: {},
     });
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.body.from).toEqual({ name: 'Me', address: 'me@cold.test' });
+    expect(calls[0]!.body?.from).toEqual({ name: 'Me', address: 'me@cold.test' });
 
     const reply = await driver.deliver(
       await aiInbxEmailToRaw({ ...received, attachments: [] }, hosts, fetcher),
