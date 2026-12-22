@@ -6,9 +6,24 @@ import type { ImapIndexStore, StoredMessage } from './imap-store';
 import { parseRawMessage, toParsedMessage } from './message';
 import type { IGetThreadResponse } from '../driver/types';
 import { messageTags } from './message-tags';
+import config from './indexed-mail.json';
 
 /** Larger messages are read from the provider each time. */
-export const MAX_CACHED_MESSAGE_BYTES = 25 * 1024 * 1024;
+export const isCacheable = (raw: Uint8Array) => raw.length <= config.maxCachedBytes;
+
+/**
+ * A mail could not be read, so changed threads wait instead of being asked for again at once. Only
+ * for a mailbox that is synced every minute: nothing else asks for them later.
+ */
+export class ReadPause {
+  private until = 0;
+  get on() {
+    return Date.now() < this.until;
+  }
+  start() {
+    this.until = Date.now() + config.readAgainSeconds * 1000;
+  }
+}
 
 type RawsOf = (messages: StoredMessage[]) => Promise<Map<string, Uint8Array>>;
 

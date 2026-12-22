@@ -2,6 +2,7 @@ import { FakeGraph, mail, storageOf } from '../outlook/testing/fake-graph';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MailLabelStore } from '../mail-label-store';
 import type { RawCopies } from '../outlook/mailbox';
+import reads from '../imap/indexed-mail.json';
 import config from '../outlook/mailbox.json';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -79,6 +80,10 @@ describe('mail in Outlook', () => {
     expect(thread.latest!.decodedBody).toContain('the text');
     expect(thread.messages.map((m) => !!m.isDraft).sort()).toEqual([false, true]);
     expect(kept.size).toBe(1);
+    vi.spyOn(reads, 'maxCachedBytes', 'get').mockReturnValue(10);
+    kept.clear();
+    await driver.get(id);
+    expect(kept.size).toBe(0);
     expect(await driver.listThreadDrafts(id)).toMatchObject([{ draftId: 'd' }]);
   });
 
@@ -153,7 +158,7 @@ describe('mail in Outlook', () => {
     graph.fail.push({ match: /messages\/a\/\$value/, status: 500 });
     await expect(driver.get(id)).rejects.toThrow();
     expect(driver.pendingThreadChanges(5)).toEqual([]);
-    vi.setSystemTime(Date.now() + config.readAgainSeconds * 1000);
+    vi.setSystemTime(Date.now() + reads.readAgainSeconds * 1000);
     expect(driver.pendingThreadChanges(5)).toEqual([id]);
     vi.useRealTimers();
   });

@@ -5,7 +5,7 @@
  *
  * A folder is a label that moves mail. A tag is an Outlook category.
  */
-import { indexedThreads, MAX_CACHED_MESSAGE_BYTES, readThread } from '../imap/indexed-mail';
+import { indexedThreads, isCacheable, ReadPause, readThread } from '../imap/indexed-mail';
 import { attachmentPayload, attachmentPayloads, parseRawMessage } from '../imap/message';
 import { keywordForName, keywordFromLabelId, keywordLabelId } from '../imap/keywords';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
@@ -150,10 +150,9 @@ export class OutlookMailbox {
 
   // ---------------------------------------------------------------- reading
 
-  private readAgainAt = 0;
-  /** A mail could not be read, so changed threads wait instead of being asked for again at once. */
+  private reads = new ReadPause();
   get readsPaused() {
-    return this.sync.paused || Date.now() < this.readAgainAt;
+    return this.sync.paused || this.reads.on;
   }
 
   private rawsOf = async (messages: StoredMessage[]) => {
@@ -175,12 +174,11 @@ export class OutlookMailbox {
             .get()) as ArrayBuffer,
         );
         raws.set(key, raw);
-        if (!draft && raw.length <= MAX_CACHED_MESSAGE_BYTES)
-          await this.raws.put(uid, raw).catch(() => {});
+        if (!draft && isCacheable(raw)) await this.raws.put(uid, raw).catch(() => {});
       } catch (error) {
         if ((error as GraphFailure).statusCode === 404) return this.sync.deleted(uid);
         this.sync.pauseIfBusy(error);
-        this.readAgainAt = Date.now() + config.readAgainSeconds * 1000;
+        this.reads.start();
         throw error;
       }
     };

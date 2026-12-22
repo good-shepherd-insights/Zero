@@ -6,6 +6,8 @@ import { CredentialCipher } from '../crypto/credentials';
 import { unwrapGmailError } from '../gmail-quota-error';
 import type { LabelStorage } from '../mail-label-store';
 import { describe, expect, it, vi } from 'vitest';
+import reads from '../imap/indexed-mail.json';
+import { ImapClient } from '../imap/client';
 import { DatabaseSync } from 'node:sqlite';
 import { NOT_SENT } from './types';
 
@@ -157,6 +159,23 @@ describe('ImapMailManager', () => {
     await driver.dispose();
   });
 
+  it('waits before it asks again for mail it could not read', async () => {
+    const { imap, driver } = await setup();
+    imap.deliver('INBOX', sampleMessage({ messageId: 'm@x' }));
+    await driver.syncMailbox();
+    const [threadId] = driver.pendingThreadChanges(5);
+    const { messages } = imap.folders.get('INBOX')!;
+    const read = vi.spyOn(ImapClient.prototype, 'uidFetch').mockRejectedValue(new Error('down'));
+    await expect(driver.get(threadId!)).rejects.toThrow('down');
+    read.mockRestore();
+    expect(driver.pendingThreadChanges(5)).toEqual([]);
+    vi.setSystemTime(Date.now() + reads.readAgainSeconds * 1000);
+    expect(driver.pendingThreadChanges(5)).toEqual([threadId]);
+    expect((await driver.get(threadId!)).messages).toHaveLength(messages.length);
+    vi.useRealTimers();
+    await driver.dispose();
+  });
+
   it('maps label mutations onto flags and folder moves', async () => {
     const { imap, driver } = await setup();
     imap.deliver('INBOX', sampleMessage({ messageId: 'm@x' }));
@@ -178,6 +197,11 @@ describe('ImapMailManager', () => {
       'CATEGORY_PERSONAL',
       'STARRED',
     ]);
+
+    // A snooze waking: only the app's own SNOOZED label goes.
+    await driver.modifyLabels([threadId!], { addLabels: ['INBOX'], removeLabels: ['SNOOZED'] });
+    expect(imap.folders.get('INBOX')!.messages).toHaveLength(1);
+    await driver.modifyLabels([threadId!], { addLabels: [], removeLabels: ['INBOX'] });
 
     // Trash archived mail (the app sends INBOX removed), then restore to the inbox.
     await driver.modifyLabels([threadId!], { addLabels: ['TRASH'], removeLabels: ['INBOX'] });

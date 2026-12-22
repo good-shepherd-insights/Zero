@@ -6,6 +6,5 @@
   "longestWaitSeconds": 10,
   "batchSize": 20,
   "downloadsAtOnce": 4,
-  "taggedMax": 1000,
-  "readAgainSeconds": 60
+  "taggedMax": 1000
 }

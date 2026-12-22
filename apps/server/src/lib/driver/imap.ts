@@ -44,8 +44,9 @@ import {
 } from '../imap/message';
 import {
   indexedThreads,
-  MAX_CACHED_MESSAGE_BYTES,
+  isCacheable,
   readDrafts,
+  ReadPause,
   readThread,
 } from '../imap/indexed-mail';
 import {
@@ -462,6 +463,8 @@ export class ImapMailManager implements MailManager {
     return `${imapRawPrefix(this.settings.connectionId)}${stableId('f', folder)}-${uidValidity}-${uid}.eml`;
   }
 
+  private reads = new ReadPause();
+
   /** Raw RFC 5322 bytes for messages, from R2 when cached, else one FETCH per folder. */
   private async rawMessages(messages: StoredMessage[]): Promise<Map<string, Uint8Array>> {
     const deps = await this.depsPromise;
@@ -496,10 +499,12 @@ export class ImapMailManager implements MailManager {
           const raw = findSection(message, 'BODY[]');
           if (!item || !raw) continue;
           out.set(item.key, raw);
-          if (raw.length <= MAX_CACHED_MESSAGE_BYTES)
-            await deps.blobs.put(item.cacheKey, raw).catch(() => {});
+          if (isCacheable(raw)) await deps.blobs.put(item.cacheKey, raw).catch(() => {});
         }
       }
+    }).catch((error) => {
+      this.reads.start();
+      throw error;
     });
     return out;
   }
@@ -518,6 +523,7 @@ export class ImapMailManager implements MailManager {
   }
 
   pendingThreadChanges(limit: number) {
+    if (this.reads.on) return [];
     return this.store.dirtyThreads(limit);
   }
 
@@ -1143,7 +1149,9 @@ export class ImapMailManager implements MailManager {
             } else if (removeFolders.length) {
               sources = current.filter((l) => removeFolders.includes(labelOf(l.folder)));
             } else {
-              sources = current.filter((l) => labelOf(l.folder) === 'INBOX');
+              // Back to the inbox (a snooze waking) takes the archived copies.
+              const from = destLabel === 'INBOX' ? 'ARCHIVE' : 'INBOX';
+              sources = current.filter((l) => labelOf(l.folder) === from);
             }
           } else {
             const removed = new Set(removeFolders.map((label) => label.toUpperCase()));
