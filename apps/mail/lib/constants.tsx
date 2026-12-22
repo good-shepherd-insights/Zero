@@ -22,7 +22,7 @@ export const ADD_MAILBOX_PATH = `${CONNECTIONS_PATH}?add=mailbox`;
 /** Settings › Connections with the form that links an account for outreach open. */
 export const LINK_ACCOUNT_PATH = `${CONNECTIONS_PATH}?add=link`;
 export const MAX_URL_LENGTH = 2000;
-export const CACHE_BURST_KEY = 'cache-burst:v0.0.6';
+export const CACHE_BURST_KEY = 'cache-burst:v0.0.7';
 
 /** OAuth mailboxes; each shows only when the server offers its provider (connections.providers). */
 export const emailProviders = [

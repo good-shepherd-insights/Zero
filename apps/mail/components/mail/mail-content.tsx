@@ -6,7 +6,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { markThreadBodyPainted, markThreadContentCache } from '@/lib/perf';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { defaultUserSettings } from '@zero/server/schemas';
 import { fixNonReadableColors } from '@/lib/email-utils';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
@@ -46,13 +45,9 @@ export function MailContent({ id, html, senderEmail, threadId }: MailContentProp
 
   const { mutateAsync: trustSender } = useMutation({
     mutationFn: async () => {
-      const existingSettings = data?.settings ?? defaultUserSettings;
-
+      // Only its own field: a full copy would write back whatever stale settings this tab holds.
       const { success } = await saveUserSettings({
-        ...existingSettings,
-        trustedSenders: data?.settings?.trustedSenders
-          ? data.settings.trustedSenders.concat(senderEmail)
-          : [senderEmail],
+        trustedSenders: (data?.settings?.trustedSenders ?? []).concat(senderEmail),
       });
 
       if (!success) {

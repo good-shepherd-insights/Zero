@@ -449,6 +449,13 @@
       "when": 1797913202303,
       "tag": "0062_device_time_default",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797913221448,
+      "tag": "0063_utc_to_device_time",
+      "breakpoints": true
     }
   ]
 }

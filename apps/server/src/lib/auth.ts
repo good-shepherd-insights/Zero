@@ -20,7 +20,6 @@ import {
   zitadelConfig,
   zitadelSignIn,
 } from './zitadel';
-import { getBrowserTimezone, isValidTimezone } from './timezones';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { getZeroAgent, getZeroDB, withDb } from './server-utils';
 import { phoneNumber, jwt, bearer } from 'better-auth/plugins';
@@ -306,20 +305,8 @@ export const createAuth = () => {
           const db = await getZeroDB(newSession.user.id);
           const existingSettings = await db.findUserSettings();
 
-          if (!existingSettings) {
-            // get timezone from vercel's header
-            const headerTimezone = ctx.headers?.get('x-vercel-ip-timezone');
-            // validate timezone from header or fallback to browser timezone
-            const timezone =
-              headerTimezone && isValidTimezone(headerTimezone)
-                ? headerTimezone
-                : getBrowserTimezone();
-            // write default settings against the user
-            await db.insertUserSettings({
-              ...defaultUserSettings,
-              timezone,
-            });
-          }
+          // Timezone stays Device time: the Worker's own zone (UTC) is never the user's.
+          if (!existingSettings) await db.insertUserSettings(defaultUserSettings);
         }
       }),
     },
