@@ -1734,7 +1734,8 @@
       "address": "Your email address",
       "passwordHint": "You'll sign in with {address}.",
       "submit": "Join and sign in",
-      "notYou": "Not you? You can ignore this invite."
+      "notYou": "Not you? You can ignore this invite.",
+      "hasLogin": "You already have a login. Join, then sign in with your existing password."
     }
   },
   "errors": {
@@ -1810,6 +1811,7 @@
     "inviteGone": "This invite has expired or was canceled",
     "inviteAddressRegistered": "Someone else registered this address. Ask whoever invited you to look into it.",
     "passwordRejected": "Choose a different password",
+    "passwordRequired": "Choose a password to join.",
     "notInBusiness": "This mailbox isn't part of a business",
     "memoryAppOnly": "Outside AI apps can't use mail memory",
     "memoryFull": "This mailbox can remember at most {max} facts. Forget one first",

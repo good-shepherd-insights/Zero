@@ -15,9 +15,11 @@ import {
   takeOverMailbox,
 } from '../../lib/teams';
 import {
+  findLogin,
   grantRole,
   loginFor,
   LoginTaken,
+  PasswordRequired,
   setRole,
   ZITADEL,
   ZitadelRejected,
@@ -510,19 +512,32 @@ export const teamRouter = router({
     }),
   ),
 
-  /** What the invite page shows. The id is the secret the invite email carries. */
+  /**
+   * What the invite page shows. The id is the secret the invite email carries. hasLogin (an open
+   * invite only): the invitee already has their login, so joining asks for no password.
+   */
   invitation: publicProcedure
     .use(invitePageLimit)
     .input(z.object({ id: z.string().min(1).max(64) }))
     .query(async ({ input }) => {
       const row = await findInvite(input.id);
       if (!row) return null;
+      const email = row.invite.sendTo;
+      const hasLogin =
+        row.open && !!email
+          ? !!(await findLogin(zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
+              orgId: await withDb((db) => zitadelOrgOf(db, row.business.id)),
+              username: row.invite.email,
+              email,
+            }))
+          : false;
       return {
         address: row.invite.email,
         name: row.invite.name,
         business: row.business.name,
         inviter: row.inviter,
         open: row.open,
+        hasLogin,
       };
     }),
 
@@ -539,8 +554,9 @@ export const teamRouter = router({
       z.object({
         id: z.string().min(1).max(64),
         name: z.string().trim().min(1).max(200),
-        // Their Zitadel password; Zitadel's own policy decides what it accepts.
-        password: z.string().min(1).max(128),
+        // Their Zitadel password; Zitadel's own policy decides what it accepts. Left out by
+        // someone who already has their login; none is made without it.
+        password: z.string().min(1).max(128).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -565,6 +581,7 @@ export const teamRouter = router({
         password: input.password,
       }).catch((error: unknown) => {
         if (error instanceof LoginTaken) throw new ReasonError('inviteAddressRegistered');
+        if (error instanceof PasswordRequired) throw new ReasonError('passwordRequired');
         throw error instanceof ZitadelRejected
           ? new ReasonError('passwordRejected', { detail: error.message })
           : error;

@@ -119,18 +119,21 @@ const auth = {
   $ERROR_CODES: {},
 };
 const { teamRouter } = await import('./team');
+const caller = () =>
+  teamRouter.createCaller({
+    c: {
+      var: { auth },
+      req: { raw: new Request('http://app.test'), header: () => '203.0.113.1' },
+      res: new Response(),
+      env: {},
+      header: vi.fn(),
+    },
+  } as never);
 const accept = (password = 'A-password1!', id = 'inv') =>
-  teamRouter
-    .createCaller({
-      c: {
-        var: { auth },
-        req: { raw: new Request('http://app.test'), header: () => '203.0.113.1' },
-        res: new Response(),
-        env: {},
-        header: vi.fn(),
-      },
-    } as never)
-    .accept({ id, name: 'New Person', password });
+  caller().accept({ id, name: 'New Person', password });
+/** Joining with the login they have: no password. */
+const joinWithLogin = () => caller().accept({ id: 'inv', name: 'New Person' });
+const invitation = () => caller().invitation({ id: 'inv' });
 
 const migrations = join(__dirname, '../../db/migrations');
 beforeAll(async () => {
@@ -325,6 +328,57 @@ describe('team.accept', () => {
     await expect(accept()).rejects.toMatchObject({ reason: 'inviteAddressRegistered' });
     expect(called()).toEqual(['ListUsers', 'CreateUser']);
     expect(openMailbox).not.toHaveBeenCalled();
+  });
+
+  it('lets someone with their login join without a password, and changes nothing on the login', async () => {
+    await reopen();
+    answer = zitadelWith(login('old-login'));
+    expect(await invitation()).toMatchObject({ open: true, hasLogin: true });
+    zitadelCalls.length = 0;
+    expect(await joinWithLogin()).toEqual({ address: 'new@acme.test' });
+    // Found, then given the role: no CreateUser, no password or profile call.
+    expect(called()).toEqual(['ListUsers', 'CreateAuthorization']);
+    expect(zitadelCalls[1]?.body).toMatchObject({ userId: 'old-login', roleKeys: ['admin'] });
+  });
+
+  it('makes nothing without a password for someone with no login', async () => {
+    await reopen();
+    answer = zitadelWith();
+    expect(await invitation()).toMatchObject({ open: true, hasLogin: false });
+    zitadelCalls.length = 0;
+    await expect(joinWithLogin()).rejects.toMatchObject({ reason: 'passwordRequired' });
+    expect(called()).toEqual(['ListUsers']);
+    expect(internalAdapter.createUser).not.toHaveBeenCalled();
+    expect(openMailbox).not.toHaveBeenCalled();
+    const [invite] = (
+      await pg.query<{ status: string }>("SELECT status FROM mail0_invitation WHERE id = 'inv'")
+    ).rows;
+    expect(invite?.status).toBe('pending');
+  });
+
+  it('asks for a password when the login went between the page and Join', async () => {
+    await reopen();
+    answer = zitadelWith(login('old-login'));
+    expect(await invitation()).toMatchObject({ hasLogin: true });
+    answer = zitadelWith();
+    await expect(joinWithLogin()).rejects.toMatchObject({ reason: 'passwordRequired' });
+    expect(called()).not.toContain('CreateUser');
+    expect(openMailbox).not.toHaveBeenCalled();
+  });
+
+  it("fails the page, and doesn't guess, when the login lookup fails", async () => {
+    await reopen();
+    answer = () => Response.json({ message: 'down' }, { status: 503 });
+    await expect(invitation()).rejects.toThrow();
+    await expect(joinWithLogin()).rejects.not.toMatchObject({ reason: 'passwordRequired' });
+    expect(openMailbox).not.toHaveBeenCalled();
+  });
+
+  it("doesn't look up or show a login for a closed invite", async () => {
+    await pg.exec("UPDATE mail0_invitation SET status = 'accepted' WHERE id = 'inv'");
+    answer = zitadelWith(login('old-login'));
+    expect(await invitation()).toMatchObject({ open: false, hasLogin: false });
+    expect(zitadelCalls).toEqual([]);
   });
 
   it("doesn't blame the password for a refusal that isn't about it", async () => {

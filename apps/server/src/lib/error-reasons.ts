@@ -78,6 +78,7 @@ export const ERROR_REASONS = {
   inviteGone: 'NOT_FOUND',
   inviteAddressRegistered: 'CONFLICT',
   passwordRejected: 'BAD_REQUEST',
+  passwordRequired: 'BAD_REQUEST',
   notInBusiness: 'FORBIDDEN',
   memoryAppOnly: 'FORBIDDEN',
   memoryFull: 'FORBIDDEN',

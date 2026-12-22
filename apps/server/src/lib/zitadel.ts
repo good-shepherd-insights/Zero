@@ -434,23 +434,18 @@ export async function setRole(
 /** The invited address already signs in as someone the invite wasn't sent to. */
 export class LoginTaken extends Error {}
 
+/** The invitee has no login yet, and no password came to make one with. */
+export class PasswordRequired extends Error {}
+
 /**
- * Invites: the id of the invitee's Zitadel login in their business's org, made if it isn't there.
- * One that is (a retried accept, or someone removed and invited back) is theirs only when both its
- * username and its verified email are the invite's and it isn't deactivated. Nothing on it changes, its
- * password included.
+ * Invites: the id of the invitee's Zitadel login in their business's org, if they have one (a
+ * retried accept, or someone removed and invited back). It is theirs only when both its username and
+ * its verified email are the invite's and it isn't deactivated.
  */
-export async function loginFor(
+export async function findLogin(
   config: Config,
   serviceToken: string,
-  person: {
-    id: string;
-    orgId: string;
-    username: string;
-    email: string;
-    name: string;
-    password: string;
-  },
+  person: { orgId: string; username: string; email: string },
 ) {
   const call = serviceCall(config, serviceToken);
   // Connect paths, as the login fork calls them. user/v2 ListUsers (user.read).
@@ -488,7 +483,29 @@ export async function loginFor(
       human?.email.email === person.email &&
       human.email.isVerified,
   );
-  if (theirs) return theirs.userId;
+  return theirs?.userId;
+}
+
+/**
+ * Invites: the invitee's Zitadel login (findLogin), made with `password` if it isn't there. Nothing on
+ * one that is changes, its password included; with no password, none is made.
+ */
+export async function loginFor(
+  config: Config,
+  serviceToken: string,
+  person: {
+    id: string;
+    orgId: string;
+    username: string;
+    email: string;
+    name: string;
+    password?: string;
+  },
+) {
+  const found = await findLogin(config, serviceToken, person);
+  if (found) return found;
+  if (!person.password) throw new PasswordRequired();
+  const call = serviceCall(config, serviceToken);
   // Zitadel needs both names; the invite asks for one.
   const [givenName = person.name, ...rest] = person.name.split(' ');
   // user/v2 CreateUser (user.write).

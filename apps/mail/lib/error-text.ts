@@ -78,6 +78,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   inviteGone: m['errors.inviteGone'],
   inviteAddressRegistered: m['errors.inviteAddressRegistered'],
   passwordRejected: m['errors.passwordRejected'],
+  passwordRequired: m['errors.passwordRequired'],
   notInBusiness: m['errors.notInBusiness'],
   memoryFull: m['errors.memoryFull'],
   memoryFactByUser: m['errors.memoryFactByUser'],
