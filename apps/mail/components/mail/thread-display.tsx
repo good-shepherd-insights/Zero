@@ -520,7 +520,7 @@ export function ThreadDisplay() {
             <>
               <div
                 className={cn(
-                  'h-13 flex shrink-0 items-center gap-2 border-b px-4',
+                  'h-13 @container flex shrink-0 items-center gap-2 border-b px-4 max-lg:gap-1 max-lg:px-2',
                   isMobile && 'bg-panelLight dark:bg-panelDark sticky top-0 z-10',
                 )}
               >
@@ -546,11 +546,12 @@ export function ThreadDisplay() {
                     setActiveReplyId(emailData?.latest?.id ?? '');
                   }}
                   aria-label={m['common.threadDisplay.replyAll']()}
+                  title={m['common.threadDisplay.replyAll']()}
                   data-tip="draft"
-                  className="bg-muted h-7.5 inline-flex items-center justify-center gap-1 overflow-hidden rounded-lg px-2.5"
+                  className="bg-muted h-7.5 inline-flex shrink-0 items-center justify-center gap-1 overflow-hidden rounded-lg px-2.5"
                 >
                   <Reply className="fill-muted-foreground" />
-                  <span className="hidden whitespace-nowrap text-sm leading-none sm:inline">
+                  <span className="@xl:inline hidden whitespace-nowrap text-sm leading-none">
                     {m['common.threadDisplay.replyAll']()}
                   </span>
                 </button>

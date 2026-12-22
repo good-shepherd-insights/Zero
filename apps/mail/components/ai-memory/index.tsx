@@ -136,21 +136,33 @@ export function RememberButton({ threadId, inline }: { threadId: string; inline?
   if (!memory.on || isMobile !== !!inline) return null;
   const count = memory.facts.filter((f) => f.threadId === threadId).length;
   const pill = cn(
-    'bg-panelLight dark:bg-panelDark inline-flex h-7.5 items-center gap-1.5 rounded-lg border px-2.5 text-sm whitespace-nowrap',
+    'bg-panelLight dark:bg-panelDark inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-sm whitespace-nowrap',
     inline && 'h-8 rounded-full px-3',
   );
+  // Only the icon where the thread bar can't fit the longest of these; the words stay as a hint.
+  const words = inline ? undefined : '@max-[488px]:sr-only';
   if (run.status === 'pending')
     return (
-      <button type="button" disabled className={cn(pill, 'text-muted-foreground cursor-progress')}>
+      <button
+        type="button"
+        disabled
+        className={cn(pill, 'text-muted-foreground cursor-progress')}
+        title={m['aiMemory.remembering']()}
+      >
         <Spinner size={14} />
-        {m['aiMemory.remembering']()}
+        <span className={words}>{m['aiMemory.remembering']()}</span>
       </button>
     );
   if (run.status === 'error')
     return (
-      <button type="button" className={pill} onClick={run.remember}>
+      <button
+        type="button"
+        className={pill}
+        title={m['aiMemory.tryAgain']()}
+        onClick={run.remember}
+      >
         <RefreshCw className="size-3.5" />
-        {m['aiMemory.tryAgain']()}
+        <span className={words}>{m['aiMemory.tryAgain']()}</span>
       </button>
     );
   if (count)
@@ -158,17 +170,18 @@ export function RememberButton({ threadId, inline }: { threadId: string; inline?
       <button
         type="button"
         className={pill}
+        title={m['aiMemory.remembered']({ count })}
         aria-expanded={open === threadId}
         onClick={() => setOpen(open === threadId ? null : threadId)}
       >
         <Check className="size-3.5" />
-        {m['aiMemory.remembered']({ count })}
+        <span className={words}>{m['aiMemory.remembered']({ count })}</span>
       </button>
     );
   return (
-    <button type="button" className={pill} onClick={run.remember}>
+    <button type="button" className={pill} title={m['aiMemory.remember']()} onClick={run.remember}>
       <BrandLogo size={14} alt="" />
-      {m['aiMemory.remember']()}
+      <span className={words}>{m['aiMemory.remember']()}</span>
     </button>
   );
 }
