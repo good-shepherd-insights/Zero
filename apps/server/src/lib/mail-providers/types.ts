@@ -44,6 +44,11 @@ export interface ProviderCapabilities {
    */
   heldByBusiness: boolean;
   /**
+   * Its messages carry the folder they are in as a tag (`INBOX`, `SENT`, `SPAM`), so what was sent
+   * from here or is junk is known, not guessed from a sender anyone can write.
+   */
+  tagsFolders: boolean;
+  /**
    * What the app itself can hold for this mailbox before sending (lib/outbox): the undo time, and
    * mail for later. The held email goes without a web request, so the driver must send from its
    * stored login. `later` only once the mailbox shows its Scheduled folder; `sending.schedule`

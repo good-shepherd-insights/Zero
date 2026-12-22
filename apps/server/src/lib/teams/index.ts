@@ -226,6 +226,40 @@ export const memberBusiness = (
     );
 
 /**
+ * The people a business mailbox can write to as colleagues: everyone else with a mailbox on the
+ * domains of the business that `mailbox` belongs to, from `providerIds` (`businessProviders`).
+ * Nobody for a mailbox that isn't a business's, or whose holder is no longer a member.
+ */
+export const colleaguesOf = (
+  db: Pick<DB, 'select' | 'selectDistinct'>,
+  mailbox: { userId: string; email: string },
+  providerIds: MailProviderId[],
+) =>
+  db
+    .selectDistinct({
+      email: sql<string>`lower(${connection.email})`,
+      name: sql<string>`coalesce(nullif(${connection.name}, ''), ${user.name})`,
+    })
+    .from(organizationDomain)
+    .innerJoin(member, eq(member.organizationId, organizationDomain.organizationId))
+    .innerJoin(user, eq(user.id, member.userId))
+    .innerJoin(
+      connection,
+      and(
+        eq(connection.userId, member.userId),
+        eq(organizationDomain.domain, sql`lower(split_part(${connection.email}, '@', 2))`),
+      ),
+    )
+    .where(
+      and(
+        inArray(organizationDomain.organizationId, memberBusiness(db, mailbox)),
+        inArray(connection.providerId, providerIds),
+        sql`lower(${connection.email}) <> ${mailbox.email.toLowerCase()}`,
+      ),
+    )
+    .orderBy(sql`2`, sql`1`);
+
+/**
  * The photos `viewerId` sees of the people they share a business with (themselves included): those
  * on the business's domains, from `providerIds` (`photoProviders`). `connectionId` narrows to one mailbox.
  */

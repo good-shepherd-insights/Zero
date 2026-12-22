@@ -27,6 +27,11 @@ type Registered = (typeof byIdTable)[MailProviderId];
 
 export type { MailProviderId };
 
+/** The providers whose mailboxes a business holds, so their addresses are really its people's. */
+export const businessProviders = mailProviders
+  .filter(({ capabilities }) => capabilities.heldByBusiness)
+  .map(({ id }) => id);
+
 /**
  * The providers whose mailboxes' photos are shown to the business: kept here, on addresses the
  * business holds. A person can type any address for their own login, so its photo proves nothing.

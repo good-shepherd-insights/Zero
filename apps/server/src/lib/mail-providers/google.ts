@@ -17,6 +17,7 @@ export const google = {
     reconnect: 'oauth',
     heldByBusiness: false,
     holds: ['undo'],
+    tagsFolders: true,
     keepsProfile: true,
     profileUrl: 'https://mail.google.com/mail/#settings/accounts',
     recall: false,

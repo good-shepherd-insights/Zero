@@ -1,13 +1,14 @@
 import { type inferRouterInputs, type inferRouterOutputs } from '@trpc/server';
 import { cookiePreferencesRouter } from './routes/cookies';
 import { connectionsRouter } from './routes/connections';
+import { onboardingRouter } from './routes/onboarding';
 import { categoriesRouter } from './routes/categories';
 import { mailTypesRouter } from './routes/mail-types';
-import { onboardingRouter } from './routes/onboarding';
 import { templatesRouter } from './routes/templates';
 import { shortcutRouter } from './routes/shortcut';
 import { settingsRouter } from './routes/settings';
 import { productsRouter } from './routes/products';
+import { contactsRouter } from './routes/contacts';
 import { getContext } from 'hono/context-storage';
 import { sendingRouter } from './routes/sending';
 import { billingRouter } from './routes/billing';
@@ -30,6 +31,7 @@ export const appRouter = router({
   brain: brainRouter,
   categories: categoriesRouter,
   connections: connectionsRouter,
+  contacts: contactsRouter,
   cookiePreferences: cookiePreferencesRouter,
   drafts: draftsRouter,
   labels: labelsRouter,

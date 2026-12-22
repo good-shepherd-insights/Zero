@@ -13,6 +13,7 @@
  *
  * Reuse or distribution of this file requires a license from Zero Email Inc.
  */
+import type { ContactCalls, ContactMailbox } from '../../lib/mail-contact-store';
 import { withThreadListSummaries } from '../../lib/thread-list-page';
 import type { OutreachSending } from '../../lib/driver/types';
 import type { CreateDraftData } from '../../lib/schemas';
@@ -319,8 +320,16 @@ export class DriverRpcDO extends RpcTarget {
     return this.mainDo.scheduleWipe();
   }
 
-  async searchContacts(query: string, limit = 10) {
-    return this.mainDo.searchContacts(query, limit);
+  async forgetHolder() {
+    return this.mainDo.forgetHolder();
+  }
+
+  async contacts<K extends keyof ContactCalls>(
+    mailbox: ContactMailbox,
+    method: K,
+    ...args: Parameters<ContactCalls[K]>
+  ) {
+    return await this.mainDo.contacts(mailbox, method, ...args);
   }
 
   async getForwardSource(threadId: string, messageId: string) {

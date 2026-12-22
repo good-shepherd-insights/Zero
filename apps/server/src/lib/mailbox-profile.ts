@@ -123,9 +123,9 @@ export const readPhoto = (connectionId: string, picture: string, headers: Header
   env.THREADS_BUCKET.get(photoKey(connectionId, picture), { onlyIf: headers });
 
 /**
- * After mailboxes passed to someone (see `passedTo`): the last holder's photo files go, and a
- * mailbox still open sends under the new holder's name. The mailbox has already moved, so a
- * failure is logged, not thrown.
+ * After mailboxes passed to someone (see `passedTo`): the last holder's photo files go, a mailbox
+ * still open sends under the new holder's name, and what the last one did to its contacts goes. The
+ * mailbox has already moved, so a failure is logged, not thrown.
  */
 export const profilesPassed = async (connectionIds: string[]) => {
   for (const id of connectionIds) {
@@ -135,6 +135,7 @@ export const profilesPassed = async (connectionIds: string[]) => {
         if (objects.length) await env.THREADS_BUCKET.delete(objects.map((o) => o.key));
       },
       async () => (await getZeroAgent(id, { initializeAuth: false })).readSenderName(),
+      async () => (await getZeroAgent(id, { initializeAuth: false })).forgetHolder(),
     ];
     for (const step of steps)
       await step().catch((error) =>

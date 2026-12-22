@@ -99,6 +99,7 @@ export const imap = {
     reconnect: 'server-settings',
     heldByBusiness: false,
     holds: ['undo'],
+    tagsFolders: true,
     keepsProfile: false,
     recall: false,
   },

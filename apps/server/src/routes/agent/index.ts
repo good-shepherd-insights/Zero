@@ -79,6 +79,11 @@ import {
   type RecallInput,
   type Within,
 } from '../../lib/memory/recall';
+import {
+  MailContactStore,
+  type ContactCalls,
+  type ContactMailbox,
+} from '../../lib/mail-contact-store';
 import { getZeroAgent, getZeroSocketAgent, withDb, withFreshDb } from '../../lib/server-utils';
 import { findMailProvider, mailProvider, type RoutedMailbox } from '../../lib/mail-providers';
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
@@ -98,7 +103,6 @@ import { aiErrorReason, startMailboxAi } from '../../lib/ai-access';
 import { scheduleMailContinuation } from '../../lib/mail-schedule';
 import { assistantSystem } from '../../lib/ai/context/assistant';
 import { MailHistoryStore } from '../../lib/mail-history-store';
-import { MailContactStore } from '../../lib/mail-contact-store';
 import { MailCleanupStore } from '../../lib/mail-cleanup-store';
 import { searchAssistantSystemPrompt } from '../../lib/prompts';
 import { unwrapGmailError } from '../../lib/gmail-quota-error';
@@ -444,10 +448,13 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
   private get contactStore() {
     if (this.mailboxContactStore) return this.mailboxContactStore;
-    const store = new MailContactStore({
-      exec: (query, ...args) => this.ctx.storage.sql.exec(query, ...args),
-      transaction: (fn) => this.ctx.storage.transactionSync(fn),
-    });
+    const store = new MailContactStore(
+      {
+        exec: (query, ...args) => this.ctx.storage.sql.exec(query, ...args),
+        transaction: (fn) => this.ctx.storage.transactionSync(fn),
+      },
+      () => this.notPeople(),
+    );
     store.initialize();
     return (this.mailboxContactStore = store);
   }
@@ -1812,15 +1819,37 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     }
   }
 
-  async searchContacts(query: string, limit = 10) {
-    if (!this.driver) throw new Error('No driver available');
-    if (!query.trim() || query.length > 200 || !Number.isInteger(limit) || limit < 1 || limit > 20)
-      throw new Error('Provide a contact query and a limit between 1 and 20');
-    const backfillComplete = this.contactStore.backfill();
+  /**
+   * The mailbox's contacts, kept in its own storage, for a caller who has checked whose mailbox it
+   * is. `reading`: older mail is still being read for them, so ask again.
+   */
+  async contacts<K extends keyof ContactCalls>(
+    mailbox: ContactMailbox,
+    method: K,
+    ...args: Parameters<ContactCalls[K]>
+  ): Promise<{ answer: ReturnType<ContactCalls[K]>; reading: boolean }> {
+    const reading = !this.contactStore.complete();
+    if (reading && !this.getSchedules().some((s) => s.callback === 'readContacts'))
+      await this.schedule(1, 'readContacts', mailbox);
+    const calls: ContactCalls = this.contactStore;
+    return { answer: calls[method](...args), reading };
+  }
+
+  /** Reads older mail for contacts, a batch per run, so nobody waits for it. */
+  async readContacts(mailbox: ContactMailbox) {
+    if (!this.contactStore.backfill(mailbox)) await this.schedule(1, 'readContacts', mailbox);
+  }
+
+  /** After the mailbox passed to someone else (`profilesPassed`). */
+  async forgetHolder() {
+    this.contactStore.forgetHolder();
+  }
+
+  /** The mailbox whose synced mail contacts are learned from. */
+  private contactMailbox(): ContactMailbox {
     return {
-      ...this.contactStore.search(query, limit),
-      backfillComplete,
-      source: 'known_mailbox_correspondents' as const,
+      email: this.driver?.config.auth.email ?? '',
+      tagsFolders: !!findMailProvider(this.providerId)?.capabilities.tagsFolders,
     };
   }
 
@@ -2469,9 +2498,13 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   private refreshThreadLabels(threadId: string) {
-    void this
-      .sql`UPDATE threads SET latest_label_ids = ${JSON.stringify(this.labelStore.threadLabels(threadId))},
+    const labels = this.labelStore.threadLabels(threadId);
+    void this.sql`UPDATE threads SET latest_label_ids = ${JSON.stringify(labels)},
       updated_at = CURRENT_TIMESTAMP WHERE thread_id = ${threadId}`;
+    if (!labels.includes('SPAM')) return;
+    const [row] = this.sql`SELECT summary_json, latest_label_ids FROM threads
+      WHERE thread_id = ${threadId}`;
+    if (row) this.contactStore.observeThread(row, this.contactMailbox());
   }
 
   private async hydrateMessageLabels(threadId: string, cachedThread?: IGetThreadResponse) {
@@ -2858,15 +2891,18 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     return count;
   }
 
+  private notPeople() {
+    return [...AUTOMATED_SENDERS, ...(this.driver?.automatedSenders?.() ?? [])];
+  }
+
   private countWaitingOnReply(own: string) {
-    const notPeople = [...AUTOMATED_SENDERS, ...(this.driver?.automatedSenders?.() ?? [])];
     const [row] = this.sql`
       SELECT COUNT(*) AS waiting FROM threads
       WHERE EXISTS (SELECT 1 FROM json_each(latest_label_ids) WHERE value = 'INBOX')
         AND lower(json_extract(latest_sender, '$.email'))
           NOT IN (SELECT value FROM json_each(${own}))
         AND NOT EXISTS (
-          SELECT 1 FROM json_each(${JSON.stringify(notPeople)})
+          SELECT 1 FROM json_each(${JSON.stringify(this.notPeople())})
           WHERE lower(json_extract(latest_sender, '$.email')) GLOB value
         )
     `;
@@ -3142,7 +3178,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         );
 
         // Broadcast update if agent exists
-        this.contactStore.observe(threadData.messages.filter((message) => !message.isDraft));
+        this.contactStore.observe(
+          threadData.messages.filter((message) => !message.isDraft),
+          this.contactMailbox(),
+        );
         if (this.agent) {
           yield* Effect.tryPromise(() =>
             this.agent!.broadcastChatMessage({

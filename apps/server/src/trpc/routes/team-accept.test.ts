@@ -27,6 +27,7 @@ const photos = {
   delete: vi.fn(async (_keys: string[]) => {}),
 };
 const readSenderName = vi.fn(async () => {});
+const forgetHolder = vi.fn(async () => {});
 /** Zitadel for a service user who manages the business: asked for anyone there, it shows someone. */
 const managed = (url: string, body: { query?: { limit?: number } }) =>
   Response.json(url.endsWith('/ListUsers') && body.query?.limit === 1 ? { result: [{}] } : {});
@@ -56,7 +57,7 @@ vi.mock('../../lib/rate-limit-store', async (actual) => ({
   durableObjectStore: { limit: async () => ({ success: true, limit: 1, remaining: 1, reset: 0 }) },
 }));
 vi.mock('../../lib/server-utils', () => ({
-  getZeroAgent: async () => ({ scheduleWipe, readSenderName }),
+  getZeroAgent: async () => ({ scheduleWipe, readSenderName, forgetHolder }),
   getZeroDB: vi.fn(),
   withDb: <T>(run: (db: DB) => Promise<T>) => run(db),
   withFreshDb: async <T>(run: (db: DB) => Promise<T>) => {
@@ -581,6 +582,7 @@ describe('deleting an account in a business', async () => {
     expect(await mailboxHeirs(db, 'cy')).toEqual([]);
     expect(photos.delete).toHaveBeenCalledWith(['cy-box/photo/1']);
     expect(readSenderName).toHaveBeenCalled();
+    expect(forgetHolder).toHaveBeenCalled();
   });
 
   it('refuses while no one else could run the business', async () => {
@@ -784,6 +786,7 @@ describe('team.accept of a held mailbox', () => {
     expect(locked).toBeLessThan(claimed);
     expect(photos.delete).toHaveBeenCalledWith(['old-box/photo/1']);
     expect(readSenderName).toHaveBeenCalled();
+    expect(forgetHolder).toHaveBeenCalled();
   });
 
   it('moves nothing when the mailbox changed hands while its chats were archived', async () => {

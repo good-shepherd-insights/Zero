@@ -35,6 +35,7 @@ export const hostedCapabilities = {
   reconnect: 'none',
   heldByBusiness: true,
   holds: ['undo'],
+  tagsFolders: true,
   keepsProfile: false,
   recall: true,
 } satisfies ProviderCapabilities;
