@@ -94,6 +94,7 @@ export function LinkedAccountForm({ onFree }: { onFree: () => void }) {
       }
       await link.start({ account });
     } catch (error) {
+      void refetch();
       toast.error(errorText(error, m['linkedAccount.failed']()));
     }
   };

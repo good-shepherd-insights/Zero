@@ -1,32 +1,32 @@
 import { boughtPlan, settleAddOns } from '../../lib/usage/add-ons';
 import { billing, BillingError } from '../../lib/billing';
+import { ReasonError } from '../../lib/error-reasons';
 import { privateProcedure, router } from '../trpc';
 import { withDb } from '../../lib/server-utils';
 import { logError } from '../../lib/log-error';
 import { personOf } from '../../lib/zitadel';
-import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
 import { z } from 'zod';
 
 // Billing reads the company and the person's role from their Zitadel ID token, never from 0mail.
 const personProcedure = privateProcedure.use(async ({ ctx, next }) => {
   const person = await withDb((db) => personOf(db, ctx.sessionUser.id));
-  if (!person)
-    throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Sign in again to manage billing.' });
+  if (!person) throw new ReasonError('billingSignIn');
   return next({ ctx: { person } });
 });
-// 401: their token expired; 403: not the owner; 409: a plan they have.
-const codes: Record<number, TRPCError['code']> = {
-  401: 'UNAUTHORIZED',
-  403: 'FORBIDDEN',
-  409: 'CONFLICT',
-};
+/**
+ * Billing's refusal as the reason the app shows; its own words go to the log only. 401: their token
+ * expired; 403: not the owner; anything else (a plan they have, one in progress, a declined card,
+ * an outage) is one answer, which never tells them to just try again.
+ */
 const answer = <T>(run: Promise<T>) =>
   run.catch((error: unknown) => {
     if (!(error instanceof BillingError)) throw error;
-    throw new TRPCError({
-      code: codes[error.status] ?? 'INTERNAL_SERVER_ERROR',
-      message: error.message,
+    if (error.status === 401) throw new ReasonError('billingSignIn', { cause: error });
+    if (error.status === 403) throw new ReasonError('billingOwnerOnly', { cause: error });
+    throw new ReasonError('billingFailed', {
+      code: error.status === 409 ? 'CONFLICT' : undefined,
+      cause: error,
     });
   });
 const plan = z.object({ plan: z.string().min(1) });
