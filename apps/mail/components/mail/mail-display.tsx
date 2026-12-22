@@ -366,7 +366,7 @@ const AiSummary = () => {
       </div>
       {showSummary && (
         // A summary is written from the emails: it goes through the chat's safe markdown renderer.
-        <Response mode="static" className="text-[15px]" components={summaryComponents}>
+        <Response mode="static" className="space-y-0 text-[15px]" components={summaryComponents}>
           {summary.data.short}
         </Response>
       )}
@@ -374,12 +374,12 @@ const AiSummary = () => {
   );
 };
 
-// Keeps the summary's plain look: no list bullets, bold text, a direct link in the theme's
-// link colour (the renderer has already blocked unsafe hrefs).
+// Keeps the summary's plain look: no gaps between blocks, no list bullets, bold text, and a
+// direct link in the theme's link colour (the renderer has already blocked unsafe hrefs).
 const summaryComponents: ComponentProps<typeof Response>['components'] = {
   ul: ({ node: _node, ...props }) => <ul {...props} />,
   ol: ({ node: _node, ...props }) => <ol {...props} />,
-  li: ({ node: _node, ...props }) => <li className="my-1" {...props} />,
+  li: ({ node: _node, ...props }) => <li {...props} />,
   strong: ({ node: _node, ...props }) => <strong className="font-bold" {...props} />,
   a: ({ node: _node, ...props }) => (
     <a {...props} className="text-info underline" target="_blank" rel="noopener noreferrer" />
