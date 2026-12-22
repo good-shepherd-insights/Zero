@@ -31,7 +31,6 @@ import { useSearchValue } from '@/hooks/use-search-value';
 import * as CustomIcons from '@/components/icons/icons';
 import { isMac } from '@/lib/hotkeys/use-hotkey-utils';
 import { MailList } from '@/components/mail/mail-list';
-import { navigationConfig } from '@/config/navigation';
 import { useHotkeysContext } from 'react-hotkeys-hook';
 import { useAiEnabled } from '@/hooks/use-ai-enabled';
 import SelectAllCheckbox from './select-all-checkbox';
@@ -42,8 +41,10 @@ import { clearBulkSelectionAtom } from './use-mail';
 import AISidebar from '@/components/ui/ai-sidebar';
 import { useMailLayout } from '@/lib/mail-layouts';
 import AIToggleButton from '../ai-toggle-button';
+import { folderTitle } from '@/lib/folder-title';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { Button } from '@/components/ui/button';
+import { useLabels } from '@/hooks/use-labels';
 import { useSession } from '@/lib/auth-client';
 
 import { cn } from '@/lib/utils';
@@ -85,10 +86,7 @@ export function MailLayout() {
   const isDesktop = useMediaQuery('(min-width: 768px)');
   const split = readingPane === 'split' && isDesktop;
   const listPanel = useRef<ImperativePanelHandle>(null);
-  const folderTitle =
-    navigationConfig.mail?.sections
-      .flatMap((section) => section.items)
-      .find((item) => item.url === `/mail/${folder}`)?.title ?? folder;
+  const { userLabels } = useLabels();
 
   const [threadId] = useQueryState('threadId');
 
@@ -172,7 +170,9 @@ export function MailLayout() {
                       {/* A container, so Select all drops to its box before the title is ever cut. */}
                       {/* Phones have no sidebar column; this opens it as a sheet. */}
                       <SidebarToggle className="-ml-2 size-9 p-0 md:hidden" />
-                      <h1 className="flex-1 truncate text-base font-medium">{folderTitle}</h1>
+                      <h1 className="flex-1 truncate text-base font-medium">
+                        {folderTitle(folder, userLabels)}
+                      </h1>
                       <SelectAllCheckbox />
                     </div>
                   )}
