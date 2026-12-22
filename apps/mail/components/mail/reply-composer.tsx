@@ -192,6 +192,7 @@ function ReplyComposerBody({
     bcc?: string[];
     subject?: string;
     content?: string;
+    fromEmail?: string;
     signatureId?: string | null;
     attachments?: { filename: string; mimeType: string; body: string }[];
   };
@@ -260,7 +261,8 @@ function ReplyComposerBody({
         message: stripQuotedOriginal(draft.content ?? ''),
         attachments: draftAttachmentsToFiles(draft.attachments),
         signatureId: draft.signatureId,
-        fromEmail: prefill.fromEmail,
+        // Nobody chose the address of a suggested draft.
+        fromEmail: (!resume?.message.isZeroSuggestion && draft.fromEmail) || prefill.fromEmail,
         draftId: resume?.draftId as string | undefined,
         removedForwardKeys: [] as string[],
       };

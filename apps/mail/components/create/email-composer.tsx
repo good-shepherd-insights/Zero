@@ -395,10 +395,11 @@ export function EmailComposer({
     setHasUnsavedChanges(true);
   }, [prefill, setValue]);
 
-  // keep fromEmail in sync when settings or aliases load afterwards, unless the caller chose one
-  // (replies pick the alias the original was addressed to) or the user already picked one.
+  // keep fromEmail in sync when settings or aliases load afterwards, unless the caller or the user
+  // chose one the mailbox still has.
   useEffect(() => {
-    if (initialFromEmail) return;
+    // It may be another mailbox's address.
+    if (initialFromEmail && !connections) return;
     // The default is per mailbox: its own choice, where it keeps one. The setting counts only if
     // it is this mailbox's own alias ('' until set). Other mailboxes in From are a choice, never the default.
     const preferred = [
@@ -408,12 +409,11 @@ export function EmailComposer({
       aliases?.[0]?.email,
     ].find((email) => email && aliases?.some((a) => a.email === email));
 
-    const current = form.getValues('fromEmail');
-    const currentIsAlias = !!current && fromOptions.some((a) => a.email === current);
-    if (preferred && !currentIsAlias && current !== preferred) {
-      form.setValue('fromEmail', preferred, { shouldDirty: false });
-    }
-  }, [settings?.settings?.defaultEmailAlias, aliases, fromOptions, initialFromEmail]);
+    const current = form.getValues('fromEmail') ?? '';
+    const chosen = fromOptions.find((a) => a.email.toLowerCase() === current.toLowerCase());
+    const next = chosen?.email ?? preferred;
+    if (next && next !== current) form.setValue('fromEmail', next, { shouldDirty: false });
+  }, [settings?.settings?.defaultEmailAlias, aliases, fromOptions, connections, initialFromEmail]);
 
   const toEmails = watch('to');
   const ccEmails = watch('cc');
@@ -734,6 +734,7 @@ export function EmailComposer({
                 bcc: values.bcc,
                 subject: values.subject,
                 content: html,
+                fromEmail: values.fromEmail || old.fromEmail,
                 signatureId,
                 attachments: attachments.map((file) => ({
                   filename: file.name,

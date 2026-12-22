@@ -46,6 +46,7 @@ type DraftType = {
   cc?: string[];
   bcc?: string[];
   attachments?: File[];
+  fromEmail?: string;
   signatureId?: string | null;
 };
 
@@ -255,7 +256,7 @@ export function CreateEmail({
                 setDraftId(null);
               }}
               initialAttachments={restored?.attachments ?? files}
-              initialFromEmail={restored?.fromEmail}
+              initialFromEmail={restored ? restored.fromEmail : typedDraft?.fromEmail}
               initialSignatureId={restored ? restored.signatureId : typedDraft?.signatureId}
               initialSubject={restored?.subject ?? (typedDraft?.subject || initialSubject)}
               autofocus={false}
