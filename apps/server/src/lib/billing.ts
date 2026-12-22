@@ -4,7 +4,7 @@
  * saved card across every product it uses.
  */
 import { combinePlans, planCatalog, type Plan } from './usage/plans';
-import { zitadelOrgOf, type Person } from './zitadel';
+import { findZitadelOrg, type Person } from './zitadel';
 import type { BillingProvider, Usage } from './usage';
 import { decodeJwt } from 'jose';
 import type { DB } from '../db';
@@ -46,6 +46,8 @@ export class BillingError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** Billing's own words for the refusal. */
+    readonly reason?: string,
   ) {
     super(message);
   }
@@ -66,7 +68,7 @@ const call = async <S extends z.ZodType>(
   const data: unknown = await res.json().catch(() => null);
   if (!res.ok) {
     const error = z.object({ error: z.string() }).safeParse(data).data?.error;
-    throw new BillingError(res.status, `billing ${path}: ${error ?? res.status}`);
+    throw new BillingError(res.status, `billing ${path}: ${error ?? res.status}`, error);
   }
   return schema.parse(data);
 };
@@ -118,27 +120,31 @@ const FEATURES: Record<Usage, string> = { sends: 'mail-sends', aiRuns: 'brain-ac
  * business on a priced plan is recorded. People outside a business are never billed.
  */
 export const billingManagementProvider = (env: BillingEnv): BillingProvider => {
+  // Null for a person, and for a business that never signed in with Zitadel: neither is a customer.
   const orgOf = (db: Db, holder: string) =>
-    holder.startsWith('business:') ? zitadelOrgOf(db, holder.slice(9)) : null;
+    holder.startsWith('business:') ? findZitadelOrg(db, holder.slice(9)) : null;
   const held = async (db: Db, holder: string) => {
     const org = await orgOf(db, holder);
-    return (org ? (await billing(env).account(org)).plans : []).map(
-      ({ id, status, canceledAt }) => ({
-        id,
-        active: status === 'active',
-        renews: canceledAt === undefined ? undefined : canceledAt === null,
-      }),
-    );
+    if (!org) return [];
+    // A company billing doesn't know holds no plan: it links one before it sells it anything, and
+    // unlinks none while a plan renews. Any other refusal leaves the plans unknown.
+    const { plans } = await billing(env)
+      .account(org)
+      .catch((error) => {
+        if (error instanceof BillingError && error.reason === 'org not linked')
+          return { plans: [] };
+        throw error;
+      });
+    return plans.map(({ id, status, canceledAt }) => ({
+      id,
+      active: status === 'active',
+      renews: canceledAt === undefined ? undefined : canceledAt === null,
+    }));
   };
   // shortcut: one billing call per lookup (each send asks twice); cache per request when send latency shows it.
   const planOf = async (db: Db, holder: string): Promise<Plan> => {
     const plans = planCatalog.plans();
-    // 403: billing doesn't know the company until its next sign-in links it; until then it holds none.
-    const known = await held(db, holder).catch((error) => {
-      if (error instanceof BillingError && error.status === 403) return [];
-      throw error;
-    });
-    const active = known.filter((plan) => plan.active);
+    const active = (await held(db, holder)).filter((plan) => plan.active);
     return (
       combinePlans(active.flatMap(({ id }) => (Object.hasOwn(plans, id) ? [plans[id]!] : []))) ??
       planCatalog.defaultPlan()

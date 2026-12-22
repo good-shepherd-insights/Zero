@@ -4,7 +4,9 @@ import type { Person } from './zitadel';
 import { UnsecuredJWT } from 'jose';
 import type { DB } from '../db';
 
-vi.mock('./zitadel', () => ({ zitadelOrgOf: async () => 'org1' }));
+vi.mock('./zitadel', () => ({
+  findZitadelOrg: async (_db: unknown, id: string) => (id === 'unmapped' ? null : 'org1'),
+}));
 
 /** A billing binding that answers `account` for the account call and records usage calls. */
 const binding = (account: { status: number; body: unknown }) => {
@@ -48,6 +50,7 @@ describe('billingManagementProvider', () => {
     const provider = billingManagementProvider(env);
     expect(await provider.planOf(db, 'business:b1')).toBe(planCatalog.defaultPlan());
     expect(await provider.planOf(db, 'user:u1')).toBe(planCatalog.defaultPlan());
+    expect(await provider.planOf(db, 'business:unmapped')).toBe(planCatalog.defaultPlan());
     await provider.used(db, 'business:b1', 'aiRuns', 1, 'run-1');
     expect(calls.some((c) => c.path === '/v1/usage')).toBe(false);
   });

@@ -58,6 +58,10 @@ export const linkApps = (env: Pick<ZeroEnv, 'AIINBX_LINK_APPS'>) =>
     }),
   );
 
+/** Whether this deployment offers linked accounts at all. */
+export const linksOffered = (env: Pick<ZeroEnv, 'AIINBX_API_KEY' | 'AIINBX_LINK_APPS'>) =>
+  !!env.AIINBX_API_KEY && linkApps(env).size > 0;
+
 export const linkBackfillDays = () => envInt(env.AIINBX_LINK_BACKFILL_DAYS, 7, { min: 0, max: 90 });
 
 const secret = () => new TextEncoder().encode(env.BETTER_AUTH_SECRET);
@@ -161,9 +165,12 @@ export const unlinkAddress = async (address: string) => {
       await aiInbxUnlink(apiKey, mailbox.id);
 };
 
+const endsAlone = (db: DB, userId: string) =>
+  addOnsToEnd(db, { userId, providerId: LINKED, offered: linksOffered(env) });
+
 /** Refuses to let `userId` delete their account while a plan only they could cancel can't be. */
 export const assertCanLeave = async (userId: string) => {
-  await withDb((db) => addOnsToEnd(db, userId, LINKED));
+  await withDb((db) => endsAlone(db, userId));
 };
 
 /**
@@ -173,9 +180,7 @@ export const assertCanLeave = async (userId: string) => {
  */
 export const stopRenewal = (connectionIds: string[], leaving?: string) =>
   withDb(async (db) => {
-    const ends: Parameters<typeof endAddOns>[1][] = leaving
-      ? await addOnsToEnd(db, leaving, LINKED)
-      : [];
+    const ends: Parameters<typeof endAddOns>[1][] = leaving ? await endsAlone(db, leaving) : [];
     const payers = await db
       .selectDistinct({ userId: connection.userId, payerId: hostedMailbox.payerId })
       .from(hostedMailbox)

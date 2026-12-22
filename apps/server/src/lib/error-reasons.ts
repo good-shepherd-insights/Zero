@@ -54,6 +54,7 @@ export const ERROR_REASONS = {
   heirHasAddress: 'CONFLICT',
   accountKept: 'CONFLICT',
   planStillRenews: 'CONFLICT',
+  billingDown: 'SERVICE_UNAVAILABLE',
   inviteNeedsCurrentAddress: 'BAD_REQUEST',
   inviteFromOwnAddress: 'PRECONDITION_FAILED',
   inviteGone: 'NOT_FOUND',

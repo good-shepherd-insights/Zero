@@ -226,15 +226,21 @@ export async function signInBusiness(
 export const endSessionUrl = (config: Config, returnTo: string) =>
   `${config.issuer}/oidc/v1/end_session?${new URLSearchParams({ client_id: config.clientId, post_logout_redirect_uri: returnTo })}`;
 
-/** The Zitadel organization a business signs in from (written at its owner's first sign-in). */
-export const zitadelOrgOf = async (db: Pick<DB, 'select'>, organizationId: string) => {
+/** The Zitadel organization a business signs in from, or null for one that has none. */
+export const findZitadelOrg = async (db: Pick<DB, 'select'>, organizationId: string) => {
   const [row] = await db
     .select({ zitadelOrgId: zitadelOrganization.zitadelOrgId })
     .from(zitadelOrganization)
     .where(eq(zitadelOrganization.organizationId, organizationId))
     .limit(1);
-  if (!row) throw new Error(`Business ${organizationId} has no Zitadel organization`);
-  return row.zitadelOrgId;
+  return row?.zitadelOrgId ?? null;
+};
+
+/** The Zitadel organization a business signs in from (written at its owner's first sign-in). */
+export const zitadelOrgOf = async (db: Pick<DB, 'select'>, organizationId: string) => {
+  const org = await findZitadelOrg(db, organizationId);
+  if (!org) throw new Error(`Business ${organizationId} has no Zitadel organization`);
+  return org;
 };
 
 /** Zitadel refused what the person typed (e.g. a password its policy rejects); `message` is Zitadel's. */

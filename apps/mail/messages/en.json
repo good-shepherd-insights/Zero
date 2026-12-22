@@ -1527,6 +1527,7 @@
     "heirHasAddress": "The admin taking over this mailbox already has its address connected. Remove it there first",
     "accountKept": "Their account still has another mailbox or team, so it was kept",
     "planStillRenews": "We can't cancel your linked account plan right now, so we kept your account. Sign out, sign in again, then delete it",
+    "billingDown": "We can't check your plan right now, so we kept your account. Try again shortly",
     "inviteNeedsCurrentAddress": "Send the invite to an address they use today",
     "inviteFromOwnAddress": "Invites are sent from your own address on {domain}",
     "inviteGone": "This invite has expired or was canceled",

@@ -4,8 +4,8 @@
  */
 import {
   assertCanLeave,
-  linkApps,
   linkedMailbox,
+  linksOffered,
   memberLeft,
   stopRenewal,
   unlinkAddress,
@@ -32,7 +32,7 @@ export const aiinbxLinked = {
       linked: { payerId: mailbox.payerId },
     });
   },
-  available: (env) => !!env.AIINBX_API_KEY && linkApps(env).size > 0,
+  available: linksOffered,
   stores: aiinbx.stores,
   reactivate: aiinbx.reactivate,
   unregisterAddress: unlinkAddress,

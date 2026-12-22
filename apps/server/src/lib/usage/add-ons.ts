@@ -188,12 +188,12 @@ export const endAddOns = async (
 /**
  * What `userId` must cancel before deleting their account, as nobody else in the business could: an
  * add-on for `providerId` that renews, whatever is linked. Refuses if they can't, or if billing
- * doesn't say.
+ * doesn't say. Billing is asked only while the accounts are `offered`, or the business has one or an
+ * add-on waiting to stop: nobody else's account depends on it.
  */
 export const addOnsToEnd = async (
   db: DB,
-  userId: string,
-  providerId: MailProviderId,
+  { userId, providerId, offered }: { userId: string; providerId: MailProviderId; offered: boolean },
   provider = billing,
 ) => {
   if (!provider) return [];
@@ -220,6 +220,12 @@ export const addOnsToEnd = async (
   const addOns = addOnsFor(providerId);
   const ends: (Paid & { person: Person | null; last: true })[] = [];
   for (const { payerId } of alone) {
+    if (
+      !offered &&
+      !(await linkedAccounts(db, payerId, providerId)).held &&
+      !(await db.$count(addOnState, stateOf(payerId, addOns)))
+    )
+      continue;
     let can: boolean;
     try {
       const holder = holderOf(payerId);
@@ -227,7 +233,7 @@ export const addOnsToEnd = async (
       if (!held.some(({ id, renews }) => addOns.includes(id) && renews !== false)) continue;
       can = await provider.canCancel(db, holder, person);
     } catch (cause) {
-      throw new ReasonError('planStillRenews', { cause });
+      throw new ReasonError('billingDown', { cause });
     }
     if (!can) throw new ReasonError('planStillRenews');
     ends.push({ payerId, providerId, person, last: true });

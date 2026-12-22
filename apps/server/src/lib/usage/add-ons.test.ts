@@ -16,6 +16,8 @@ const company = vi.hoisted(() => ({
   down: false,
   cancelDown: false,
   unlinked: false,
+  /** Another refusal than `org not linked`, by status. */
+  refuses: 0,
   asked: 0,
 }));
 const { env, sent } = vi.hoisted(() => ({
@@ -23,6 +25,7 @@ const { env, sent } = vi.hoisted(() => ({
   env: {
     BETTER_AUTH_SECRET: 'test-secret',
     AIINBX_API_KEY: 'key',
+    AIINBX_LINK_APPS: 'google:app_1',
     VITE_PUBLIC_APP_URL: 'https://app.test',
     RESEND_API_KEY: 'resend' as string | undefined,
     BILLING_PROVIDER: 'billing-management',
@@ -33,6 +36,8 @@ const { env, sent } = vi.hoisted(() => ({
         const canceling = url.pathname === '/v1/cancel';
         if (company.down || (canceling && company.cancelDown))
           return Response.json({ error: 'down' }, { status: 503 });
+        if (company.refuses)
+          return Response.json({ error: 'refused' }, { status: company.refuses });
         if (company.unlinked) return Response.json({ error: 'org not linked' }, { status: 403 });
         if (url.pathname === '/v1/checkout') return Response.json({ url: 'https://pay.test' });
         if (!canceling)
@@ -162,8 +167,10 @@ beforeEach(async () => {
     down: false,
     cancelDown: false,
     unlinked: false,
+    refuses: 0,
     asked: 0,
   });
+  env.AIINBX_LINK_APPS = 'google:app_1';
   sent.length = 0;
   mailError = null;
   env.RESEND_API_KEY = 'resend';
@@ -232,7 +239,7 @@ describe('removing linked accounts', () => {
 
   it('never reads a refusal by billing as nothing to cancel', async () => {
     await link('one', 'ann');
-    company.unlinked = true;
+    company.refuses = 403;
     expect(await remove('one')).toEqual({ renews: true });
     await settleAddOns(db, await owner()).catch(() => undefined);
     expect(await marks()).toHaveLength(1);
@@ -390,7 +397,7 @@ describe('deleting an account', () => {
     await link('one', 'ann');
     const refused = expect.objectContaining({ reason: 'planStillRenews' });
     company.down = true;
-    await expect(leaveAndDelete('ann')).rejects.toEqual(refused);
+    await expect(leaveAndDelete('ann')).rejects.toMatchObject({ reason: 'billingDown' });
     company.down = false;
     await signIn('ann', 'owner', '-1h');
     await expect(leaveAndDelete('ann')).rejects.toEqual(refused);
@@ -400,6 +407,48 @@ describe('deleting an account', () => {
     await leaveAndDelete('ann');
     expect(await people()).toBe(1);
     expect(canceled()).toBe(true);
+  });
+
+  it('asks billing nothing while the option is off and the business never used it', async () => {
+    env.AIINBX_LINK_APPS = '';
+    company.down = true;
+    await leaveAndDelete('ann');
+    expect(company.asked).toBe(0);
+    expect(await people()).toBe(1);
+  });
+
+  it('asks with the option off once an account is linked, or its plan waits to stop', async () => {
+    env.AIINBX_LINK_APPS = '';
+    company.down = true;
+    const refused = { reason: 'billingDown' };
+    await link('one', 'bo');
+    await expect(leaveAndDelete('ann')).rejects.toMatchObject(refused);
+    await remove('one');
+    expect(await marks()).toHaveLength(1);
+    await expect(leaveAndDelete('ann')).rejects.toMatchObject(refused);
+    expect(await people()).toBe(2);
+  });
+
+  it("goes ahead when billing doesn't know the company, never on another refusal", async () => {
+    await link('one', 'ann');
+    for (const status of [401, 403]) {
+      company.refuses = status;
+      await expect(leaveAndDelete('ann')).rejects.toMatchObject({ reason: 'billingDown' });
+    }
+    company.refuses = 0;
+    company.unlinked = true;
+    await leaveAndDelete('ann');
+    expect(await people()).toBe(1);
+    expect(await marks()).toEqual([]);
+  });
+
+  it('goes ahead for a business with no Zitadel organization', async () => {
+    await pg.exec('DELETE FROM mail0_zitadel_organization');
+    await link('one', 'ann');
+    await leaveAndDelete('ann');
+    expect(company.asked).toBe(0);
+    expect(await people()).toBe(1);
+    expect(await marks()).toEqual([]);
   });
 
   it('cancels a plan they paid for and never used', async () => {
@@ -438,8 +487,8 @@ describe('deleting an account', () => {
       INSERT INTO mail0_organization_domain (domain, organization_id, mail_provider) VALUES ('acme.test', 'biz', 'cloudflare');
       INSERT INTO mail0_connection (id, user_id, email, provider_id, scope, expires_at, created_at, updated_at)
         VALUES ('box', 'ann', 'ann@acme.test', 'cloudflare', '', now(), now(), now())`);
-    company.unlinked = true;
-    const refused = { reason: 'planStillRenews' };
+    company.down = true;
+    const refused = { reason: 'billingDown' };
     await expect(leaveAndDelete('ann')).rejects.toMatchObject(refused);
     expect((await pg.query("SELECT user_id FROM mail0_connection WHERE id = 'box'")).rows).toEqual([
       { user_id: 'ann' },
