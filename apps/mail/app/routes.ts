@@ -29,7 +29,6 @@ export default [
         index('(routes)/mail/page.tsx'),
         route('/create', '(routes)/mail/create/page.tsx'),
         route('/compose', '(routes)/mail/compose/page.tsx'),
-        route('/under-construction/:path', '(routes)/mail/under-construction/[path]/page.tsx'),
         route('/unified', '(routes)/mail/unified/page.tsx'),
         route('/contacts', '(routes)/mail/contacts/page.tsx'),
         route('/sending/:view', '(routes)/mail/sending/[view]/page.tsx'),
