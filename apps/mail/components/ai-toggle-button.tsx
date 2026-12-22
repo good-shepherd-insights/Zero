@@ -17,8 +17,13 @@ const AIToggleButton = () => {
   return (
     aiEnabled &&
     !isSidebarOpen && (
-      // On a phone it would cover the buttons of an open reply.
-      <div className={cn('fixed bottom-4 right-4 z-50', threadId && replying && 'max-md:hidden')}>
+      // Clear of an open reply's buttons: above them, or away on a phone.
+      <div
+        className={cn(
+          'fixed bottom-4 right-4 z-50',
+          threadId && replying && 'bottom-28 max-md:hidden',
+        )}
+      >
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
