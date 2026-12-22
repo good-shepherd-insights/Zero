@@ -32,6 +32,10 @@ import { cn } from '@/lib/utils';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+// On a phone the buttons go on their own line, so the name and address keep the row's width.
+const phoneRow = cn(rowClass, 'max-md:flex-wrap');
+const actions = 'flex shrink-0 items-center max-md:w-full max-md:pl-11';
+
 export default function TeamPage() {
   const trpc = useTRPC();
   const { data: team, refetch } = useQuery(trpc.team.get.queryOptions());
@@ -120,7 +124,7 @@ export default function TeamPage() {
       />
       <SettingsGroup>
         {team.members.map((person) => (
-          <div key={person.id} className={rowClass}>
+          <div key={person.id} className={phoneRow}>
             <Initials name={person.name || person.email} />
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className={cn(rowTitle, 'flex items-center gap-2')}>
@@ -132,51 +136,53 @@ export default function TeamPage() {
               </div>
               <p className={cn(rowDescription, 'truncate')}>{person.email}</p>
             </div>
-            {isOwner && person.role !== 'owner' ? (
-              <Select
-                value={person.role}
-                onValueChange={(role) =>
-                  isRole(role) &&
-                  run(
-                    updateRole({ organizationId: team.id, memberId: person.id, role }),
-                    role === 'admin'
-                      ? m['pages.settings.team.nowAdmin']({ name: person.name })
-                      : m['pages.settings.team.nowMember']({ name: person.name }),
-                  )
-                }
-              >
-                <SelectTrigger
-                  className={cn(selectTrigger, 'md:w-[120px]')}
-                  aria-label={m['pages.settings.team.changeRole']()}
+            <div className={cn(actions, 'gap-3', person.role === 'owner' && 'max-md:hidden')}>
+              {isOwner && person.role !== 'owner' ? (
+                <Select
+                  value={person.role}
+                  onValueChange={(role) =>
+                    isRole(role) &&
+                    run(
+                      updateRole({ organizationId: team.id, memberId: person.id, role }),
+                      role === 'admin'
+                        ? m['pages.settings.team.nowAdmin']({ name: person.name })
+                        : m['pages.settings.team.nowMember']({ name: person.name }),
+                    )
+                  }
                 >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="member">{m['pages.settings.team.member']()}</SelectItem>
-                  <SelectItem value="admin">{m['pages.settings.team.admin']()}</SelectItem>
-                </SelectContent>
-              </Select>
-            ) : (
-              person.role !== 'owner' && (
-                <span className={rowDescription}>
-                  {person.role === 'admin'
-                    ? m['pages.settings.team.admin']()
-                    : m['pages.settings.team.member']()}
-                </span>
-              )
-            )}
-            {isAdmin && (
-              <Button
-                variant="ghost"
-                className={cn(
-                  ghostButton,
-                  !canRemove(team.myRole, person, session?.user.email) && 'invisible',
-                )}
-                onClick={() => setRemoving(person)}
-              >
-                {m['pages.settings.team.remove']()}
-              </Button>
-            )}
+                  <SelectTrigger
+                    className={cn(selectTrigger, 'w-[120px] md:w-[120px]')}
+                    aria-label={m['pages.settings.team.changeRole']()}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="member">{m['pages.settings.team.member']()}</SelectItem>
+                    <SelectItem value="admin">{m['pages.settings.team.admin']()}</SelectItem>
+                  </SelectContent>
+                </Select>
+              ) : (
+                person.role !== 'owner' && (
+                  <span className={rowDescription}>
+                    {person.role === 'admin'
+                      ? m['pages.settings.team.admin']()
+                      : m['pages.settings.team.member']()}
+                  </span>
+                )
+              )}
+              {isAdmin && (
+                <Button
+                  variant="ghost"
+                  className={cn(
+                    ghostButton,
+                    !canRemove(team.myRole, person, session?.user.email) && 'invisible',
+                  )}
+                  onClick={() => setRemoving(person)}
+                >
+                  {m['pages.settings.team.remove']()}
+                </Button>
+              )}
+            </div>
           </div>
         ))}
       </SettingsGroup>
@@ -192,7 +198,7 @@ export default function TeamPage() {
               const [localPart, domain] = pending.email.split('@');
               const expired = new Date(pending.expiresAt) < new Date();
               return (
-                <div key={pending.id} className={rowClass}>
+                <div key={pending.id} className={phoneRow}>
                   <Initials name={pending.name || pending.email} pending />
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className={cn(rowTitle, 'truncate')}>
@@ -212,7 +218,7 @@ export default function TeamPage() {
                     </p>
                   </div>
                   {isAdmin && (
-                    <div className="flex shrink-0 gap-1">
+                    <div className={cn(actions, 'gap-1')}>
                       {sendTo && (isOwner || pending.role !== 'admin') && (
                         <Button
                           variant="ghost"

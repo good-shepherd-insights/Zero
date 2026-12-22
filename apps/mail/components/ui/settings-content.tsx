@@ -104,7 +104,8 @@ export function SettingsLayoutContent({ children }: { children: React.ReactNode 
           </nav>
 
           <ScrollArea className="min-h-0 flex-1">
-            <div className="mx-auto w-full max-w-[700px] px-4 pb-16 pt-4 has-[[data-wide]]:max-w-[1200px] md:px-6">
+            {/* contain: the scroll area sizes to its content, so long text would widen the page. */}
+            <div className="mx-auto w-full max-w-[700px] px-4 pb-16 pt-4 [contain:inline-size] has-[[data-wide]]:max-w-[1200px] md:px-6">
               {children}
             </div>
           </ScrollArea>
