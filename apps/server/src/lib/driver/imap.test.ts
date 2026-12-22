@@ -179,15 +179,80 @@ describe('ImapMailManager', () => {
       'STARRED',
     ]);
 
-    // Trash, then restore to the inbox.
+    // Trash archived mail (the app sends INBOX removed), then restore to the inbox.
     await driver.modifyLabels([threadId!], { addLabels: ['TRASH'], removeLabels: ['INBOX'] });
-    expect(imap.folders.get('Archive')!.messages).toHaveLength(1);
-    await driver.modifyLabels([threadId!], { addLabels: ['TRASH'], removeLabels: [] });
+    expect(imap.folders.get('Archive')!.messages).toHaveLength(0);
     expect(imap.folders.get('Trash')!.messages).toHaveLength(1);
     await driver.modifyLabels([threadId!], { addLabels: [], removeLabels: ['TRASH'] });
     expect(imap.folders.get('INBOX')!.messages).toHaveLength(1);
     thread = await driver.get(threadId!);
     expect(thread.messages[0]!.tags.map((t) => t.id)).toContain('INBOX');
+    await driver.dispose();
+  });
+
+  it('keeps your own replies in Sent through Bin, Spam and restore; sent-only mail goes back to Sent', async () => {
+    const { imap, driver } = await setup();
+    imap.deliver('INBOX', sampleMessage({ messageId: 'a@x', subject: 'Lunch?' }));
+    imap.deliver(
+      'Sent',
+      sampleMessage({
+        messageId: 'b@x',
+        subject: 'Re: Lunch?',
+        from: 'me@example.com',
+        inReplyTo: 'a@x',
+        references: ['a@x'],
+      }),
+      ['\\Seen'],
+    );
+    imap.deliver(
+      'Sent',
+      sampleMessage({ messageId: 'c@x', subject: 'Only mine', from: 'me@example.com' }),
+      ['\\Seen'],
+    );
+    const ids = await syncAll(driver);
+    const subjects = async (folder: string) => imap.folders.get(folder)?.messages.length ?? 0;
+    const [mixed, sentOnly] = await Promise.all(
+      ['Lunch?', 'Only mine'].map(async (subject) => {
+        for (const id of ids)
+          if ((await driver.get(id)).messages[0]!.subject === subject) return id;
+        throw new Error(subject);
+      }),
+    );
+    for (const label of ['TRASH', 'SPAM']) {
+      const folder = label === 'TRASH' ? 'Trash' : 'Junk';
+      await driver.modifyLabels([mixed!], { addLabels: [label], removeLabels: ['INBOX'] });
+      expect(await subjects(folder)).toBe(1);
+      expect(await subjects('Sent')).toBe(2);
+      await driver.modifyLabels([mixed!], { addLabels: ['INBOX'], removeLabels: [label] });
+      expect(await subjects('INBOX')).toBe(1);
+      expect(await subjects('Sent')).toBe(2);
+
+      await driver.modifyLabels([sentOnly!], { addLabels: [label], removeLabels: ['INBOX'] });
+      expect(await subjects(folder)).toBe(1);
+      expect(await subjects('Sent')).toBe(1);
+      await driver.modifyLabels([sentOnly!], { addLabels: ['INBOX'], removeLabels: [label] });
+      expect(await subjects('Sent')).toBe(2);
+      expect(await subjects('INBOX')).toBe(1);
+      expect(await subjects(folder)).toBe(0);
+    }
+    await driver.dispose();
+  });
+
+  it('brings mail sent to yourself back to the Inbox after Bin, its Sent copy kept', async () => {
+    const { imap, driver } = await setup();
+    const note = sampleMessage({
+      messageId: 'n@x',
+      subject: 'Note to self',
+      from: 'me@example.com',
+    });
+    imap.deliver('Sent', note, ['\\Seen']);
+    imap.deliver('INBOX', note);
+    const [threadId] = await syncAll(driver);
+    const count = (folder: string) => imap.folders.get(folder)?.messages.length ?? 0;
+    await driver.modifyLabels([threadId!], { addLabels: ['TRASH'], removeLabels: ['INBOX'] });
+    await driver.modifyLabels([threadId!], { addLabels: ['INBOX'], removeLabels: ['TRASH'] });
+    expect([count('INBOX'), count('Sent'), count('Trash')]).toEqual([1, 1, 0]);
+    expect((await driver.get(threadId!)).messages).toHaveLength(1);
     await driver.dispose();
   });
 

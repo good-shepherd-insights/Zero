@@ -91,6 +91,8 @@ export interface StoredMessage {
   subject: string;
   /** From address, indexed for received mail only (null in Sent and Drafts). */
   sender: string | null;
+  /** Mail this mailbox sent, wherever it is now: filed in Sent, never delivered to the Inbox. */
+  sent: boolean;
   /** Search fields, null when the message was indexed without them (see SearchIndexFields). */
   to: string | null;
   cc: string | null;
@@ -102,6 +104,11 @@ export interface StoredMessage {
   threadCategory: MailCategory | null;
   locations: StoredLocation[];
 }
+
+/** SQL: an `imap_messages` row has a copy in the folder with this system label. */
+const inSystemFolder = (system: 'SENT' | 'INBOX') =>
+  `EXISTS (SELECT 1 FROM imap_locations l JOIN imap_folders f ON f.path = l.folder
+    WHERE l.key = imap_messages.key AND f.system = '${system}')`;
 
 const DAY = 86_400_000;
 const REPLY_PREFIX = /^\s*((re|fw|fwd|aw|wg|sv|vs|antw|rif|r|tr|ref)\s*(\[\d+\])?\s*:\s*)+/i;
@@ -226,6 +233,9 @@ export class ImapIndexStore {
     // Sender and mass-mailing signal, so learning a contact can re-categorize their mail.
     if (!columns.has('sender')) exec('ALTER TABLE imap_messages ADD COLUMN sender TEXT');
     if (!columns.has('bulk')) exec('ALTER TABLE imap_messages ADD COLUMN bulk INTEGER');
+    // Mail this mailbox sent (see StoredMessage.sent), kept wherever it moves.
+    if (!columns.has('sent'))
+      exec('ALTER TABLE imap_messages ADD COLUMN sent INTEGER NOT NULL DEFAULT 0');
     // Search fields for hosted mailboxes; NULL until the message is (re)written with them.
     for (const column of ['to_addrs', 'cc_addrs', 'bcc_addrs'])
       if (!columns.has(column)) exec(`ALTER TABLE imap_messages ADD COLUMN ${column} TEXT`);
@@ -257,6 +267,10 @@ export class ImapIndexStore {
       size INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (folder, uid)
     )`);
     exec('CREATE INDEX IF NOT EXISTS imap_locations_key ON imap_locations(key)');
+    // Rows from before the sent column: marked once from where their copies are now.
+    if (!columns.has('sent'))
+      exec(`UPDATE imap_messages SET sent = 1 WHERE ${inSystemFolder('SENT')}
+        AND NOT ${inSystemFolder('INBOX')}`);
     exec(`CREATE TABLE IF NOT EXISTS imap_dirty_threads (
       thread_id TEXT PRIMARY KEY, queued_at INTEGER NOT NULL
     )`);
@@ -535,6 +549,15 @@ export class ImapIndexStore {
         input.size ?? 0,
       );
       this.noteKeywords(input.flags);
+      // A copy delivered to the Inbox (mail to yourself, a list echoing your post) makes it
+      // received mail, whichever copy is filed first.
+      const system = this.rows('SELECT system FROM imap_folders WHERE path = ?', folder)[0]?.system;
+      if (system === 'SENT' || system === 'INBOX')
+        this.storage.exec(
+          `UPDATE imap_messages SET sent = ? AND NOT ${inSystemFolder('INBOX')} WHERE key = ?`,
+          system === 'SENT' ? 1 : 0,
+          key,
+        );
       const category = this.categorize(key, folder, headers);
       this.markDirty(threadId);
       result = { key, threadId, created, category };
@@ -867,7 +890,7 @@ export class ImapIndexStore {
 
   threadMessages(threadId: string): StoredMessage[] {
     const messages = this.rows(
-      `SELECT m.key, m.message_id, m.thread_id, m.date, m.subject, m.sender, m.to_addrs,
+      `SELECT m.key, m.message_id, m.thread_id, m.date, m.subject, m.sender, m.sent, m.to_addrs,
         m.cc_addrs, m.bcc_addrs, m.has_attachment, m.category,
         c.category AS thread_category FROM imap_messages m
         LEFT JOIN imap_thread_category c ON c.thread_id = m.thread_id WHERE m.thread_id = ? ORDER BY m.date, m.rowid`,
@@ -878,7 +901,7 @@ export class ImapIndexStore {
 
   message(key: string): StoredMessage | null {
     const row = this.rows(
-      `SELECT m.key, m.message_id, m.thread_id, m.date, m.subject, m.sender, m.to_addrs,
+      `SELECT m.key, m.message_id, m.thread_id, m.date, m.subject, m.sender, m.sent, m.to_addrs,
         m.cc_addrs, m.bcc_addrs, m.has_attachment, m.category,
         c.category AS thread_category FROM imap_messages m
         LEFT JOIN imap_thread_category c ON c.thread_id = m.thread_id WHERE m.key = ?`,
@@ -904,6 +927,7 @@ export class ImapIndexStore {
       date: Number(row.date),
       subject: String(row.subject),
       sender: row.sender == null ? null : String(row.sender),
+      sent: Number(row.sent) === 1,
       to: row.to_addrs == null ? null : String(row.to_addrs),
       cc: row.cc_addrs == null ? null : String(row.cc_addrs),
       bcc: row.bcc_addrs == null ? null : String(row.bcc_addrs),

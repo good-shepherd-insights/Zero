@@ -11,8 +11,7 @@ import type { LabelStorage } from '../mail-label-store';
 import { describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 
-const fixture = () => {
-  const db = new DatabaseSync(':memory:');
+const fixture = (db = new DatabaseSync(':memory:')) => {
   const storage: LabelStorage = {
     exec: (query, ...args) => {
       const statement = db.prepare(query);
@@ -52,6 +51,34 @@ const add = (
   folder = 'INBOX',
   flags: string[] = [],
 ) => store.upsertMessage({ folder, uidValidity: 1, uid: nextUid++, flags, headers: headers(h) });
+
+describe('ImapIndexStore sent mail', () => {
+  it('marks mail filed in Sent as sent wherever it moves, and marks older rows once', () => {
+    const db = new DatabaseSync(':memory:');
+    const store = fixture(db);
+    for (const system of ['SENT', 'INBOX'] as const)
+      store.upsertFolder({
+        path: system === 'SENT' ? 'Sent' : 'INBOX',
+        labelId: system,
+        system,
+        delimiter: '/',
+        skip: false,
+      });
+    const mine = add(store, { messageId: '<mine@x>', subject: 'Mine' }, 'Sent');
+    const theirs = add(store, { messageId: '<theirs@x>', subject: 'Theirs' });
+    // Mail to yourself has a copy in both; the delivered copy wins, whichever is filed first.
+    const selfFirst = add(store, { messageId: '<self1@x>', subject: 'Note 1' }, 'Sent');
+    add(store, { messageId: '<self1@x>', subject: 'Note 1' });
+    const selfLast = add(store, { messageId: '<self2@x>', subject: 'Note 2' });
+    add(store, { messageId: '<self2@x>', subject: 'Note 2' }, 'Sent');
+    const sent = (s: ImapIndexStore) =>
+      [mine, theirs, selfFirst, selfLast].map(({ key }) => s.message(key)!.sent);
+    expect(sent(store)).toEqual([true, false, false, false]);
+    // A store from before the column: initialize marks it once from where the copies are.
+    db.exec('ALTER TABLE imap_messages DROP COLUMN sent');
+    expect(sent(fixture(db))).toEqual([true, false, false, false]);
+  });
+});
 
 describe('mapFolders', () => {
   it('prefers SPECIAL-USE, falls back to names and skips virtual folders', () => {

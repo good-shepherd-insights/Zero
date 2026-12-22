@@ -1150,14 +1150,10 @@ export class CloudflareMailManager implements MailManager {
         );
         if (!addFolder && !removed.size) return;
         const labelOf = (folder: string) => this.store.folder(folder)?.labelId ?? folder;
-        // `sent`: mail this mailbox sent, which the store indexes without a sender. Hosted mail
-        // stored before the sender column also has none; only old dev mail, so accepted here.
         const current = threadIds.flatMap((id) =>
           this.store
             .threadMessages(id)
-            .flatMap((message) =>
-              message.locations.map((l) => ({ ...l, sent: message.sender === null })),
-            ),
+            .flatMap((message) => message.locations.map((l) => ({ ...l, sent: message.sent }))),
         );
         const inSent = (l: { folder: string }) => labelOf(l.folder) === 'SENT';
         let destination: string;

@@ -260,6 +260,20 @@ describe('CloudflareMailManager', () => {
     expect(inbox.threads.map((thread) => thread.id)).toContain(threadId);
   });
 
+  it('brings mail sent to yourself back to the Inbox after Bin, its Sent copy kept', async () => {
+    const { driver } = setup();
+    const { threadId } = await driver.create(
+      outgoing({ to: [{ email: 'me@biz.test' }], subject: 'Note to self' }),
+    );
+    const ids = async (folder: string) => (await driver.list({ folder })).threads.map((t) => t.id);
+    await driver.modifyLabels([threadId!], { addLabels: ['TRASH'], removeLabels: ['INBOX'] });
+    await driver.modifyLabels([threadId!], { addLabels: ['INBOX'], removeLabels: ['TRASH'] });
+    expect(await ids('inbox')).toEqual([threadId]);
+    expect(await ids('sent')).toEqual([threadId]);
+    expect(await ids('trash')).toEqual([]);
+    expect((await driver.get(threadId!)).messages).toHaveLength(1);
+  });
+
   it('hands hosted recipients over directly and sends only the rest out', async () => {
     const { driver, sent, local } = setup();
     await driver.create(

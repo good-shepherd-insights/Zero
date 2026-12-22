@@ -1215,7 +1215,12 @@ export class ImapMailManager implements MailManager {
           if (!addFolder && !removeFolders.length) return;
 
           const labelOf = (folder: string) => this.labelForFolder(folder);
-          const current = locations();
+          const current = threadIds.flatMap((id) =>
+            this.store
+              .threadMessages(id)
+              .flatMap((message) => message.locations.map((l) => ({ ...l, sent: message.sent }))),
+          );
+          const inSent = (l: { folder: string }) => labelOf(l.folder) === 'SENT';
           let destination: string;
           let sources: typeof current;
           if (addFolder) {
@@ -1226,12 +1231,18 @@ export class ImapMailManager implements MailManager {
               : (this.folderFor(addFolder)?.path ?? '');
             if (!destination) throw new Error(`Unknown folder label ${addFolder}`);
             const destLabel = labelOf(destination);
-            if (removeFolders.length) {
-              sources = current.filter((l) => removeFolders.includes(labelOf(l.folder)));
-            } else if (destLabel === 'TRASH' || destLabel === 'SPAM') {
-              // Trashing/reporting a conversation takes all of it, except drafts.
+            if (destLabel === 'TRASH' || destLabel === 'SPAM') {
+              // Trashing/reporting a conversation takes all of it wherever it is (the app always
+              // sends it with INBOX removed), except drafts and your own replies, which stay in
+              // Sent unless the whole thread is mail you sent.
               const keep = new Set(['DRAFT', destLabel]);
-              sources = current.filter((l) => !keep.has(labelOf(l.folder)));
+              const movable = current.filter((l) => !keep.has(labelOf(l.folder)));
+              const sentOnly = current.every(
+                (l) => inSent(l) || labelOf(l.folder) === 'DRAFT' || l.sent,
+              );
+              sources = sentOnly ? movable : movable.filter((l) => !inSent(l));
+            } else if (removeFolders.length) {
+              sources = current.filter((l) => removeFolders.includes(labelOf(l.folder)));
             } else {
               sources = current.filter((l) => labelOf(l.folder) === 'INBOX');
             }
@@ -1243,6 +1254,17 @@ export class ImapMailManager implements MailManager {
               removed.has('SPAM') || removed.has('TRASH') ? 'INBOX' : 'ARCHIVE';
             destination = await this.systemFolder(client, target);
             sources = current.filter((l) => removeFolders.includes(labelOf(l.folder)));
+          }
+          // Restoring from Bin or Spam takes mail you sent back to Sent, not the Inbox.
+          if (
+            labelOf(destination) === 'INBOX' &&
+            removeFolders.some((label) => ['TRASH', 'SPAM'].includes(label.toUpperCase()))
+          ) {
+            const sent = sources.filter((l) => l.sent);
+            // Looked up only when needed: it can create the folder.
+            if (sent.length)
+              await this.moveLocations(client, sent, await this.systemFolder(client, 'SENT'));
+            sources = sources.filter((l) => !l.sent);
           }
           await this.moveLocations(client, sources, destination);
         }),
