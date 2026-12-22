@@ -30,9 +30,17 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useState,
+  useRef,
+  useCallback,
+  type ComponentProps,
+} from 'react';
 import { cn, formatDate, formatTime, shouldShowSeparateTime } from '@/lib/utils';
 import { Dialog, DialogTitle, DialogHeader, DialogContent } from '../ui/dialog';
-import { memo, useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { PracticeChip } from '@/components/getting-started/mailbox-note';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
@@ -358,12 +366,24 @@ const AiSummary = () => {
       </div>
       {showSummary && (
         // A summary is written from the emails: it goes through the chat's safe markdown renderer.
-        <Response mode="static" className="text-[15px]">
+        <Response mode="static" className="text-[15px]" components={summaryComponents}>
           {summary.data.short}
         </Response>
       )}
     </div>
   );
+};
+
+// Keeps the summary's plain look: no list bullets, bold text, a direct link in the theme's
+// link colour (the renderer has already blocked unsafe hrefs).
+const summaryComponents: ComponentProps<typeof Response>['components'] = {
+  ul: ({ node: _node, ...props }) => <ul {...props} />,
+  ol: ({ node: _node, ...props }) => <ol {...props} />,
+  li: ({ node: _node, ...props }) => <li className="my-1" {...props} />,
+  strong: ({ node: _node, ...props }) => <strong className="font-bold" {...props} />,
+  a: ({ node: _node, ...props }) => (
+    <a {...props} className="text-info underline" target="_blank" rel="noopener noreferrer" />
+  ),
 };
 
 type ActionButtonProps = {
