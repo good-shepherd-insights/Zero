@@ -264,13 +264,15 @@ describe('connectWebhook', () => {
         }),
       }),
       update: () => ({
-        // Like the real write: only a row that is not live yet changes.
+        // Like the real write: only a row that is not live yet, or is the owner's, changes.
         set: (v: Partial<Row>) => ({
-          where: () => ({
+          where: (where: SQL) => ({
             // Awaited without returning(): a plain update (the user's default mailbox).
             then: (done: (value: undefined) => void) => done(void updates.push(v)),
             returning: async () => {
-              if (row?.state === 'live') return [];
+              const { sql, params } = new PgDialect().sqlToQuery(where);
+              const theirs = sql.includes('"user_id" = $3') && params[2] === row?.userId;
+              if (row?.state === 'live' && !theirs) return [];
               updates.push(v);
               row = { ...row!, ...v };
               return [{ domain: row.domain }];
@@ -466,7 +468,7 @@ describe('connectWebhook', () => {
     // Only the idempotent subdomain MX/SPF call is repeated: no catch-all, no new sending or rule.
     expect(calls.filter((c) => !c.startsWith('GET'))).toEqual(['POST /zones/z1/email/routing/dns']);
     expect(openMailbox).not.toHaveBeenCalled();
-    expect(again.updates).toEqual([]);
+    expect(again.row()?.details).toEqual({ zoneId: 'z1', subdomain: true });
   });
 
   it('asks connect to retry when Cloudflare fails, without marking it live', async () => {
@@ -677,7 +679,7 @@ describe('connectWebhook', () => {
       ).status,
     ).toBe(204);
     expect(other.updates).toEqual([]);
-    const already = fakeDb({ userId: 'u1', state: 'live', details: {} }, true);
+    const already = fakeDb({ userId: 'u1', state: 'live', details: { zoneId: 'old' } }, true);
     calls.length = 0;
     expect(
       (
@@ -692,6 +694,8 @@ describe('connectWebhook', () => {
     // A repeat delivery for a live domain finishes setup steps it is missing, and asks connect
     // to retry while one fails.
     expect(calls).toContain('POST /accounts/a1/event_subscriptions/subscriptions');
+    // And records the zone it is on now, where a removed mailbox's rule is looked for.
+    expect(already.row()).toMatchObject({ userId: 'u1', state: 'live', details: { zoneId: 'z1' } });
     failPath = '/event_subscriptions/subscriptions';
     expect(
       (
@@ -702,7 +706,7 @@ describe('connectWebhook', () => {
         )
       ).status,
     ).toBe(502);
-    expect(already.updates).toEqual([]);
+    expect(already.updates).toHaveLength(1);
   });
 
   it('ignores a session with no owner reference', async () => {

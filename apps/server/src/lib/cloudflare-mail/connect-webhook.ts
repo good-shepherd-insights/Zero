@@ -18,10 +18,10 @@ import { verifyWebhookSignature } from '../webhook-signature';
 import { localPartOf, userSettingsSchema } from '../schemas';
 import type { MailProvider } from '../mail-providers/types';
 import { MailboxTakenError, pendingOn } from './mailboxes';
+import { and, eq, ne, or } from 'drizzle-orm';
 import { SUBSCRIBED_EVENTS } from './events';
 import { MAIL_TYPES } from '../mail-types';
 import { parseJson } from '../parse-json';
-import { and, eq, ne } from 'drizzle-orm';
 import type { ZeroEnv } from '../../env';
 import { logError } from '../log-error';
 import { attachDomain } from '../teams';
@@ -262,25 +262,29 @@ export const cloudflareDomainLive = async (
     logError('cloudflare-mail enabling hosted mail', error, undefined, { id: zone.id });
     return new Response('Setup failed', { status: 502 });
   }
-  if (row.state !== 'live') {
-    // The owner is set in the same write, and only on a row still pending: a claim taken over
-    // while setup ran (or a domain that went live elsewhere) is not handed to anyone here.
-    const [wentLive] = await withDb((db) =>
-      db
-        .update(cloudflareMailDomain)
-        .set({
-          userId: owner,
-          state: 'live',
-          details: { zoneId: zone.id, ...(subdomain && { subdomain: true }) },
-          updatedAt: new Date(),
-        })
-        .where(and(eq(cloudflareMailDomain.domain, domain), ne(cloudflareMailDomain.state, 'live')))
-        .returning({ updated: cloudflareMailDomain.domain }),
-    );
-    if (!wentLive) {
-      console.warn('[cloudflare-mail] domain went live for another account');
-      return new Response(null, { status: 204 });
-    }
+  // The owner is set in the same write, and only on a row still pending or already theirs: a domain
+  // that went live elsewhere while setup ran is not handed to anyone here. One already live may be on
+  // a new zone, e.g. when it was let go of and connected again.
+  const [recorded] = await withDb((db) =>
+    db
+      .update(cloudflareMailDomain)
+      .set({
+        userId: owner,
+        state: 'live',
+        details: { zoneId: zone.id, ...(subdomain && { subdomain: true }) },
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(cloudflareMailDomain.domain, domain),
+          or(ne(cloudflareMailDomain.state, 'live'), eq(cloudflareMailDomain.userId, owner)),
+        ),
+      )
+      .returning({ updated: cloudflareMailDomain.domain }),
+  );
+  if (!recorded) {
+    console.warn('[cloudflare-mail] domain went live for another account');
+    return new Response(null, { status: 204 });
   }
   // Mail is on the subdomain, so the owner's claim on the domain itself is done; left pending, it
   // keeps "Waiting for domain" up (getting-started/domain-wait.tsx). Only a pending claim of theirs.
