@@ -3718,15 +3718,20 @@ export class ZeroDriver extends Agent<ZeroEnv> {
               LIMIT ${maxResults}
             `;
         } else {
-          // For now, fallback to just cursor if complex combinations
-          const cursorValue = pageToken || '';
-          result = this.sql`
-              SELECT id, latest_received_on
-              FROM threads
-              WHERE latest_received_on < ${cursorValue}
-              ORDER BY latest_received_on DESC
-              LIMIT ${maxResults}
-            `;
+          // Every label asked for, in the folder if there is one.
+          result = this.ctx.storage.sql
+            .exec(
+              `SELECT id, latest_received_on FROM threads WHERE ${folder ? IN_FOLDER_SQL : '?1 = ?1'}
+               AND NOT EXISTS (SELECT 1 FROM json_each(?3) WHERE value NOT IN (
+                 SELECT value FROM json_each(latest_label_ids)))
+               AND (?4 = '' OR latest_received_on < ?4)
+               ORDER BY latest_received_on DESC LIMIT ?2`,
+              folder.toUpperCase(),
+              maxResults,
+              JSON.stringify(labelIds),
+              pageToken ?? '',
+            )
+            .toArray();
         }
       }
 
