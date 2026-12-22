@@ -46,6 +46,17 @@ describe('resolveAiSettings', () => {
     ];
     expect(aiSettingsSchema.safeParse({ labels }).success).toBe(false);
   });
+
+  it('keeps AI off when another field is bad, and reads a bad switch as off', () => {
+    const labels = [
+      { name: 'Finance', usecase: '' },
+      { name: 'finance', usecase: '' },
+    ];
+    const off = resolveAiSettings({ ai: { disabled: true, summaries: false, labels } });
+    expect(off).toMatchObject({ disabled: true, summaries: false });
+    expect(off.labels).toBeUndefined();
+    expect(resolveAiSettings({ ai: { disabled: 'no' } }).disabled).toBe(true);
+  });
 });
 
 describe('summariesEnabled', () => {

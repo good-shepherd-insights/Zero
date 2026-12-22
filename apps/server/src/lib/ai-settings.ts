@@ -1,4 +1,4 @@
-import { aiSettingsSchema, defaultAiSettings, type AiSettings } from './schemas';
+import { readAiSettings, type AiSettings } from './schemas';
 
 export const AI_WORKFLOWS = {
   draft: 'auto-draft-generation',
@@ -7,14 +7,11 @@ export const AI_WORKFLOWS = {
   labels: 'label-generation',
 } as const;
 
-/** Reads the `ai` block from stored user settings, falling back to defaults. */
+/** Reads the `ai` block from stored user settings, field by field (readAiSettings). */
 export function resolveAiSettings(stored: unknown): AiSettings {
-  const raw = (stored as { ai?: unknown } | null | undefined)?.ai;
-  const parsed = aiSettingsSchema.safeParse(raw ?? {});
-  return parsed.success ? parsed.data : defaultAiSettings;
+  return readAiSettings((stored as { ai?: unknown } | null | undefined)?.ai);
 }
 
-/** False when the user has turned AI off entirely. */
 export function isAiEnabled(settings: AiSettings): boolean {
   return !settings.disabled;
 }

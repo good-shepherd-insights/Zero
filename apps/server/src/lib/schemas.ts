@@ -308,6 +308,54 @@ export const userSettingsSchema = z.object({
 
 export type UserSettings = z.infer<typeof userSettingsSchema>;
 
+/** Each field of `stored` through its schema; one that fails takes the default and is named. */
+function readFields(shape: z.ZodRawShape, stored: unknown, defaults: object) {
+  const row = stored && typeof stored === 'object' ? (stored as Record<string, unknown>) : {};
+  const badFields: string[] = [];
+  const data = Object.fromEntries(
+    Object.entries(shape).map(([key, field]) => {
+      const parsed = z.safeParse(field, row[key]);
+      if (parsed.success) return [key, parsed.data];
+      badFields.push(key);
+      return [key, (defaults as Record<string, unknown>)[key]];
+    }),
+  );
+  return { data, badFields };
+}
+
+/** The stored `ai` block, field by field. An unreadable master switch reads as AI off. */
+export function readAiSettings(stored: unknown): AiSettings {
+  const { data, badFields } = readFields(aiSettingsSchema.shape, stored, defaultAiSettings);
+  return { ...data, ...(badFields.includes('disabled') && { disabled: true }) } as AiSettings;
+}
+
+/**
+ * Stored settings for reading, field by field: a field that fails its schema reads as its
+ * default and is named in `badFields`. Reading never rewrites the stored row.
+ */
+export function readUserSettings(stored: unknown) {
+  const { data, badFields } = readFields(userSettingsSchema.shape, stored, defaultUserSettings);
+  const ai = readAiSettings((stored as { ai?: unknown } | null | undefined)?.ai);
+  return { settings: { ...data, ai } as UserSettings, badFields };
+}
+
+type SettingsPatchShape = {
+  [K in keyof typeof userSettingsSchema.shape]: z.ZodOptional<
+    (typeof userSettingsSchema.shape)[K] extends z.ZodDefault<infer Inner>
+      ? Inner
+      : (typeof userSettingsSchema.shape)[K]
+  >;
+};
+/** A save: only the keys sent. Zod 4 fills defaults even under .partial(), which reset unsent settings. */
+export const userSettingsPatchSchema = z.object(
+  Object.fromEntries(
+    Object.entries(userSettingsSchema.shape).map(([key, field]) => [
+      key,
+      (field instanceof z.ZodDefault ? field.unwrap() : field).optional(),
+    ]),
+  ) as SettingsPatchShape,
+);
+
 export const defaultUserSettings: UserSettings = {
   language: 'en',
   timezone: 'UTC',
