@@ -280,7 +280,7 @@ describe('CloudflareMailManager', () => {
     // Deleted since: refused at once, and never sent from another address instead.
     extras = [];
     await expect(from('sales@two.test')).rejects.toMatchObject({
-      originalError: { code: 'E_SENDER_NOT_OWN', fate: { is: 'notSent' } },
+      originalError: { code: 'E_SENDER_NOT_OWN', refusal: { notSent: 'addressNotFound' } },
     });
     expect(sent).toHaveLength(3);
   });

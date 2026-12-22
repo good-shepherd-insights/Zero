@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { SendFate } from '../../lib/driver/types';
 import { DatabaseSync } from 'node:sqlite';
 
 /** The parts of the Agents SDK the mailbox's outbox runs on. */
@@ -189,27 +190,31 @@ it('lets only the send that claimed a draft delete it', async () => {
   expect(driver.sendDraft).not.toHaveBeenCalled();
 });
 
-it('answers with the error of a send that reached nobody, and throws an unclear one', async () => {
+it('answers why a send reached nobody, and throws an unclear one', async () => {
   const { box } = mailbox();
-  const create = vi.fn(async () => {});
+  const create = vi.fn(async (): Promise<unknown> => ({ id: 'm1' }));
   Object.assign(box, { driver: { create } });
-  expect(await box.createOrSay(mail)).toBeNull();
-  for (const fate of [NOT_SENT, TRY_AGAIN]) {
-    const notSent = new MailSendError('Daily sending limit reached', 'E_LIMIT', fate);
-    // Drivers may wrap it.
-    for (const error of [notSent, Object.assign(new Error('x'), { originalError: notSent })]) {
-      create.mockRejectedValueOnce(error);
-      expect(await box.createOrSay(mail)).toEqual({ notSent: error });
+  expect(await box.create(mail)).toEqual({ id: 'm1' });
+  const refused = (fate: SendFate, reason?: 'signingFailed') =>
+    new MailSendError('Said no', 'E_X', fate, [], { reason });
+  // Drivers may wrap it.
+  for (const [error, answer] of [
+    [refused({ is: 'notSent', reason: 'dayLimit' }), { notSent: 'dayLimit' }],
+    [refused({ is: 'notSent', reason: 'monthLimit' }), { notSent: 'monthLimit' }],
+    [refused({ is: 'notSent', reason: 'draftGone' }), { notSent: 'draftGone' }],
+    [refused({ is: 'notSent', reason: 'reconnect' }), { notSent: 'connectionExpired' }],
+    [refused(NOT_SENT), { notSent: 'providerRefused', detail: 'Said no' }],
+    [refused(NOT_SENT, 'signingFailed'), { notSent: 'signingFailed' }],
+    [refused(TRY_AGAIN), { notSent: 'rateLimited' }],
+  ] as const)
+    for (const thrown of [error, Object.assign(new Error('x'), { originalError: error })]) {
+      create.mockRejectedValueOnce(thrown);
+      expect(await box.create(mail)).toEqual(answer);
     }
-  }
-  const partly = new MailSendError('Sent to 1 of 2', 'E_DELIVERY_FAILED', {
-    is: 'partly',
-    reached: ['bo@x.test'],
-    rest: 'notSent',
-  });
+  const partly = refused({ is: 'partly', reached: ['bo@x.test'], rest: 'notSent' });
   for (const error of [partly, new Error('offline')]) {
     create.mockRejectedValueOnce(error);
-    await expect(box.createOrSay(mail)).rejects.toBe(error);
+    await expect(box.create(mail)).rejects.toBe(error);
   }
 });
 

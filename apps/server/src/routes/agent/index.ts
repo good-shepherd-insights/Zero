@@ -74,16 +74,16 @@ import {
   type ChatHold,
 } from '../../lib/chat-hold';
 import {
+  MailContactStore,
+  type ContactCalls,
+  type ContactMailbox,
+} from '../../lib/mail-contact-store';
+import {
   mailboxRecall,
   recallConfig,
   type RecallInput,
   type Within,
 } from '../../lib/memory/recall';
-import {
-  MailContactStore,
-  type ContactCalls,
-  type ContactMailbox,
-} from '../../lib/mail-contact-store';
 import { getZeroAgent, getZeroSocketAgent, withDb, withFreshDb } from '../../lib/server-utils';
 import { findMailProvider, mailProvider, type RoutedMailbox } from '../../lib/mail-providers';
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
@@ -95,9 +95,9 @@ import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
 import { userSettingsSchema, type CreateDraftData } from '../../lib/schemas';
 import { connection, connectionImap, userSettings } from '../../db/schema';
 import { learnWritingStyle } from '../../services/writing-style-service';
-import { Outbox, wentNowhere, type OutboxCalls } from '../../lib/outbox';
 import { gmailDeliveryFailure } from '../../lib/gmail-delivery-failure';
 import { drainFacts, rememberThreadNow } from '../../lib/memory/facts';
+import { Outbox, orRefusal, type OutboxCalls } from '../../lib/outbox';
 import { compileLabelMatcher } from '../../lib/mail-search-overlay';
 import { aiErrorReason, startMailboxAi } from '../../lib/ai-access';
 import { scheduleMailContinuation } from '../../lib/mail-schedule';
@@ -1408,25 +1408,11 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   async sendDraft(id: string, data: IOutgoingMessage) {
-    return this.outboxStore.sendDraft(id, () => this.sendNow(data, id));
+    return orRefusal(this.outboxStore.sendDraft(id, () => this.sendNow(data, id)));
   }
 
   async create(data: IOutgoingMessage) {
-    return this.sendNow(data, null);
-  }
-
-  /**
-   * As `create`, but the error of a send that reached nobody is the answer: thrown to another
-   * Worker it would lose what it says about that.
-   */
-  async createOrSay(data: IOutgoingMessage): Promise<{ notSent: unknown } | null> {
-    try {
-      await this.create(data);
-      return null;
-    } catch (error) {
-      if (!wentNowhere(error)) throw error;
-      return { notSent: error };
-    }
+    return orRefusal(this.sendNow(data, null));
   }
 
   /** Hands an email to the provider, from its draft when it has one. */

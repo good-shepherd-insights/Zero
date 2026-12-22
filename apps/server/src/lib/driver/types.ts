@@ -434,6 +434,23 @@ export type SendFate =
   /** The answer was lost: any of them may have it. */
   | { is: 'maybeSent' };
 
+/**
+ * A mailbox's answer for an email that reached nobody: why, and the provider's own text. A value,
+ * because an error loses its reason on the way to another Worker.
+ */
+export type SendRefusal = {
+  notSent:
+    | Exclude<NotSentReason, 'reconnect' | 'refused'>
+    | 'addressNotFound'
+    | 'connectionExpired'
+    | 'providerRefused'
+    | 'rateLimited'
+    | 'signaturesUnavailable'
+    | 'signingFailed'
+    | 'unexpected';
+  detail?: string;
+};
+
 export const NOT_SENT: SendFate = { is: 'notSent' };
 export const TRY_AGAIN: SendFate = { is: 'retryAt', at: 0 };
 
@@ -449,8 +466,21 @@ export class MailSendError extends Error {
     public fate: SendFate = { is: 'maybeSent' },
     /** Message-IDs the provider gave the recipients it did reach. */
     public messageIds: string[] = [],
-    options?: ErrorOptions,
+    /** `reason`: what the app says about it, when `fate` alone doesn't tell. */
+    private options: ErrorOptions & { reason?: SendRefusal['notSent'] } = {},
   ) {
     super(message, options);
+  }
+
+  /** What the app says about an email that reached nobody; null when somebody may have it. */
+  get refusal(): SendRefusal | null {
+    const { fate, message } = this;
+    if (fate.is !== 'notSent' && fate.is !== 'retryAt') return null;
+    const { reason } = this.options;
+    if (reason) return { notSent: reason };
+    if (fate.is === 'retryAt') return { notSent: 'rateLimited' };
+    if (fate.reason === 'reconnect') return { notSent: 'connectionExpired' };
+    if (fate.reason && fate.reason !== 'refused') return { notSent: fate.reason };
+    return { notSent: 'providerRefused', detail: message };
   }
 }

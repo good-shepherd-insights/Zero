@@ -38,7 +38,6 @@ import {
   matchSearchTerm,
   parseSearchQueryLenient,
   splitSearchTerm,
-  type QueryNode,
 } from '../mail-search-query';
 import {
   attachmentPayload,
@@ -805,6 +804,7 @@ export class CloudflareMailManager implements MailManager {
       if (error instanceof MailSendError) throw error;
       // The database, before anything was sent.
       throw new MailSendError('Could not count the send', 'E_NOT_STARTED', TRY_AGAIN, [], {
+        reason: 'unexpected',
         cause: error,
       });
     });
@@ -892,6 +892,7 @@ export class CloudflareMailManager implements MailManager {
     // Hosted mailboxes send only as themselves, under the name kept here.
     const { own, sender } = await this.senderFor(data, draftId).catch((error: unknown) => {
       throw new MailSendError('Could not read the addresses', 'E_NOT_STARTED', TRY_AGAIN, [], {
+        reason: 'unexpected',
         cause: error,
       });
     });
@@ -900,6 +901,8 @@ export class CloudflareMailManager implements MailManager {
         'This mailbox does not have that address',
         'E_SENDER_NOT_OWN',
         NOT_SENT,
+        [],
+        { reason: 'addressNotFound' },
       );
     const from = senderOf(sender.name, sender.email);
     const messageId = this.messageIdFor(sender.email);

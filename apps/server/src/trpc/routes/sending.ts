@@ -139,7 +139,7 @@ export const sendFromElsewhere = async (
   agent: Mailbox,
   home: { mailboxId: string; draftId: string },
   sendId: string | undefined,
-  send: (source: DraftSource) => Promise<HeldEmail | { notSent: unknown } | null>,
+  send: (source: DraftSource) => Promise<HeldEmail | null>,
 ) => {
   const source = { ...home, send: sendId ?? crypto.randomUUID() };
   const { draftId } = source;
@@ -147,17 +147,12 @@ export const sendFromElsewhere = async (
   let held = sendId ? await agent.outbox('asked', sendId) : null;
   if (!held) {
     notHeld(await mailbox.outbox('claimDraft', draftId, source.send));
-    const answer = await send(source).catch((error: unknown) => {
-      // A reason is a refusal: nothing was taken.
-      if (error instanceof ReasonError) return { notSent: error };
+    held = await send(source).catch(async (error: unknown) => {
+      // A reason is a refusal: nobody got it. If letting go fails too, the claim runs out.
+      if (error instanceof ReasonError)
+        await mailbox.outbox('releaseDraft', draftId, source.send).catch(() => {});
       throw error;
     });
-    if (answer && 'notSent' in answer) {
-      // If this fails too, the claim runs out.
-      await mailbox.outbox('releaseDraft', draftId, source.send).catch(() => {});
-      throw answer.notSent;
-    }
-    held = answer;
   }
   // One undone meanwhile freed its draft itself.
   if (held?.state !== 'failed' && held?.state !== 'drafting')

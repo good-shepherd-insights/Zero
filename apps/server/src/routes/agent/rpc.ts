@@ -262,10 +262,6 @@ export class DriverRpcDO extends RpcTarget {
     return await this.mainDo.create(data);
   }
 
-  async createOrSay(data: IOutgoingMessage) {
-    return await this.mainDo.createOrSay(data);
-  }
-
   async modifyThreadLabelsByName(
     threadId: string,
     addLabelNames: string[],

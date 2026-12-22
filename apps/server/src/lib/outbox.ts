@@ -6,7 +6,12 @@
  * Sent mail is never searched to settle a send that was cut off: providers replace the Message-ID,
  * so a missing match would prove nothing.
  */
-import { MailSendError, type NotSentReason, type ScheduledSend } from './driver/types';
+import {
+  MailSendError,
+  type NotSentReason,
+  type ScheduledSend,
+  type SendRefusal,
+} from './driver/types';
 import { unwrapGmailError } from './gmail-quota-error';
 import type { LabelStorage } from './mail-label-store';
 import type { SendingStatus } from './driver/types';
@@ -152,13 +157,23 @@ export type HoldRefusal =
 export const DRAFT_HELD = { refused: 'emailWaiting' } as const;
 export const DRAFT_GONE = { refused: 'draftGone' } as const;
 type DraftRefusal = typeof DRAFT_HELD | typeof DRAFT_GONE;
-/** Throws such an answer as the refusal it is; passes any other on. */
+/** Throws such an answer, or a `SendRefusal`, as the refusal it is; passes any other on. */
 export const notHeld = <T>(answer: T) => {
-  const { refused } = Object(answer) as Partial<DraftRefusal>;
+  const { refused, notSent, detail } = Object(answer) as Partial<DraftRefusal & SendRefusal>;
   if (refused === DRAFT_HELD.refused || refused === DRAFT_GONE.refused)
     throw new ReasonError(refused);
-  return answer as Exclude<T, DraftRefusal>;
+  if (notSent) throw new ReasonError(notSent, { detail });
+  return answer as Exclude<T, DraftRefusal | SendRefusal>;
 };
+
+/** A send's answer, or why it reached nobody; throws when somebody may have the email. */
+export const orRefusal = <T>(send: Promise<T>): Promise<T | SendRefusal> =>
+  send.catch((thrown: unknown) => {
+    const error = unwrapGmailError(thrown);
+    const refusal = error instanceof MailSendError && error.refusal;
+    if (!refusal) throw thrown;
+    return refusal;
+  });
 
 /** An unsent email as a draft: without the quoted original, which the composer adds back. */
 export const asDraft = (mail: IOutgoingMessage, id: string | null = null): CreateDraftData => {
@@ -834,9 +849,6 @@ const unreached = (mail: IOutgoingMessage, { reached }: Row): IOutgoingMessage =
 };
 
 const isSettled = (row: Row) => row.state === 'sent' || (row.state === 'failed' && !row.later);
-
-/** Whether a failed send is known to have reached nobody. */
-export const wentNowhere = (error: unknown) => ['notSent', 'retryAt'].includes(fateOf(error).is);
 
 /** What a send's error says happened to the email; one that doesn't say may have sent it. */
 const fateOf = (thrown: unknown) => {

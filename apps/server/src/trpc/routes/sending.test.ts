@@ -12,8 +12,7 @@ const mailbox = () => ({
   outreach: vi.fn(async () => {}),
   deleteDraft: vi.fn(async (): Promise<unknown> => undefined),
   createDraft: vi.fn(async (): Promise<unknown> => undefined),
-  create: vi.fn(async () => {}),
-  createOrSay: vi.fn(async (): Promise<{ notSent: unknown } | null> => null),
+  create: vi.fn(async (): Promise<unknown> => undefined),
   sendDraft: vi.fn(async (): Promise<unknown> => undefined),
 });
 const refuse = (answer: unknown) => vi.fn(async () => answer);
@@ -164,7 +163,7 @@ describe('sending a draft from another mailbox', () => {
       boxes.active.outbox.mockResolvedValueOnce({ refused: reason });
       await expect(send({ connectionId: 'other', undo: false })).rejects.toMatchObject({ reason });
     }
-    expect(boxes.other.createOrSay).not.toHaveBeenCalled();
+    expect(boxes.other.create).not.toHaveBeenCalled();
     expect(boxes.active.outbox).toHaveBeenCalledTimes(2);
   });
 
@@ -186,11 +185,9 @@ describe('sending a draft from another mailbox', () => {
   });
 
   it('lets go of the draft when the email reached nobody, and says why', async () => {
-    const notSent = new Error('Daily sending limit reached');
-    boxes.other.createOrSay.mockResolvedValueOnce({ notSent });
+    boxes.other.create.mockResolvedValueOnce({ notSent: 'dayLimit' });
     await expect(send({ connectionId: 'other', undo: false })).rejects.toMatchObject({
-      message: 'Daily sending limit reached',
-      cause: notSent,
+      reason: 'dayLimit',
     });
     const [[, , token], released] = boxes.active.outbox.mock.calls;
     expect(released).toEqual(['releaseDraft', 'd1', token]);
@@ -198,7 +195,7 @@ describe('sending a draft from another mailbox', () => {
   });
 
   it('keeps the draft claimed when the answer was lost: the email may have gone', async () => {
-    boxes.other.createOrSay.mockRejectedValueOnce(new Error('offline'));
+    boxes.other.create.mockRejectedValueOnce(new Error('offline'));
     await expect(send({ connectionId: 'other', undo: false })).rejects.toThrow('offline');
     expect(boxes.active.outbox).toHaveBeenCalledExactlyOnceWith(
       'claimDraft',

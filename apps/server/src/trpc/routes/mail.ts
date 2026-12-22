@@ -4,7 +4,6 @@ import {
   type IGetThreadsResponse,
 } from '../../lib/driver/types';
 import { checkHolds, checkSendTime, holdMail, ownMailbox, sendFromElsewhere } from './sending';
-import { SIGNATURES_UNAVAILABLE, SIGNING_FAILED } from '../../lib/sign-mail';
 import { activeDriverProcedure, router, privateProcedure } from '../trpc';
 import { learnWritingStyle } from '../../services/writing-style-service';
 import { pickForwardedAttachments } from '../../lib/forward-attachments';
@@ -555,33 +554,23 @@ export const mailRouter = router({
         ];
       }
 
-      const failed = (error: unknown): never => {
-        const { message = '' } = Object(error) as { message?: string };
-        if (message.includes(SIGNATURES_UNAVAILABLE))
-          throw new ReasonError('signaturesUnavailable');
-        if (message.includes(SIGNING_FAILED)) throw new ReasonError('signingFailed');
-        throw error;
-      };
       // A draft lives in the active mailbox; sending it from another one sends a copy.
       const ownDraft = sendFrom === ctx.activeConnection ? draftId : undefined;
       const deliver = async (source?: DraftSource) => {
         if (holds) return holdMail(agent, mail, { draftId: ownDraft, source, sendId });
-        if (source) return agent.createOrSay(mail);
-        if (ownDraft) notHeld(await agent.sendDraft(ownDraft, mail));
-        else await agent.create(mail);
+        notHeld(await (ownDraft ? agent.sendDraft(ownDraft, mail) : agent.create(mail)));
         return null;
       };
       // Only a held email can be asked for again: any other try is a send of its own.
-      const held = await (
+      const held =
         draftId && !ownDraft
-          ? sendFromElsewhere(
+          ? await sendFromElsewhere(
               agent,
               { mailboxId: ctx.activeConnection.id, draftId },
               holds ? sendId : undefined,
               deliver,
             )
-          : deliver()
-      ).catch(failed);
+          : await deliver();
 
       // Held mail is learned from once it went (the mailbox's outbox).
       if (!held) ctx.c.executionCtx.waitUntil(learnWritingStyle(sendFrom, mail.message));
@@ -602,7 +591,7 @@ export const mailRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const agent = await getZeroAgent(ctx.activeConnection.id);
-      await agent.create({
+      const sent = await agent.create({
         to: [{ email: input.emailAddress, name: input.emailAddress }],
         subject: input.subject || 'Unsubscribe Request',
         message: 'Please unsubscribe this address from this mailing list.',
@@ -610,6 +599,7 @@ export const mailRouter = router({
         headers: {},
         signatureId: false,
       });
+      notHeld(sent);
     }),
   delete: activeDriverProcedure
     .input(

@@ -91,6 +91,7 @@ describe('signing mail', () => {
     await expect(signed('work', mail)).rejects.toMatchObject({
       code: 'E_SIGNATURE',
       fate: { is: 'retryAt' },
+      refusal: { notSent: 'signaturesUnavailable' },
     });
     down = false;
   });
@@ -133,7 +134,10 @@ describe('signing mail', () => {
 
   it('calls mail it could not sign not sent, whatever went wrong', async () => {
     const broken = signed('work', { ...mail, originalMessage: 7 as never });
-    await expect(broken).rejects.toMatchObject({ code: 'E_SIGNATURE', fate: { is: 'notSent' } });
+    await expect(broken).rejects.toMatchObject({
+      fate: { is: 'notSent' },
+      refusal: { notSent: 'signingFailed' },
+    });
   });
 
   it('keeps a style sheet in the quoted email off the signatures', async () => {

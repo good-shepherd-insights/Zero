@@ -266,11 +266,7 @@ const sendEmail = (connectionId: string) =>
         if (draftId) {
           notHeld(await driver.sendDraft(draftId, { ...mail, attachments: [], headers: {} }));
         } else {
-          await driver.create({
-            ...mail,
-            attachments: [],
-            headers: {},
-          });
+          notHeld(await driver.create({ ...mail, attachments: [], headers: {} }));
         }
 
         return { success: true };

@@ -1,9 +1,10 @@
-import { SIGNATURES_UNAVAILABLE, SIGNING_FAILED } from '../../lib/sign-mail';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const agent = {
-  create: vi.fn(async (_mail: Record<string, unknown>) => {}),
-  sendDraft: vi.fn(async (_id: string, _mail: Record<string, unknown>) => {}),
+  create: vi.fn(async (_mail: Record<string, unknown>): Promise<unknown> => undefined),
+  sendDraft: vi.fn(
+    async (_id: string, _mail: Record<string, unknown>): Promise<unknown> => undefined,
+  ),
 };
 const saveUserSettings = vi.fn(async (_db: unknown, _userId: string, changes: object) => changes);
 vi.mock('../../env', () => ({ env: {} }));
@@ -42,11 +43,18 @@ describe('sending', () => {
     expect(agent.sendDraft.mock.calls[0]![1].signatureId).toBe('short');
   });
 
-  it('says why it was not signed, and whether to try again', async () => {
-    agent.create.mockRejectedValueOnce(new Error(`TRPCError: ${SIGNATURES_UNAVAILABLE}`));
-    await expect(send(mail)).rejects.toMatchObject({ reason: 'signaturesUnavailable' });
-    agent.create.mockRejectedValueOnce(new Error(`MailSendError: ${SIGNING_FAILED}`));
-    await expect(send(mail)).rejects.toMatchObject({ reason: 'signingFailed' });
+  it('says why an email reached nobody, whichever way it was sent', async () => {
+    agent.create.mockResolvedValue({ notSent: 'dayLimit' });
+    await expect(send(mail)).rejects.toMatchObject({ reason: 'dayLimit' });
+    await expect(unsubscribe({ emailAddress: 'a@b.test', subject: '' })).rejects.toMatchObject({
+      reason: 'dayLimit',
+    });
+    agent.create.mockReset();
+    agent.sendDraft.mockResolvedValueOnce({ notSent: 'providerRefused', detail: 'No such user' });
+    await expect(send({ ...mail, draftId: 'd' })).rejects.toMatchObject({
+      reason: 'providerRefused',
+      detail: 'No such user',
+    });
   });
 
   it('leaves an unsubscribe request unsigned, which no client can ask for itself', async () => {
