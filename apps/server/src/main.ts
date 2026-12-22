@@ -12,15 +12,12 @@ import {
   userSettings,
   writingStyleMatrix,
   emailTemplate,
-  connectionImap,
 } from './db/schema';
-import { assertMailboxAllowance, MailboxLimitError, sweepSendUsage } from './lib/usage';
 import { WorkerEntrypoint, DurableObject, RpcTarget } from 'cloudflare:workers';
 import { sweepExtraAddresses } from './lib/cloudflare-mail/extra-addresses';
 import { getZeroClient, getZeroDB, getZeroAgent } from './lib/server-utils';
 import { sweepDeliveryEvents } from './lib/cloudflare-mail/mailboxes';
 import { authorizeAgentRequest } from './lib/agent-socket-auth';
-import { IMAP_TOKEN_MARKER } from './lib/connection-status';
 import { eq, and, desc, asc, inArray } from 'drizzle-orm';
 import { handleAuthRequest } from './lib/auth-recovery';
 import { tellUnusedAddOns } from './lib/usage/add-ons';
@@ -34,11 +31,12 @@ import { agentsMiddleware } from 'hono-agents';
 import { saveLogin } from './lib/oauth-login';
 import { publicRouter } from './routes/auth';
 import { WorkflowRunner } from './pipelines';
+import { sweepSendUsage } from './lib/usage';
 export { GmailQuota } from './routes/gmail-quota';
 import { findMailProvider, mailProviders } from './lib/mail-providers';
 export { RateLimiter } from './routes/rate-limiter';
-import { sealStoredTokens, sealToken } from './lib/crypto/stored-tokens';
 import { chatAttachmentsRouter } from './routes/chat-attachments';
+import { sealStoredTokens } from './lib/crypto/stored-tokens';
 import { mailboxPhotosRouter } from './routes/mailbox-photos';
 import { connectionPages } from './lib/connection-pages';
 import { clientErrorsOf } from './lib/client-error';
@@ -54,20 +52,6 @@ import { Autumn } from 'autumn-js';
 import { appRouter } from './trpc';
 import { cors } from 'hono/cors';
 import { Hono } from 'hono';
-
-export interface ImapConnectionInput {
-  /** Used when the address is not connected yet. */
-  id: string;
-  email: string;
-  name: string | null;
-  /** XOAUTH2 access token, or IMAP_TOKEN_MARKER for password auth. */
-  accessToken: string;
-  accessTokenExpiresAt?: Date;
-  settings: Omit<
-    typeof connectionImap.$inferInsert,
-    'connectionId' | 'createdAt' | 'updatedAt' | 'status' | 'lastError' | 'lastSyncAt'
-  >;
-}
 
 export class DbRpcDO extends RpcTarget {
   constructor(
@@ -174,14 +158,6 @@ export class DbRpcDO extends RpcTarget {
     connectionId: string,
   ): Promise<typeof connection.$inferSelect | undefined> {
     return await this.mainDo.findConnectionById(connectionId);
-  }
-
-  async upsertImapConnection(input: ImapConnectionInput) {
-    return await this.mainDo.upsertImapConnection(this.userId, input);
-  }
-
-  async findImapSettings(connectionId: string) {
-    return await this.mainDo.findImapSettings(this.userId, connectionId);
   }
 
   async syncUserMatrix(connectionId: string, emailStyleMatrix: EmailMatrix) {
@@ -430,79 +406,6 @@ class ZeroDB extends DurableObject<ZeroEnv> {
     return await this.db.query.connection.findFirst({
       where: eq(connection.id, connectionId),
     });
-  }
-
-  /**
-   * Creates or updates an IMAP connection and its settings in one transaction. Reconnecting an
-   * existing address (same user + email) replaces the settings and restores the tokens.
-   */
-  /** Refused (not thrown: a custom error doesn't survive RPC) past the plan's imap allowance. */
-  async upsertImapConnection(
-    userId: string,
-    input: ImapConnectionInput,
-  ): Promise<{ id: string; created: boolean } | { refused: string }> {
-    const now = new Date();
-    return await this.db.transaction(async (tx) => {
-      const existing = await tx.query.connection.findFirst({
-        where: and(eq(connection.userId, userId), eq(connection.email, input.email)),
-      });
-      if (existing && existing.providerId !== 'imap')
-        throw new Error('This address is already connected with another provider');
-      const id = existing?.id ?? input.id;
-      const tokens = {
-        accessToken:
-          input.accessToken === IMAP_TOKEN_MARKER
-            ? input.accessToken
-            : await sealToken(input.accessToken, { userId, email: input.email }),
-        refreshToken: IMAP_TOKEN_MARKER,
-        scope: input.settings.authMethod === 'xoauth2' ? 'imap:xoauth2' : 'imap:password',
-        expiresAt: input.accessTokenExpiresAt ?? new Date(now.getTime() + 3600_000),
-      };
-      if (existing) {
-        await tx
-          .update(connection)
-          .set({ ...tokens, name: input.name ?? undefined, updatedAt: now })
-          .where(eq(connection.id, id));
-      } else {
-        try {
-          await assertMailboxAllowance(tx, { userId, email: input.email, providerId: 'imap' });
-        } catch (error) {
-          if (error instanceof MailboxLimitError) return { refused: error.message };
-          throw error;
-        }
-        await tx.insert(connection).values({
-          id,
-          userId,
-          email: input.email,
-          name: input.name,
-          picture: null,
-          providerId: 'imap',
-          ...tokens,
-          createdAt: now,
-          updatedAt: now,
-        });
-      }
-      const settings = {
-        ...input.settings,
-        status: 'active' as const,
-        lastError: null,
-        updatedAt: now,
-      };
-      await tx
-        .insert(connectionImap)
-        .values({ ...settings, connectionId: id, createdAt: now })
-        .onConflictDoUpdate({ target: connectionImap.connectionId, set: settings });
-      return { id, created: !existing };
-    });
-  }
-
-  async findImapSettings(userId: string, connectionId: string) {
-    const [row] = await this.db
-      .select({ settings: connectionImap })
-      .from(connectionImap)
-      .innerJoin(connection, eq(connection.id, connectionImap.connectionId))
-      .where(and(eq(connection.userId, userId), eq(connectionImap.connectionId, connectionId)));
-    return row?.settings;
   }
 
   async syncUserMatrix(connectionId: string, emailStyleMatrix: EmailMatrix) {

@@ -16,6 +16,7 @@ import {
   type ImapOAuthProvider,
 } from '../lib/imap/oauth';
 import { cloudflareSocketFactory } from '../lib/mail-transport/cloudflare-socket';
+import { upsertImapConnection } from '../lib/mail-providers/imap-connection';
 import { getZeroAgent, getZeroDB, withDb } from '../lib/server-utils';
 import { CredentialCipher } from '../lib/crypto/credentials';
 import { oauthStateStore } from '../lib/imap/oauth-state';
@@ -134,7 +135,7 @@ export const imapOAuthApi = new Hono<HonoContext>()
         return c.redirect(appRedirect({ imapError: 'already_connected' }));
       const id = existing?.id ?? crypto.randomUUID();
       const secret = await cipher.encrypt(tokens.refreshToken, id);
-      const result = await db.upsertImapConnection({
+      const result = await upsertImapConnection(user.id, {
         id,
         email,
         // Reconnecting keeps the name chosen here.

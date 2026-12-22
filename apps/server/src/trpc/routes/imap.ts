@@ -2,6 +2,7 @@
  * IMAP/SMTP connection onboarding: discover server settings, test credentials, create or
  * reconnect a connection, and read back non-secret settings.
  */
+import { findImapSettings, upsertImapConnection } from '../../lib/mail-providers/imap-connection';
 import { cloudflareSocketFactory } from '../../lib/mail-transport/cloudflare-socket';
 import { createRateLimiterMiddleware, privateProcedure, router } from '../trpc';
 import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
@@ -131,7 +132,7 @@ export const imapConnectionsRouter = router({
       const capabilities = await testOrThrow(input);
       const id = existing?.id ?? crypto.randomUUID();
       const secret = await cipher().encrypt(input.password, id);
-      const result = await db.upsertImapConnection({
+      const result = await upsertImapConnection(sessionUser.id, {
         id,
         email: input.email,
         name: input.name || null,
@@ -177,7 +178,7 @@ export const imapConnectionsRouter = router({
       const connection = await db.findUserConnection(input.connectionId);
       if (!connection || connection.providerId !== 'imap')
         throw new TRPCError({ code: 'NOT_FOUND' });
-      const settings = await db.findImapSettings(input.connectionId);
+      const settings = await findImapSettings(ctx.sessionUser.id, input.connectionId);
       if (!settings) throw new TRPCError({ code: 'NOT_FOUND' });
       return {
         email: connection.email,
