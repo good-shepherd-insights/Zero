@@ -265,7 +265,10 @@ export interface MailManager {
     label: { name: string; color?: { backgroundColor: string; textColor: string } },
   ): Promise<void>;
   deleteLabel(id: string): Promise<void>;
-  getEmailAliases(): Promise<{ email: string; name?: string; primary?: boolean }[]>;
+  /** `isDefault`: new mail goes out from it, where the mailbox itself keeps that choice. */
+  getEmailAliases(): Promise<
+    { email: string; name?: string; primary?: boolean; isDefault?: boolean }[]
+  >;
   revokeToken(token: string): Promise<boolean>;
   deleteAllSpam(): Promise<DeleteAllSpamResponse>;
 }

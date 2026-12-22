@@ -66,6 +66,14 @@ export const cloudflare = {
     return new CloudflareMailManager({ auth: await tokenAuth(conn), settings, storage });
   },
   openMailbox: (input) => openMailbox(withDb, env, input),
+  takesAddresses: async (db, domain) => {
+    const setup = domainSetup(db, env);
+    const status = await setup.status(domain);
+    if (status?.state !== 'live' || status.shared) return false;
+    // shortcut: no routes for extra addresses, so none where each needs its own (a mail subdomain);
+    // call registerAddress and unregisterAddress for them when a customer there asks.
+    return !(await setup.addressRule(`any@${domain}`)).needed;
+  },
   addressRoute: (address) => withFreshDb((db) => domainSetup(db, env).addressRule(address)),
   unregisterAddress: (address, route) =>
     withDb((db) => domainSetup(db, env).unregisterAddress(address, addressRuleSchema.parse(route))),

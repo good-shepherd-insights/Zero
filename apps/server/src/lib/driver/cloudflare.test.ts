@@ -1,4 +1,5 @@
 import { assertSendable, CloudflareMailManager, type SearchBackfillLimits } from './cloudflare';
+import type { ExtraAddress } from '../cloudflare-mail/extra-addresses';
 import { MailSendError, NOT_SENT, type MailTransport } from './types';
 import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
 import type { LabelStorage } from '../mail-label-store';
@@ -88,6 +89,7 @@ const setup = (
     searchBackfill?: Partial<SearchBackfillLimits>;
     fullText?: { bodyMaxChars: number };
     storage?: LabelStorage;
+    extraAddresses?: () => Promise<ExtraAddress[]>;
     /** false: a provider with no hosted mailboxes of its own. */
     local?: false;
   } = {},
@@ -107,6 +109,7 @@ const setup = (
         address: 'me@biz.test',
         displayName: 'Me',
         readStatus: async () => mailbox.status,
+        extraAddresses: options.extraAddresses,
         // Refuses as the hosted pool's guard does (mail-providers/cloudflare.ts).
         sendPool: guarded(
           () => mailbox.status,
@@ -250,6 +253,127 @@ describe('CloudflareMailManager', () => {
     expect(sent).toHaveLength(1);
     await expect(driver.create(outgoing())).rejects.toThrow(/Monthly sending limit/);
     await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 1, sentThisMonth: 3 });
+  });
+
+  it('sends from the address asked for if the mailbox has it, else from the default', async () => {
+    let extras: ExtraAddress[] = [
+      { email: 'sales@two.test', name: 'Biz Sales', isDefault: true },
+      { email: 'help@biz.test', name: null, isDefault: false },
+    ];
+    const { driver, sent } = setup({ limit: 10, extraAddresses: async () => extras });
+    const from = async (fromEmail?: string) => {
+      const { threadId } = await driver.create(outgoing({ fromEmail }));
+      const { sender } = (await driver.get(threadId!)).latest!;
+      return [sent.at(-1)!.from, sender.name, sender.email];
+    };
+    expect(await from()).toEqual(['sales@two.test', 'Biz Sales', 'sales@two.test']);
+    // The name is the one kept here, whatever the app sent.
+    expect(await from('CEO <Help@biz.test>')).toEqual(['help@biz.test', 'Me', 'help@biz.test']);
+    expect(await from('me@biz.test')).toEqual(['me@biz.test', 'Me', 'me@biz.test']);
+    expect(sent[0]!.raw).toMatch(/^Message-ID: <[^@]+@two\.test>/im);
+    expect(await driver.getEmailAliases()).toEqual([
+      { email: 'me@biz.test', name: 'Me', primary: true, isDefault: false },
+      { email: 'sales@two.test', name: 'Biz Sales', primary: false, isDefault: true },
+      { email: 'help@biz.test', name: 'Me', primary: false, isDefault: false },
+    ]);
+
+    // Deleted since: refused at once, and never sent from another address instead.
+    extras = [];
+    await expect(from('sales@two.test')).rejects.toMatchObject({
+      originalError: { code: 'E_SENDER_NOT_OWN', fate: { is: 'notSent' } },
+    });
+    expect(sent).toHaveLength(3);
+  });
+
+  it('sends a draft from the address it was written as, when the caller names none', async () => {
+    const { driver, sent } = setup({
+      extraAddresses: async () => [{ email: 'sales@biz.test', name: null, isDefault: true }],
+    });
+    const { id } = await driver.createDraft({
+      to: 'friend@else.test',
+      subject: 'Draft',
+      message: '<p>v1</p>',
+      fromEmail: 'me@biz.test',
+    } as never);
+    await driver.sendDraft(id!, outgoing());
+    expect(sent.at(-1)!.from).toBe('me@biz.test');
+  });
+
+  it('answers a thread from the address its last message was sent to', async () => {
+    const { driver, sent } = setup({
+      limit: 10,
+      extraAddresses: async () => [
+        { email: 'sales@biz.test', name: null, isDefault: true },
+        { email: 'help@biz.test', name: null, isDefault: false },
+      ],
+    });
+    const mail = (id: string, to: string, more = {}) =>
+      driver.deliver(
+        raw({
+          From: 'friend@else.test',
+          Subject: 'Q',
+          'Message-ID': `<${id}@else.test>`,
+          ...more,
+          To: to,
+        }),
+      );
+    const { threadId } = await mail('h1', 'me@biz.test');
+    await mail('h2', 'x@else.test, Help <HELP@biz.test>', { 'In-Reply-To': '<h1@else.test>' });
+    await driver.create(outgoing({ threadId }));
+    // Its own answer in between, to someone else, changes nothing.
+    await driver.create(outgoing({ threadId }));
+    const { id } = await driver.createDraft({
+      to: 'friend@else.test',
+      subject: 'Re: Q',
+      message: '<p>v1</p>',
+      threadId,
+    } as never);
+    expect((await driver.getDraft(id!)).fromEmail).toBe('help@biz.test');
+    await driver.create(outgoing({ threadId, fromEmail: 'me@biz.test' }));
+    await driver.create(outgoing());
+    expect(sent.map(({ from }) => from)).toEqual([
+      'help@biz.test',
+      'help@biz.test',
+      'me@biz.test',
+      'sales@biz.test',
+    ]);
+  });
+
+  it('finds Sent mail by any of its addresses, in either search', async () => {
+    const { driver } = setup({
+      extraAddresses: async () => [{ email: 'sales@biz.test', name: null, isDefault: true }],
+    });
+    const { threadId } = await driver.create(outgoing());
+    for (searchSql.on of [false, true])
+      for (const query of ['from:sales@biz.test', 'from:me@biz.test'])
+        expect((await driver.list({ folder: 'sent', query })).threads).toEqual([
+          { id: threadId, historyId: null },
+        ]);
+  });
+
+  it('sends nothing while its addresses cannot be read, and still saves the draft', async () => {
+    const { driver, sent } = setup({ extraAddresses: () => Promise.reject(new Error('down')) });
+    await expect(driver.create(outgoing())).rejects.toMatchObject({
+      originalError: { fate: { is: 'retryAt' } },
+    });
+    expect(sent).toEqual([]);
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
+    const { id } = await driver.createDraft({
+      to: 'friend@else.test',
+      subject: 'Draft',
+      message: '<p>v1</p>',
+      fromEmail: 'sales@two.test',
+    } as never);
+    expect((await driver.getDraft(id!)).fromEmail).toBe('me@biz.test');
+  });
+
+  it('files one copy of mail sent to its own extra address, and sends it nowhere', async () => {
+    const { driver, sent, local } = setup({
+      extraAddresses: async () => [{ email: 'help@biz.test', name: null, isDefault: false }],
+    });
+    await driver.create(outgoing({ to: [{ email: 'Help@biz.test' }, { email: 'me@biz.test' }] }));
+    expect((await driver.list({ folder: 'inbox' })).threads).toHaveLength(1);
+    expect([sent, local]).toEqual([[], []]);
   });
 
   it('files mail sent to itself in Inbox without sending it out', async () => {

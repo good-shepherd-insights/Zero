@@ -1,13 +1,15 @@
 /** Postgres access for hosted mailboxes' tenant records, whichever provider carries their mail. */
+import { hostedAddress, hostedDeliveryEvent, hostedMailbox, connection } from '../../db/schema';
 import type { HostedMailboxSettings, HostedMailboxHooks } from '../driver/cloudflare';
 import { and, eq, gte, inArray, isNull, lt, ne, sql, type SQL } from 'drizzle-orm';
-import { hostedDeliveryEvent, hostedMailbox, connection } from '../../db/schema';
+import { isExtraAddress, lockAddress } from './extra-addresses';
 import type { MailProviderId } from '../mail-providers/ids';
 import { HOSTED_TOKEN_MARKER } from '../connection-status';
 import type { ErrorReason } from '../error-reasons';
 import { assertMailboxAllowance } from '../usage';
+import { unionAll } from 'drizzle-orm/pg-core';
+import { uncached, type DB } from '../../db';
 import { envInt } from '../env-values';
-import type { DB } from '../../db';
 import { env } from '../../env';
 
 /** Delivery problems (bounces, complaints, suppressions) before sending is suspended. */
@@ -61,10 +63,11 @@ export const createHostedMailbox = async (
   const now = new Date();
   const address = input.address.toLowerCase();
   const created = db.transaction(async (tx) => {
+    await lockAddress(tx, address);
     const taken = await tx.query.hostedMailbox.findFirst({
       where: eq(hostedMailbox.address, address),
     });
-    if (taken) throw new MailboxTakenError('addressTaken');
+    if (taken || (await isExtraAddress(tx, address))) throw new MailboxTakenError('addressTaken');
     const clash = await tx.query.connection.findFirst({
       where: and(eq(connection.userId, input.userId), eq(connection.email, address)),
     });
@@ -117,29 +120,51 @@ const isUniqueViolation = (error: unknown): boolean =>
     ('cause' in error && isUniqueViolation(error.cause)));
 
 /**
- * Hosted mailboxes among `addresses` (lowercase), for delivery that skips the network; only
+ * Hosted mailboxes with one of `addresses` (lowercase), main or extra, each with the one it has, for delivery that skips the network; only
  * `providerId`'s when given (a provider filing its own inbound mail). A pending mailbox is on a
  * domain nobody has proven yet, so it never receives; a linked account's mail lives with its own
  * provider, so mail to it always goes over the network.
  */
-export const findMailboxesByAddress = (db: DB, addresses: string[], providerId?: string) =>
-  db
-    .select({ address: hostedMailbox.address, connectionId: hostedMailbox.connectionId })
-    .from(hostedMailbox)
-    .innerJoin(connection, eq(connection.id, hostedMailbox.connectionId))
-    .where(
-      and(
-        inArray(hostedMailbox.address, addresses),
-        ne(hostedMailbox.status, 'pending'),
-        isNull(hostedMailbox.linkedAccount),
-        providerId === undefined ? undefined : eq(connection.providerId, providerId),
+export const findMailboxesByAddress = (db: DB, addresses: string[], providerId?: string) => {
+  const receiving = and(
+    ne(hostedMailbox.status, 'pending'),
+    isNull(hostedMailbox.linkedAccount),
+    providerId === undefined ? undefined : eq(connection.providerId, providerId),
+    // A cached "no such address" would send a new one's mail back.
+    uncached,
+  );
+  return unionAll(
+    db
+      .select({ address: hostedMailbox.address, connectionId: hostedMailbox.connectionId })
+      .from(hostedMailbox)
+      .innerJoin(connection, eq(connection.id, hostedMailbox.connectionId))
+      .where(and(inArray(hostedMailbox.address, addresses), receiving)),
+    db
+      .select({ address: hostedAddress.address, connectionId: hostedMailbox.connectionId })
+      .from(hostedAddress)
+      .innerJoin(hostedMailbox, eq(hostedMailbox.connectionId, hostedAddress.connectionId))
+      .innerJoin(connection, eq(connection.id, hostedMailbox.connectionId))
+      .where(
+        and(inArray(hostedAddress.address, addresses), isNull(hostedAddress.deletedAt), receiving),
       ),
-    );
+  );
+};
 
-export const findMailboxByAddress = (db: DB, address: string) =>
-  db.query.hostedMailbox.findFirst({
-    where: eq(hostedMailbox.address, address.toLowerCase()),
+/** The mailbox that sent as `address`, also one it deleted since. */
+export const findMailboxByAddress = async (db: DB, address: string) => {
+  const sender = address.toLowerCase();
+  const main = await db.query.hostedMailbox.findFirst({
+    columns: { connectionId: true },
+    where: eq(hostedMailbox.address, sender),
   });
+  if (main) return main;
+  const [extra] = await db
+    .select({ connectionId: hostedMailbox.connectionId })
+    .from(hostedAddress)
+    .innerJoin(hostedMailbox, eq(hostedMailbox.connectionId, hostedAddress.connectionId))
+    .where(eq(hostedAddress.address, sender));
+  return extra;
+};
 
 /** Driver settings for a connection, or null when it has no mailbox record. */
 export const hostedSettingsFor = async (

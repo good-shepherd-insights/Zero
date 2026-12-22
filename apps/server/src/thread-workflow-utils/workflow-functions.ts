@@ -1,10 +1,10 @@
 import { meaningConfig, meaningIndex, type MeaningItem } from '../lib/memory/meaning';
 import { aiModels, aiText, countModelCall, gatewayFor } from '../lib/ai-models';
 import { appendSecurePrompt, getEmbeddingVector } from '../pipelines.effect';
+import { messageToXML, ownAddresses, threadToXML } from './workflow-utils';
 import { EPrompts, defaultLabels, type ParsedMessage } from '../types';
 import { analyzeEmailIntent, generateAutomaticDraft } from './index';
 import { buildLabelRequest, pickLabels } from '../lib/clef-labels';
-import { messageToXML, threadToXML } from './workflow-utils';
 import { ownMetadata, vectorId } from '../lib/ai/vectors';
 import type { WorkflowContext } from './workflow-engine';
 import { mailProvider } from '../lib/mail-providers';
@@ -109,10 +109,11 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
     if (!replyTo) {
       throw new Error('Cannot create draft: No sender email in latest message');
     }
+    const own = await ownAddresses(context.foundConnection);
     const cc =
       latestMessage.cc
         ?.map((r) => r.email)
-        .filter((email) => email && email !== context.foundConnection.email) || [];
+        .filter((email) => email && !own.has(email.toLowerCase())) || [];
 
     const originalSubject = latestMessage.subject || '';
     const replySubject = originalSubject.startsWith('Re: ')
@@ -128,7 +129,8 @@ export const workflowFunctions: Record<string, WorkflowFunction> = {
       attachments: [],
       id: null,
       threadId: context.threadId,
-      fromEmail: context.foundConnection.email,
+      // The mailbox picks which of its addresses answers.
+      fromEmail: null,
       // Make it a real reply so the app can resume it when the user hits Reply.
       inReplyTo: latestMessage.messageId || undefined,
       references:

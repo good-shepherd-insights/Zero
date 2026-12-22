@@ -7,10 +7,11 @@ import {
   cloudflareMailDomain,
   connection,
   connectSession,
+  hostedAddress,
   hostedMailbox,
   organizationDomain,
 } from '../../db/schema';
-import { and, desc, eq, inArray, isNull, like, ne, notExists, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, like, ne, notExists, or, sql } from 'drizzle-orm';
 import type { ZeroEnv } from '../../env';
 import type { DB } from '../../db';
 import { brand } from '../brand';
@@ -287,12 +288,16 @@ const noBusiness = (db: Pick<DB, 'select'>) =>
 /**
  * Deletes the setup records a departing user leaves behind: of `domains`, which their business let
  * go of with them, and of the ones only they had. One someone else still has a mailbox on stays.
+ * The extra addresses on `domains` go too: held, they would stand in the way of the next owner.
  */
-export const dropSetups = (
+export const dropSetups = async (
   db: Pick<DB, 'delete' | 'select'>,
   { userId, domains }: { userId: string; domains: string[] },
-) =>
-  db.delete(cloudflareMailDomain).where(
+) => {
+  await db
+    .delete(hostedAddress)
+    .where(inArray(sql`split_part(${hostedAddress.address}, '@', 2)`, domains));
+  await db.delete(cloudflareMailDomain).where(
     and(
       or(eq(cloudflareMailDomain.userId, userId), inArray(cloudflareMailDomain.domain, domains)),
       noBusiness(db),
@@ -310,6 +315,7 @@ export const dropSetups = (
       ),
     ),
   );
+};
 
 /**
  * Gives `userId` the pending claim on `domain`, taking over anyone else's: a pending claim proves

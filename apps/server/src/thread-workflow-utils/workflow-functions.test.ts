@@ -4,6 +4,8 @@ const getByIds = vi.fn();
 const upsert = vi.fn();
 const run = vi.fn();
 const getUserLabels = vi.fn();
+const getEmailAliases = vi.fn();
+const createDraft = vi.fn();
 vi.mock('../env', () => ({
   env: { VECTORIZE_MESSAGE: { getByIds, upsert }, AI: { run }, AI_GATEWAY_ID: 'gw' },
 }));
@@ -14,11 +16,14 @@ vi.mock('../lib/ai-models', () => ({
   countModelCall: async () => {},
   gatewayFor: (scope: { connectionId: string }, task: string) => ({ id: 'gw', task, scope }),
 }));
-vi.mock('../lib/server-utils', () => ({ getZeroAgent: async () => ({ getUserLabels }) }));
+vi.mock('../lib/server-utils', () => ({
+  getZeroAgent: async () => ({ getUserLabels, getEmailAliases, createDraft }),
+}));
 vi.mock('../lib/prompt-store', () => ({}));
 vi.mock('../lib/mail-providers', () => ({}));
 
 const { workflowFunctions } = await import('./workflow-functions');
+const { shouldGenerateDraft } = await vi.importActual<typeof import('./index')>('./index');
 const { getEmbeddingVector } = await import('../pipelines.effect');
 
 const scope = { orgId: 'org-a', connectionId: 'mailbox-a', userId: 'user-a', ourAi: true as const };
@@ -69,5 +74,41 @@ describe('AI workflow steps fail loudly instead of returning empty results', () 
     await expect(getEmbeddingVector('hello', scope)).rejects.toThrow('model down');
     await expect(getEmbeddingVector('hello', scope)).rejects.toThrow('no vector');
     expect(await getEmbeddingVector('  ', scope)).toBeNull();
+  });
+});
+
+describe('a mailbox with several addresses', () => {
+  const foundConnection = { id: 'mailbox-a', email: 'Me@biz.test' };
+  const mail = { sender: { email: 'friend@else.test' }, subject: 'Q', references: '' };
+  beforeEach(() => {
+    getEmailAliases.mockResolvedValue([{ email: 'me@biz.test' }, { email: 'Sales@biz.test' }]);
+  });
+
+  it('copies none of them on its draft, and leaves the sender to the mailbox', async () => {
+    const cc = ['ME@biz.test', 'sales@biz.test', 'boss@else.test'].map((email) => ({ email }));
+    createDraft.mockResolvedValue({ id: 'd1' });
+    await workflowFunctions.createDraft({
+      connectionId: 'mailbox-a',
+      threadId: 't1',
+      foundConnection,
+      thread: { messages: [{ ...mail, cc }] },
+      results: new Map([['generate-draft-content', { draftContent: 'Hi' }]]),
+    } as never);
+    const [draft] = createDraft.mock.calls[0]!;
+    expect(draft.cc).toBe('boss@else.test');
+    expect(draft.fromEmail).toBeNull();
+  });
+
+  it('drafts no answer to its own mail, from whichever address', async () => {
+    const drafts = (email: string) =>
+      shouldGenerateDraft(
+        { messages: [{ ...mail, sender: { email } }] } as never,
+        foundConnection as never,
+      );
+    expect(await drafts('sales@biz.test')).toBe(false);
+    expect(await drafts('friend@else.test')).toBe(true);
+    getEmailAliases.mockRejectedValue(new Error('down'));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await drafts('me@biz.test')).toBe(false);
   });
 });

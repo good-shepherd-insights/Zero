@@ -8,8 +8,10 @@ import {
   primaryKey,
   unique,
   index,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { defaultUserSettings } from '../lib/schemas';
+import { sql } from 'drizzle-orm';
 
 export const createTable = pgTableCreator((name) => `mail0_${name}`);
 
@@ -211,6 +213,32 @@ export const hostedMailbox = createTable(
     updatedAt: timestamp('updated_at').notNull(),
   },
   (t) => [index('hosted_mailbox_domain_idx').on(t.domain)],
+);
+
+/**
+ * Extra addresses of hosted mailboxes, beside the main one (hosted_mailbox.address). A deleted one
+ * stays a while, so nobody else gets its mail (lib/cloudflare-mail/extra-addresses.ts).
+ */
+export const hostedAddress = createTable(
+  'hosted_address',
+  {
+    /** Full lowercase address; never also a hosted_mailbox.address. */
+    address: text('address').primaryKey(),
+    /** Null once its mailbox is gone. */
+    connectionId: text('connection_id').references(() => connection.id, { onDelete: 'set null' }),
+    /** The sender name, when not the mailbox's own. */
+    name: text('name'),
+    /** New mail goes out from it; at most one of a mailbox's, none for the main address. */
+    isDefault: boolean('is_default').notNull().default(false),
+    createdAt: timestamp('created_at').notNull(),
+    deletedAt: timestamp('deleted_at'),
+  },
+  (t) => [
+    index('hosted_address_connection_id_idx').on(t.connectionId),
+    uniqueIndex('hosted_address_default_idx')
+      .on(t.connectionId)
+      .where(sql`${t.isDefault}`),
+  ],
 );
 
 /**

@@ -186,6 +186,16 @@ describe('team.accept', () => {
     expect(openMailbox).not.toHaveBeenCalled();
   });
 
+  it('makes nothing for an invite to an address a mailbox got since as an extra one', async () => {
+    await pg.exec(
+      "INSERT INTO mail0_hosted_address (address, created_at) VALUES ('new@acme.test', now())",
+    );
+    await expect(accept()).rejects.toMatchObject({ reason: 'inviteGone' });
+    expect(zitadelCalls).toEqual([]);
+    expect(internalAdapter.createUser).not.toHaveBeenCalled();
+    await pg.exec('DELETE FROM mail0_hosted_address');
+  });
+
   it("makes the Zitadel login in the business's organization with the invite's role, then the account it signs in to", async () => {
     expect(await accept()).toEqual({ address: 'new@acme.test' });
     expect(zitadelCalls.map((c) => c.url)).toEqual([
@@ -694,7 +704,15 @@ describe('deleting an account in a business', async () => {
       INSERT INTO mail0_session (id, token, user_id, expires_at, created_at, updated_at) VALUES ('s', 't', 'fay', now(), now(), now());
       ${box('fay-box', 'fay', 'fay@solo.test')}
       INSERT INTO mail0_cloudflare_mail_domain (domain, user_id, state, created_at, updated_at)
-        VALUES ('solo.test', 'gus', 'live', now(), now()), ('gus.test', 'gus', 'pending', now(), now());`);
+        VALUES ('solo.test', 'gus', 'live', now(), now()), ('gus.test', 'gus', 'pending', now(), now());
+      INSERT INTO mail0_hosted_address (address, connection_id, created_at, deleted_at)
+        VALUES ('sales@solo.test', 'fay-box', now(), null), ('old@solo.test', null, now(), now()), ('x@sub.solo.test', null, now(), now());`);
+    const extras = async () =>
+      (
+        await pg.query<{ address: string }>(
+          'SELECT address FROM mail0_hosted_address ORDER BY address',
+        )
+      ).rows.map((row) => row.address);
     // Their archive goes only once the account is gone, and a failure there doesn't undo that.
     clearChatArchive.mockImplementationOnce(async () => {
       expect((await pg.query("SELECT 1 FROM mail0_user WHERE id = 'gus'")).rows).toEqual([]);
@@ -719,6 +737,7 @@ describe('deleting an account in a business', async () => {
     });
     expect(clearChatArchive).toHaveBeenCalledWith('gus');
     expect(await domains()).toEqual(['solo.test']);
+    expect(await extras()).toEqual(['old@solo.test', 'sales@solo.test', 'x@sub.solo.test']);
     // Gus connected it: the business's domain keeps its setup, and his own claim goes with him.
     expect(await setups()).toEqual([['solo.test', null]]);
     // A business mailbox still in someone else's hands: someone is still here.
@@ -739,6 +758,8 @@ describe('deleting an account in a business', async () => {
     await leaveAndDelete('fay');
     expect(zitadelCalls).toEqual([]);
     expect(await setups()).toEqual([]);
+    // Whoever proves the domain next can have any address on it.
+    expect(await extras()).toEqual(['x@sub.solo.test']);
     expect(await domains()).toEqual([]);
     expect((await boxes())['fay-box']).toBeUndefined();
     expect((await pg.query('SELECT 1 FROM mail0_session')).rows).toEqual([]);

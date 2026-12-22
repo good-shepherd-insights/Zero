@@ -1,5 +1,6 @@
 import type { ContactCalls, ContactCircle } from '../../lib/mail-contact-store';
 import { businessProviders, findMailProvider } from '../../lib/mail-providers';
+import { extraAddresses } from '../../lib/cloudflare-mail/extra-addresses';
 import { getZeroAgent, withFreshDb } from '../../lib/server-utils';
 import { senderNameOrNone } from '../../lib/mailbox-profile';
 import { ReasonError } from '../../lib/error-reasons';
@@ -20,7 +21,7 @@ const query = z.string().max(200);
 const mailboxProcedure = privateProcedure
   .input(z.object({ connectionId: z.string() }))
   .use(async ({ ctx, input, next }) => {
-    const { mailbox, colleagues } = await withFreshDb(async (db: DB) => {
+    const { mailbox, colleagues, extras } = await withFreshDb(async (db: DB) => {
       const mailbox = await db.query.connection.findFirst({
         columns: { id: true, email: true, userId: true, providerId: true },
         where: and(
@@ -29,7 +30,11 @@ const mailboxProcedure = privateProcedure
         ),
       });
       if (!mailbox) throw new ReasonError('mailboxNotFound');
-      return { mailbox, colleagues: await colleaguesOf(db, mailbox, businessProviders) };
+      return {
+        mailbox,
+        colleagues: await colleaguesOf(db, mailbox, businessProviders),
+        extras: await extraAddresses(db, mailbox.id),
+      };
     });
     const agent = await getZeroAgent(mailbox.id, { initializeAuth: false });
     const { email, providerId } = mailbox;
@@ -38,7 +43,10 @@ const mailboxProcedure = privateProcedure
       method: K,
       ...args: Parameters<ContactCalls[K]>
     ) => agent.contacts({ email, tagsFolders }, method, ...args);
-    const circle: ContactCircle = { own: [email], colleagues };
+    const circle: ContactCircle = {
+      own: [email, ...extras.map((extra) => extra.email)],
+      colleagues,
+    };
     return next({ ctx: { ...ctx, contacts, circle } });
   });
 

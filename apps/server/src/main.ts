@@ -16,6 +16,7 @@ import {
 } from './db/schema';
 import { assertMailboxAllowance, MailboxLimitError, sweepSendUsage } from './lib/usage';
 import { WorkerEntrypoint, DurableObject, RpcTarget } from 'cloudflare:workers';
+import { sweepExtraAddresses } from './lib/cloudflare-mail/extra-addresses';
 import { getZeroClient, getZeroDB, getZeroAgent } from './lib/server-utils';
 import { sweepDeliveryEvents } from './lib/cloudflare-mail/mailboxes';
 import { authorizeAgentRequest } from './lib/agent-socket-auth';
@@ -840,6 +841,7 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
         // Idempotent: a missed day is caught up by the next run.
         await Promise.all([
           sweepSendUsage(db).catch((error) => logError('usage sweep', error)),
+          sweepExtraAddresses(db).catch((error) => logError('address sweep', error)),
           sweepDeliveryEvents(db).catch((error) => logError('delivery event sweep', error)),
           sealStoredTokens(db)
             .then((found) => found && console.info('[tokens] encrypted', { found }))

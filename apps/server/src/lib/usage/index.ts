@@ -204,6 +204,10 @@ const poolOf = async (db: Pick<DB, 'select'>, mailbox: PoolMailbox): Promise<Poo
   return business ? `business:${business.id}` : `mailbox:${mailbox.id}`;
 };
 
+/** How many addresses `mailbox` may have on its holder's plan, its main one included. */
+export const addressesAllowed = async (db: DB, mailbox: PoolMailbox) =>
+  (await planOf(db, holderOf(await poolOf(db, mailbox), mailbox))).addresses;
+
 /** The mailboxes drawing from `pool`: the one, or its business's members' on its domains. */
 export const poolMailboxes = async (db: Pick<DB, 'select'>, pool: PoolId) => {
   const { kind, id } = parseId(pool, ['business', 'mailbox']);

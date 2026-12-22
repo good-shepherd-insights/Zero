@@ -1,5 +1,18 @@
 import type { ParsedMessage, Sender } from '../types';
+import { getZeroAgent } from '../lib/server-utils';
+import { logError } from '../lib/log-error';
 import * as cheerio from 'cheerio';
+
+/** Every address a mailbox sends as, lowercase; the main one alone when the rest can't be read. */
+export const ownAddresses = async ({ id, email }: { id: string; email: string }) => {
+  const aliases = await getZeroAgent(id)
+    .then((agent) => agent.getEmailAliases())
+    .catch((error: unknown) => {
+      logError('own addresses', error, undefined, { level: 'warn' });
+      return [];
+    });
+  return new Set([email, ...aliases.map((alias) => alias.email)].map((own) => own.toLowerCase()));
+};
 
 export async function htmlToText(decodedBody: string): Promise<string> {
   try {

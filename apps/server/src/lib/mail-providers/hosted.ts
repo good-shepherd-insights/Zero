@@ -15,8 +15,9 @@ import {
   type PoolId,
   type PoolMailbox,
 } from '../usage';
+import { getZeroAgent, getZeroSocketAgent, withDb, withFreshDb } from '../server-utils';
 import { assertSendable, type HostedMailboxHooks } from '../driver/cloudflare';
-import { getZeroAgent, getZeroSocketAgent, withDb } from '../server-utils';
+import { extraAddresses } from '../cloudflare-mail/extra-addresses';
 import { OutgoingMessageType } from '../../routes/agent/types';
 import type { ProviderCapabilities } from './types';
 import { logError } from '../log-error';
@@ -92,6 +93,8 @@ const hostedAmong = async (recipients: string[]) => {
  */
 export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
   readStatus: () => withDb((db) => mailboxStatus(db, conn.id)),
+  // Uncached: a deleted address stops sending at once.
+  extraAddresses: () => withFreshDb((db) => extraAddresses(db, conn.id)),
   automatedSenders: env.CLOUDFLARE_MAIL_WELCOME_FROM
     ? [env.CLOUDFLARE_MAIL_WELCOME_FROM.toLowerCase()]
     : [],
@@ -118,7 +121,8 @@ export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
     deliver: async (recipients, raw) => {
       const mailboxes = await hostedAmong(recipients);
       await Promise.all(
-        mailboxes.map(async ({ connectionId }) =>
+        // Once to a mailbox written to at two of its addresses.
+        [...new Set(mailboxes.map(({ connectionId }) => connectionId))].map(async (connectionId) =>
           (await getZeroAgent(connectionId)).deliverMail(raw),
         ),
       );

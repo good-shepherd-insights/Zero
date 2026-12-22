@@ -463,6 +463,13 @@
       "when": 1797920161746,
       "tag": "0064_organization_signature",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1797925459352,
+      "tag": "0065_extra_mailbox_addresses",
+      "breakpoints": true
     }
   ]
 }

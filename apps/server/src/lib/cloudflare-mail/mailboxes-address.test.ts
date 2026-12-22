@@ -12,6 +12,7 @@ describe('findMailboxesByAddress', () => {
     const pg = new PGlite();
     await pg.exec(`CREATE TABLE mail0_connection (id text PRIMARY KEY, provider_id text NOT NULL);
       CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL REFERENCES mail0_connection(id), status text NOT NULL, payer_id text, linked_id text, linked_account text);
+      CREATE TABLE mail0_hosted_address (address text PRIMARY KEY, connection_id text, deleted_at timestamp);
       INSERT INTO mail0_connection VALUES ('cf', 'cloudflare'), ('ai', 'aiinbx'), ('p', 'cloudflare');
       INSERT INTO mail0_hosted_mailbox VALUES ('me@hosted.test', 'cf', 'active'), ('me@cold.test', 'ai', 'suspended'), ('me@pending.test', 'p', 'pending');`);
     const db = drizzle(pg, { schema }) as unknown as DB;

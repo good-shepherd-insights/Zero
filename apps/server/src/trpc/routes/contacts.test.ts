@@ -24,6 +24,8 @@ await pg.exec(`CREATE TABLE mail0_user (id text PRIMARY KEY, name text NOT NULL)
   CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL DEFAULT 'member');
   CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL);
   CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, name text, provider_id text NOT NULL);
+  CREATE TABLE mail0_hosted_address (address text PRIMARY KEY, connection_id text, name text, is_default boolean NOT NULL DEFAULT false, created_at timestamp NOT NULL DEFAULT now(), deleted_at timestamp);
+  INSERT INTO mail0_hosted_address (address, connection_id) VALUES ('sales@acme.test', 'ann-work');
   INSERT INTO mail0_user VALUES ('ann', 'Ann'), ('bo', 'Bo Hale'), ('cy', 'Cy'), ('di', 'Di');
   INSERT INTO mail0_organization_domain VALUES ('acme.test', 'acme'), ('acme-two.test', 'acme'), ('other.test', 'other');
   INSERT INTO mail0_connection VALUES
@@ -44,7 +46,7 @@ afterAll(() => pg.close());
 const annWork = { email: 'Ann@acme.test', tagsFolders: true };
 /** What the mailbox's store is told about who is around it. */
 const circle = (own: string, ...colleagues: { email: string; name: string }[]) => ({
-  own: [own],
+  own: own === annWork.email ? [own, 'sales@acme.test'] : [own],
   colleagues,
 });
 const bo = { email: 'bo@acme-two.test', name: 'Bo Hale' };

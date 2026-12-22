@@ -23,6 +23,8 @@ const planSchema = z.object({
   /** Recipients per UTC day and per calendar month. */
   daily: count,
   monthly: count,
+  /** Addresses each hosted mailbox may have, its main one included. */
+  addresses: z.number().int().min(1),
   /** Attachment pages each mailbox may turn into text a month. */
   attachmentPages: count,
   /**

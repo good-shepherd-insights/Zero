@@ -36,6 +36,7 @@ import {
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
 import { localPartSchema, rawSignatureSchema, signatureBodySchema } from '../../lib/schemas';
 import { getZeroAgent, getZeroDB, withDb, withFreshDb } from '../../lib/server-utils';
+import { isExtraAddress } from '../../lib/cloudflare-mail/extra-addresses';
 import { findMailProvider, mailProviders } from '../../lib/mail-providers';
 import { dropChatArchive, handOverMailboxes } from '../../lib/teams/leave';
 import { cleanMailHtml } from '../../lib/sanitize-tip-tap-html';
@@ -115,12 +116,13 @@ const findInvite = (id: string) =>
     const at = await findBusiness(db, domain);
     if (at?.business.id !== row.business.id) return undefined;
     const held = await onAddress(db, row.invite.email);
+    const extra = await isExtraAddress(db, row.invite.email.toLowerCase());
     return {
       ...row,
       ...held,
       domain,
       mailProvider: at.mailProvider,
-      open: inviteOpen(row.invite, held),
+      open: !extra && inviteOpen(row.invite, held),
     };
   });
 
@@ -274,7 +276,8 @@ export const teamRouter = router({
         if (at?.business.id !== business.id) throw new ReasonError('domainNotBusiness');
         const address = `${input.localPart}@${input.domain}`;
         const taken = await onAddress(db, address);
-        if (taken.account || taken.mailbox) throw new ReasonError('addressTaken');
+        if (taken.account || taken.mailbox || (await isExtraAddress(db, address)))
+          throw new ReasonError('addressTaken');
         // The inviter's own mailbox on this domain, hosted by the domain's provider.
         const from = (
           await db.query.connection.findMany({ where: eq(connection.userId, ctx.sessionUser.id) })

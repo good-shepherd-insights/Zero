@@ -56,6 +56,7 @@ import { addressOf, buildDraftMime, buildOutgoingMime, senderOf } from './outgoi
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { hasFlag, LOCAL_LABEL_TERMS, messageTags } from '../imap/message-tags';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
+import type { ExtraAddress } from '../cloudflare-mail/extra-addresses';
 import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
 import { sanitizeContext, StandardizedError } from './errors';
 import type { MailCategory } from '../imap/categorize';
@@ -90,6 +91,8 @@ export interface HostedMailboxSettings {
   displayName?: string | null;
   /** The mailbox's status now (null: no record), read each time, never cached. */
   readStatus: () => Promise<MailboxStatus | null>;
+  /** The addresses it has beside `address`, read each time, never cached. */
+  extraAddresses?: () => Promise<ExtraAddress[]>;
   /** Where this mailbox's sends are counted and capped (lib/usage). */
   sendPool: SendPool;
   /** A send failed for a reason that counts against the sender (bounce, complaint, ...). */
@@ -127,6 +130,7 @@ export interface SearchBackfillLimits {
 export type HostedMailboxHooks = Pick<
   HostedMailboxSettings,
   | 'readStatus'
+  | 'extraAddresses'
   | 'onDeliveryProblem'
   | 'local'
   | 'sendPool'
@@ -246,6 +250,15 @@ const defaultDeps = async (): Promise<CloudflareDriverDeps> => {
     },
     transport: cloudflareEmailTransport(env),
   };
+};
+
+/** The one of a mailbox's addresses `fromEmail` names; without it, the default one. */
+const senderAmong = <T extends { email: string; isDefault: boolean }>(
+  own: T[],
+  fromEmail?: string | null,
+) => {
+  const asked = fromEmail && addressOf(fromEmail).toLowerCase();
+  return own.find((a) => (asked ? a.email.toLowerCase() === asked : a.isDefault));
 };
 
 /** Where a hosted mailbox's raw mail is kept. */
@@ -609,7 +622,13 @@ export class CloudflareMailManager implements MailManager {
           nextPageToken: ids.length > maxResults ? String(offset + maxResults) : null,
         });
         if (query.trim() || labelIds.some(isKeywordLabel))
-          return this.search(query, labelIds, maxResults, offset);
+          return this.search(
+            query,
+            labelIds,
+            maxResults,
+            offset,
+            query ? await this.ownAddresses() : this.email,
+          );
         const path =
           this.folderFor(labelIds[0] ?? '') ??
           this.folderFor({ bin: 'TRASH', draft: 'DRAFT', drafts: 'DRAFT' }[folder] ?? folder);
@@ -631,13 +650,19 @@ export class CloudflareMailManager implements MailManager {
    * backfill is complete) never widen the query: a message they would decide is left out, and
    * the page names them in `ignoredOperators`.
    */
-  private search(query: string, labelIds: string[], maxResults: number, offset: number) {
+  private search(
+    query: string,
+    labelIds: string[],
+    maxResults: number,
+    offset: number,
+    ownAddresses: string,
+  ) {
     const node = parseSearchQueryLenient(query);
     // Until every message has search fields, answering from some would be partial: ignore them.
     const searchIndexed = this.store.searchBackfill().complete;
     // The database answers what it can express; the scan below covers the rest.
     const where = hostedSearchSql(node, labelIds, {
-      email: this.email,
+      ownAddresses,
       indexed: searchIndexed,
       fullText: !!this.settings.fullText && this.store.searchBackfill(FULL_TEXT_BACKFILL).complete,
       now: Date.now(),
@@ -665,7 +690,7 @@ export class CloudflareMailManager implements MailManager {
           matchSearchTerm(term, {
             date: message.date,
             subject: message.subject,
-            from: message.sender ?? (own ? this.email : ''),
+            from: message.sender ?? (own ? ownAddresses : ''),
             ...(searchIndexed && {
               to: message.to ?? undefined,
               cc: message.cc ?? undefined,
@@ -812,15 +837,72 @@ export class CloudflareMailManager implements MailManager {
     return headers;
   }
 
-  private messageIdFor() {
-    return `<${crypto.randomUUID()}@${this.email.split('@')[1]}>`;
+  private messageIdFor(address: string) {
+    return `<${crypto.randomUUID()}@${address.split('@')[1]}>`;
   }
 
-  private async sendRaw(data: IOutgoingMessage) {
+  /** Every address the mailbox sends and receives as, the main one first. */
+  private async addresses() {
+    const extras = (await this.settings.extraAddresses?.()) ?? [];
+    const { displayName } = this.settings;
+    return [
+      { email: this.email, name: displayName, isDefault: !extras.some((e) => e.isDefault) },
+      ...extras.map((extra) => ({ ...extra, name: extra.name || displayName })),
+    ];
+  }
+
+  /** Them as one text, for searches; the main one alone when the others can't be read. */
+  private ownAddresses() {
+    return this.addresses().then(
+      (own) => own.map(({ email }) => email).join(' '),
+      (error: unknown) => {
+        logError('Cloudflare Driver search addresses', error, undefined, { level: 'warn' });
+        return this.email;
+      },
+    );
+  }
+
+  /**
+   * The own address to write from when the caller names none: in a thread, the one its last message
+   * to the mailbox went to. Undefined leaves it to the default.
+   */
+  private threadAddress(own: { email: string }[], threadId?: string | null) {
+    if (!threadId) return undefined;
+    const mine = new Set(own.map(({ email }) => email.toLowerCase()));
+    return this.store
+      .threadMessages(threadId)
+      .reverse()
+      .flatMap(({ to, cc }) => emailAddresses([to ?? '', cc ?? '']))
+      .find((email) => mine.has(email.toLowerCase()));
+  }
+
+  /** The mailbox's addresses, and the one an email goes out from: a draft's own, unless told. */
+  private async senderFor(data: IOutgoingMessage, draftId?: string) {
+    const own = await this.addresses();
+    const asked =
+      data.fromEmail ||
+      (draftId && this.hasDraft(draftId)
+        ? (await this.getDraft(draftId)).fromEmail
+        : this.threadAddress(own, data.threadId));
+    return { own, sender: senderAmong(own, asked) };
+  }
+
+  private async sendRaw(data: IOutgoingMessage, draftId?: string) {
     // Suspension is checked by the send pool, in the transaction that counts the send.
-    // Hosted mailboxes send only as themselves.
-    const from = senderOf(this.settings.displayName, this.email);
-    const messageId = this.messageIdFor();
+    // Hosted mailboxes send only as themselves, under the name kept here.
+    const { own, sender } = await this.senderFor(data, draftId).catch((error: unknown) => {
+      throw new MailSendError('Could not read the addresses', 'E_NOT_STARTED', TRY_AGAIN, [], {
+        cause: error,
+      });
+    });
+    if (!sender)
+      throw new MailSendError(
+        'This mailbox does not have that address',
+        'E_SENDER_NOT_OWN',
+        NOT_SENT,
+      );
+    const from = senderOf(sender.name, sender.email);
+    const messageId = this.messageIdFor(sender.email);
     const { raw, recipients } = await buildOutgoingMime(
       { ...data, fromEmail: from, headers: this.threadingHeaders(data) },
       { defaultFrom: from, messageId },
@@ -828,10 +910,10 @@ export class CloudflareMailManager implements MailManager {
     if (!recipients.length)
       throw new MailSendError('No recipients', 'E_VALIDATION_ERROR', NOT_SENT);
     // Email Routing drops mail sent to its own addresses: self and hosted mailboxes get it here.
-    const self = addressOf(this.email).toLowerCase();
-    const selfCopies = recipients.filter((recipient) => recipient.toLowerCase() === self).length;
+    const self = new Set(own.map(({ email }) => email.toLowerCase()));
+    const notSelf = recipients.filter((recipient) => !self.has(recipient.toLowerCase()));
+    const selfCopies = recipients.length - notSelf.length;
     const toSelf = selfCopies > 0;
-    const notSelf = recipients.filter((recipient) => recipient.toLowerCase() !== self);
     // Self and hosted copies are handed over at once, so a send for later can't include them.
     if (data.scheduledAt && (toSelf || (await this.settings.local?.recipients(notSelf))?.length))
       throw new MailSendError(
@@ -855,7 +937,7 @@ export class CloudflareMailManager implements MailManager {
     try {
       if (others.length)
         ({ messageIds: delivered, refused = 0 } = await deps.transport.send({
-          from: addressOf(this.email),
+          from: sender.email,
           recipients: others,
           raw: crlf(raw),
           scheduledAt: data.scheduledAt,
@@ -941,7 +1023,7 @@ export class CloudflareMailManager implements MailManager {
     return this.withErrorHandler(
       'sendDraft',
       async () => {
-        const sent = await this.sendRaw(data);
+        const sent = await this.sendRaw(data, id);
         // It went: a draft left behind must not report a failed send.
         await this.deleteDraftLocations(id).catch((error) =>
           logError('Cloudflare Driver sent draft', error, undefined, { level: 'warn' }),
@@ -981,11 +1063,23 @@ export class CloudflareMailManager implements MailManager {
         // Only a draft is rewritten in place; any other id starts a new draft.
         const existing =
           data.id && this.draftLocations(data.id).length ? this.store.message(data.id) : null;
-        const messageId = existing?.messageId ? `<${existing.messageId}>` : this.messageIdFor();
+        // An address that is gone or can't be read must not lose the draft: sending checks it.
+        const own = await this.addresses().catch((error) => {
+          logError('Cloudflare Driver draft sender', error, undefined, { level: 'warn' });
+          return [];
+        });
+        const asked = data.fromEmail || this.threadAddress(own, data.threadId);
+        const sender = senderAmong(own, asked) ?? {
+          name: this.settings.displayName,
+          email: this.email,
+        };
+        const messageId = existing?.messageId
+          ? `<${existing.messageId}>`
+          : this.messageIdFor(sender.email);
         const raw = encoder.encode(
           crlf(
             await buildDraftMime(data, {
-              from: senderOf(this.settings.displayName, this.email),
+              from: senderOf(sender.name, sender.email),
               messageId,
             }),
           ),
@@ -1287,7 +1381,12 @@ export class CloudflareMailManager implements MailManager {
   }
 
   async getEmailAliases() {
-    return [{ email: this.email, name: this.settings.displayName ?? undefined, primary: true }];
+    return (await this.addresses()).map(({ email, name, isDefault }) => ({
+      email,
+      name: name ?? undefined,
+      primary: email === this.email,
+      isDefault,
+    }));
   }
 
   getScope() {

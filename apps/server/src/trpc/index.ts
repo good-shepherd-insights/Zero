@@ -5,6 +5,7 @@ import { onboardingRouter } from './routes/onboarding';
 import { categoriesRouter } from './routes/categories';
 import { mailTypesRouter } from './routes/mail-types';
 import { templatesRouter } from './routes/templates';
+import { addressesRouter } from './routes/addresses';
 import { shortcutRouter } from './routes/shortcut';
 import { settingsRouter } from './routes/settings';
 import { productsRouter } from './routes/products';
@@ -31,6 +32,7 @@ export const appRouter = router({
   brain: brainRouter,
   categories: categoriesRouter,
   connections: connectionsRouter,
+  addresses: addressesRouter,
   contacts: contactsRouter,
   cookiePreferences: cookiePreferencesRouter,
   drafts: draftsRouter,

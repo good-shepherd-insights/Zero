@@ -27,6 +27,7 @@ export const RATE_LIMITS = {
     global: { tokens: 600, window: '1m' },
   },
   'mailbox-name': { tokens: 30, window: '10m' },
+  'mailbox-addresses': { tokens: 30, window: '10m' },
   'mailbox-photos': { tokens: 120, window: '1m' },
   // Each upload is stored.
   'mailbox-photo-change': { tokens: 20, window: '10m', failClosed: true },

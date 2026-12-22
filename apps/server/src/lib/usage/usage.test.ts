@@ -32,6 +32,7 @@ const free: Plan = {
   price: { amount: 0, currency: 'USD' },
   daily: 10,
   monthly: 100,
+  addresses: 10,
   attachmentPages: 0,
   aiPerMinute: 1,
   aiWorkflows: false,

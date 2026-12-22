@@ -1,9 +1,10 @@
-import type { AiScope } from '../lib/ai/scope';
 import type { IGetThreadResponse } from '../lib/driver/types';
 import { composeEmail } from '../trpc/routes/ai/compose';
+import { ownAddresses } from './workflow-utils';
+import type { AiScope } from '../lib/ai/scope';
 import { type ParsedMessage } from '../types';
-import { connection } from '../db/schema';
 import { logError } from '../lib/log-error';
+import { connection } from '../db/schema';
 
 const shouldGenerateDraft = async (
   thread: IGetThreadResponse,
@@ -15,11 +16,6 @@ const shouldGenerateDraft = async (
   }
 
   const latestMessage = thread.messages[thread.messages.length - 1];
-
-  if (latestMessage.sender?.email?.toLowerCase() === foundConnection.email?.toLowerCase()) {
-    console.log('[SHOULD_GENERATE_DRAFT] Latest message is from user, skipping draft');
-    return false;
-  }
 
   const senderEmail = latestMessage.sender?.email?.toLowerCase() || '';
   const subject = latestMessage.subject?.toLowerCase() || '';
@@ -51,6 +47,13 @@ const shouldGenerateDraft = async (
 
   if (thread.isLatestDraft) {
     console.log('[SHOULD_GENERATE_DRAFT] Draft already exists in thread, skipping draft');
+    return false;
+  }
+
+  // Last: it can take a call to the mail provider.
+  const own = await ownAddresses(foundConnection);
+  if (own.has(latestMessage.sender?.email?.toLowerCase() ?? '')) {
+    console.log('[SHOULD_GENERATE_DRAFT] Latest message is from user, skipping draft');
     return false;
   }
 

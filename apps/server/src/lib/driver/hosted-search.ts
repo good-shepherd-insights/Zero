@@ -23,8 +23,8 @@ type Sql = { sql: string; params: (string | number)[] };
 
 /** What the condition needs to know about the mailbox. */
 interface SearchContext {
-  /** The mailbox's own address: the sender of its Sent and Drafts copies. */
-  email: string;
+  /** The mailbox's own addresses: a Sent or Drafts copy is from one of them, not known which. */
+  ownAddresses: string;
   /** Every message has to/cc/bcc/has:attachment indexed (the search backfill is complete). */
   indexed: boolean;
   /** Every message is in the keyword index: plain words match the body too. */
@@ -111,7 +111,7 @@ const term = (value: string, context: SearchContext): Sql | null => {
   const from = sql(
     `COALESCE(m.sender, CASE WHEN ${own.sql} THEN ? ELSE '' END)`,
     ...own.params,
-    context.email,
+    context.ownAddresses,
   );
   switch (field) {
     case null:

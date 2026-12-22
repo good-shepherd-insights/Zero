@@ -132,6 +132,11 @@ export interface MailProvider {
    * Must be idempotent: a failure rolls the move back and a retry calls it again.
    */
   transferMailbox?(input: { connectionId: string; toUserId: string }): Promise<void>;
+  /**
+   * Whether its mailboxes can have extra addresses on `domain`: any address there already reaches
+   * us and can send, with nothing to set up. Absent where a mailbox has one address.
+   */
+  takesAddresses?(db: DB, domain: string): Promise<boolean>;
   /** What unregisterAddress will need of what goes with the mailbox, read before; kept as JSON. */
   addressRoute?(address: string): Promise<unknown>;
   /**

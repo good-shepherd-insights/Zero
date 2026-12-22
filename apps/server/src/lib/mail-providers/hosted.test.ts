@@ -7,11 +7,12 @@ import type { DB } from '../../db';
 const pg = new PGlite();
 const db = drizzle(pg, { schema }) as unknown as DB;
 const broadcastChatMessage = vi.fn();
+const delivered: string[] = [];
 
 vi.mock('../../env', () => ({ env: {} }));
 vi.mock('../services', () => ({ redis: () => ({}) }));
 vi.mock('../server-utils', () => ({
-  getZeroAgent: vi.fn(),
+  getZeroAgent: async (id: string) => ({ deliverMail: async () => void delivered.push(id) }),
   getZeroSocketAgent: async () => ({ broadcastChatMessage }),
   withDb: <T>(run: (db: DB) => Promise<T>) => run(db),
 }));
@@ -40,7 +41,8 @@ beforeAll(async () => {
     CREATE TABLE mail0_send_usage (pool_id text NOT NULL, day text NOT NULL, sent integer NOT NULL, PRIMARY KEY (pool_id, day));
     CREATE TABLE mail0_send_usage_sender (pool_id text NOT NULL, day text NOT NULL, mailbox_id text NOT NULL, count integer NOT NULL, PRIMARY KEY (pool_id, day, mailbox_id));
     CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, provider_id text NOT NULL);
-    CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());`);
+    CREATE TABLE mail0_hosted_address (address text PRIMARY KEY, connection_id text, deleted_at timestamp);
+    CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, linked_account text, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());`);
 });
 
 beforeEach(() => {
@@ -86,4 +88,13 @@ describe('hostedMailboxHooks send pool guard', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(broadcastChatMessage).toHaveBeenCalledTimes(1);
   });
+});
+
+it('delivers once to a mailbox written to at two of its addresses', async () => {
+  await pg.exec(`INSERT INTO mail0_connection VALUES ('c1', 'u1', 'me@solo.test', 'cloudflare');
+    INSERT INTO mail0_hosted_address VALUES ('sales@solo.test', 'c1', null), ('old@solo.test', 'c1', now());`);
+  const to = ['Me@solo.test', 'sales@solo.test', 'old@solo.test', 'friend@else.test'];
+  const reached = await hooks.local!.deliver(to, new Uint8Array());
+  expect(reached.sort()).toEqual(['Me@solo.test', 'sales@solo.test']);
+  expect(delivered).toEqual(['c1']);
 });
