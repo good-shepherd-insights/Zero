@@ -21,6 +21,7 @@ vi.mock('../../lib/server-utils', () => ({
 }));
 
 const { teamRouter } = await import('./team');
+const { getZeroAgent } = await import('../../lib/server-utils');
 const as = (id: string) => teamRouter.createCaller({ sessionUser: { id } } as never);
 const status = async () =>
   (
@@ -107,6 +108,27 @@ it("invites nobody to a mailbox's extra address", async () => {
       role: 'member',
     }),
   ).rejects.toMatchObject({ reason: 'addressTaken' });
+});
+
+it('lets only the owner invite an admin, before anything is looked up or sent', async () => {
+  const invite = (by: string, role: 'member' | 'admin') =>
+    as(by).invite({
+      organizationId: 'biz',
+      localPart: 'newbie',
+      domain: 'acme.test',
+      name: 'New',
+      sendTo: 'new@else.test',
+      role,
+    });
+  await expect(invite('ann', 'admin')).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+    reason: 'ownerOnlyChangesAdmin',
+  });
+  // Past that check, both fail on the inviter having no mailbox on the domain.
+  const noMailbox = { reason: 'inviteFromOwnAddress' };
+  await expect(invite('ann', 'member')).rejects.toMatchObject(noMailbox);
+  await expect(invite('oz', 'admin')).rejects.toMatchObject(noMailbox);
+  expect(getZeroAgent).not.toHaveBeenCalled();
 });
 
 describe('team.remove', () => {

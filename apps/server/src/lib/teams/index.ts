@@ -1,9 +1,9 @@
 /**
  * Businesses. A business is a Better Auth organization, made from its Zitadel organization at its
  * owner's first sign-in (lib/zitadel.ts), that owns one or more domains; admins add domains and
- * invite people, and each person
- * who accepts gets their own mailbox on one of its domains from the mail provider hosting it. Members, roles and invitations are the
- * organization plugin's; this module only adds what the plugin can't know (domains, mailboxes).
+ * invite people, and each person who accepts gets their own mailbox on one of its domains from the
+ * mail provider hosting it. Members, roles and invitations are the organization plugin's; this
+ * module only adds what the plugin can't know (domains, mailboxes).
  */
 import {
   connection,

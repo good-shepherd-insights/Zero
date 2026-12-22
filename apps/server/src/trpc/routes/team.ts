@@ -273,6 +273,7 @@ export const teamRouter = router({
       const { business, address, from } = await withFreshDb(async (db) => {
         // Before the address check, so it tells nothing to people who can't invite.
         const business = await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
+        if (input.role === 'admin') ownerOnly(business);
         const at = await findBusiness(db, input.domain);
         if (at?.business.id !== business.id) throw new ReasonError('domainNotBusiness');
         const address = `${input.localPart}@${input.domain}`;
