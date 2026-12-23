@@ -365,15 +365,14 @@ function ReplyComposerBody({
     scheduledAt?: string;
     isOpen: () => boolean;
   }) => {
-    if (!activeConnection?.email) return;
-
     // Capture everything now; the composer is closed when the send is undone.
     const original = replyToMessage;
     const sendMode = mode;
     const sendThreadId = threadId;
-    const userName = (activeConnection.name || session?.user?.name || '').replace(/[<>"]/g, '');
+    const userName = (activeConnection?.name || session?.user?.name || '').replace(/[<>"]/g, '');
+    // With none, the send is refused and what is written stays open.
     const fromAddress =
-      data.fromEmail || pickFromAddress(original, aliases) || activeConnection.email;
+      data.fromEmail || pickFromAddress(original, aliases) || activeConnection?.email || '';
     const fromEmail = userName.trim() ? `${userName} <${fromAddress}>` : fromAddress;
 
     const originalDate = original.receivedOn
