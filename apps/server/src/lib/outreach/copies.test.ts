@@ -16,6 +16,37 @@ const mail: IOutgoingMessage = {
   attachments: [],
   headers: {},
 };
+/** Who opted out, by the business's list. */
+let optedOut: string[];
+const termsFor = vi.fn(
+  async (people: string[]) =>
+    new Map(
+      people
+        .filter((address) => !optedOut.includes(address))
+        .map((address) => {
+          const link = `https://api.test/${btoa(address).repeat(20)}`;
+          const headers = {
+            'List-Unsubscribe': `<${link}>`,
+            'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+          };
+          return [address, { footer: `<div><a href="${link}">Unsubscribe</a></div>`, headers }];
+        }),
+    ),
+);
+/** The space AI Inbx says me@cold.test is in, or null when it doesn't answer. */
+let space: string | null;
+vi.stubGlobal('fetch', async (url: string) => {
+  if (!space) return json({ code: 'unavailable' }, 503);
+  return json({ data: [url.includes('/spaces?') ? { id: 'spc_1' } : { space_id: space }] }, 200);
+});
+const draft = {
+  id: null,
+  threadId: null,
+  fromEmail: 'me@cold.test',
+  to: 'one@x.test',
+  subject: 'Offer',
+  message: '<p>Hi</p>',
+};
 const everyone = ['one', 'two', 'three', 'four', 'five'].map((name) => `${name}@x.test`);
 
 /** AI Inbx as its documentation describes it: a key it knows sends nothing again. */
@@ -55,25 +86,96 @@ const fakeAiInbx = (options: { sentToday?: number; suppressed?: string } = {}) =
 const held = async (aiInbx: ReturnType<typeof fakeAiInbx>) => {
   const { host, outbox, hold } = outboxOf(mail);
   host.send.mockImplementation((email, draftId, held) =>
-    sendCopies(aiInbx.driver, email, draftId, held),
+    sendCopies(aiInbx.driver, email, draftId, termsFor, held),
   );
   const id = await hold();
   vi.advanceTimersByTime(5000);
   return { host, outbox, id };
 };
 
-beforeEach(() => vi.useFakeTimers({ now: Date.UTC(2026, 11, 22, 12), toFake: ['Date'] }));
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 22, 12), toFake: ['Date'] });
+  optedOut = [];
+  space = 'spc_1';
+});
 afterEach(() => vi.useRealTimers());
 
 it('gives each person one copy that names nobody else', async () => {
   const { driver, calls, asked } = fakeAiInbx();
-  await sendCopies(driver, mail, null);
+  await sendCopies(driver, mail, null, termsFor);
   expect(asked().map((to) => String(to).toLowerCase())).toEqual(everyone);
   for (const { body } of calls) {
     const own = String(body!.to).toLowerCase();
     for (const other of everyone.filter((address) => address !== own))
       expect(JSON.stringify(body).toLowerCase()).not.toContain(other);
   }
+});
+
+it('gives each copy its own unsubscribe link, in its text and for the button of a mail app', async () => {
+  const { driver, calls } = fakeAiInbx();
+  await sendCopies(driver, mail, null, termsFor);
+  const terms = await termsFor(everyone);
+  expect(calls).toHaveLength(5);
+  for (const { body } of calls) {
+    const { footer, headers } = terms.get(String(body!.to).toLowerCase())!;
+    expect(body!.headers).toEqual(headers);
+    expect(body!.html).toContain(footer);
+  }
+});
+
+it('leaves out who opted out, and is no failure when only they were left', async () => {
+  const aiInbx = fakeAiInbx();
+  optedOut = ['two@x.test'];
+  await sendCopies(aiInbx.driver, mail, null, termsFor);
+  expect(aiInbx.went).toEqual(everyone.filter((address) => address !== 'two@x.test'));
+  optedOut = everyone;
+  await sendCopies(aiInbx.driver, { ...mail, skip: ['one@x.test'] }, null, termsFor);
+  expect(aiInbx.calls).toHaveLength(4);
+});
+
+it.each([
+  ['the others opted out', ['one@x.test']],
+  ['it was cut off after the last copy', everyone],
+])('drops the draft when nobody is left because %s', async (_, skip) => {
+  const { driver, calls } = fakeAiInbx();
+  const { id } = await driver.createDraft(draft);
+  optedOut = everyone;
+  await sendCopies(driver, { ...mail, skip }, id!, termsFor);
+  expect(driver.hasDraft(id!)).toBe(false);
+  expect(calls).toEqual([]);
+});
+
+it('sends nothing, once, when everyone opted out', async () => {
+  const aiInbx = fakeAiInbx();
+  const { outbox, id } = await held(aiInbx);
+  optedOut = everyone;
+  await outbox.run();
+  expect(await outbox.status(id)).toMatchObject({ state: 'failed', reason: 'optedOut' });
+  expect(aiInbx.calls).toEqual([]);
+});
+
+it('sends nothing and tries again when the business’s space can’t be opened', async () => {
+  const aiInbx = fakeAiInbx();
+  const { outbox, id } = await held(aiInbx);
+  space = null;
+  await outbox.run();
+  expect(aiInbx.calls).toEqual([]);
+  expect((await outbox.status(id))?.state).toBe('held');
+  space = 'spc_1';
+  vi.advanceTimersByTime(60_000);
+  await outbox.run();
+  expect(aiInbx.went).toEqual(everyone);
+  expect((await outbox.status(id))?.state).toBe('sent');
+});
+
+it('sends nothing from an address in another business’s space', async () => {
+  const { driver, calls } = fakeAiInbx();
+  space = 'spc_2';
+  await expect(sendCopies(driver, mail, null, termsFor)).rejects.toMatchObject({
+    fate: { is: 'notSent' },
+    refusal: { notSent: 'notThisMailbox' },
+  });
+  expect(calls).toEqual([]);
 });
 
 it('sends copies 3, 4 and 5 only when copy 3 had failed', async () => {
@@ -128,7 +230,7 @@ it('never counts a copy whose key was used for another text', async () => {
   // The signature or postal address was changed between the two tries.
   const changed = { ...mail, message: '<p>Hello</p>' };
   host.send.mockImplementation((email, draftId, held) =>
-    sendCopies(aiInbx.driver, { ...changed, skip: email.skip }, draftId, held),
+    sendCopies(aiInbx.driver, { ...changed, skip: email.skip }, draftId, termsFor, held),
   );
   await outbox.reschedule(id);
   expect(await outbox.status(id)).toMatchObject({ state: 'unconfirmed', reason: 'partlyUnclear' });
@@ -142,7 +244,7 @@ it('sends nothing more when it was cut off after the last copy', async () => {
   const aiInbx = fakeAiInbx();
   const { host, outbox, id } = await held(aiInbx);
   host.send.mockImplementationOnce(async (email, draftId, held) => {
-    await sendCopies(aiInbx.driver, email, draftId, held);
+    await sendCopies(aiInbx.driver, email, draftId, termsFor, held);
     return new Promise(() => {});
   });
   void outbox.run();
@@ -156,7 +258,7 @@ it('sends nothing more when it was cut off after the last copy', async () => {
 
 it('starts no copy when they can’t all go', async () => {
   const full = fakeAiInbx({ sentToday: 6 });
-  await expect(sendCopies(full.driver, mail, null)).rejects.toMatchObject({
+  await expect(sendCopies(full.driver, mail, null, termsFor)).rejects.toMatchObject({
     fate: { is: 'notSent', reason: 'dayLimit' },
   });
   const later = fakeAiInbx();
@@ -165,21 +267,21 @@ it('starts no copy when they can’t all go', async () => {
     cc: [{ email: 'me@cold.test' }],
     scheduledAt: '2026-12-24T09:00:00Z',
   };
-  await expect(sendCopies(later.driver, withSelf, null)).rejects.toMatchObject({
+  await expect(sendCopies(later.driver, withSelf, null, termsFor)).rejects.toMatchObject({
     fate: { is: 'notSent' },
   });
   await expect(
-    sendCopies(later.driver, { ...mail, to: [], cc: [], bcc: [] }, null),
+    sendCopies(later.driver, { ...mail, to: [], cc: [], bcc: [] }, null, termsFor),
   ).rejects.toThrow('No recipients');
   expect([...full.calls, ...later.calls]).toEqual([]);
 });
 
 it('leaves out who the provider won’t send to, and fails when that is everyone', async () => {
   const { driver, went } = fakeAiInbx({ suppressed: 'two@x.test' });
-  await sendCopies(driver, mail, null);
+  await sendCopies(driver, mail, null, termsFor);
   expect(went).toEqual(everyone.filter((address) => address !== 'two@x.test'));
   await expect(
-    sendCopies(driver, { ...mail, to: [{ email: 'two@x.test' }], cc: [], bcc: [] }, null),
+    sendCopies(driver, { ...mail, to: [{ email: 'two@x.test' }], cc: [], bcc: [] }, null, termsFor),
   ).rejects.toMatchObject({ code: 'E_RECIPIENT_SUPPRESSED' });
 });
 
@@ -191,7 +293,7 @@ it('says who has theirs when a copy set for later fails', async () => {
   ] as const) {
     trouble.set('three@x.test', wrong);
     await expect(
-      sendCopies(driver, { ...mail, scheduledAt: '2026-12-24T09:00:00Z' }, null),
+      sendCopies(driver, { ...mail, scheduledAt: '2026-12-24T09:00:00Z' }, null, termsFor),
     ).rejects.toMatchObject({
       fate: { is: 'partly', reached: ['one@x.test', 'two@x.test'], rest },
     });
@@ -200,17 +302,10 @@ it('says who has theirs when a copy set for later fails', async () => {
 
 it('keeps the draft until every copy went', async () => {
   const { driver, trouble } = fakeAiInbx();
-  const { id } = await driver.createDraft({
-    id: null,
-    threadId: null,
-    fromEmail: 'me@cold.test',
-    to: 'one@x.test',
-    subject: 'Offer',
-    message: '<p>Hi</p>',
-  });
+  const { id } = await driver.createDraft(draft);
   trouble.set('three@x.test', 'refused');
-  await expect(sendCopies(driver, mail, id!)).rejects.toThrow();
+  await expect(sendCopies(driver, mail, id!, termsFor)).rejects.toThrow();
   expect(driver.hasDraft(id!)).toBe(true);
-  await sendCopies(driver, { ...mail, skip: ['one@x.test', 'two@x.test'] }, id!);
+  await sendCopies(driver, { ...mail, skip: ['one@x.test', 'two@x.test'] }, id!, termsFor);
   expect(driver.hasDraft(id!)).toBe(false);
 });

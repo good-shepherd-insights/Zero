@@ -15,16 +15,23 @@ vi.mock('../../lib/sign-mail', () => ({
     message: `${mail.message} signed by ${connectionId} with ${mail.signatureId}`,
   }),
 }));
+const marketingTerms = vi.hoisted(() =>
+  vi.fn(
+    async (_: string, people: string[]) =>
+      new Map(people.map((address) => [address, { footer: ` for ${address}`, headers: {} }])),
+  ),
+);
+vi.mock('../../lib/outreach/terms', () => ({ marketingTerms }));
 const { ZeroDriver } = await import('.');
 
 const mail = { to: [], subject: '', message: 'Hello', attachments: [], headers: {} };
 /** A mailbox of `providerId` that hands its mail to `driver`. */
-const mailboxOf = (driver: object, providerId = 'google') =>
+const mailboxOf = (driver: object, providerId = 'google', mailType: string | null = null) =>
   Object.create(ZeroDriver.prototype, {
     name: { value: 'box' },
     driver: { value: driver },
     providerId: { value: providerId },
-    mailType: { value: null },
+    mailType: { value: mailType },
     outboxStore: { value: { sendDraft: (_: string, send: () => unknown) => send() } },
     ctx: { value: { storage: { get: async () => null, delete: async () => true } } },
     invalidateDrafts: { value: () => {} },
@@ -66,11 +73,22 @@ it('sends one email to all its people, and one each only where a link is persona
       { ...mail, ...people, message: 'Hello signed by box with undefined', signatureId: undefined },
     ]);
   expect(await sent('aiinbx')).toMatchObject([
-    { to: [people.to[0]] },
+    { to: [people.to[0]], message: 'Hello signed by box with undefined for a@x.test' },
     { to: [people.to[1]] },
     { to: people.cc },
     { to: people.bcc },
   ]);
+  expect(marketingTerms).toHaveBeenCalledExactlyOnceWith(
+    'box',
+    ['a', 'b', 'c', 'd'].map((name) => `${name}@x.test`),
+  );
   // An invite, for example.
   expect(await sent('aiinbx', { writtenByApp: true })).toMatchObject([people]);
+});
+
+it('says nothing went when the kind of mail is not in the list', async () => {
+  const driver = { create: vi.fn() };
+  // One that may have gone would throw.
+  expect(await mailboxOf(driver, 'aiinbx', 'gone').create(mail)).toEqual({ notSent: 'unexpected' });
+  expect(driver.create).not.toHaveBeenCalled();
 });

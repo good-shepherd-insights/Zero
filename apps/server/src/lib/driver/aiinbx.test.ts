@@ -129,20 +129,27 @@ describe('aiInbxTransport', () => {
   });
 });
 
-it('marks a copy for one-click unsubscribe, and names it the same on every try', async () => {
+it('passes on the unsubscribe headers, never its own link, and names a copy the same on every try', async () => {
   const { fetcher, calls } = fakeFetch(() => json({ message_id: 'm@cold.test', suppressed: [] }));
   const copy = { from: 'me@cold.test', recipients: ['lead@prospect.test'], raw: RAW };
-  await aiInbxTransport('key', fetcher, { unsubscribe: true }).send({
+  const headers = {
+    'List-Unsubscribe': `<https://api.test/api/public/unsubscribe/${'t'.repeat(200)}>`,
+    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+  };
+  const lines = Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`);
+  await aiInbxTransport('key', fetcher).send({
     ...copy,
+    raw: lines.join('') + RAW,
     idempotencyKey: 'email:lead',
   });
-  expect(calls[0]!.body).toMatchObject({ unsubscribe: true });
+  expect(calls[0]!.body).toMatchObject({ headers });
+  expect(calls[0]!.body).not.toHaveProperty('unsubscribe');
   expect(calls[0]!.init!.headers).toMatchObject({
     Authorization: 'Bearer key',
     'Idempotency-Key': 'email:lead',
   });
   await aiInbxTransport('key', fetcher).send(copy);
-  expect(calls[1]!.body).not.toHaveProperty('unsubscribe');
+  expect(calls[1]!.body).not.toHaveProperty('headers');
   expect(calls[1]!.init!.headers).not.toHaveProperty('Idempotency-Key');
 });
 

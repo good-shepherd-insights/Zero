@@ -36,6 +36,8 @@ const ERROR_REASONS = {
   heldEmailNotFound: 'NOT_FOUND',
   dayLimit: 'FORBIDDEN',
   monthLimit: 'FORBIDDEN',
+  noPostalAddress: 'PRECONDITION_FAILED',
+  optedOut: 'FORBIDDEN',
   alreadySent: 'CONFLICT',
   partly: 'CONFLICT',
   partlyUnclear: 'CONFLICT',

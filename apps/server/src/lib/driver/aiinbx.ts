@@ -31,8 +31,8 @@ import { parseRawMessage, toBase64 } from '../imap/message';
 import type { LabelStorage } from '../mail-label-store';
 import { logError, scrub } from '../log-error';
 import { createMimeMessage } from 'mimetext';
-import { MAIL_TYPES } from '../mail-types';
 import type { Address } from 'postal-mime';
+import { notStarted } from './send-fate';
 
 const AIINBX_API = 'https://api.aiinbx.com/api/v2';
 
@@ -158,6 +158,9 @@ const refused = (message: string, code: string, reason: SendRefusal['notSent']) 
 /** Statuses AI Inbx answers before sending anything. */
 const REFUSED_STATUSES = new Set([400, 401, 402, 403, 413, 422]);
 
+/** Headers of ours it writes on the email as they are; those of a conversation are its own fields. */
+const PASSED_HEADERS = ['List-Unsubscribe', 'List-Unsubscribe-Post'];
+
 const addresses = (list: Address[] | undefined) =>
   (list ?? [])
     .flatMap((entry) => entry.group ?? [entry])
@@ -167,8 +170,6 @@ const addresses = (list: Address[] | undefined) =>
 /**
  * Sends a built message with `POST /emails`. Returns the Message-IDs AI Inbx gave it, after
  * `before` (the mailbox's space) and with the response handed to `sent` (its pacing).
- * `unsubscribe`: AI Inbx adds one-click unsubscribe headers and a link. The link is personal, so
- * such an email must go to one recipient (lib/outreach/copies).
  */
 export const aiInbxTransport = (
   apiKey: string,
@@ -176,7 +177,6 @@ export const aiInbxTransport = (
   hooks: {
     before?: () => Promise<unknown>;
     sent?: (email: AiInbxSent, scheduled: ScheduledCount | null) => void;
-    unsubscribe?: boolean;
   } = {},
 ): MailTransport => ({
   async send({ recipients, raw, scheduledAt, countedAt, idempotencyKey }) {
@@ -187,6 +187,10 @@ export const aiInbxTransport = (
     const cc = addresses(email.cc);
     const shown = new Set([...to, ...cc].map((address) => address.toLowerCase()));
     const bcc = recipients.filter((address) => !shown.has(address.toLowerCase()));
+    const passed = PASSED_HEADERS.flatMap((name) => {
+      const value = header(name.toLowerCase());
+      return value ? [[name, value]] : [];
+    });
     const references = header('references')?.match(/[^\s<>]+/g);
     const message = {
       from: email.from?.address && {
@@ -199,6 +203,7 @@ export const aiInbxTransport = (
       ...(email.text && { text: email.text }),
       ...(header('in-reply-to') && { in_reply_to: header('in-reply-to') }),
       ...(references?.length && { references }),
+      ...(passed.length && { headers: Object.fromEntries(passed) }),
       ...(scheduledAt && { scheduled_at: scheduledAt }),
       ...(email.attachments.length && {
         attachments: email.attachments.map((attachment) => ({
@@ -220,7 +225,6 @@ export const aiInbxTransport = (
           to,
           ...(cc.length && { cc }),
           ...(bcc.length && { bcc }),
-          ...(hooks.unsubscribe && { unsubscribe: true }),
         }),
       },
       fetcher,
@@ -834,11 +838,6 @@ export const aiInbxSending = (
   return sending;
 };
 
-/** Whether this provider's mail type promises an unsubscribe link on every send (mail-types.json). */
-const UNSUBSCRIBE_LINK = MAIL_TYPES.some(
-  (type) => type.provider === 'aiinbx' && type.unsubscribeLink,
-);
-
 export class AiInbxMailManager extends CloudflareMailManager {
   sending: ReturnType<typeof aiInbxSending>;
 
@@ -850,13 +849,13 @@ export class AiInbxMailManager extends CloudflareMailManager {
     const holder: { sending?: ReturnType<typeof aiInbxSending> } = {};
     super(config, {
       transport: aiInbxTransport(settings.apiKey, fetch, {
-        // A send outside the space would miss the business's rules: try, but never block mail on it.
+        // A send outside the space would miss the business's rules: try, but never block mail the
+        // app itself writes on it. Marketing mail needs it (`checkCopies`).
         before: () =>
           holder
             .sending!.space()
             .catch((error) => logError('AI Inbx space', error, undefined, { level: 'warn' })),
         sent: (email, scheduled) => holder.sending!.record(email, scheduled),
-        unsubscribe: UNSUBSCRIBE_LINK,
       }),
       ...deps,
     });
@@ -868,6 +867,16 @@ export class AiInbxMailManager extends CloudflareMailManager {
       release: (recipients, at) => settings.sendPool.release(recipients, at),
       unfile: (messageId) => this.unfileSent(messageId),
     });
+  }
+
+  /** Outside the space, a second try would not be known as the same email. */
+  async checkCopies(recipients: string[], scheduledAt?: string) {
+    await this.sending.space().catch((error: unknown) => {
+      const known = error instanceof MailSendError && error.refusal?.notSent === 'notThisMailbox';
+      if (known) throw error;
+      return notStarted('Could not open the space')(error);
+    });
+    return super.checkCopies(recipients, scheduledAt);
   }
 
   getScope() {

@@ -112,9 +112,11 @@ import { withGmailPriority } from '../../lib/gmail-priority';
 import { MailDraftStore } from '../../lib/mail-draft-store';
 import { MailCountStore } from '../../lib/mail-count-store';
 import { Migratable, Queryable, Transfer } from 'dormroom';
+import { marketingTerms } from '../../lib/outreach/terms';
 import { logAiCall, modelFor } from '../../lib/ai-models';
 import { namedMailbox } from '../../lib/mailbox-profile';
 import { FactQueue } from '../../lib/memory/fact-queue';
+import { notStarted } from '../../lib/driver/send-fate';
 import { withRetry } from '../../lib/gmail-rate-limit';
 import { sendCopies } from '../../lib/outreach/copies';
 import { forgetMemory } from '../../lib/memory/forget';
@@ -1447,9 +1449,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     const mail = await signed(this.name, { ...data, signatureId });
     // An unsubscribe link is one person's own.
     const { providerId, mailType } = this;
-    const oneEach = !mail.writtenByApp && mailTypeOf({ providerId, mailType }).unsubscribeLink;
+    let oneEach = false;
+    try {
+      oneEach = !mail.writtenByApp && mailTypeOf({ providerId, mailType }).unsubscribeLink;
+    } catch (error) {
+      notStarted('Could not tell the mail type')(error);
+    }
     const result: { id?: string | null; threadId?: string | null } | void = await (oneEach
-      ? sendCopies(this.driver, mail, draftId, held)
+      ? sendCopies(this.driver, mail, draftId, (people) => marketingTerms(this.name, people), held)
       : draftId
         ? this.driver.sendDraft(draftId, mail)
         : this.driver.create(mail));

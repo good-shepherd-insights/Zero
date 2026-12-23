@@ -452,7 +452,8 @@ export interface MailTransport {
 
 /**
  * Why an email certainly did not go. `draftGone`: its draft was sent or deleted elsewhere;
- * `addressNotFound`: the mailbox no longer has the address it was to go out from.
+ * `addressNotFound`: the mailbox no longer has the address it was to go out from;
+ * `noPostalAddress`: marketing email needs one; `optedOut`: everyone it is for opted out.
  */
 export type NotSentReason =
   | 'dayLimit'
@@ -460,7 +461,9 @@ export type NotSentReason =
   | 'reconnect'
   | 'refused'
   | 'draftGone'
-  | 'addressNotFound';
+  | 'addressNotFound'
+  | 'noPostalAddress'
+  | 'optedOut';
 
 /** What a failed send did with the email. */
 export type SendFate =

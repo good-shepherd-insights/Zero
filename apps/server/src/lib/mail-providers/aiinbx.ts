@@ -24,13 +24,11 @@ import { bounceNotice } from '../cloudflare-mail/bounce-notice';
 import { verifyWebhookSignature } from '../webhook-signature';
 import { hostedRawPrefix } from '../driver/cloudflare';
 import { getZeroAgent, withDb } from '../server-utils';
-import { logOutreachFacts } from './aiinbx-facts';
 import { MailSendError } from '../driver/types';
 import type { MailProviderId } from './ids';
 import { linkEvent } from './aiinbx-links';
 import { parseJson } from '../parse-json';
 import { memberBusiness } from '../teams';
-import { logError } from '../log-error';
 import { envInt } from '../env-values';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -218,12 +216,7 @@ export const aiinbx = {
   // One workspace holds linked accounts too, so this reads theirs as well.
   async optOuts(organizationId) {
     const apiKey = env.AIINBX_API_KEY;
-    if (!apiKey) return [];
-    if (!organizationId)
-      await logOutreachFacts(apiKey).catch((error: unknown) =>
-        logError('aiinbx outreach facts', error, undefined, { level: 'warn' }),
-      );
-    return aiInbxOptOuts(apiKey, organizationId);
+    return apiKey ? aiInbxOptOuts(apiKey, organizationId) : [];
   },
   domainConnect: { reserved: AIINBX_RESERVED, live: aiInbxDomainLive },
   inbound: { webhook },

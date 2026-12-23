@@ -34,6 +34,8 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   heldEmailNotFound: m['errors.heldEmailNotFound'],
   dayLimit: m['errors.dayLimit'],
   monthLimit: m['errors.monthLimit'],
+  noPostalAddress: m['errors.noPostalAddress'],
+  optedOut: m['errors.optedOut'],
   alreadySent: m['errors.alreadySent'],
   partly: () => m['outbox.partly'](),
   partlyUnclear: () => m['outbox.partlyUnclear'](),

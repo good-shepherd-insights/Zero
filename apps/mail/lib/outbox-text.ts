@@ -12,6 +12,8 @@ const REASONS: Record<Exclude<Reason, 'partly' | 'partlyUnclear' | 'canceled'>, 
   refused: m['outbox.reasonRefused'],
   draftGone: m['outbox.reasonDraftGone'],
   addressNotFound: m['outbox.reasonAddressGone'],
+  noPostalAddress: m['outbox.reasonNoPostalAddress'],
+  optedOut: m['outbox.reasonOptedOut'],
   unavailable: m['outbox.reasonUnavailable'],
   mailMissing: m['outbox.reasonMailMissing'],
 };

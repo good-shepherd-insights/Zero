@@ -1,9 +1,10 @@
-import { MailSendError, NOT_SENT, TRY_AGAIN, type MailManager } from '../driver/types';
+import { MailSendError, NOT_SENT, type MailManager } from '../driver/types';
 import type { IOutgoingMessage, Sender } from '../../types';
+import { fateOf, notStarted } from '../driver/send-fate';
 import { addressOf } from '../driver/outgoing-mime';
-import { fateOf } from '../driver/send-fate';
 import { createHash } from 'node:crypto';
 import type { SendTry } from '../outbox';
+import type { CopyTerms } from './terms';
 import { logError } from '../log-error';
 
 /** Everyone an email goes to who doesn't have it yet, by bare address in lower case. */
@@ -17,42 +18,56 @@ const peopleOf = ({ to, cc = [], bcc = [], skip = [] }: IOutgoingMessage) => {
 };
 
 /**
- * Sends an email as one copy per person, addressed to them alone. `held` hears of each copy before
- * the next one starts, so whatever stops it, a later try leaves out who has theirs.
+ * Sends an email as one copy per person, addressed to them alone, with what `termsFor` says each
+ * must carry; who has no terms gets none. `held` hears of each copy before the next one starts, so
+ * whatever stops it, a later try leaves out who has theirs.
  */
 export const sendCopies = async (
   driver: MailManager,
   mail: IOutgoingMessage,
   draftId: string | null,
+  termsFor: (people: string[]) => Promise<Map<string, CopyTerms>>,
   held?: SendTry,
 ) => {
   const people = peopleOf(mail);
+  // It went: a draft left behind must not report a failed send.
+  const dropDraft = async () => {
+    if (draftId)
+      await driver
+        .deleteDraft(draftId)
+        .catch((error: unknown) => logError('sent draft', error, undefined, { level: 'warn' }));
+  };
   if (!people.size) {
     // Cut off after the last copy.
-    if (mail.skip?.length) return;
+    if (mail.skip?.length) return dropDraft();
     throw new MailSendError('No recipients', 'E_VALIDATION_ERROR', NOT_SENT);
   }
-  await driver.checkCopies?.([...people.keys()], mail.scheduledAt);
+  const terms = await termsFor([...people.keys()]);
+  if (!terms.size) {
+    // Whoever could get it already did.
+    if (mail.skip?.length) return dropDraft();
+    throw new MailSendError('Everyone opted out', 'E_OPTED_OUT', {
+      is: 'notSent',
+      reason: 'optedOut',
+    });
+  }
+  await driver.checkCopies?.([...terms.keys()], mail.scheduledAt);
   const { skip: _skip, cc: _cc, bcc: _bcc, ...email } = mail;
   if (!email.fromEmail && draftId && driver.hasDraft?.(draftId) !== false)
-    email.fromEmail = await driver.getDraft(draftId).then(
-      (draft) => draft.fromEmail,
-      (cause: unknown) => {
-        throw new MailSendError('Could not read the draft', 'E_NOT_STARTED', TRY_AGAIN, [], {
-          reason: 'unexpected',
-          cause,
-        });
-      },
-    );
+    email.fromEmail = await driver
+      .getDraft(draftId)
+      .then((draft) => draft.fromEmail, notStarted('Could not read the draft'));
 
   const reached: string[] = [];
   let first: Awaited<ReturnType<MailManager['create']>> | undefined;
   let suppressed: unknown;
-  for (const [address, person] of people) {
+  for (const [address, { footer, headers }] of terms) {
     try {
       const sent = await driver.create({
         ...email,
-        to: [person],
+        to: [people.get(address)!],
+        message: email.message + footer,
+        headers: { ...email.headers, ...headers },
         ...(held && {
           idempotencyKey: `${held.id}:${createHash('sha256').update(address).digest('hex')}`,
         }),
@@ -67,7 +82,7 @@ export const sendCopies = async (
       }
       if (!reached.length) throw error;
       throw new MailSendError(
-        `Sent to ${reached.length} of ${people.size} people, then failed. ${error instanceof Error ? error.message : ''}`,
+        `Sent to ${reached.length} of ${terms.size} people, then failed. ${error instanceof Error ? error.message : ''}`,
         String(Object(error).code ?? 'E_DELIVERY_FAILED'),
         { is: 'partly', reached, rest: fate.is === 'maybeSent' ? 'maybeSent' : 'notSent' },
         [],
@@ -78,10 +93,6 @@ export const sendCopies = async (
     held?.reached(address);
   }
   if (!reached.length) throw suppressed;
-  // It went: a draft left behind must not report a failed send.
-  if (draftId)
-    await driver
-      .deleteDraft(draftId)
-      .catch((error: unknown) => logError('sent draft', error, undefined, { level: 'warn' }));
+  await dropDraft();
   return first;
 };

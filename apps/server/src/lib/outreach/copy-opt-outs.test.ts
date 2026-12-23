@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
+import { TRY_AGAIN } from '../driver/types';
 import * as schema from '../../db/schema';
 import type { DB } from '../../db';
 
@@ -9,20 +10,25 @@ const db = drizzle(pg, { schema }) as unknown as DB;
 await pg.exec(`CREATE TABLE mail0_organization (id text PRIMARY KEY, name text NOT NULL, postal_address text);
   CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL);
   CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL);
-  CREATE TABLE mail0_connection (id text PRIMARY KEY, provider_id text NOT NULL);
+  CREATE TABLE mail0_connection (id text PRIMARY KEY, provider_id text NOT NULL, user_id text NOT NULL, email text NOT NULL);
   CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL, payer_id text);
   CREATE TABLE mail0_outreach_opt_out (organization_id text NOT NULL REFERENCES mail0_organization, address text NOT NULL, reason text NOT NULL, created_at timestamp NOT NULL, PRIMARY KEY (organization_id, address));
   INSERT INTO mail0_organization VALUES ('acme', 'Example Comfort'), ('other', 'Example Roofing'), ('new', 'Example Plumbing');
   INSERT INTO mail0_member VALUES ('1', 'acme', 'ann', 'member'), ('2', 'new', 'cy', 'owner');
   INSERT INTO mail0_organization_domain VALUES ('acme.test', 'acme'), ('new.test', 'new');
-  INSERT INTO mail0_connection VALUES ('box-ann', 'aiinbx'), ('box-out', 'aiinbx');
-  INSERT INTO mail0_hosted_mailbox VALUES ('ann@acme.test', 'box-ann'), ('out@acme.test', 'box-out');`);
+  INSERT INTO mail0_connection VALUES ('box-ann', 'aiinbx', 'ann', 'ann@acme.test');
+  INSERT INTO mail0_hosted_mailbox VALUES ('ann@acme.test', 'box-ann');`);
 afterAll(() => pg.close());
 
 const run = (work: (db: DB) => unknown) => work(db);
 let mailbox = { id: 'box-ann', userId: 'ann', email: 'ann@acme.test' };
 vi.mock('../../env', () => ({
-  env: { AIINBX_API_KEY: 'test-key', VITE_PUBLIC_BACKEND_URL: 'https://api.test' },
+  env: {
+    AIINBX_API_KEY: 'test-key',
+    VITE_PUBLIC_BACKEND_URL: 'https://api.test',
+    VITE_PUBLIC_APP_URL: 'https://app.test',
+    CREDENTIALS_ENCRYPTION_KEYS: `1:${btoa('k'.repeat(32))}`,
+  },
 }));
 vi.mock('../services', () => ({ redis: () => ({}) }));
 vi.mock('../server-timing', () => ({
@@ -63,6 +69,9 @@ vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
 });
 
 const { copyOptOuts } = await import('./copy-opt-outs');
+const { marketingTerms } = await import('./terms');
+const { openUnsubscriber } = await import('./link');
+const { cleanMailHtml } = await import('../sanitize-tip-tap-html');
 const { sendingRouter } = await import('../../trpc/routes/sending');
 const kept = async () =>
   (
@@ -119,31 +128,47 @@ describe('the opt-outs a provider keeps', () => {
   it('are none for a business with no space, which is not made', async () => {
     expect(await copyOptOuts(db, 'new')).toEqual({ found: {}, added: {}, unowned: 0 });
   });
+});
 
-  it('are logged in numbers, never by address', async () => {
-    lists['/webhook-endpoints'] = [
-      { url: 'https://api.test/inbound/aiinbx', enabled: true, subscriptions: ['email.bounced'] },
-      { url: 'https://else.test/x', enabled: true, subscriptions: ['email.unsubscribed'] },
-    ];
-    lists['/events'] = [{ type: 'email.unsubscribed' }, { type: 'email.unsubscribed' }];
-    lists['/addresses'] = [{ address: 'Ann@acme.test', space_id: 'spc_1' }];
-    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
-    await copyOptOuts(db);
-    expect(log.mock.calls).toEqual([
-      [
-        '[aiinbx] outreach facts',
-        {
-          events: {
-            'email.unsubscribed': { subscribed: false, happened: 2 },
-            'email.bounced': { subscribed: true, happened: 0 },
-            'email.complained': { subscribed: false, happened: 0 },
-          },
-          mailboxes: 2,
-          outsideSpace: 1,
-        },
-      ],
-    ]);
-    log.mockRestore();
+describe('a marketing email', () => {
+  const people = ['jo@example.com', 'lee@example.com'];
+  const address = (text: string | null) =>
+    pg.query("UPDATE mail0_organization SET postal_address = $1 WHERE id = 'acme'", [text]);
+  beforeEach(() => address('1 <Main> Street'));
+
+  it('goes with the postal address and a link of their own to all who didn’t opt out', async () => {
+    const terms = await marketingTerms('box-ann', people);
+    // lee is on the provider's list alone until this send.
+    expect([...terms.keys()]).toEqual(['jo@example.com']);
+    const { footer, headers } = terms.get('jo@example.com')!;
+    const [, page] = /href="(.*?)"/.exec(footer)!;
+    const token = page!.replace('https://app.test/unsubscribe/', '');
+    expect(await openUnsubscriber(token)).toEqual({
+      organizationId: 'acme',
+      address: 'jo@example.com',
+    });
+    expect(headers).toEqual({
+      'List-Unsubscribe': `<https://api.test/api/public/unsubscribe/${token}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    });
+    expect(footer).toContain('Example Comfort, 1 &lt;Main&gt; Street');
+    expect(footer).toContain('>Unsubscribe</a>');
+    // Drivers clean what they send.
+    expect(cleanMailHtml(footer).replace('<br />', '<br>')).toBe(footer);
+    // A second try must be the same email.
+    expect(await marketingTerms('box-ann', people)).toEqual(terms);
+  });
+
+  it('is refused for good without a postal address', async () => {
+    await address(null);
+    await expect(marketingTerms('box-ann', people)).rejects.toMatchObject({
+      fate: { is: 'notSent', reason: 'noPostalAddress' },
+    });
+  });
+
+  it('waits for another try when who opted out can’t be read', async () => {
+    down = true;
+    await expect(marketingTerms('box-ann', people)).rejects.toMatchObject({ fate: TRY_AGAIN });
   });
 });
 

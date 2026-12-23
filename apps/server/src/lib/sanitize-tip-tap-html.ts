@@ -25,10 +25,17 @@ export const cleanMailHtml = (html: string) =>
       div: ['style'],
     },
     allowedClasses: { div: [`${SIGNED}*`] },
-    // The spacing of signatures (lib/signature), and how large an image is.
+    // The spacing of signatures (lib/signature), the looks of the marketing footer
+    // (lib/outreach/terms), and how large an image is.
     allowedStyles: {
       p: { margin: [/^0$/] },
-      div: { 'margin-top': [/^\d+px$/] },
+      div: {
+        'margin-top': [/^\d+px$/],
+        'border-top': [/^1px solid #dcdcdc$/],
+        'padding-top': [/^16px$/],
+        'font-size': [/^13px$/],
+        color: [/^#5d5d5d$/],
+      },
       img: Object.fromEntries(
         ['width', 'height', 'max-width', 'max-height', 'margin'].map((name) => [name, [LENGTHS]]),
       ),

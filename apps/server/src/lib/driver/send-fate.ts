@@ -1,5 +1,17 @@
 import { MailSendError, NOT_SENT, TRY_AGAIN, type SendFate } from './types';
 import { unwrapGmailError } from '../gmail-quota-error';
+import { logError } from '../log-error';
+
+/** For a step before the first copy goes: nobody got the email, and it can be tried again. */
+export const notStarted =
+  (message: string) =>
+  (cause: unknown): never => {
+    logError(message, cause, undefined, { level: 'warn' });
+    throw new MailSendError(message, 'E_NOT_STARTED', TRY_AGAIN, [], {
+      reason: 'unexpected',
+      cause,
+    });
+  };
 
 /** Makes a failed `send` a MailSendError, its fate judged by the driver from the provider's error. */
 export const judged = <T>(send: Promise<T>, judge: (error: unknown) => SendFate): Promise<T> =>

@@ -64,13 +64,13 @@ import { emailAddresses } from '../imap/categorize';
 import { byLabels } from '../mail-search-overlay';
 import { hostedSearchSql } from './hosted-search';
 import type { CreateDraftData } from '../schemas';
+import { fateOf, notStarted } from './send-fate';
 import { stripBccHeader } from '../smtp/client';
 import { logError, scrub } from '../log-error';
 import { overLimit } from '../usage/plans';
 import { planMoves } from '../imap/moves';
 import { toText } from '../imap/preview';
 import type { SendPool } from '../usage';
-import { fateOf } from './send-fate';
 
 export interface BlobStore {
   get(key: string): Promise<Uint8Array | null>;
@@ -807,12 +807,7 @@ export class CloudflareMailManager implements MailManager {
     const [own, usage] = await Promise.all([
       this.addresses(),
       this.settings.sendPool.usage(),
-    ]).catch((cause: unknown) => {
-      throw new MailSendError('Could not check the send', 'E_NOT_STARTED', TRY_AGAIN, [], {
-        reason: 'unexpected',
-        cause,
-      });
-    });
+    ]).catch(notStarted('Could not check the send'));
     if (scheduledAt) await this.refuseLocalLater(recipients, own);
     const over = overLimit(usage, recipients.length);
     if (over) throw limitReached(over);
@@ -888,12 +883,9 @@ export class CloudflareMailManager implements MailManager {
   private async sendRaw(data: IOutgoingMessage, draftId?: string) {
     // Suspension is checked by the send pool, in the transaction that counts the send.
     // Hosted mailboxes send only as themselves, under the name kept here.
-    const { own, sender } = await this.senderFor(data, draftId).catch((error: unknown) => {
-      throw new MailSendError('Could not read the addresses', 'E_NOT_STARTED', TRY_AGAIN, [], {
-        reason: 'unexpected',
-        cause: error,
-      });
-    });
+    const { own, sender } = await this.senderFor(data, draftId).catch(
+      notStarted('Could not read the addresses'),
+    );
     if (!sender)
       throw new MailSendError('This mailbox does not have that address', 'E_SENDER_NOT_OWN', {
         is: 'notSent',

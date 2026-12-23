@@ -18,6 +18,15 @@ export const sealUnsubscriber = async ({ organizationId, address }: Unsubscriber
   return toBase64Url(`${sealed.keyVersion}:${sealed.iv}:${sealed.ciphertext}`);
 };
 
+/** One person's links: the page to open, and the address a mail app's own button posts to. */
+export const unsubscribeLinks = async (unsubscriber: Unsubscriber) => {
+  const token = await sealUnsubscriber(unsubscriber);
+  return {
+    page: `${env.VITE_PUBLIC_APP_URL}/unsubscribe/${token}`,
+    oneClick: `${env.VITE_PUBLIC_BACKEND_URL}/api/public/unsubscribe/${token}`,
+  };
+};
+
 /** Null for a link that was changed, cut short, or made with a key no longer in the setting. */
 export const openUnsubscriber = async (token: string): Promise<Unsubscriber | null> => {
   const keys = cipher();
