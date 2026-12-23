@@ -66,9 +66,11 @@ import { hostedSearchSql } from './hosted-search';
 import type { CreateDraftData } from '../schemas';
 import { stripBccHeader } from '../smtp/client';
 import { logError, scrub } from '../log-error';
+import { overLimit } from '../usage/plans';
 import { planMoves } from '../imap/moves';
 import { toText } from '../imap/preview';
 import type { SendPool } from '../usage';
+import { fateOf } from './send-fate';
 
 export interface BlobStore {
   get(key: string): Promise<Uint8Array | null>;
@@ -76,9 +78,16 @@ export interface BlobStore {
   delete(key: string): Promise<void>;
 }
 
-/** What a failed send did with the email; an error that doesn't say may have sent it. */
-const fateOf = (error: unknown): SendFate =>
-  error instanceof MailSendError ? error.fate : { is: 'maybeSent' };
+const limitReached = (reason: 'dayLimit' | 'monthLimit') =>
+  reason === 'dayLimit'
+    ? new MailSendError('Daily sending limit reached', 'E_DAILY_LIMIT_EXCEEDED', {
+        is: 'notSent',
+        reason,
+      })
+    : new MailSendError('Monthly sending limit reached', 'E_MONTHLY_LIMIT_EXCEEDED', {
+        is: 'notSent',
+        reason,
+      });
 
 /** Of `tried` recipients, those a failed send never reached; none when that is unclear. */
 const unsentOf = (fate: SendFate, tried: number) => {
@@ -776,16 +785,37 @@ export class CloudflareMailManager implements MailManager {
         cause: error,
       });
     });
-    if (over === 'day')
-      throw new MailSendError('Daily sending limit reached', 'E_DAILY_LIMIT_EXCEEDED', {
-        is: 'notSent',
-        reason: 'dayLimit',
+    if (over) throw limitReached(`${over}Limit`);
+  }
+
+  /** Scheduled copies to itself or to hosted mailboxes would be handed over at once. */
+  private async refuseLocalLater(recipients: string[], own: { email: string }[]) {
+    const self = new Set(own.map(({ email }) => email.toLowerCase()));
+    const notSelf = recipients.filter((recipient) => !self.has(recipient.toLowerCase()));
+    if (
+      notSelf.length < recipients.length ||
+      (await this.settings.local?.recipients(notSelf))?.length
+    )
+      throw new MailSendError(
+        'Scheduled mail can only go to outside addresses',
+        'E_VALIDATION_ERROR',
+        NOT_SENT,
+      );
+  }
+
+  async checkCopies(recipients: string[], scheduledAt?: string) {
+    const [own, usage] = await Promise.all([
+      this.addresses(),
+      this.settings.sendPool.usage(),
+    ]).catch((cause: unknown) => {
+      throw new MailSendError('Could not check the send', 'E_NOT_STARTED', TRY_AGAIN, [], {
+        reason: 'unexpected',
+        cause,
       });
-    if (over === 'month')
-      throw new MailSendError('Monthly sending limit reached', 'E_MONTHLY_LIMIT_EXCEEDED', {
-        is: 'notSent',
-        reason: 'monthLimit',
-      });
+    });
+    if (scheduledAt) await this.refuseLocalLater(recipients, own);
+    const over = overLimit(usage, recipients.length);
+    if (over) throw limitReached(over);
   }
 
   private threadingHeaders(data: IOutgoingMessage) {
@@ -882,13 +912,7 @@ export class CloudflareMailManager implements MailManager {
     const notSelf = recipients.filter((recipient) => !self.has(recipient.toLowerCase()));
     const selfCopies = recipients.length - notSelf.length;
     const toSelf = selfCopies > 0;
-    // Self and hosted copies are handed over at once, so a send for later can't include them.
-    if (data.scheduledAt && (toSelf || (await this.settings.local?.recipients(notSelf))?.length))
-      throw new MailSendError(
-        'Scheduled mail can only go to outside addresses',
-        'E_VALIDATION_ERROR',
-        NOT_SENT,
-      );
+    if (data.scheduledAt) await this.refuseLocalLater(recipients, own);
     // Only the sender's own copy names the Bcc recipients.
     const shown = crlf(stripBccHeader(raw));
     const deps = await this.depsPromise;
@@ -912,6 +936,7 @@ export class CloudflareMailManager implements MailManager {
           raw: shown,
           scheduledAt: data.scheduledAt,
           countedAt,
+          idempotencyKey: data.idempotencyKey,
         }));
     } catch (error) {
       const fate = fateOf(error);

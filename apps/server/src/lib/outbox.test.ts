@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MailSendError, NOT_SENT, type SendFate } from './driver/types';
-import { asDraft, Outbox, type OutboxHost } from './outbox';
 import { StandardizedError } from './driver/errors';
-import type { CreateDraftData } from './schemas';
 import type { IOutgoingMessage } from '../types';
 import { outboxConfig } from './outbox-config';
-import { DatabaseSync } from 'node:sqlite';
+import { outboxOf } from './testing/outbox';
+import { asDraft, Outbox } from './outbox';
 
 const mail: IOutgoingMessage = {
   to: [{ email: 'priya@example.com' }],
@@ -21,48 +20,7 @@ const failure = (fate?: SendFate) =>
   new StandardizedError(new MailSendError('no', 'CODE', fate), 'create');
 const overLimit = failure({ is: 'notSent', reason: 'dayLimit' });
 
-const setup = () => {
-  const db = new DatabaseSync(':memory:');
-  const blobs = new Map<string, string>();
-  const host = {
-    storage: {
-      exec: (query, ...args) => {
-        const statement = db.prepare(query);
-        return /^\s*(SELECT|PRAGMA)/i.test(query)
-          ? (statement.all(...args) as Record<string, string | number | null>[])
-          : (statement.run(...args), []);
-      },
-      transaction: (run) => run(),
-    },
-    mail: {
-      put: async (id, email) => blobs.set(id, email),
-      get: async (id) => blobs.get(id) ?? null,
-      delete: async (id) => blobs.delete(id),
-      list: vi.fn(async () => [] as { id: string; at: number }[]),
-    },
-    owner: vi.fn(async () => ({ userId: 'ann', undoSeconds: 5, connected: true })),
-    open: vi.fn(async () => {}),
-    send: vi.fn(async () => ({ threadId: 'sent-thread' })),
-    hasDraft: vi.fn(async (): Promise<boolean | null> => true),
-    keepClaim: vi.fn(async () => true),
-    releaseClaim: vi.fn(async () => {}),
-    draftMessage: vi.fn(async () => 'draft-message'),
-    saveDraft: vi.fn(
-      async (draft: CreateDraftData, _home?: string): Promise<string | null> =>
-        draft.id ?? 'new-draft',
-    ),
-    usage: vi.fn(async () => null),
-    sent: vi.fn(),
-    wake: vi.fn(async () => {}),
-  } satisfies OutboxHost;
-  const hold = async (input: Partial<Parameters<Outbox['hold']>[0]> = {}) => {
-    const held = await outbox.hold({ mail, ...input });
-    if ('refused' in held) throw new Error(held.refused);
-    return held.id;
-  };
-  const outbox = new Outbox(host);
-  return { host, blobs, outbox, hold };
-};
+const setup = () => outboxOf(mail);
 /** A draft of another mailbox, claimed there. */
 const elsewhere = () => ({ mailboxId: 'home', draftId: 'd1', send: 'send-1' });
 const pass = (seconds: number) => vi.advanceTimersByTime(seconds * 1000);
@@ -80,7 +38,7 @@ describe('undo', () => {
     pass(5);
     await Promise.all([outbox.run(), outbox.run()]);
     await outbox.run();
-    expect(host.send).toHaveBeenCalledExactlyOnceWith(mail, 'd1');
+    expect(host.send).toHaveBeenCalledExactlyOnceWith(mail, 'd1', expect.anything());
     expect(await outbox.status(id)).toMatchObject({ state: 'sent', threadId: 'sent-thread' });
     expect(blobs.size).toBe(0);
   });
@@ -337,7 +295,11 @@ describe('an email that may have been sent', () => {
     await outbox.reschedule(id);
     expect(await outbox.scheduled()).toMatchObject([{ state: 'unconfirmed', reason: 'partly' }]);
     await outbox.reschedule(id);
-    expect(host.send).toHaveBeenLastCalledWith({ ...mail, skip: ['priya@example.com'] }, null);
+    expect(host.send).toHaveBeenLastCalledWith(
+      { ...mail, skip: ['priya@example.com'] },
+      null,
+      expect.anything(),
+    );
     expect((await outbox.status(id))?.state).toBe('sent');
   });
 });
@@ -462,7 +424,7 @@ describe('a draft on its way out', () => {
     await hold({ draftId: 'd1' });
     pass(5);
     await outbox.run();
-    expect(host.send).toHaveBeenCalledExactlyOnceWith(mail, 'd1');
+    expect(host.send).toHaveBeenCalledExactlyOnceWith(mail, 'd1', expect.anything());
   });
 
   it('is not held when the mailbox knows it is gone', async () => {
@@ -634,7 +596,7 @@ describe('a draft on its way out', () => {
     ]);
     expect(host.saveDraft).not.toHaveBeenCalled();
     await outbox.reschedule(early);
-    expect(host.send).toHaveBeenLastCalledWith(mail, null);
+    expect(host.send).toHaveBeenLastCalledWith(mail, null, expect.anything());
   });
 });
 

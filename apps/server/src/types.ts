@@ -228,6 +228,8 @@ export interface IOutgoingMessage {
   signatureId?: string | null;
   /** The app wrote it, not a person: it goes out as it is. Set by the server only. */
   writtenByApp?: true;
+  /** The same on every try of one copy, for a provider that sends a repeat once. Server only. */
+  idempotencyKey?: string;
   /** The message before lib/sign-mail signed it, for a draft that has to be put back. */
   unsigned?: string;
 }

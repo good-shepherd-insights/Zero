@@ -6,6 +6,7 @@
  */
 import { MAIL_PROVIDER_IDS, type MailProviderId } from '../mail-providers/ids';
 import sendPlans from './send-plans.json';
+import type { SendUsage } from '.';
 import { z } from 'zod';
 
 /** A plan's mailbox allowance for one provider: a count, or no limit. */
@@ -117,3 +118,11 @@ export const planCatalog: PlanCatalog = {
   withoutBilling: () => withoutBilling,
   mailboxLimits: (provider) => mailboxLimits[provider],
 };
+
+/** The limit that `recipients` more sends would pass, if any. */
+export const overLimit = (usage: SendUsage, recipients: number) =>
+  usage.sentToday + recipients > usage.dailyLimit
+    ? 'dayLimit'
+    : usage.sentThisMonth + recipients > usage.monthlyLimit
+      ? 'monthLimit'
+      : null;

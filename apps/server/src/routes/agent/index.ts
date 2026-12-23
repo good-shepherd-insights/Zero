@@ -86,12 +86,12 @@ import {
 } from '../../lib/memory/recall';
 import { getZeroAgent, getZeroSocketAgent, withDb, withFreshDb } from '../../lib/server-utils';
 import { findMailProvider, mailProvider, type RoutedMailbox } from '../../lib/mail-providers';
+import { notHeld, Outbox, orRefusal, type OutboxCalls, type SendTry } from '../../lib/outbox';
 import { MailSendError, outreachRefusal, type OutreachAnswer } from '../../lib/driver/types';
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
 import { htmlToText, threadToXML } from '../../thread-workflow-utils/workflow-utils';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
-import { notHeld, Outbox, orRefusal, type OutboxCalls } from '../../lib/outbox';
 import { MailLabelStore, type LabelStorage } from '../../lib/mail-label-store';
 import { AIChatAgent, type OnChatMessageOptions } from '@cloudflare/ai-chat';
 import { userSettingsSchema, type CreateDraftData } from '../../lib/schemas';
@@ -116,12 +116,14 @@ import { logAiCall, modelFor } from '../../lib/ai-models';
 import { namedMailbox } from '../../lib/mailbox-profile';
 import { FactQueue } from '../../lib/memory/fact-queue';
 import { withRetry } from '../../lib/gmail-rate-limit';
+import { sendCopies } from '../../lib/outreach/copies';
 import { forgetMemory } from '../../lib/memory/forget';
 import { ReasonError } from '../../lib/error-reasons';
 import { wipeMailbox } from '../../lib/wipe-mailbox';
 import { ConversationStore } from './conversations';
 import { chatTools } from '../../lib/execute-tool';
 import { otherMailboxTools, tools } from './tools';
+import { mailTypeOf } from '../../lib/mail-types';
 import type { gmail_v1 } from '@googleapis/gmail';
 import { Agent, type Connection } from 'agents';
 import { env, type ZeroEnv } from '../../env';
@@ -440,6 +442,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   private driver: MailManager | null = null;
   /** Provider of this mailbox's connection, known once auth is set up. */
   private providerId = 'google';
+  private mailType: string | null = null;
   private agent: DurableObjectStub<ZeroAgent> | null = null;
   private unreadFlushInProgress = false;
   private lastSyncProgress: string | undefined;
@@ -1426,7 +1429,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   /** Hands an email to the provider, from its draft when it has one. */
-  private async sendNow(data: IOutgoingMessage, draftId: string | null) {
+  private async sendNow(data: IOutgoingMessage, draftId: string | null, held?: SendTry) {
     if (!this.driver) {
       throw new Error('No driver available');
     }
@@ -1436,9 +1439,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         ? await this.ctx.storage.get<string | null>(draftSignature(draftId))
         : data.signatureId;
     const mail = await signed(this.name, { ...data, signatureId });
-    const result: { id?: string | null; threadId?: string | null } | void = await (draftId
-      ? this.driver.sendDraft(draftId, mail)
-      : this.driver.create(mail));
+    // An unsubscribe link is one person's own.
+    const { providerId, mailType } = this;
+    const oneEach = !mail.writtenByApp && mailTypeOf({ providerId, mailType }).unsubscribeLink;
+    const result: { id?: string | null; threadId?: string | null } | void = await (oneEach
+      ? sendCopies(this.driver, mail, draftId, held)
+      : draftId
+        ? this.driver.sendDraft(draftId, mail)
+        : this.driver.create(mail));
     try {
       if (draftId) {
         this.invalidateDrafts();
@@ -1495,7 +1503,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
           });
         if (!this.driver) throw new Error('No driver available');
       },
-      send: (mail, draftId) => this.sendNow(mail, draftId),
+      send: (mail, draftId, held) => this.sendNow(mail, draftId, held),
       // A driver without `hasDraft` refuses to send a missing draft itself. Not signed in: unknown.
       hasDraft: async (id) =>
         this.driver ? (this.driver.hasDraft ? this.driver.hasDraft(id) : true) : null,
@@ -1920,6 +1928,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
             throw Object.assign(new Error('Connection requires reauthorization'), { code: 401 });
           }
           this.providerId = _connection.providerId;
+          this.mailType = _connection.mailType;
           this.driver = await mailProvider(_connection.providerId).open(_connection, {
             db,
             storage: this.mailboxStorage,

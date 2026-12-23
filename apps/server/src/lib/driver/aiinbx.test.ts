@@ -5,46 +5,17 @@ import {
   aiInbxTransport,
   type AiInbxEmail,
 } from './aiinbx';
+import { aiInbxMailbox, fakeFetch, json } from '../testing/aiinbx';
+import { sqliteStorage } from '../testing/sqlite-storage';
 import { MailSendError, outreachRefusal } from './types';
-import type { LabelStorage } from '../mail-label-store';
 import { parseRawMessage } from '../imap/message';
 import { describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 
-const storage = (): LabelStorage => {
+const storage = () => {
   const db = new DatabaseSync(':memory:');
-  return {
-    exec: (query, ...args) => {
-      const statement = db.prepare(query);
-      return /^\s*(SELECT|PRAGMA)/i.test(query)
-        ? (statement.all(...args) as Record<string, string | number | null>[])
-        : (statement.run(...args), []);
-    },
-    transaction: (fn) => {
-      db.exec('BEGIN');
-      try {
-        fn();
-        db.exec('COMMIT');
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
-    },
-  };
+  return sqliteStorage(() => db);
 };
-
-/** A fetch that records requests and answers from `reply`. */
-const fakeFetch = (reply: (url: string, init?: RequestInit) => Response) => {
-  const calls: { url: string; init?: RequestInit; body?: Record<string, unknown> }[] = [];
-  const fetcher = (async (url: string, init?: RequestInit) => {
-    calls.push({ url, init, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    return reply(url, init);
-  }) as typeof fetch;
-  return { fetcher, calls };
-};
-
-const json = (body: unknown, status = 201) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 const RAW = [
   'From: "Me" <me@cold.test>',
@@ -158,64 +129,21 @@ describe('aiInbxTransport', () => {
   });
 });
 
-describe('aiInbxTransport with unsubscribe', () => {
-  const send = (fetcher: typeof fetch) =>
-    aiInbxTransport('key', fetcher, { unsubscribe: true }).send({
-      from: 'me@cold.test',
-      recipients: ['lead@prospect.test', 'boss@prospect.test', 'LEAD@prospect.test'],
-      raw: RAW,
-    });
-
-  it('sends each distinct recipient their own copy, marked for one-click unsubscribe', async () => {
-    let n = 0;
-    const { fetcher, calls } = fakeFetch(() =>
-      json({ message_id: `m${++n}@cold.test`, suppressed: [] }),
-    );
-    expect(await send(fetcher)).toEqual({ messageIds: ['m1@cold.test', 'm2@cold.test'] });
-    expect(calls.map((call) => call.body?.to)).toEqual([
-      ['lead@prospect.test'],
-      ['boss@prospect.test'],
-    ]);
-    for (const { body } of calls) {
-      expect(body).toMatchObject({ unsubscribe: true, subject: 'Quick question' });
-      expect(body).not.toHaveProperty('cc');
-      expect(body).not.toHaveProperty('bcc');
-    }
+it('marks a copy for one-click unsubscribe, and names it the same on every try', async () => {
+  const { fetcher, calls } = fakeFetch(() => json({ message_id: 'm@cold.test', suppressed: [] }));
+  const copy = { from: 'me@cold.test', recipients: ['lead@prospect.test'], raw: RAW };
+  await aiInbxTransport('key', fetcher, { unsubscribe: true }).send({
+    ...copy,
+    idempotencyKey: 'email:lead',
   });
-
-  it('counts suppressed copies as refused and fails only when every copy is', async () => {
-    const some = fakeFetch((_, init) =>
-      String(init!.body).includes('lead@')
-        ? json({ message_id: 'x@cold.test', suppressed: ['lead@prospect.test'] })
-        : json({ message_id: 'y@cold.test', suppressed: [] }),
-    );
-    expect(await send(some.fetcher)).toEqual({ messageIds: ['y@cold.test'], refused: 1 });
-    const all = fakeFetch((_, init) =>
-      json({ message_id: 'z@cold.test', suppressed: JSON.parse(String(init!.body)).to }),
-    );
-    await expect(send(all.fetcher)).rejects.toMatchObject({ code: 'E_RECIPIENT_SUPPRESSED' });
+  expect(calls[0]!.body).toMatchObject({ unsubscribe: true });
+  expect(calls[0]!.init!.headers).toMatchObject({
+    Authorization: 'Bearer key',
+    'Idempotency-Key': 'email:lead',
   });
-
-  it('reports the copies already sent when a later one fails, so a retry skips them', async () => {
-    const { fetcher } = fakeFetch((_, init) =>
-      String(init!.body).includes('boss@')
-        ? json({ code: 'allowance_reached', detail: 'Out of emails' }, 402)
-        : json({ message_id: 'm1@cold.test', suppressed: [] }),
-    );
-    await expect(send(fetcher)).rejects.toMatchObject({
-      code: 'allowance_reached',
-      fate: { is: 'partly', reached: ['lead@prospect.test'], rest: 'notSent' },
-    });
-    const late = fakeFetch((_, init) =>
-      String(init!.body).includes('boss@')
-        ? json({ code: 'timeout' }, 408)
-        : json({ message_id: 'm1@cold.test', suppressed: [] }),
-    );
-    await expect(send(late.fetcher)).rejects.toMatchObject({
-      fate: { is: 'partly', reached: ['lead@prospect.test'], rest: 'maybeSent' },
-      messageIds: ['m1@cold.test'],
-    });
-  });
+  await aiInbxTransport('key', fetcher).send(copy);
+  expect(calls[1]!.body).not.toHaveProperty('unsubscribe');
+  expect(calls[1]!.init!.headers).not.toHaveProperty('Idempotency-Key');
 });
 
 const received: AiInbxEmail = {
@@ -279,46 +207,10 @@ describe('aiInbxEmailToRaw', () => {
 
 describe('AiInbxMailManager', () => {
   it('sends through AI Inbx and threads the reply AI Inbx delivers back', async () => {
-    const blobs = new Map<string, Uint8Array>();
     const { fetcher, calls } = fakeFetch(() =>
       json({ id: 'eml_1', message_id: 'aiinbx-1@cold.test', suppressed: [] }),
     );
-    const driver = new AiInbxMailManager(
-      {
-        auth: { userId: 'u', accessToken: '', refreshToken: '', email: 'me@cold.test' },
-        storage: storage(),
-        settings: {
-          connectionId: 'c1',
-          address: 'me@cold.test',
-          displayName: 'Me',
-          readStatus: async () => 'active',
-          sendPool: {
-            reserve: async () => null,
-            release: async () => {},
-            usage: async () => ({
-              plan: { id: 'free', price: { amount: 0, currency: 'USD' } },
-              sentToday: 0,
-              dailyLimit: 10,
-              sentThisMonth: 0,
-              monthlyLimit: 100,
-            }),
-          },
-          pauseRule: () => undefined,
-          searchBackfill: { batch: 25, intervalMs: 0, attempts: 3 },
-          apiKey: 'key',
-          spaceKey: 'org_1',
-          limits: { queueSample: 2000, pageSize: 100, maxItems: 1000, heldDays: 31 },
-        },
-      },
-      {
-        blobs: {
-          get: async (key) => blobs.get(key) ?? null,
-          put: async (key, value) => void blobs.set(key, value),
-          delete: async (key) => void blobs.delete(key),
-        },
-        transport: aiInbxTransport('key', fetcher),
-      },
-    );
+    const driver = aiInbxMailbox({ transport: aiInbxTransport('key', fetcher) });
     expect(driver.getScope()).toBe('aiinbx');
 
     const sent = await driver.create({

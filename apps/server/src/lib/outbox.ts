@@ -20,6 +20,8 @@ import type { CreateDraftData } from './schemas';
 import type { IOutgoingMessage } from '../types';
 import { outboxConfig } from './outbox-config';
 import { ReasonError } from './error-reasons';
+import { fateOf } from './driver/send-fate';
+import { overLimit } from './usage/plans';
 import { logError } from './log-error';
 
 /**
@@ -103,6 +105,14 @@ export interface DraftSource {
   send: string;
 }
 
+/** One try of sending an email from here. */
+export interface SendTry {
+  /** The email's id: the same on every try. */
+  id: string;
+  /** Told of a person once their own copy went. */
+  reached(address: string): void;
+}
+
 /** What the mailbox does for its outbox. */
 export interface OutboxHost {
   storage: LabelStorage;
@@ -125,6 +135,7 @@ export interface OutboxHost {
   send(
     mail: IOutgoingMessage,
     draftId: string | null,
+    held: SendTry,
   ): Promise<{ threadId?: string | null } | void>;
   /** Whether the draft is there; null when not seeing it proves nothing (one just saved). */
   hasDraft(id: string): Promise<boolean | null>;
@@ -268,7 +279,9 @@ export class Outbox {
     );
     // One outbox runs per mailbox, so what is still open when it starts was cut off.
     host.storage.exec(
-      "UPDATE mail_outbox SET state = 'unconfirmed', unclear = 1 WHERE state = 'sending'",
+      `UPDATE mail_outbox SET state = 'unconfirmed', unclear = 1,
+         reason = CASE reached WHEN '[]' THEN NULL ELSE 'partlyUnclear' END
+       WHERE state = 'sending'`,
     );
     host.storage.exec(
       "UPDATE mail_outbox SET state = fallback, later = 1 WHERE state = 'drafting'",
@@ -436,9 +449,8 @@ export class Outbox {
     if (at === undefined) {
       // Said now, not after the undo time. The send itself still decides, and counts.
       const usage = await this.host.usage().catch(() => null);
-      if (usage && usage.sentToday + to.length > usage.dailyLimit) return { refused: 'dayLimit' };
-      if (usage && usage.sentThisMonth + to.length > usage.monthlyLimit)
-        return { refused: 'monthLimit' };
+      const refused = usage && overLimit(usage, to.length);
+      if (refused) return { refused };
     }
     const draftSeen = draftId ? await this.host.hasDraft(draftId).catch(() => null) : null;
     const draftMessage =
@@ -593,7 +605,10 @@ export class Outbox {
     if (draftGone) return this.notSent(row, 'draftGone');
     this.set(id, { state: 'sending' });
     try {
-      const sent = await this.host.send(unreached(mail, row), row.draft_id);
+      const sent = await this.host.send(unreached(mail, row), row.draft_id, {
+        id,
+        reached: (address) => this.keepReached(id, [address]),
+      });
       this.set(id, { state: 'sent', thread_id: sent?.threadId ?? mail.threadId ?? null });
       if (row.draft_id) this.setClaim(row.draft_id, '', KEPT);
     } catch (error) {
@@ -610,16 +625,22 @@ export class Outbox {
 
   private unconfirmed(row: Row, unclear: boolean, more: string[] = []) {
     const still = unclear || !!row.unclear;
-    const reached = [
-      ...(JSON.parse(row.reached) as string[]),
-      ...more.map((address) => addressOf(address).toLowerCase()),
-    ];
+    const reached = this.keepReached(row.id, more);
     this.set(row.id, {
       state: 'unconfirmed',
-      reason: !reached.length ? null : still ? 'partlyUnclear' : 'partly',
+      reason: !reached.size ? null : still ? 'partlyUnclear' : 'partly',
       unclear: still ? 1 : 0,
-      reached: JSON.stringify(reached),
     });
+  }
+
+  /** Adds to who has the email, and returns them all: no later try sends it to them again. */
+  private keepReached(id: string, more: string[]) {
+    const reached = new Set([
+      ...(JSON.parse(this.row(id)!.reached) as string[]),
+      ...more.map((address) => addressOf(address).toLowerCase()),
+    ]);
+    this.set(id, { reached: JSON.stringify([...reached]) });
+    return reached;
   }
 
   /** Nothing was sent: try again later, or say so once that can't help. */
@@ -897,12 +918,6 @@ const unreached = (mail: IOutgoingMessage, { reached }: Row): IOutgoingMessage =
 };
 
 const isSettled = (row: Row) => row.state === 'sent' || (row.state === 'failed' && !row.later);
-
-/** What a send's error says happened to the email; one that doesn't say may have sent it. */
-const fateOf = (thrown: unknown) => {
-  const error = unwrapGmailError(thrown);
-  return error instanceof MailSendError ? error.fate : { is: 'maybeSent' as const };
-};
 
 const statusOf = (row: Row): OutboxStatus => ({
   state: row.state,

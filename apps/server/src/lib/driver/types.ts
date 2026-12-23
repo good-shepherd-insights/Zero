@@ -128,6 +128,11 @@ export interface MailManager {
   create(data: IOutgoingMessage): Promise<{ id?: string | null; threadId?: string | null }>;
   /** Like `create`, from a saved draft, which it removes. */
   sendDraft(id: string, data: IOutgoingMessage): Promise<{ threadId?: string | null } | void>;
+  /**
+   * Before an email goes to these people one by one with `create`: throws a MailSendError when it
+   * can't go to all of them, so that a limit reached on the way doesn't stop it halfway.
+   */
+  checkCopies?(recipients: string[], scheduledAt?: string): Promise<void>;
   createDraft(
     data: CreateDraftData,
   ): Promise<{ id?: string | null; success?: boolean; error?: string }>;
@@ -441,6 +446,7 @@ export interface MailTransport {
     scheduledAt?: string;
     /** When the send was counted against the pool: a later refund must name the same time. */
     countedAt?: Date;
+    idempotencyKey?: string;
   }): Promise<{ messageIds: string[]; refused?: number }>;
 }
 

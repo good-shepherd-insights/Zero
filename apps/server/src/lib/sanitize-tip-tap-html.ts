@@ -3,8 +3,8 @@ import { Html } from '@react-email/components';
 import { ReasonError } from './error-reasons';
 import { render } from '@react-email/render';
 import sanitizeHtml from 'sanitize-html';
+import { createHash } from 'node:crypto';
 import { SIGNED } from './signed-part';
-import { v4 as uuidv4 } from 'uuid';
 import { brand } from './brand';
 import React from 'react';
 
@@ -61,12 +61,11 @@ export const sanitizeTipTapHtml = async (
   const processedHtml = html.replace(
     /<img[^>]+src=["']data:([^;]+);base64,([^"']+)["'][^>]*>/gi,
     (match, mimeType, base64Data) => {
-      const cid = `image_${uuidv4()}@${CID_DOMAIN}`;
-      inlineImages.push({
-        cid,
-        data: base64Data,
-        mimeType,
-      });
+      // From the image itself, so an email sent again after a lost answer is the same email.
+      const print = createHash('sha256').update(base64Data).digest('hex');
+      const cid = `image_${print}@${CID_DOMAIN}`;
+      if (!inlineImages.some((image) => image.cid === cid))
+        inlineImages.push({ cid, data: base64Data, mimeType });
 
       return match.replace(/src=["']data:[^"']+["']/i, `src="cid:${cid}"`);
     },

@@ -6,7 +6,7 @@ export function sqliteStorage(db: () => DatabaseSync): LabelStorage {
   return {
     exec(sql, ...args) {
       const statement = db().prepare(sql);
-      return /^\s*SELECT/i.test(sql)
+      return /^\s*(SELECT|PRAGMA)/i.test(sql)
         ? (statement.all(...args) as Record<string, string | number | null>[])
         : (statement.run(...args), []);
     },

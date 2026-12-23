@@ -116,6 +116,7 @@ const respond = async (
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
+      ...init.headers,
     },
   });
   if (response.ok) return response;
@@ -165,10 +166,9 @@ const addresses = (list: Address[] | undefined) =>
 
 /**
  * Sends a built message with `POST /emails`. Returns the Message-IDs AI Inbx gave it, after
- * `before` (the mailbox's space) and with each response handed to `sent` (its pacing).
- * `unsubscribe`: AI Inbx adds one-click unsubscribe headers and a link to each recipient's copy.
- * The link is personal (one recipient per such send), so each recipient gets a copy addressed
- * to them alone.
+ * `before` (the mailbox's space) and with the response handed to `sent` (its pacing).
+ * `unsubscribe`: AI Inbx adds one-click unsubscribe headers and a link. The link is personal, so
+ * such an email must go to one recipient (lib/outreach/copies).
  */
 export const aiInbxTransport = (
   apiKey: string,
@@ -179,7 +179,7 @@ export const aiInbxTransport = (
     unsubscribe?: boolean;
   } = {},
 ): MailTransport => ({
-  async send({ recipients, raw, scheduledAt, countedAt }) {
+  async send({ recipients, raw, scheduledAt, countedAt, idempotencyKey }) {
     await hooks.before?.();
     const email = await parseRawMessage(new TextEncoder().encode(raw));
     const header = (name: string) => email.headers.find((h) => h.key === name)?.value;
@@ -209,57 +209,38 @@ export const aiInbxTransport = (
         })),
       }),
     };
-    const sends = hooks.unsubscribe
-      ? recipients
-          .filter(
-            (address, i) =>
-              recipients.findIndex((b) => b.toLowerCase() === address.toLowerCase()) === i,
-          )
-          .map((address) => ({ asked: [address], to: [address], unsubscribe: true }))
-      : [{ asked: recipients, to, ...(cc.length && { cc }), ...(bcc.length && { bcc }) }];
-
-    const messageIds: string[] = [];
-    const reached: string[] = [];
-    let refused = 0;
-    for (const { asked: list, ...addressed } of sends) {
-      const response = await aiInbxApi<AiInbxSent>(
-        apiKey,
-        '/emails',
-        { method: 'POST', body: JSON.stringify({ ...message, ...addressed }) },
-        fetcher,
-      ).catch((error: unknown) => {
-        // Copies already sent stay sent: say who has one.
-        if (!reached.length || !(error instanceof MailSendError)) throw error;
-        const rest = error.fate.is === 'maybeSent' ? 'maybeSent' : 'notSent';
-        throw new MailSendError(
-          error.message,
-          error.code,
-          { is: 'partly', reached, rest },
-          messageIds,
-        );
-      });
-      // Only distinct addresses this send asked for, whatever the list holds.
-      const asked = new Set(list.map((address) => address.toLowerCase()));
-      const suppressed = new Set(
-        response.suppressed
-          .map((address) => address.toLowerCase())
-          .filter((address) => asked.has(address)),
-      );
-      const dropped = suppressed.size;
-      refused += dropped;
-      reached.push(...list.filter((address) => !suppressed.has(address.toLowerCase())));
-      if (dropped >= asked.size) continue;
-      messageIds.push(response.message_id);
-      hooks.sent?.(
-        response,
-        scheduledAt && countedAt
-          ? { recipients: list.length - dropped, countedAt, scheduledAt }
-          : null,
-      );
-    }
-    if (!messageIds.length)
+    const response = await aiInbxApi<AiInbxSent>(
+      apiKey,
+      '/emails',
+      {
+        method: 'POST',
+        headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {},
+        body: JSON.stringify({
+          ...message,
+          to,
+          ...(cc.length && { cc }),
+          ...(bcc.length && { bcc }),
+          ...(hooks.unsubscribe && { unsubscribe: true }),
+        }),
+      },
+      fetcher,
+    );
+    // Only distinct addresses this send asked for, whatever the list holds.
+    const asked = new Set(recipients.map((address) => address.toLowerCase()));
+    const refused = new Set(
+      response.suppressed
+        .map((address) => address.toLowerCase())
+        .filter((address) => asked.has(address)),
+    ).size;
+    if (refused >= asked.size)
       throw new MailSendError('Every recipient is suppressed', 'E_RECIPIENT_SUPPRESSED', NOT_SENT);
-    return { messageIds, ...(refused && { refused }) };
+    hooks.sent?.(
+      response,
+      scheduledAt && countedAt
+        ? { recipients: recipients.length - refused, countedAt, scheduledAt }
+        : null,
+    );
+    return { messageIds: [response.message_id], ...(refused && { refused }) };
   },
 });
 

@@ -16,6 +16,12 @@ export const judged = <T>(send: Promise<T>, judge: (error: unknown) => SendFate)
     );
   });
 
+/** What a send's error says happened to the email; one that doesn't say may have sent it. */
+export const fateOf = (thrown: unknown): SendFate => {
+  const error = unwrapGmailError(thrown);
+  return error instanceof MailSendError ? error.fate : { is: 'maybeSent' };
+};
+
 /** What an HTTP answer to a send means; anything but a plain refusal leaves it unclear. */
 export const httpFate = (status: number): SendFate => {
   if (status === 401) return { is: 'notSent', reason: 'reconnect' };
