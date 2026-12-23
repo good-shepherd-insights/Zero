@@ -5,6 +5,7 @@
 import { connectOrigin, domainList, domainSetup } from '../../lib/cloudflare-mail/domains';
 import { openMailbox, openPendingMailbox } from '../../lib/cloudflare-mail/open-mailbox';
 import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
+import { DEFAULT_MAIL_TYPE, MAIL_TYPES } from '../../lib/mail-types';
 import { domainSchema, localPartSchema } from '../../lib/schemas';
 import { findBusiness, memberBusiness } from '../../lib/teams';
 import { practiceConfig } from '../../lib/practice/practice';
@@ -13,7 +14,6 @@ import { findMailProvider } from '../../lib/mail-providers';
 import { ReasonError } from '../../lib/error-reasons';
 import { MailboxLimitError } from '../../lib/usage';
 import { privateProcedure, router } from '../trpc';
-import { MAIL_TYPES } from '../../lib/mail-types';
 import type { DB } from '../../db';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -85,9 +85,7 @@ export const cloudflareMailRouter = router({
     .mutation(({ input, ctx }) =>
       withDb(async (db) => {
         const setup = domainSetup(db, env);
-        const type = input
-          ? MAIL_TYPES.find((t) => t.id === input.mailType)
-          : MAIL_TYPES.find((t) => t.provider === 'cloudflare');
+        const type = input ? MAIL_TYPES.find((t) => t.id === input.mailType) : DEFAULT_MAIL_TYPE;
         const provider = type && findMailProvider(type.provider);
         if (
           !setup.begin ||

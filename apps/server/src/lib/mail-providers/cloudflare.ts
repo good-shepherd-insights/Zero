@@ -91,11 +91,12 @@ export const cloudflare = {
     },
     // connect's webhook: every mail type's domain setup, by the type its session was started for.
     webhook: (request, ctx) =>
-      connectWebhook(
-        request,
-        { env, withDb, later: (work) => ctx.waitUntil(work), findProvider: ctx.findProvider },
-        cloudflareDomainLive,
-      ),
+      connectWebhook(request, {
+        env,
+        withDb,
+        later: (work) => ctx.waitUntil(work),
+        findProvider: ctx.findProvider,
+      }),
   },
   setup: cloudflareMailRouter,
 } satisfies MailProvider;

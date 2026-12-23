@@ -26,6 +26,7 @@ const mailTypeSchema = z.object({
 /** The mail types with their catalog plans; a bad entry or unknown plan fails the Worker's startup. */
 export const MAIL_TYPES = z
   .array(mailTypeSchema)
+  .min(1)
   .parse(entries)
   .map((type) => {
     const plan = planCatalog.plans()[type.plan];
@@ -33,3 +34,9 @@ export const MAIL_TYPES = z
       throw new Error(`Mail type ${type.id} names a plan not in the catalog: ${type.plan}`);
     return { ...type, plan };
   });
+
+/**
+ * The first entry: the type when none is named, such as a domain set up before sessions saved
+ * their type. Reordering mail-types.json changes it.
+ */
+export const DEFAULT_MAIL_TYPE = MAIL_TYPES[0]!;

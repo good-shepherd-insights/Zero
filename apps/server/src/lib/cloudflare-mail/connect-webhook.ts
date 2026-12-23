@@ -15,12 +15,12 @@ import {
 import { activatePendingMailbox, openMailbox, removePendingMailboxes } from './open-mailbox';
 import { claimPending, cloudflareApi, normalizeDomain } from './domains';
 import { verifyWebhookSignature } from '../webhook-signature';
+import { DEFAULT_MAIL_TYPE, MAIL_TYPES } from '../mail-types';
 import { localPartOf, userSettingsSchema } from '../schemas';
 import type { MailProvider } from '../mail-providers/types';
 import { MailboxTakenError, pendingOn } from './mailboxes';
 import { and, eq, ne, or } from 'drizzle-orm';
 import { SUBSCRIBED_EVENTS } from './events';
-import { MAIL_TYPES } from '../mail-types';
 import { parseJson } from '../parse-json';
 import type { ZeroEnv } from '../../env';
 import { logError } from '../log-error';
@@ -197,14 +197,10 @@ export const enableHostedMail = async (
 
 /**
  * Checks connect's signature, then hands `domain.live` to the provider of the mail type its
- * session was started for (MAIL_TYPES, by `connect_session`). A session saved with no type,
- * started before types were saved, is business mail: `fallback`.
+ * session was started for (MAIL_TYPES, by `connect_session`). A session started before types were
+ * saved has no row: it takes DEFAULT_MAIL_TYPE.
  */
-export const connectWebhook = async (
-  request: Request,
-  run: ConnectRun,
-  fallback: (session: ConnectLive, run: ConnectRun) => Promise<Response>,
-) => {
+export const connectWebhook = async (request: Request, run: ConnectRun) => {
   const secret = run.env.CONNECT_WEBHOOK_SECRET;
   const body = await request.text();
   if (
@@ -218,8 +214,7 @@ export const connectWebhook = async (
   const saved = await run.withDb((db) =>
     db.query.connectSession.findFirst({ where: eq(connectSession.id, event.session.id) }),
   );
-  if (!saved) return fallback(event.session, run);
-  const type = MAIL_TYPES.find((t) => t.id === saved.mailType);
+  const type = MAIL_TYPES.find((t) => t.id === (saved?.mailType ?? DEFAULT_MAIL_TYPE.id));
   const live = type && run.findProvider(type.provider)?.domainConnect?.live;
   if (!live) return new Response('No setup for this mail type', { status: 422 });
   return live(event.session, run);
