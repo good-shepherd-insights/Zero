@@ -509,6 +509,8 @@ describe('CloudflareMailManager', () => {
   });
 
   it('names its Bcc recipients to nobody but the sender', async () => {
+    // A Message-ID may hold these letters too.
+    vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce('0000bcc0-0000-4000-8000-000000000000');
     const { driver, blobs, sent, local, localRaws } = setup();
     await driver.create(
       outgoing({ bcc: [{ email: 'colleague@biz.test' }, { email: 'hidden@else.test' }] }),
@@ -521,7 +523,8 @@ describe('CloudflareMailManager', () => {
     expect(handedOver).toHaveLength(2);
     for (const raw of handedOver) {
       expect(raw).toMatch(/^To: .*friend@else\.test/m);
-      expect(raw).not.toMatch(/bcc|colleague@|hidden@/i);
+      expect(raw).toContain('0000bcc0');
+      expect(raw).not.toMatch(/^bcc:|colleague@|hidden@/im);
     }
     // Written over two lines, which is how mail with two of them went out.
     const [kept] = [...blobs.values()].map((raw) => new TextDecoder().decode(raw));
