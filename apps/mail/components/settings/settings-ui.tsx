@@ -25,11 +25,12 @@ export const rowClass = 'flex items-center gap-3 space-y-0 px-4 py-3';
 
 /** Row title / description typography (works on FormLabel / FormDescription). */
 export const rowTitle = 'text-sm font-medium leading-snug';
-export const rowDescription = 'text-muted-foreground text-[13px] leading-snug';
+export const rowDescription =
+  'text-muted-foreground text-[13px] leading-snug [text-wrap-style:pretty]';
 
 /** Compact select / combobox trigger matching the mail search field. */
 export const selectTrigger =
-  'h-8 w-full rounded-lg border-hairline bg-surface text-[13px] shadow-none hover:bg-raised focus:ring-1 focus:ring-primary/60 focus:ring-offset-0 md:w-[220px] [&_svg]:size-3.5';
+  'h-8 w-full rounded-lg border-hairline bg-surface text-[13px] shadow-none hover:bg-raised focus:ring-1 focus:ring-primary/60 focus:ring-offset-0 md:w-72 [&_svg]:size-3.5';
 
 /** Square ghost icon button used for row actions (edit, delete…). */
 export const iconButton =
