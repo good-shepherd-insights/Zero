@@ -9,6 +9,7 @@ import {
   defaultShouldDehydrateQuery,
   hashKey,
 } from '@tanstack/react-query';
+import { followMailbox, mailboxHeader, ownCache, taggedCache } from '@/lib/tab-mailbox';
 import { createTRPCClient, httpBatchLink, isTRPCClientError } from '@trpc/client';
 import { createTRPCContext } from '@trpc/tanstack-react-query';
 import { trimPersistedClient } from '@/lib/persist-trim';
@@ -57,11 +58,11 @@ function createIDBPersister(idbValidKey: IDBValidKey = 'zero-query-cache') {
 
   return {
     persistClient: async (client: PersistedClient) => {
-      pending = client;
+      pending = taggedCache(client);
       scheduleFlush();
     },
     restoreClient: async () => {
-      return await get<PersistedClient>(idbValidKey);
+      return ownCache(await get<PersistedClient>(idbValidKey));
     },
     removeClient: async () => {
       pending = null;
@@ -157,6 +158,7 @@ const getQueryClient = (connectionId: string | null) => {
   } else {
     if (!browserQueryClient.queryClient || browserQueryClient.activeConnectionId !== connectionId) {
       browserQueryClient.queryClient = makeQueryClient(connectionId);
+      followMailbox(browserQueryClient.queryClient);
       browserQueryClient.activeConnectionId = connectionId;
     }
     return browserQueryClient.queryClient;
@@ -175,6 +177,7 @@ export const trpcClient = createTRPCClient<AppRouter>({
       url: getUrl(),
       methodOverride: 'POST',
       maxItems: 1,
+      headers: mailboxHeader,
       fetch: (url, options) =>
         fetch(url, { ...options, credentials: 'include' }).then((res) => {
           const currentPath = new URL(window.location.href).pathname;

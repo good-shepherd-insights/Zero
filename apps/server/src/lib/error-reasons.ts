@@ -17,6 +17,7 @@ const ERROR_REASONS = {
   aiFailed: 'SERVICE_UNAVAILABLE',
   webSearchOff: 'PRECONDITION_FAILED',
   mailboxNotFound: 'NOT_FOUND',
+  openMailboxGone: 'NOT_FOUND',
   contactIsColleague: 'CONFLICT',
   mailboxLimit: 'FORBIDDEN',
   receivedLimit: 'FORBIDDEN',

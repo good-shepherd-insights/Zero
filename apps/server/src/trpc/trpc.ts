@@ -67,6 +67,7 @@ export const activeConnectionProcedure = privateProcedure.use(async ({ ctx, next
     );
     return next({ ctx: { ...ctx, activeConnection } });
   } catch (err) {
+    if (err instanceof ReasonError) throw err;
     await ctx.c.var.auth.api.signOut({ headers: ctx.c.req.raw.headers });
     throw new ReasonError('connectionUnavailable', { cause: err });
   }

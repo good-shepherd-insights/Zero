@@ -1,6 +1,7 @@
 import type { DriverRpcDO } from '../routes/agent/rpc';
 import { disposeRpc, scopedRpc } from './scoped-rpc';
 import { getContext } from 'hono/context-storage';
+import { ReasonError } from './error-reasons';
 import type { HonoContext } from '../ctx';
 import { createDb, type DB } from '../db';
 import { createClient } from 'dormroom';
@@ -68,14 +69,25 @@ export const getZeroAgent = async (
 export const getZeroSocketAgent = async (connectionId: string) =>
   env.ZERO_AGENT.get(env.ZERO_AGENT.idFromName(connectionId));
 
+/**
+ * The mailbox the request's tab shows, which it names in X-Mailbox-Id: only the person's own, and
+ * never another one in its place. A request that names none gets the one opened last.
+ */
+export const findOpenConnection = async (userId: string) => {
+  const db = await getZeroDB(userId);
+  const asked = getContext<HonoContext>().req.header('X-Mailbox-Id');
+  if (!asked) return db.findActiveConnection();
+  const own = await db.findUserConnection(asked);
+  if (!own) throw new ReasonError('openMailboxGone');
+  return own;
+};
+
 export const getActiveConnection = async () => {
   const c = getContext<HonoContext>();
   const { sessionUser } = c.var;
   if (!sessionUser) throw new Error('Session Not Found');
 
-  const db = await getZeroDB(sessionUser.id);
-
-  const activeConnection = await db.findActiveConnection();
+  const activeConnection = await findOpenConnection(sessionUser.id);
   if (!activeConnection) {
     console.error(`No connections found for user ${sessionUser.id}`);
     throw new Error('No connections found for user');

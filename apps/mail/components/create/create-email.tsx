@@ -4,10 +4,10 @@ import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { cleanEmailAddresses } from '@/lib/email-utils';
 import { m } from '@/paraglide/messages';
 
+import { EmailComposer, type Written } from './email-composer';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
 import { useQuery } from '@tanstack/react-query';
-import { EmailComposer } from './email-composer';
 import { useSession } from '@/lib/auth-client';
 import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
@@ -37,7 +37,11 @@ type SendData = {
 };
 
 /** Content of a send that was undone or failed, so reopening compose restores it. */
-let restoreStash: SendData | null = null;
+let restoreStash: Written | null = null;
+/** What compose holds when it opens next. */
+export const restoreCompose = (written: Written) => {
+  restoreStash = written;
+};
 
 type DraftType = {
   id: string;
@@ -110,15 +114,14 @@ export function CreateEmail({
   const userEmail = activeAccount?.email || activeConnection?.email || session?.user?.email || '';
   const userName = activeAccount?.name || activeConnection?.name || session?.user?.name || '';
 
-  const [restored] = useState(() => {
-    const stash = restoreStash;
+  // Emptied only once it is on the page: React can throw a first render away and start again.
+  const [restored] = useState(restoreStash);
+  useEffect(() => {
     restoreStash = null;
-    return stash;
-  });
+  }, []);
 
   const handleSendEmail = async (data: SendData) => {
     const fromEmail = data.fromEmail || aliases?.[0]?.email || userEmail;
-    // Picking another of the user's mailboxes in From sends from that mailbox.
     const sendFrom = connections?.connections.find((c) => c.email === fromEmail);
     const fromName = sendFrom?.name ?? userName;
 
@@ -130,7 +133,6 @@ export function CreateEmail({
       message: data.message,
       attachments: await serializeFiles(data.attachments),
       fromEmail: fromName.trim() ? `${fromName.replace(/[<>]/g, '')} <${fromEmail}>` : fromEmail,
-      connectionId: sendFrom?.id,
       // The composer passes its own draft id; ours may be stale.
       draftId: data.draftId ?? draftId ?? undefined,
       signatureId: data.signatureId,
@@ -231,6 +233,7 @@ export function CreateEmail({
               className="mb-12 rounded-2xl border max-md:mb-0 max-md:h-dvh max-md:max-h-none max-md:rounded-none max-md:border-0"
               onSendEmail={handleSendEmail}
               otherMailboxes
+              initialUnsaved={!!restored && !draftId}
               onDraftCreated={setCreated}
               displayNames={new Map(known?.people.map(({ email, name }) => [email, name]))}
               initialMessage={restored?.message ?? (typedDraft?.content || initialBody)}

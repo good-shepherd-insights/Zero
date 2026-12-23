@@ -57,6 +57,7 @@ import { useSettings } from '@/hooks/use-settings';
 
 import { cn, formatFileSize } from '@/lib/utils';
 import { useThread } from '@/hooks/use-threads';
+import { tabMailbox } from '@/lib/tab-mailbox';
 import { serializeFiles } from '@/lib/schemas';
 import { Input } from '@/components/ui/input';
 import { EditorContent } from '@tiptap/react';
@@ -155,13 +156,23 @@ interface EmailComposerProps {
   /** What is written here was first saved, as this draft. */
   onDraftCreated?: (id: string) => void;
   onClose?: () => void;
+  /** The mailbox of its conversation is gone, with any draft: what was written so far. */
+  onThreadGone?: (written: Written) => void;
   className?: string;
   autofocus?: boolean;
   settingsLoading?: boolean;
   editorClassName?: string;
   /** New mail: From also lists the user's other mailboxes (replies stay in their thread's). */
   otherMailboxes?: boolean;
+  /** What it opens with is in no draft yet. */
+  initialUnsaved?: boolean;
 }
+
+/** What a composer holds, to open it again elsewhere. */
+export type Written = Omit<
+  Parameters<EmailComposerProps['onSendEmail']>[0],
+  'scheduledAt' | 'isOpen'
+>;
 
 export interface ReplyContext {
   mode: ReplyMode;
@@ -203,11 +214,13 @@ export function EmailComposer({
   onSendEmail,
   onDraftCreated,
   onClose,
+  onThreadGone,
   className,
   autofocus = false,
   settingsLoading = false,
   editorClassName,
   otherMailboxes = false,
+  initialUnsaved = false,
 }: EmailComposerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
@@ -239,7 +252,7 @@ export function EmailComposer({
   const [isLoading, setIsLoading] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(initialUnsaved);
   const [messageLength, setMessageLength] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toInputRef = useRef<HTMLInputElement>(null);
@@ -290,7 +303,7 @@ export function EmailComposer({
   useEffect(() => {
     if (draftId) draftIdRef.current = draftId;
   }, [draftId]);
-  const hasUnsavedChangesRef = useRef(false);
+  const hasUnsavedChangesRef = useRef(initialUnsaved);
   useEffect(() => {
     hasUnsavedChangesRef.current = hasUnsavedChanges;
   }, [hasUnsavedChanges]);
@@ -299,6 +312,8 @@ export function EmailComposer({
   const handleCloseRef = useRef<() => Promise<unknown>>(async () => {});
   const mountedRef = useRef(true);
   const discardedRef = useRef(false);
+  const handOverRef = useRef<() => boolean>(() => false);
+  const openedIn = useRef(tabMailbox());
   const sendingRef = useRef(false);
   const saveErrorShownRef = useRef(false);
   const processAndSetAttachments = useCallback(
@@ -708,7 +723,12 @@ export function EmailComposer({
     const html = editor.getHTML();
 
     // Don't create a new draft for content that is exactly what we were seeded with.
-    if (!draftIdRef.current && initialMessage.trim() && html === initialMessage.trim()) {
+    if (
+      !initialUnsaved &&
+      !draftIdRef.current &&
+      initialMessage.trim() &&
+      html === initialMessage.trim()
+    ) {
       return null;
     }
     if (!values.to.length || !values.subject.length || !messageText.trim().length) {
@@ -805,6 +825,7 @@ export function EmailComposer({
     getValues,
     editor,
     initialMessage,
+    initialUnsaved,
     aiGeneratedMessage,
     aiIsLoading,
     isGeneratingSubject,
@@ -853,6 +874,15 @@ export function EmailComposer({
         (field) => `${now[field] ?? ''}` !== `${then[field] ?? ''}`,
       )
     );
+  };
+
+  /** A reply closes when its mailbox is gone, and would take its text and any draft with it. */
+  const handOver = () => {
+    if (!onThreadGone || !openedIn.current || openedIn.current === tabMailbox()) return false;
+    if (sendingRef.current || !hasContent()) return false;
+    const { attachments = [], ...values } = getValues();
+    onThreadGone({ ...values, attachments, message: editor.getHTML(), signatureId });
+    return true;
   };
 
   // Closing keeps the work: save the draft and go. Only ask when we couldn't save anything
@@ -921,6 +951,8 @@ export function EmailComposer({
     handleSendRef.current = handleSend;
     saveDraftRef.current = saveDraft;
     handleCloseRef.current = handleClose;
+    handOverRef.current = handOver;
+    openedIn.current ??= tabMailbox(); // none until the server has said
   });
 
   // Navigating away (closing the thread, switching threads) unmounts us without going through
@@ -929,7 +961,8 @@ export function EmailComposer({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (hasUnsavedChangesRef.current && !discardedRef.current) {
+      if (discardedRef.current || handOverRef.current()) return;
+      if (hasUnsavedChangesRef.current) {
         void saveDraftRef.current();
       }
     };

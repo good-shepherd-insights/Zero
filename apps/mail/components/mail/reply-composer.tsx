@@ -13,9 +13,10 @@ import {
   toSender,
   type ReplyMode,
 } from '@/lib/reply';
+import { EmailComposer, type Written } from '../create/email-composer';
 import { useActiveConnection } from '@/hooks/use-connections';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
-import { EmailComposer } from '../create/email-composer';
+import { restoreCompose } from '../create/create-email';
 import { useHotkeysContext } from 'react-hotkeys-hook';
 import { useSendEmail } from '@/hooks/use-send-email';
 import { useTRPC } from '@/providers/query-provider';
@@ -32,6 +33,7 @@ import type { ParsedMessage } from '@/types';
 import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
 import posthog from 'posthog-js';
+import { toast } from 'sonner';
 
 /** Don't hold the composer back forever if aliases are slow; fall back to the account address. */
 const ALIAS_WAIT_MS = 1500;
@@ -203,6 +205,7 @@ function ReplyComposerBody({
   const [, setDraftId] = useQueryState('draftId');
   const [threadId, setThreadId] = useQueryState('threadId');
   const [, setActiveReplyId] = useQueryState('activeReplyId');
+  const [, setIsComposeOpen] = useQueryState('isComposeOpen');
   const { refetch } = useThread(threadId);
   const { data: aliases } = useEmailAliases();
   const send = useSendEmail();
@@ -245,7 +248,6 @@ function ReplyComposerBody({
   const [initial] = useState(() => {
     const stash = restoreStash.get(replyToId);
     if (stash) {
-      restoreStash.delete(replyToId);
       return {
         ...stash,
         fromEmail: stash.fromEmail ?? prefill.fromEmail,
@@ -293,6 +295,11 @@ function ReplyComposerBody({
       removedForwardKeys: [] as string[],
     };
   });
+  // Only once it is on the page: React can throw a first render away and start again.
+  useEffect(() => {
+    restoreStash.delete(replyToId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Forwards carry the original's attachments (inline images are already in the body).
   // The user can drop any of them before sending.
@@ -334,6 +341,14 @@ function ReplyComposerBody({
     void setMode(null);
     void setDraftId(null);
     void setActiveReplyId(null);
+  };
+
+  const goOnAsNewEmail = (written: Written) => {
+    close();
+    void setThreadId(null);
+    restoreCompose(written);
+    void setIsComposeOpen('true');
+    toast.info(m['common.composer.replyNowNew'](), { duration: 10_000 });
   };
 
   const handleSendEmail = async (data: {
@@ -463,6 +478,7 @@ function ReplyComposerBody({
       className="max-w-none! min-h-0 w-full border shadow-none"
       onSendEmail={handleSendEmail}
       onClose={close}
+      onThreadGone={goOnAsNewEmail}
       initialMessage={initial.message}
       initialTo={initial.to}
       initialCc={initial.cc}

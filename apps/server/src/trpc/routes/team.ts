@@ -36,7 +36,7 @@ import {
   user,
 } from '../../db/schema';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
-import { getZeroAgent, getZeroDB, withDb, withFreshDb } from '../../lib/server-utils';
+import { findOpenConnection, getZeroAgent, withDb, withFreshDb } from '../../lib/server-utils';
 import { isExtraAddress } from '../../lib/cloudflare-mail/extra-addresses';
 import { findMailProvider, mailProviders } from '../../lib/mail-providers';
 import { dropChatArchive, handOverMailboxes } from '../../lib/teams/leave';
@@ -159,7 +159,7 @@ const findMember = (organizationId: string, memberId: string) =>
 export const teamRouter = router({
   /** The business that owns the active mailbox's domain, if the user belongs to it. */
   get: privateProcedure.query(async ({ ctx }) => {
-    const mailbox = await (await getZeroDB(ctx.sessionUser.id)).findActiveConnection();
+    const mailbox = await findOpenConnection(ctx.sessionUser.id);
     const domain = mailbox?.email.split('@')[1];
     const at = domain && (await withDb((db) => findBusiness(db, domain)));
     if (!at) return null;

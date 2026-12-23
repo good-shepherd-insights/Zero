@@ -1,4 +1,5 @@
 import { useActiveConnection, useConnections } from '@/hooks/use-connections';
+import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { useHeldSends } from '@/hooks/use-held-sends';
 import type { inferRouterInputs } from '@trpc/server';
 import { useTRPC } from '@/providers/query-provider';
@@ -8,6 +9,7 @@ import type { AppRouter } from '@zero/server/trpc';
 import { isTRPCClientError } from '@trpc/client';
 import { sendWithUndo } from '@/lib/undo-send';
 import { errorText } from '@/lib/error-text';
+import { mailboxOf } from '@/lib/send-from';
 import { goesOut } from '@/lib/send-times';
 import { m } from '@/paraglide/messages';
 import outbox from '@zero/server/outbox';
@@ -16,11 +18,16 @@ import { useRef } from 'react';
 
 type Email = inferRouterInputs<AppRouter>['mail']['send'];
 
+/** Its From is no address of a mailbox shown here, as when that mailbox was just removed. */
+const fromIsGone = new Error('addressNotFound');
+
 /** Why the server didn't take an email; without an answer from it, that is not known. */
-export const sendErrorText = (error: unknown) =>
-  isTRPCClientError(error) && !error.data
+export const sendErrorText = (error: unknown) => {
+  if (error === fromIsGone) return m['errors.addressNotFound']();
+  return isTRPCClientError(error) && !error.data
     ? m['outbox.noAnswer']()
     : errorText(error, m['common.composer.sendFailed']());
+};
 
 interface Composer {
   /** Opens it again as it was written, in the draft it is kept as. */
@@ -38,12 +45,22 @@ export function useSendEmail() {
   const { mutateAsync } = useMutation(trpc.mail.send.mutationOptions());
   const { data: connections } = useConnections();
   const { data: active } = useActiveConnection();
+  const { data: aliases } = useEmailAliases();
   const { data: settings } = useSettings();
   const { follow, refresh } = useHeldSends();
   const { mutate: deleteDraft } = useMutation(trpc.drafts.delete.mutationOptions());
   const pressed = useRef<{ email: string; sendId?: string; draftId?: string }>({ email: '' });
 
-  return async (email: Email, { onSent, isOpen, ...composer }: Composer) => {
+  return async (written: Email, { onSent, isOpen, ...composer }: Composer) => {
+    // Named here, so it goes out from the address shown whatever mailbox opens meanwhile.
+    const connectionId = mailboxOf(written.fromEmail ?? '', {
+      connections: connections?.connections,
+      aliases,
+      open: active ?? undefined,
+      reply: !!written.replyToMessageId,
+    });
+    if (!connectionId) throw fromIsGone;
+    const email = { ...written, connectionId };
     // Undo can come while the composer is still sweeping away: opened then, it would close again.
     const reopen = async (draftId?: string | null) => {
       for (let i = 0; i < 40 && isOpen(); i++) await new Promise((done) => setTimeout(done, 50));

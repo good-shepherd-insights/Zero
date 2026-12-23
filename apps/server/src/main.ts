@@ -240,6 +240,8 @@ class ZeroDB extends DurableObject<ZeroEnv> {
   async findFirstConnection(userId: string): Promise<typeof connection.$inferSelect | undefined> {
     return await this.db.query.connection.findFirst({
       where: and(eq(connection.userId, userId), uncached),
+      // The oldest, so the same one every time.
+      orderBy: [asc(connection.createdAt)],
     });
   }
 
@@ -580,7 +582,7 @@ const app = new Hono<HonoContext>()
         return null;
       },
       credentials: true,
-      allowHeaders: ['Content-Type', 'Authorization'],
+      allowHeaders: ['Content-Type', 'Authorization', 'X-Mailbox-Id'],
       exposeHeaders: ['X-Zero-Redirect', 'Server-Timing'],
     }),
   )

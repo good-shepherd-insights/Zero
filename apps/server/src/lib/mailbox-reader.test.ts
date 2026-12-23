@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => {
   const stub = { setMetaData: vi.fn(async () => target) };
   const dbTarget = { findActiveConnection: vi.fn(), [Symbol.dispose]: vi.fn() };
   const dbStub = { setMetaData: vi.fn(async () => dbTarget) };
-  const context = { var: { sessionUser: { id: 'user' } } };
+  const context = { var: { sessionUser: { id: 'user' } }, req: { header: () => undefined } };
   return { target, stub, dbTarget, dbStub, context };
 });
 

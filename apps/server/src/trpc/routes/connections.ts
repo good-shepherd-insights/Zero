@@ -6,7 +6,7 @@ import {
   setupRouters,
 } from '../../lib/mail-providers';
 import {
-  getActiveConnection,
+  findOpenConnection,
   getZeroAgent,
   getZeroDB,
   withDb,
@@ -105,13 +105,16 @@ export const connectionsRouter = router({
       );
       await endLogin(mailbox);
 
-      const activeConnection = await getActiveConnection();
-      if (connectionId === activeConnection.id) await db.updateUser({ defaultConnectionId: null });
       return removed;
     }),
   getDefault: publicProcedure.query(async ({ ctx }) => {
     if (!ctx.sessionUser) return null;
-    const connection = await (await getZeroDB(ctx.sessionUser.id)).findActiveConnection();
+    const db = await getZeroDB(ctx.sessionUser.id);
+    const connection = await findOpenConnection(ctx.sessionUser.id).catch((error: unknown) => {
+      // The tab's mailbox is gone: this answer moves the tab to the one opened last.
+      if (error instanceof ReasonError) return db.findActiveConnection();
+      throw error;
+    });
     // A new password account has no mailbox until it creates one.
     if (!connection) return null;
     return {

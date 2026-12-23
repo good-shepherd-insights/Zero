@@ -693,6 +693,7 @@
       "needContent": "Please enter some message content first",
       "subjectFailed": "Failed to generate subject",
       "draftSaved": "Draft saved",
+      "replyNowNew": "The email you were answering is no longer in this mailbox. Your text is here as a new email.",
       "draftDiscarded": "Draft discarded",
       "filesAttached": [
         {
@@ -1774,6 +1775,7 @@
     "aiFailed": "The AI couldn't finish that. Try again in a moment.",
     "webSearchOff": "Web search is not turned on for this workspace.",
     "mailboxNotFound": "Mailbox not found",
+    "openMailboxGone": "The mailbox open in this tab is no longer in your account",
     "contactIsColleague": "This person is in your business, so their details can’t be changed here",
     "mailboxLimit": "Your plan allows no more mailboxes of this kind",
     "receivedLimit": "This account reached its received mail limit for the month. You can connect it again next month.",
