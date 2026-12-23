@@ -158,9 +158,6 @@ importers:
       '@hookform/resolvers':
         specifier: ^5.9.2
         version: 5.9.2(@sinclair/typebox@0.31.28)(@standard-schema/spec@1.1.0)(ajv@8.17.1)(effect@3.16.12)(react-hook-form@7.93.0(@types/react@19.0.10)(react@19.1.0))(valibot@1.5.0(typescript@5.8.3))(zod@4.6.7)
-      '@intercom/messenger-js-sdk':
-        specifier: 0.0.14
-        version: 0.0.14
       '@react-email/components':
         specifier: ^0.0.36
         version: 0.0.36(react-dom@19.1.0(react@19.1.0))(react@19.1.0)
@@ -2484,9 +2481,6 @@ packages:
     peerDependenciesMeta:
       '@types/node':
         optional: true
-
-  '@intercom/messenger-js-sdk@0.0.14':
-    resolution: {integrity: sha512-2dH4BDAh9EI90K7hUkAdZ76W79LM45Sd1OBX7t6Vzy8twpNiQ5X+7sH9G5hlJlkSGnf+vFWlFcy9TOYAyEs1hA==}
 
   '@ioredis/commands@1.4.0':
     resolution: {integrity: sha512-aFT2yemJJo+TZCmieA7qnYGQooOS7QfNmYrzGtsYd3g9j5iDP8AimYYAesf79ohjbLG12XxC4nG5DyEnC88AsQ==}
@@ -12896,8 +12890,6 @@ snapshots:
   '@inquirer/type@3.0.8(@types/node@22.15.29)':
     optionalDependencies:
       '@types/node': 22.15.29
-
-  '@intercom/messenger-js-sdk@0.0.14': {}
 
   '@ioredis/commands@1.4.0': {}
 

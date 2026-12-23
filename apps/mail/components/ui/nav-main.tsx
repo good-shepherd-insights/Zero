@@ -3,17 +3,16 @@ import { Collapsible, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { useCommandPalette } from '../context/command-palette-context.jsx';
 import { LabelDialog } from '@/components/labels/label-dialog';
 import { useActiveConnection } from '@/hooks/use-connections';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import Intercom, { show } from '@intercom/messenger-js-sdk';
-import { MessageSquare, OldPhone } from '../icons/icons';
 import { useSidebar } from '../context/sidebar-context';
 import { useTRPC } from '@/providers/query-provider';
+import { useMutation } from '@tanstack/react-query';
 import { type NavItem } from '@/config/navigation';
 import type { Label as LabelType } from '@/types';
 import { Link, useLocation } from 'react-router';
 import { m } from '../../paraglide/messages.js';
 import { Button } from '@/components/ui/button';
 import { useLabels } from '@/hooks/use-labels';
+import { MessageSquare } from '../icons/icons';
 import { Badge } from '@/components/ui/badge';
 import { useStats } from '@/hooks/use-stats';
 import { errorText } from '@/lib/error-text';
@@ -60,17 +59,6 @@ export function NavMain({ items }: NavMainProps) {
   const [category] = useQueryState('category');
 
   const trpc = useTRPC();
-  const { data: intercomToken } = useQuery(trpc.user.getIntercomToken.queryOptions());
-
-  React.useEffect(() => {
-    if (intercomToken) {
-      Intercom({
-        app_id: 'aavenrba',
-        intercom_user_jwt: intercomToken,
-      });
-    }
-  }, [intercomToken]);
-
   const { mutateAsync: createLabel } = useMutation(trpc.labels.create.mutationOptions());
 
   const { userLabels, refetch } = useLabels();
@@ -189,16 +177,6 @@ export function NavMain({ items }: NavMainProps) {
       <SidebarMenu>
         {isBottomNav ? (
           <>
-            <SidebarMenuButton
-              onClick={() => show()}
-              tooltip={state === 'collapsed' ? m['common.commandPalette.groups.help']() : undefined}
-              className="hover:bg-subtleWhite dark:hover:bg-raised flex cursor-pointer items-center"
-            >
-              <OldPhone className="fill-muted-foreground relative mr-2.5 h-2 w-2" />
-              <p className="relative bottom-0.5 mt-0.5 truncate text-[13px]">
-                {m['navigation.sidebar.livesupport']()}
-              </p>
-            </SidebarMenuButton>
             {brand.feedbackUrl && (
               <NavItem
                 key={'feedback'}

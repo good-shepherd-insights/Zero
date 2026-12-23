@@ -234,7 +234,6 @@
         "VITE_PUBLIC_BACKEND_URL": "http://localhost:8787",
         "VITE_PUBLIC_APP_URL": "http://localhost:3000",
         "AI_GATEWAY_ID": "0mail-local",
-        "JWT_SECRET": "secret",
         "GOOGLE_S_ACCOUNT": "{}",
         "THREAD_SYNC_LOOP": "false",
         "AUTORAG_ID": "",

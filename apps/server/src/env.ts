@@ -35,7 +35,6 @@ export type ZeroEnv = ProviderEnv &
     READER?: Service<Reader>;
     prompts_storage: KVNamespace;
     NODE_ENV: 'local' | 'development' | 'production';
-    JWT_SECRET?: string;
     /** 'true' shuts the voice service's calls (routes/ai.ts); every env sets it: calls stay off. */
     DISABLE_CALLS?: string;
     /** 'false' stops the sync loop; anything else, or unset, runs it. */
