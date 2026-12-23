@@ -78,7 +78,7 @@ export function CloudflareMailboxForm({
           value={localPart}
           onChange={(event) => setLocalPart(event.target.value)}
           required
-          placeholder="you"
+          placeholder={m['hostedMailbox.addressPlaceholder']()}
           aria-label={m['hostedMailbox.address']()}
           className="min-w-0 flex-1"
         />
@@ -89,7 +89,7 @@ export function CloudflareMailboxForm({
               value={domain}
               onChange={(event) => setDomain(event.target.value)}
               required
-              placeholder="yourbusiness.com"
+              placeholder={m['hostedMailbox.domainPlaceholder']()}
               aria-label={m['hostedMailbox.domain']()}
               className="min-w-0 flex-1"
             />
@@ -177,6 +177,8 @@ export function useDomainSetup(mailType?: string) {
   return { url, open, close, opening: connect.isPending || !options };
 }
 
+const goToInbox = () => window.location.assign(INBOX_PATH);
+
 /**
  * The hosted domain setup in an overlay over the app. It posts `close` when the customer
  * leaves and `done` once the domain is live, by which point the server has opened the
@@ -185,7 +187,7 @@ export function useDomainSetup(mailType?: string) {
 export function DomainSetupOverlay({
   url,
   onClose,
-  onDone = () => window.location.assign(INBOX_PATH),
+  onDone = goToInbox,
 }: {
   url: string;
   onClose: () => void;

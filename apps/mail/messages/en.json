@@ -1696,6 +1696,8 @@
     "ready": "{address} is ready",
     "createFailed": "Could not create the mailbox",
     "namePlaceholder": "Your name (shown to recipients)",
+    "addressPlaceholder": "you",
+    "domainPlaceholder": "yourbusiness.com",
     "name": "Your name",
     "address": "Address",
     "domain": "Domain",

@@ -1,4 +1,7 @@
-/** Other companies' logos, in their own colours: a theme never repaints them. */
+/**
+ * Other companies' logos. The coloured ones keep their own colours, which a theme never repaints;
+ * the plain ones take --icon-color.
+ */
 export const Vercel = ({ className }: { className?: string }) => (
   <svg role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" className={className}>
     <title>Vercel</title>

@@ -1,4 +1,5 @@
 import { mailTypeText, planName } from '@/lib/catalog-text';
+import { LoadFailed } from '@/components/ui/load-failed';
 import type { inferRouterOutputs } from '@trpc/server';
 import { Check, Mail, Megaphone } from 'lucide-react';
 import { useTRPC } from '@/providers/query-provider';
@@ -14,7 +15,7 @@ import { useState } from 'react';
 type Step = NonNullable<inferRouterOutputs<AppRouter>['mailTypes']['list'][number]['step']>;
 
 const icons = { mail: Mail, megaphone: Megaphone };
-const number = new Intl.NumberFormat('en-US');
+const number = new Intl.NumberFormat();
 const priceOf = (price: { amount: number; currency: string }) =>
   price.amount === 0
     ? m['pages.settings.connections.mailType.free']()
@@ -35,8 +36,14 @@ export function MailTypeStep({
   stacked?: boolean;
 }) {
   const trpc = useTRPC();
-  const { data: types } = useQuery(trpc.mailTypes.list.queryOptions());
+  const {
+    data: types,
+    isLoadingError,
+    error,
+    refetch,
+  } = useQuery(trpc.mailTypes.list.queryOptions());
   const [picked, setPicked] = useState<string[] | null>(null);
+  if (isLoadingError) return <LoadFailed error={error} onRetry={refetch} />;
   if (!types) return null;
 
   // The free type is preselected and enough on its own.

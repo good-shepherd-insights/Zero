@@ -520,7 +520,7 @@ export function MemorySettings() {
             >
               {m['aiMemory.facts']()}
               <span className="text-muted-foreground flex items-center gap-1.5">
-                {memory.facts.length}
+                {memory.factsQuery.data?.length}
                 <ChevronRight className="text-foreground size-4" />
               </span>
             </button>
@@ -538,7 +538,7 @@ export function MemorySettings() {
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-medium">{m['aiMemory.facts']()}</h3>
               <span className="text-muted-foreground text-xs tabular-nums">
-                {memory.facts.length}
+                {memory.factsQuery.data?.length}
               </span>
             </div>
             {facts}
