@@ -44,9 +44,9 @@ import { cleanSignature } from '../../lib/sanitize-tip-tap-html';
 import { moveWithoutChats } from '../../lib/chat-attachments';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { profilesPassed } from '../../lib/mailbox-profile';
+import { and, asc, eq, inArray, lt } from 'drizzle-orm';
 import { ReasonError } from '../../lib/error-reasons';
 import { localPartSchema } from '../../lib/schemas';
-import { and, eq, inArray, lt } from 'drizzle-orm';
 import { logError } from '../../lib/log-error';
 import { poolReport } from '../../lib/usage';
 import { APIError } from 'better-auth/api';
@@ -271,7 +271,7 @@ export const teamRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { business, address, from } = await withFreshDb(async (db) => {
+      const { business, address, mine } = await withFreshDb(async (db) => {
         // Before the address check, so it tells nothing to people who can't invite.
         const business = await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);
         if (input.role === 'admin') ownerOnly(business);
@@ -281,19 +281,25 @@ export const teamRouter = router({
         const taken = await onAddress(db, address);
         if (taken.account || taken.mailbox || (await isExtraAddress(db, address)))
           throw new ReasonError('addressTaken');
-        // The inviter's own mailbox on this domain, hosted by the domain's provider.
-        const from = (
-          await db.query.connection.findMany({ where: eq(connection.userId, ctx.sessionUser.id) })
-        ).find(
+        // The inviter's own mailboxes on this domain, hosted by the domain's provider, oldest first.
+        const mine = (
+          await db.query.connection.findMany({
+            where: eq(connection.userId, ctx.sessionUser.id),
+            orderBy: asc(connection.createdAt),
+          })
+        ).filter(
           (c) =>
             c.email.toLowerCase().split('@')[1] === input.domain &&
             c.providerId === at.mailProvider,
         );
-        return { business, address, from };
+        return { business, address, mine };
       });
       if (input.sendTo === address) throw new ReasonError('inviteNeedsCurrentAddress');
-      if (!from)
+      if (!mine.length)
         throw new ReasonError('inviteFromOwnAddress', { params: { domain: input.domain } });
+      // The one the inviter has open, when it is one of these; else the one opened first there.
+      const open = await findOpenConnection(ctx.sessionUser.id);
+      const from = mine.find((c) => c.id === open?.id) ?? mine[0]!;
 
       // The plugin checks the caller may invite with this role; `resend` lets it invite again.
       const invite = await ctx.c.var.auth.api

@@ -13,6 +13,7 @@ vi.mock('../../lib/services', () => ({ redis: () => ({}) }));
 vi.mock('../../lib/server-utils', () => ({
   getZeroAgent: vi.fn(),
   getZeroDB: vi.fn(),
+  findOpenConnection: vi.fn(),
   getZeroSocketAgent: async (id: string) => ({
     broadcastChatMessage: () => void told.push(id),
   }),
@@ -21,7 +22,7 @@ vi.mock('../../lib/server-utils', () => ({
 }));
 
 const { teamRouter } = await import('./team');
-const { getZeroAgent } = await import('../../lib/server-utils');
+const { findOpenConnection, getZeroAgent } = await import('../../lib/server-utils');
 const as = (id: string) => teamRouter.createCaller({ sessionUser: { id } } as never);
 const status = async () =>
   (
@@ -200,5 +201,53 @@ describe('the organization signature', () => {
   it('is none again once emptied', async () => {
     await as('ann').setSignature({ organizationId: 'biz', html: '<p style="margin:0"></p>' });
     expect(await saved()).toEqual([null, null]);
+  });
+});
+
+describe('the mailbox an invite is sent from', () => {
+  const sentFrom = async (open: string | undefined) => {
+    vi.mocked(getZeroAgent).mockClear();
+    vi.mocked(getZeroAgent).mockResolvedValue({ create: async () => undefined } as never);
+    vi.mocked(findOpenConnection).mockResolvedValue(open ? ({ id: open } as never) : undefined);
+    const auth = {
+      api: {
+        createInvitation: async () => ({
+          id: `inv-${open}`,
+          expiresAt: new Date(Date.now() + 864e5),
+        }),
+      },
+    };
+    await teamRouter
+      .createCaller({
+        sessionUser: { id: 'oz', name: 'Oz' },
+        c: { var: { auth }, req: { raw: { headers: new Headers() } } },
+      } as never)
+      .invite({
+        organizationId: 'biz',
+        localPart: 'newbie',
+        domain: 'acme.test',
+        name: 'New',
+        sendTo: 'new@else.test',
+        role: 'member',
+      });
+    return vi.mocked(getZeroAgent).mock.calls[0]?.[0];
+  };
+
+  beforeAll(() =>
+    pg.exec(`CREATE TABLE mail0_invitation (id text PRIMARY KEY, organization_id text NOT NULL, email text NOT NULL, role text, status text NOT NULL, expires_at timestamp NOT NULL, created_at timestamp NOT NULL DEFAULT now(), inviter_id text, send_to text, name text);
+      INSERT INTO mail0_connection (id, user_id, email, provider_id, created_at) VALUES
+        ('oz-new', 'oz', 'oz2@acme.test', 'cloudflare', now()),
+        ('oz-old', 'oz', 'oz@acme.test', 'cloudflare', now() - interval '1 day'),
+        ('oz-away', 'oz', 'oz@else.test', 'cloudflare', now() - interval '2 days'),
+        ('oz-mid', 'oz', 'oz3@acme.test', 'cloudflare', now() - interval '12 hours')`),
+  );
+
+  it("is the inviter's open one when it is on the business's domain", async () => {
+    expect(await sentFrom('oz-mid')).toBe('oz-mid');
+  });
+
+  it('is the one opened first there otherwise, whatever order the database keeps', async () => {
+    expect(await sentFrom('oz-away')).toBe('oz-old');
+    expect(await sentFrom(undefined)).toBe('oz-old');
   });
 });
