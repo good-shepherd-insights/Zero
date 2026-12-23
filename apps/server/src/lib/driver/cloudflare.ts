@@ -63,6 +63,7 @@ import { emailAddresses } from '../imap/categorize';
 import { byLabels } from '../mail-search-overlay';
 import { hostedSearchSql } from './hosted-search';
 import type { CreateDraftData } from '../schemas';
+import { stripBccHeader } from '../smtp/client';
 import { logError, scrub } from '../log-error';
 import { planMoves } from '../imap/moves';
 import { toText } from '../imap/preview';
@@ -877,6 +878,8 @@ export class CloudflareMailManager implements MailManager {
         'E_VALIDATION_ERROR',
         NOT_SENT,
       );
+    // Only the sender's own copy names the Bcc recipients.
+    const shown = crlf(stripBccHeader(raw));
     const deps = await this.depsPromise;
     const countedAt = new Date();
     await this.reserveSends(recipients.length, countedAt);
@@ -884,7 +887,7 @@ export class CloudflareMailManager implements MailManager {
     const local = new Set(
       (notSelf.length &&
         // No refund if this fails: some hosted mailboxes may have the mail already.
-        (await this.settings.local?.deliver(notSelf, encoder.encode(crlf(raw))))) ||
+        (await this.settings.local?.deliver(notSelf, encoder.encode(shown)))) ||
         [],
     );
     const others = notSelf.filter((recipient) => !local.has(recipient));
@@ -895,7 +898,7 @@ export class CloudflareMailManager implements MailManager {
         ({ messageIds: delivered, refused = 0 } = await deps.transport.send({
           from: sender.email,
           recipients: others,
-          raw: crlf(raw),
+          raw: shown,
           scheduledAt: data.scheduledAt,
           countedAt,
         }));

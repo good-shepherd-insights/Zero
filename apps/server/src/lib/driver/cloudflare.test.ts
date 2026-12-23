@@ -98,6 +98,7 @@ const setup = (
   const blobs = new Map<string, Uint8Array>();
   const sent: { from: string; recipients: string[]; raw: string }[] = [];
   const local: string[] = [];
+  const localRaws: string[] = [];
   // The mailbox record's status; tests change it under a driver that is already built.
   const mailbox: { status: MailboxStatus | null } = { status: 'active' };
   const driver = new CloudflareMailManager(
@@ -117,7 +118,8 @@ const setup = (
         ),
         ...(options.local !== false && {
           local: {
-            deliver: async (recipients) => {
+            deliver: async (recipients, raw) => {
+              localRaws.push(new TextDecoder().decode(raw));
               const hosted = recipients.filter((recipient) => recipient.endsWith('@biz.test'));
               local.push(...hosted);
               return hosted;
@@ -144,7 +146,7 @@ const setup = (
       },
     },
   );
-  return { driver, blobs, sent, local, mailbox };
+  return { driver, blobs, sent, local, localRaws, mailbox };
 };
 
 const outgoing = (overrides: Partial<IOutgoingMessage> = {}): IOutgoingMessage => ({
@@ -462,6 +464,26 @@ describe('CloudflareMailManager', () => {
     );
     expect(local).toEqual(['colleague@biz.test']);
     expect(sent.map((input) => input.recipients)).toEqual([['friend@else.test']]);
+  });
+
+  it('names its Bcc recipients to nobody but the sender', async () => {
+    const { driver, blobs, sent, local, localRaws } = setup();
+    await driver.create(
+      outgoing({ bcc: [{ email: 'colleague@biz.test' }, { email: 'hidden@else.test' }] }),
+    );
+    expect(local).toEqual(['colleague@biz.test']);
+    expect(sent.map((input) => input.recipients)).toEqual([
+      ['friend@else.test', 'hidden@else.test'],
+    ]);
+    const handedOver = [...localRaws, ...sent.map(({ raw }) => raw)];
+    expect(handedOver).toHaveLength(2);
+    for (const raw of handedOver) {
+      expect(raw).toMatch(/^To: .*friend@else\.test/m);
+      expect(raw).not.toMatch(/bcc|colleague@|hidden@/i);
+    }
+    // Written over two lines, which is how mail with two of them went out.
+    const [kept] = [...blobs.values()].map((raw) => new TextDecoder().decode(raw));
+    expect(kept).toContain('\r\nBcc: <colleague@biz.test>,\r\n <hidden@else.test>\r\n');
   });
 
   it('refuses a send for later to self or hosted mailboxes, which would get it now', async () => {
