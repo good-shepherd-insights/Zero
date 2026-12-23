@@ -373,7 +373,7 @@ export class OutlookMailbox {
     const url = new URL(`${GRAPH}v1.0/me/mailFolders/${encodeURIComponent(path)}/messages`);
     const ask = (name: string, value: string) =>
       (url.search += `${url.search ? '&' : ''}${name}=${encodeURIComponent(value)}`);
-    ask('$select', FIELDS);
+    ask('$select', `${FIELDS},lastModifiedDateTime`);
     ask('$top', String(config.pageSize));
     if (text) ask('$search', `"${text}"`);
     else {

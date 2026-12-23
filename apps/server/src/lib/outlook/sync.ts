@@ -58,6 +58,18 @@ export const isMissing = ({ statusCode, code }: GraphFailure) =>
 const isBusy = ({ statusCode }: GraphFailure) =>
   statusCode === 429 || statusCode === 503 || statusCode === 504;
 
+/**
+ * What can change of a message besides its flags; copies of one email differ in their date. Of a
+ * draft anything can, and the list shows who it is to.
+ */
+const filedAs = (message: Message) =>
+  JSON.stringify([
+    message.internetMessageId,
+    message.subject,
+    message.receivedDateTime,
+    message.isDraft && message.lastModifiedDateTime,
+  ]);
+
 /** Upper case, because the app writes folder ids that way in addresses. */
 const labelIdOf = (path: string) => `F_${stableId('', path).toUpperCase()}`;
 
@@ -82,8 +94,9 @@ export class OutlookSync {
       state TEXT NOT NULL DEFAULT 'new', total INTEGER, older INTEGER, read_at INTEGER
     )`);
     // AUTOINCREMENT: the number of a forgotten message is never given to another.
+    // `filed`: what the index was last given of it, see filedAs.
     storage.exec(`CREATE TABLE IF NOT EXISTS outlook_messages (
-      uid INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE
+      uid INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, filed TEXT
     )`);
     // Kept here because the mailbox is unloaded between passes.
     storage.exec(
@@ -443,8 +456,12 @@ export class OutlookSync {
   /** Puts a message found by a search in the index; returns its thread. */
   file(path: string, message: Message) {
     const folder = this.folders().find((known) => known.path === path)!;
-    this.apply(folder, message);
     const uid = this.numberOf(message.id!);
+    const same = 'SELECT 1 FROM outlook_messages WHERE uid = ? AND filed = ?';
+    // An open search asks again after each change in the index, so finding what it has is none.
+    if (this.rows(same, uid, filedAs(message)).length && this.store.hasLocation(path, uid))
+      this.store.updateFlags(path, uid, this.flagsOf(message));
+    else this.apply(folder, message);
     // The feeds don't tell when older mail moves, so its last place may be out of date.
     if (Date.parse(message.receivedDateTime!) < Date.parse(folder.since))
       for (const { folder: other } of this.locationsOf(uid))
@@ -505,6 +522,7 @@ export class OutlookSync {
         date: receivedDateTime ? Date.parse(receivedDateTime) : null,
       },
     });
+    this.storage.exec('UPDATE outlook_messages SET filed = ? WHERE uid = ?', filedAs(change), uid);
     const folder = this.store.folder(path);
     const receives = folder?.system === 'INBOX' || folder?.labelId === labelIdOf(path);
     // Older mail reaches the index when it is moved here, or found by a search.

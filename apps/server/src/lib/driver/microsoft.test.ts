@@ -475,6 +475,55 @@ describe('a search in Outlook', () => {
     expect(await listed('inbox')).toEqual(['new']);
   });
 
+  it('reports only what changed since the index last had it', async () => {
+    const changed = async (query = 'boat') => {
+      driver.acknowledgeThreadChanges(driver.pendingThreadChanges(99));
+      await driver.list({ folder: 'inbox', query });
+      return driver.pendingThreadChanges(99);
+    };
+    // Mail to yourself is one email with two dates.
+    const own = { internetMessageId: '<own@example.com>', conversationId: 'c-own' };
+    graph.old.IN!.push(mail('own', 300, own));
+    graph.old.SENT = [mail('own-sent', 301, own)];
+    Object.assign(graph.words, { own: 'boat', 'own-sent': 'boat' });
+    // The feed brought `new`.
+    expect(await changed()).toHaveLength(3);
+    expect(await changed()).toEqual([]);
+    expect(await changed('in:sent boat')).toHaveLength(1);
+    expect(await changed()).toEqual([]);
+    expect(await changed('in:sent boat')).toEqual([]);
+
+    const [ancient, older] = [graph.find('ancient')!.message, graph.find('older')!.message];
+    const threadOfOlder = await threadOf('older');
+    for (const change of [
+      { isRead: true },
+      { flag: { flagStatus: 'flagged' } },
+      { categories: ['Bills'] },
+      { subject: 'Subject boat' },
+      { receivedDateTime: ancient.receivedDateTime },
+    ]) {
+      Object.assign(older, change);
+      expect(await changed()).toEqual([threadOfOlder]);
+      expect(await changed()).toEqual([]);
+    }
+    // Who a draft is to, or its text, changed in Outlook.
+    const draft = { isDraft: true, lastModifiedDateTime: '2020-01-01T10:00:00Z' };
+    graph.old.DRAFTS = [mail('draft', 300, draft)];
+    graph.words.draft = 'boat';
+    expect(await changed('in:drafts boat')).toHaveLength(1);
+    expect(await changed('in:drafts boat')).toEqual([]);
+    Object.assign(graph.old.DRAFTS[0]!, { lastModifiedDateTime: '2020-01-01T11:00:00Z' });
+    expect(await changed('in:drafts boat')).toHaveLength(1);
+    expect(await changed('in:drafts boat')).toEqual([]);
+    graph.move('older', 'IN', 'KENT');
+    expect(await changed('in:Jobs/Kent boat')).toEqual([threadOfOlder]);
+    expect(await changed('in:Jobs/Kent boat')).toEqual([]);
+    await sync();
+    driver.acknowledgeThreadChanges(driver.pendingThreadChanges(99));
+    await sync();
+    expect(driver.pendingThreadChanges(99)).toEqual([]);
+  });
+
   it('puts no mail in the index that does not fit', async () => {
     expect(await listed('inbox', 'boat newer_than:7d')).toEqual(['new']);
     expect(await listed('inbox')).toEqual(['new']);
