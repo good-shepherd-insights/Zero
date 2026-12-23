@@ -58,8 +58,10 @@ const toOklch = (hex: string) =>
   (Color(hex) as unknown as { oklch(): ColorInstance }).oklch().array() as Oklch;
 const fromOklch = (l: number, c: number, h: number) => Color([l, c, h], 'oklch' as never);
 
-/** The colour at this lightness and hue with the most chroma up to `c` that sRGB can show, so
- * clipping never moves the lightness the contrast depends on. */
+/**
+ * The colour at this lightness and hue with the most chroma up to `c` that sRGB can show, so
+ * clipping never moves the lightness the contrast depends on.
+ */
 const inGamut = (l: number, c: number, h: number) => {
   for (let k = c; k > 0; k -= 0.25)
     if (Math.abs(toOklch(fromOklch(l, k, h).hex())[0] - l) < 0.6)

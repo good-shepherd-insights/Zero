@@ -42,6 +42,12 @@ function Words({
   );
 }
 
+/** "We help …." from a lead-in and what was typed after it, without doubling its full stop. */
+const sentence = (lead: string, text: string) => {
+  const said = text.trim().replace(/\.+$/, '');
+  return said && `${lead} ${said}.`;
+};
+
 const pageName = (from: string | null) =>
   from ? m['signup.learned.page']({ name: from }) : m['signup.learned.homepage']();
 
@@ -87,8 +93,8 @@ export function LearnedStep({ state, user, nav, next }: StepProps) {
           event.preventDefault();
           setPending(true);
           const about = [
-            values.help && `${m['signup.learned.help']()} ${values.help}.`,
-            values.topics && `${m['signup.learned.topics']()} ${values.topics}.`,
+            sentence(m['signup.learned.help'](), values.help),
+            sentence(m['signup.learned.topics'](), values.topics),
           ]
             .filter(Boolean)
             .join(' ');
@@ -160,7 +166,8 @@ export function LearnedStep({ state, user, nav, next }: StepProps) {
             <div className="border-panel-row-border bg-panel-row rounded-xl border p-4 text-[13px] leading-6">
               {lines.map((line, i) => (
                 <div
-                  key={line}
+                  // Two lines can read the same, such as a sole trader's name and business.
+                  key={`${i}-${line}`}
                   className={i === 0 ? 'font-medium' : i > 1 ? 'text-muted-foreground' : ''}
                 >
                   {line}

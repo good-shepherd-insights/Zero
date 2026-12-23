@@ -1,10 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { rowList, signupButton } from '@/lib/row-styles';
 import { useTRPC } from '@/providers/query-provider';
 import { Button } from '@/components/ui/button';
-import { signupButton } from '@/lib/row-styles';
 import { errorText } from '@/lib/error-text';
 import { addressDomain } from './domain-of';
-import { rowList } from '@/lib/row-styles';
 import { m } from '@/paraglide/messages';
 import type { StepProps } from './flow';
 import { Check } from 'lucide-react';
@@ -12,13 +11,13 @@ import { useState } from 'react';
 import { Shell } from './shell';
 import { toast } from 'sonner';
 
-const number = new Intl.NumberFormat('en-US');
+const number = new Intl.NumberFormat();
 
 /** What was set up, and whether the address works yet or waits for the domain. */
 export function ReadyStep({ state, settings, user, nav: { current, total }, finish }: StepProps) {
   const trpc = useTRPC();
   const domain = addressDomain(state);
-  const { data: status } = useQuery({
+  const { data: status, isLoading: checking } = useQuery({
     ...trpc.connections.cloudflare.domainStatus.queryOptions({ domain: domain ?? '' }),
     enabled: !!domain,
   });
@@ -90,7 +89,8 @@ export function ReadyStep({ state, settings, user, nav: { current, total }, fini
       <Button
         type="button"
         className={signupButton}
-        disabled={pending}
+        // Until the domain's state is known, Continue can't tell open from wait.
+        disabled={pending || checking}
         onClick={async () => {
           setPending(true);
           try {

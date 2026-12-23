@@ -17,7 +17,7 @@ import { Label } from '../ui/label';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
-const rows = 'divide-y divide-hairline ';
+const rows = 'divide-y divide-hairline';
 
 /**
  * The active mailbox's business and what it shares there. Nothing to share without a business,
@@ -38,7 +38,8 @@ function useOrgShares() {
   const unshare = useMutation(trpc.ai.unshareWithOrg.mutationOptions(options));
   type Share = Parameters<typeof share.mutate>[0];
   return {
-    business: team?.name,
+    // Not before the shares load: until then everything would read as not shared.
+    business: shares && team?.name,
     isShared: ({ kind, ref }: Share) => !!shares?.some((s) => s.kind === kind && s.ref === ref),
     set: (item: Share, on: boolean) => (on ? share : unshare).mutate(item),
   };

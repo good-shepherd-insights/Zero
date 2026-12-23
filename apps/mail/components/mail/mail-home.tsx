@@ -80,46 +80,44 @@ export function MailHome() {
         </div>
       )}
       {!quiet && !checklist && (
-        <>
-          <div className="m-auto flex w-[420px] max-w-full flex-col items-center px-4 text-center">
-            <p className="text-muted-foreground">
-              {formatDateTime(now, {
-                weekday: 'long',
-                month: 'long',
-                day: 'numeric',
-              })}
-            </p>
-            {waiting !== undefined && (
-              <h2 className="mt-3.5 text-[22px] font-medium leading-snug tracking-tight">
-                {waiting === 0
-                  ? m['mailHome.nothingWaiting']()
-                  : m['mailHome.waiting']({ count: waiting })}
-              </h2>
-            )}
-            {facts.length > 0 && (
-              <p className="text-muted-foreground mt-2.5">{facts.join('  ·  ')}</p>
-            )}
-            {meters.length > 0 && (
-              <div className="mt-[26px] grid w-full grid-cols-2 gap-7 text-left">
-                {meters.map((meter) => (
-                  <UsageMeter key={meter.label} {...meter} />
-                ))}
-              </div>
-            )}
-            <div className="text-muted-foreground mt-7 flex gap-[18px]">
-              <span className="flex items-center gap-2">
-                <kbd className="bg-muted rounded-md px-1.5 py-0.5 text-xs">C</kbd>
-                {m['mailHome.newEmail']()}
-              </span>
-              <span className="flex items-center gap-2">
-                <kbd className="bg-muted rounded-md px-1.5 py-0.5 text-xs">
-                  {isMac ? '⌘K' : 'Ctrl K'}
-                </kbd>
-                {m['mailHome.search']()}
-              </span>
+        <div className="m-auto flex w-[420px] max-w-full flex-col items-center px-4 text-center">
+          <p className="text-muted-foreground">
+            {formatDateTime(now, {
+              weekday: 'long',
+              month: 'long',
+              day: 'numeric',
+            })}
+          </p>
+          {waiting !== undefined && (
+            <h2 className="mt-3.5 text-[22px] font-medium leading-snug tracking-tight">
+              {waiting === 0
+                ? m['mailHome.nothingWaiting']()
+                : m['mailHome.waiting']({ count: waiting })}
+            </h2>
+          )}
+          {facts.length > 0 && (
+            <p className="text-muted-foreground mt-2.5">{facts.join('  ·  ')}</p>
+          )}
+          {meters.length > 0 && (
+            <div className="mt-[26px] grid w-full grid-cols-2 gap-7 text-left">
+              {meters.map((meter) => (
+                <UsageMeter key={meter.label} {...meter} />
+              ))}
             </div>
+          )}
+          <div className="text-muted-foreground mt-7 flex gap-[18px]">
+            <span className="flex items-center gap-2">
+              <kbd className="bg-muted rounded-md px-1.5 py-0.5 text-xs">C</kbd>
+              {m['mailHome.newEmail']()}
+            </span>
+            <span className="flex items-center gap-2">
+              <kbd className="bg-muted rounded-md px-1.5 py-0.5 text-xs">
+                {isMac ? '⌘K' : 'Ctrl K'}
+              </kbd>
+              {m['mailHome.search']()}
+            </span>
           </div>
-        </>
+        </div>
       )}
       {/* outside the quiet block: quieting hides the metrics, never the strip */}
       {offer && offer.products.length > 0 && <ProductStrip {...offer} />}
@@ -127,9 +125,11 @@ export function MailHome() {
   );
 }
 
-/** The vendor's products, by name, along the foot of the reading pane.
- * Always shown while the server's product list has entries (marketing, not dismissible); the right
- * padding keeps the row clear of the fixed AI button in the corner. */
+/**
+ * The vendor's products, by name, along the foot of the reading pane. Always shown while the
+ * server's product list has entries (marketing, not dismissible); the right padding keeps the row
+ * clear of the fixed AI button in the corner.
+ */
 function ProductStrip({ vendor, products }: Outputs['products']['list']) {
   return (
     <div className="text-muted-foreground mt-auto flex h-11 shrink-0 items-center gap-5 whitespace-nowrap border-t pl-4 pr-20 text-xs">

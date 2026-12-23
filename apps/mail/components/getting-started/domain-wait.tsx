@@ -2,10 +2,10 @@ import {
   DomainSetupOverlay,
   useDomainSetup,
 } from '@/components/connection/cloudflare-mailbox-form';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
 import { localPartOf } from '@zero/server/schemas';
 import { useSettings } from '@/hooks/use-settings';
-import { useQuery } from '@tanstack/react-query';
 import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
@@ -76,7 +76,14 @@ export function DomainWait() {
   const pending = usePendingDomain();
   const { data: session } = useSession();
   const setup = useDomainSetup();
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
   if (!pending) return null;
+  // Live now, and its mailbox opened: this section and the mailbox list read again.
+  const done = () => {
+    setup.close();
+    void queryClient.invalidateQueries(trpc.connections.pathFilter());
+  };
 
   const rows = [
     {
@@ -161,9 +168,7 @@ export function DomainWait() {
           </div>
         </div>
       </div>
-      {setup.url && (
-        <DomainSetupOverlay url={setup.url} onClose={setup.close} onDone={setup.close} />
-      )}
+      {setup.url && <DomainSetupOverlay url={setup.url} onClose={setup.close} onDone={done} />}
     </section>
   );
 }

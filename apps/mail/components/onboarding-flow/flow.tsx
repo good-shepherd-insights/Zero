@@ -1,10 +1,12 @@
 import { useSaveSettings, useSettings } from '@/hooks/use-settings';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ADD_MAILBOX_PATH, INBOX_PATH } from '@/lib/constants';
+import { LoadFailed } from '@/components/ui/load-failed';
 import type { UserSettings } from '@zero/server/schemas';
 import type { inferRouterOutputs } from '@trpc/server';
 import { useTRPC } from '@/providers/query-provider';
 import type { AppRouter } from '@zero/server/trpc';
+import { loadFailure } from '@/lib/load-failure';
 import { useSession } from '@/lib/auth-client';
 import { errorText } from '@/lib/error-text';
 import { m } from '@/paraglide/messages';
@@ -50,15 +52,30 @@ export type OnboardingStep = {
 export function OnboardingFlow() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const { data: session } = useSession();
-  const { data: settingsData } = useSettings();
-  const { data: config } = useQuery(trpc.onboarding.config.queryOptions());
-  const { data: mailTypes } = useQuery(trpc.mailTypes.list.queryOptions());
-  const { data: providers } = useQuery(trpc.connections.providers.queryOptions());
+  const { data: session, isPending: sessionPending } = useSession();
+  const settingsQuery = useSettings();
+  const configQuery = useQuery(trpc.onboarding.config.queryOptions());
+  const mailTypesQuery = useQuery(trpc.mailTypes.list.queryOptions());
+  const providersQuery = useQuery(trpc.connections.providers.queryOptions());
   const { mutateAsync: saveRemote } = useSaveSettings();
+  const [settingsData, config, mailTypes, providers] = [
+    settingsQuery.data,
+    configQuery.data,
+    mailTypesQuery.data,
+    providersQuery.data,
+  ];
+  const failed = loadFailure([settingsQuery, configQuery, mailTypesQuery, providersQuery]);
 
   // Switched off: new accounts go where upstream sends them.
   if (config && !config.enabled) return <Navigate to={ADD_MAILBOX_PATH} replace />;
+  // Signed out (an expired login): sign in again, never a Try again that can't work.
+  if (!sessionPending && !session) return <Navigate to="/login" replace />;
+  if (failed)
+    return (
+      <div className="p-6">
+        <LoadFailed error={failed.error} onRetry={failed.refetch} />
+      </div>
+    );
   if (!config || !settingsData || !mailTypes || !providers || !session) return null;
 
   const settings = settingsData.settings;
