@@ -380,7 +380,17 @@ const AUTOMATED_SENDERS = [
 ];
 
 /** Where the mailbox keeps the signature chosen for a draft: providers have no place for it. */
+// shortcut: a draft deleted in the provider's own app leaves its key behind, a few bytes each; clean
+// them up from listDrafts if a mailbox ever keeps thousands.
 const draftSignature = (draftId: string) => `draft-signature:${draftId}`;
+
+/** How long the mailbox's own addresses are trusted before the provider is asked again. */
+const ALIASES_MAX_AGE_MS = 10 * 60_000;
+/** Mail due this soon gets a timer as well as the alarm, which can wait behind other work. */
+const OUTBOX_TIMER_MS = 60_000;
+/** A removed mailbox's wipe waits for work under way; a failed one tries again after this. */
+const WIPE_AFTER_SECONDS = 5 * 60;
+const WIPE_RETRY_SECONDS = 10 * 60;
 
 @Migratable({
   migrations: {
@@ -434,7 +444,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   private unreadFlushInProgress = false;
   private lastSyncProgress: string | undefined;
   private lastSyncProgressAt = 0;
-  private waiting: { revision: number; own: string; count: number } | undefined;
+  private waiting: { revision: number; own: string; count: number; aliasesAt: number } | undefined;
   private messageLabelStore: MailLabelStore | undefined;
   private mailboxHistoryStore: MailHistoryStore | undefined;
   private mailboxCountStore: MailCountStore | undefined;
@@ -1522,7 +1532,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       sent: (mail) => this.ctx.waitUntil(this.learnFromSent(mail)),
       wake: async (time) => {
         // The alarm can wait behind other work of the mailbox; an undo's few seconds can't.
-        if (time - Date.now() <= 60_000)
+        if (time - Date.now() <= OUTBOX_TIMER_MS)
           setTimeout(() => this.ctx.waitUntil(this.runOutbox()), Math.max(0, time - Date.now()));
         await scheduleMailContinuation(
           this.getSchedules(),
@@ -1537,10 +1547,15 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   private async learnFromSent({ message }: IOutgoingMessage) {
-    const mailbox = await withFreshDb((db) =>
-      db.query.connection.findFirst({ where: eq(connection.id, this.name) }),
-    ).catch(() => undefined);
-    if (mailbox) await learnWritingStyle(mailbox, message);
+    try {
+      const mailbox = await withFreshDb((db) =>
+        db.query.connection.findFirst({ where: eq(connection.id, this.name) }),
+      );
+      if (mailbox) await learnWritingStyle(mailbox, message);
+    } catch (error) {
+      // The email went; only its style isn't learned.
+      logError('learn writing style', error, undefined, { id: this.name, level: 'warn' });
+    }
   }
 
   async runOutbox() {
@@ -1754,7 +1769,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       email: mailbox.email,
       route: await provider?.addressRoute?.(mailbox.email),
     };
-    await this.schedule(5 * 60, 'wipeRemoved', { prefixes, route });
+    await this.schedule(WIPE_AFTER_SECONDS, 'wipeRemoved', { prefixes, route });
   }
 
   /** Deletes all this mailbox holds, once its connection row is gone; retried until it works. */
@@ -1772,7 +1787,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       console.info('[mailbox] wiped', { connectionId: this.name, ...wiped });
     } catch (error) {
       logError('mailbox wipe', error, undefined, { id: this.name });
-      await this.schedule(10 * 60, 'wipeRemoved', left);
+      await this.schedule(WIPE_RETRY_SECONDS, 'wipeRemoved', left);
       return;
     }
     await this.destroy();
@@ -2902,17 +2917,24 @@ export class ZeroDriver extends Agent<ZeroEnv> {
    * Inbox threads whose latest message is from a person other than this mailbox: they wait on a
    * reply. The provider's own senders and the usual automated addresses never do. Counting reads
    * every thread, so the count is kept until a thread or the mailbox's aliases change
-   * (threads_revision, own). Aliases are read each time: providers change them without telling us.
+   * (threads_revision, own). Providers change aliases without telling us, so they are read again
+   * once older than ALIASES_MAX_AGE_MS; new mail alone doesn't ask the provider.
    */
   async waitingOnReply() {
     const [row] = this.sql`SELECT revision FROM threads_revision WHERE id = 1`;
     const revision = Number(row?.revision);
-    const own = JSON.stringify(
-      (await this.getEmailAliases()).map((alias) => alias.email.toLowerCase()).sort(),
-    );
-    if (this.waiting?.revision === revision && this.waiting.own === own) return this.waiting.count;
-    const count = this.countWaitingOnReply(own);
-    this.waiting = { revision, own, count };
+    const cached = this.waiting;
+    const fresh = cached && Date.now() - cached.aliasesAt < ALIASES_MAX_AGE_MS;
+    const own = fresh
+      ? cached.own
+      : JSON.stringify(
+          (await this.getEmailAliases()).map((alias) => alias.email.toLowerCase()).sort(),
+        );
+    const count =
+      cached?.revision === revision && cached.own === own
+        ? cached.count
+        : this.countWaitingOnReply(own);
+    this.waiting = { revision, own, count, aliasesAt: fresh ? cached.aliasesAt : Date.now() };
     return count;
   }
 
@@ -4111,6 +4133,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const UUID = '[0-9a-f-]{36}';
 /** How long a chat switch waits for a running reply to stop and be saved. */
 const SWITCH_WAIT_MS = 10_000;
+/** Most model steps (tool calls and their answers) in one assistant reply. */
+const ASSISTANT_MAX_STEPS = 10;
 const chatContext = z.object({
   threadId: z.string().nullish(),
   currentFolder: z.string().nullish(),
@@ -4315,7 +4339,7 @@ export class ZeroAgent extends AIChatAgent<ZeroEnv> {
           ),
           tools: chatTools({ ...(await tools(scope, { serverRag: true })), ...other.tools }),
           toolApproval: other.toolApproval,
-          stopWhen: isStepCount(10),
+          stopWhen: isStepCount(ASSISTANT_MAX_STEPS),
           abortSignal: options?.abortSignal,
         });
         writer.merge(result.toUIMessageStream({ onError }));
