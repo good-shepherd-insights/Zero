@@ -49,6 +49,7 @@ import { ReasonError } from '../../lib/error-reasons';
 import { localPartSchema } from '../../lib/schemas';
 import { logError } from '../../lib/log-error';
 import { poolReport } from '../../lib/usage';
+import { notHeld } from '../../lib/outbox';
 import { APIError } from 'better-auth/api';
 import type { Auth } from '../../lib/auth';
 import { TRPCError } from '@trpc/server';
@@ -328,9 +329,8 @@ export const teamRouter = router({
             ),
         ]),
       );
-      await (
-        await getZeroAgent(from.id)
-      ).create(
+      const agent = await getZeroAgent(from.id);
+      const sent = await agent.create(
         inviteEmail({
           to: input.sendTo,
           name: input.name,
@@ -341,6 +341,7 @@ export const teamRouter = router({
           expiresAt: new Date(invite.expiresAt),
         }),
       );
+      notHeld(sent);
       return { id: invite.id };
     }),
 

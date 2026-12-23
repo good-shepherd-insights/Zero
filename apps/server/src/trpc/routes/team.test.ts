@@ -209,9 +209,9 @@ describe('the organization signature', () => {
 });
 
 describe('the mailbox an invite is sent from', () => {
-  const sentFrom = async (open: string | undefined) => {
+  const sentFrom = async (open: string | undefined, answer?: object) => {
     vi.mocked(getZeroAgent).mockClear();
-    vi.mocked(getZeroAgent).mockResolvedValue({ create: async () => undefined } as never);
+    vi.mocked(getZeroAgent).mockResolvedValue({ create: async () => answer } as never);
     vi.mocked(findOpenConnection).mockResolvedValue(open ? ({ id: open } as never) : undefined);
     const auth = {
       api: {
@@ -253,5 +253,11 @@ describe('the mailbox an invite is sent from', () => {
   it('is the one opened first there otherwise, whatever order the database keeps', async () => {
     expect(await sentFrom('oz-away')).toBe('oz-old');
     expect(await sentFrom(undefined)).toBe('oz-old');
+  });
+
+  it('says so when it could not send the invite', async () => {
+    await expect(sentFrom('oz-mid', { notSent: 'dayLimit' })).rejects.toMatchObject({
+      reason: 'dayLimit',
+    });
   });
 });
