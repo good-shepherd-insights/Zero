@@ -946,6 +946,25 @@ describe('deleting an account in a business', async () => {
     expect(changes.slice(2)).toEqual([{ id: 'g-z-olo' }, { id: 'g-z-olo' }, { id: 'g-z-olo' }]);
   });
 
+  it("gives a returning member's mailboxes to the owner, not to whoever took their old ones", async () => {
+    await pg.exec(`INSERT INTO mail0_organization (id, name, slug, created_at) VALUES ('back', 'Back', 'back', now());
+      INSERT INTO mail0_organization_domain (domain, organization_id, mail_provider) VALUES ('back.test', 'back', 'cloudflare');
+      INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
+        VALUES ('wen', 'Wen', 'wen@home.test', true, now(), now()),
+          ('xan', 'Xan', 'xan@home.test', true, now(), now()),
+          ('vic', 'Vic', 'vic@home.test', true, now(), now());
+      INSERT INTO mail0_member (id, organization_id, user_id, role, created_at)
+        VALUES ('m-wen', 'back', 'wen', 'owner', now()), ('m-xan', 'back', 'xan', 'admin', now()),
+          ('m-vic', 'back', 'vic', 'member', now());
+      ${box('xan-old', 'xan', 'old@back.test')} ${box('vic-box', 'vic', 'vic@back.test')}
+      INSERT INTO mail0_handover (connection_id, organization_id, removed_user_id)
+        VALUES ('xan-old', 'back', 'vic');`);
+    // Xan took Vic's old mailbox when Vic was removed once; Vic came back by a new invite.
+    expect(await mailboxHeirs(db, 'vic')).toMatchObject([
+      { organizationId: 'back', adminId: 'wen' },
+    ]);
+  });
+
   it('keeps an invite open when whoever sent it deletes their account, naming the business', async () => {
     await pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
         VALUES ('uma', 'Uma', 'uma@home.test', true, now(), now());

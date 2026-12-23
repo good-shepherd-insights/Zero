@@ -204,12 +204,17 @@ export const mailboxHeirs = async (db: DB, userId: string) => {
       throw new ReasonError('businessNeedsAdmin');
     const owner = mine.role === 'owner' && !others.some((other) => other.role === 'owner');
     if (!theirs.length && !owner) continue;
-    // A retry after their mailboxes moved keeps whoever took them.
-    const took = await db
-      .select({ userId: connection.userId })
-      .from(handover)
-      .innerJoin(connection, eq(connection.id, handover.connectionId))
-      .where(and(eq(handover.organizationId, organizationId), eq(handover.removedUserId, userId)));
+    // A retry, with nothing left to hand over, keeps whoever took their mailboxes. With mailboxes
+    // left, the choice is made anew: old handovers may be from an earlier removal.
+    const took = theirs.length
+      ? []
+      : await db
+          .select({ userId: connection.userId })
+          .from(handover)
+          .innerJoin(connection, eq(connection.id, handover.connectionId))
+          .where(
+            and(eq(handover.organizationId, organizationId), eq(handover.removedUserId, userId)),
+          );
     let heir = admins.find((admin) => took.some((t) => t.userId === admin.userId))?.userId;
     for (const admin of admins)
       if (!heir && (await canTake(db, admin.userId, theirs))) heir = admin.userId;
