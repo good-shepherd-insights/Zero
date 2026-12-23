@@ -43,7 +43,7 @@ beforeAll(async () => {
     INSERT INTO mail0_hosted_address (address, connection_id) VALUES ('sales@acme.test', 'bo-box');
     INSERT INTO mail0_organization (id, name, slug) VALUES ('biz', 'acme.test', 'acme.test'), ('other', 'else.test', 'else.test');
     INSERT INTO mail0_organization_domain (domain, organization_id, mail_provider) VALUES ('acme.test', 'biz', 'cloudflare'), ('else.test', 'other', 'cloudflare');
-    INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'admin'), ('2', 'biz', 'bo', 'member'), ('3', 'biz', 'cy', 'member'), ('4', 'other', 'dee', 'owner'), ('5', 'biz', 'ed', 'admin'), ('6', 'biz', 'oz', 'owner');
+    INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'admin'), ('2', 'biz', 'bo', 'member'), ('3', 'biz', 'cy', 'member'), ('4', 'other', 'dee', 'owner'), ('5', 'biz', 'ed', 'admin'), ('6', 'biz', 'oz', 'owner'), ('7', 'biz', 'bea', 'billing');
     INSERT INTO mail0_connection (id, user_id, email, provider_id) VALUES ('bo-box', 'bo', 'bo@acme.test', 'cloudflare');
     INSERT INTO mail0_hosted_mailbox (address, connection_id, domain) VALUES ('bo@acme.test', 'bo-box', 'acme.test');`);
 });
@@ -170,7 +170,7 @@ describe('the organization signature', () => {
     ).rows.map((row) => row.signature);
 
   it('is written by an owner or admin, cleaned, and only for their own organization', async () => {
-    for (const user of ['bo', 'dee', 'stranger'])
+    for (const user of ['bo', 'bea', 'dee', 'stranger'])
       await expect(
         as(user).setSignature({ organizationId: 'biz', html: '<p>Mine</p>' }),
       ).rejects.toMatchObject({ code: 'FORBIDDEN' });
@@ -190,15 +190,19 @@ describe('the organization signature', () => {
   });
 
   it('is shown to members of the mailbox’s organization, who cannot edit it', async () => {
-    expect(await as('bo').signatures()).toEqual([
-      {
-        connectionId: 'bo-box',
-        organizationId: 'biz',
-        name: 'acme.test',
-        html: '<p style="margin:0">Acme</p>',
-        canEdit: false,
-      },
-    ]);
+    // Billing first, so that bo is a plain member again afterwards.
+    for (const role of ['billing', 'member']) {
+      await pg.query("UPDATE mail0_member SET role = $1 WHERE user_id = 'bo'", [role]);
+      expect(await as('bo').signatures()).toEqual([
+        {
+          connectionId: 'bo-box',
+          organizationId: 'biz',
+          name: 'acme.test',
+          html: '<p style="margin:0">Acme</p>',
+          canEdit: false,
+        },
+      ]);
+    }
     expect(await as('dee').signatures()).toEqual([]);
   });
 

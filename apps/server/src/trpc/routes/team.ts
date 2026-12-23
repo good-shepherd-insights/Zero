@@ -10,6 +10,7 @@ import {
   deleteAccountWithoutMail,
   inviteOpen,
   lockBusinesses,
+  MANAGERS,
   memberBusiness,
   organizationSignatures,
   takeOverMailbox,
@@ -138,7 +139,7 @@ const findAdminBusiness = async (db: DB, organizationId: string, userId: string)
       where: and(eq(member.organizationId, organizationId), eq(member.userId, userId)),
     }),
   ]);
-  if (!business || !me || me.role === 'member') throw new TRPCError({ code: 'FORBIDDEN' });
+  if (!business || !me || !MANAGERS.includes(me.role)) throw new TRPCError({ code: 'FORBIDDEN' });
   return { ...business, callerRole: me.role };
 };
 
@@ -241,7 +242,7 @@ export const teamRouter = router({
       await withFreshDb((db) =>
         organizationSignatures(db, eq(connection.userId, ctx.sessionUser.id)),
       )
-    ).map(({ role, ...signature }) => ({ ...signature, canEdit: role !== 'member' })),
+    ).map(({ role, ...signature }) => ({ ...signature, canEdit: MANAGERS.includes(role) })),
   ),
 
   /** Sets the signature under all mail from the organization's mailboxes; an empty one is none. */
