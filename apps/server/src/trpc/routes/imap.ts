@@ -6,7 +6,6 @@ import { findImapSettings, upsertImapConnection } from '../../lib/mail-providers
 import { cloudflareSocketFactory } from '../../lib/mail-transport/cloudflare-socket';
 import { createRateLimiterMiddleware, privateProcedure, router } from '../trpc';
 import { getZeroAgent, getZeroDB } from '../../lib/server-utils';
-import { CredentialCipher } from '../../lib/crypto/credentials';
 import { IMAP_TOKEN_MARKER } from '../../lib/connection-status';
 import { discoverMailSettings } from '../../lib/imap/discovery';
 import { senderNameOrNone } from '../../lib/mailbox-profile';
@@ -47,16 +46,6 @@ const settingsSchema = z.object({
 
 const assertEnabled = () => {
   if (env.IMAP_ENABLED !== 'true') throw new ReasonError('imapDisabled');
-};
-
-const cipher = () => {
-  const instance = new CredentialCipher(env.CREDENTIALS_ENCRYPTION_KEYS);
-  if (!instance.configured)
-    throw new TRPCError({
-      code: 'INTERNAL_SERVER_ERROR',
-      message: 'Credential encryption is not configured',
-    });
-  return instance;
 };
 
 const testOrThrow = async (input: z.infer<typeof settingsSchema>) => {
@@ -123,19 +112,11 @@ export const imapConnectionsRouter = router({
       assertEnabled();
       const { sessionUser } = ctx;
       const db = await getZeroDB(sessionUser.id);
-      const existing = (await db.findManyConnections()).find(
-        (connection) => connection.email === input.email,
-      );
-      if (existing && existing.providerId !== 'imap')
-        throw new ReasonError('addressOnOtherProvider');
-
       const capabilities = await testOrThrow(input);
-      const id = existing?.id ?? crypto.randomUUID();
-      const secret = await cipher().encrypt(input.password, id);
       const result = await upsertImapConnection(sessionUser.id, {
-        id,
         email: input.email,
         name: input.name || null,
+        secret: input.password,
         accessToken: IMAP_TOKEN_MARKER,
         settings: {
           imapHost: input.imap.host,
@@ -148,15 +129,12 @@ export const imapConnectionsRouter = router({
           smtpUsername: input.smtp.username,
           authMethod: 'password',
           oauthProvider: null,
-          encryptedSecret: secret.ciphertext,
-          iv: secret.iv,
-          keyVersion: secret.keyVersion,
           serverSavesSent: input.serverSavesSent ?? false,
           capabilities: capabilities.imap.capabilities ?? [],
         },
       });
 
-      if ('refused' in result) throw new ReasonError('mailboxLimit');
+      if ('refused' in result) throw new ReasonError(result.refused);
       const user = await db.findUser();
       if (!user?.defaultConnectionId) await db.updateUser({ defaultConnectionId: result.id });
 

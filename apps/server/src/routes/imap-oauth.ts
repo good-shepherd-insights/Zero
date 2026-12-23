@@ -130,16 +130,12 @@ export const imapOAuthApi = new Hono<HonoContext>()
       }
 
       const db = await getZeroDB(user.id);
-      const existing = (await db.findManyConnections()).find((conn) => conn.email === email);
-      if (existing && existing.providerId !== 'imap')
-        return c.redirect(appRedirect({ imapError: 'already_connected' }));
-      const id = existing?.id ?? crypto.randomUUID();
-      const secret = await cipher.encrypt(tokens.refreshToken, id);
       const result = await upsertImapConnection(user.id, {
-        id,
         email,
         // Reconnecting keeps the name chosen here.
-        name: existing ? null : (identity?.name ?? null),
+        name: identity?.name ?? null,
+        keepName: true,
+        secret: tokens.refreshToken,
         accessToken: tokens.accessToken,
         accessTokenExpiresAt: new Date(tokens.expiresAt),
         settings: {
@@ -153,14 +149,16 @@ export const imapOAuthApi = new Hono<HonoContext>()
           smtpUsername: smtp.username,
           authMethod: 'xoauth2',
           oauthProvider: provider,
-          encryptedSecret: secret.ciphertext,
-          iv: secret.iv,
-          keyVersion: secret.keyVersion,
           serverSavesSent: config.serverSavesSent,
           capabilities: test.imap.capabilities ?? [],
         },
       });
-      if ('refused' in result) return c.redirect(appRedirect({ imapError: 'mailbox_limit' }));
+      if ('refused' in result)
+        return c.redirect(
+          appRedirect({
+            imapError: result.refused === 'mailboxLimit' ? 'mailbox_limit' : 'already_connected',
+          }),
+        );
       const userRow = await db.findUser();
       if (!userRow?.defaultConnectionId) await db.updateUser({ defaultConnectionId: result.id });
       try {
