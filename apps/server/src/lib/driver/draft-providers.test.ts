@@ -9,6 +9,8 @@ const state = vi.hoisted(() => ({
   gmailMessage: vi.fn(),
   gmailAttachment: vi.fn(),
   gmailCreate: vi.fn(),
+  gmailUpdate: vi.fn(),
+  gmailSend: vi.fn(),
   graphGet: vi.fn(),
   graphPatch: vi.fn(),
   graphPost: vi.fn(),
@@ -31,7 +33,12 @@ vi.mock('../mail-asset-cache', () => ({
 vi.mock('@googleapis/gmail', () => ({
   gmail: () => ({
     users: {
-      drafts: { get: state.gmailGet, create: state.gmailCreate },
+      drafts: {
+        get: state.gmailGet,
+        create: state.gmailCreate,
+        update: state.gmailUpdate,
+        send: state.gmailSend,
+      },
       getProfile: state.gmailProfile,
       settings: { sendAs: { list: state.gmailAliases } },
       messages: { get: state.gmailMessage, attachments: { get: state.gmailAttachment } },
@@ -133,6 +140,22 @@ describe('provider draft safety', () => {
       id: 'outlook',
     });
     expect(state.graphPost.mock.calls[0]![1]).toMatchObject({ toRecipients: [], subject: '' });
+  });
+
+  it('saves and sends a Gmail reply draft in its conversation', async () => {
+    state.gmailUpdate.mockResolvedValueOnce({ data: { id: 'reply' } });
+    state.gmailSend.mockResolvedValueOnce({ data: { threadId: 't9' } });
+    const gmail = new GoogleMailManager(config);
+    const written = { threadId: 't9', subject: 'Re: Hello', message: '<p>Hi</p>' };
+    await gmail.createDraft({ ...written, id: 'reply', fromEmail: null, to: 'a@example.com' });
+    await gmail.sendDraft('reply', {
+      ...written,
+      to: [{ email: 'a@example.com' }],
+      attachments: [],
+      headers: {},
+    });
+    expect(state.gmailUpdate.mock.calls[0]![0].requestBody.message.threadId).toBe('t9');
+    expect(state.gmailSend.mock.calls[0]![0].requestBody.message.threadId).toBe('t9');
   });
 
   it('fails closed when a fresh original Gmail attachment cannot be retrieved', async () => {

@@ -55,9 +55,9 @@ import { useAiEnabled } from '@/hooks/use-ai-enabled';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
 
+import { useThreadById } from '@/hooks/use-threads';
 import { worthADraft } from '@/lib/draft-content';
 import { cn, formatFileSize } from '@/lib/utils';
-import { useThread } from '@/hooks/use-threads';
 import { tabMailbox } from '@/lib/tab-mailbox';
 import { serializeFiles } from '@/lib/schemas';
 import { Input } from '@/components/ui/input';
@@ -129,6 +129,7 @@ interface EmailComposerProps {
   initialDraftId?: string;
   /** Saved with every draft so it's a real reply (threaded, and matchable when reopened). */
   draftThreading?: {
+    threadId: string | null;
     inReplyTo?: string;
     references?: string;
     replyToMessageId?: string;
@@ -260,9 +261,10 @@ export function EmailComposer({
   const [messageLength, setMessageLength] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toInputRef = useRef<HTMLInputElement>(null);
-  const [threadId] = useQueryState('threadId');
   const [isComposeOpen, setIsComposeOpen] = useQueryState('isComposeOpen');
-  const { data: emailData } = useThread(threadId ?? null);
+  // Never the page's: a new email can be open over a conversation it has nothing to do with.
+  const threadId = draftThreading?.threadId ?? null;
+  const { data: emailData } = useThreadById(threadId);
   const [draftId, setDraftId] = useQueryState('draftId');
   const [aiGeneratedMessage, setAiGeneratedMessage] = useState<string | null>(null);
   const [aiIsLoading, setAiIsLoading] = useState(false);
@@ -755,10 +757,11 @@ export function EmailComposer({
           message: html,
           attachments,
           id: draftIdRef.current,
-          threadId: threadId ? threadId : null,
+          threadId: null,
           fromEmail: values.fromEmail ? values.fromEmail : null,
           signatureId,
-          ...draftThreading,
+          // Another mailbox doesn't have the conversation.
+          ...(openedIn.current === tabMailbox() && draftThreading),
         });
 
         const id = response?.id ?? draftIdRef.current ?? null;
@@ -834,7 +837,6 @@ export function EmailComposer({
     aiGeneratedMessage,
     aiIsLoading,
     isGeneratingSubject,
-    threadId,
     signatureId,
     createDraft,
     setDraftId,

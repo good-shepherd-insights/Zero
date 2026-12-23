@@ -5,8 +5,8 @@ import { cleanEmailAddresses } from '@/lib/email-utils';
 import { m } from '@/paraglide/messages';
 
 import { EmailComposer, type Written } from './email-composer';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTRPC } from '@/providers/query-provider';
-import { useEffect, useRef, useState } from 'react';
 import { useSettings } from '@/hooks/use-settings';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from '@/lib/auth-client';
@@ -53,6 +53,9 @@ type DraftType = {
   attachments?: File[];
   fromEmail?: string;
   signatureId?: string | null;
+  threadId?: string;
+  inReplyTo?: string;
+  references?: string;
 };
 
 export function CreateEmail({
@@ -83,6 +86,21 @@ export function CreateEmail({
     isLoading: isDraftLoading,
     error: draftError,
   } = useDraft(opened ?? propDraftId ?? null);
+
+  // Cast draft to our extended type that includes CC and BCC
+  const typedDraft = draft as unknown as DraftType;
+  // A saved reply stays in its conversation. Any other draft is alone in a thread of its own.
+  const conversation = useMemo(
+    () =>
+      typedDraft?.inReplyTo
+        ? {
+            threadId: typedDraft.threadId ?? null,
+            inReplyTo: typedDraft.inReplyTo,
+            references: typedDraft.references,
+          }
+        : undefined,
+    [typedDraft],
+  );
 
   const [, setIsDraftFailed] = useState(false);
   const trpc = useTRPC();
@@ -138,6 +156,13 @@ export function CreateEmail({
       signatureId: data.signatureId,
       serverSigns: true,
       scheduledAt: data.scheduledAt,
+      ...(conversation && {
+        threadId: conversation.threadId ?? undefined,
+        headers: {
+          'In-Reply-To': conversation.inReplyTo,
+          References: conversation.references ?? conversation.inReplyTo,
+        },
+      }),
     };
 
     await send(payload, {
@@ -176,9 +201,6 @@ export function CreateEmail({
     const cleanedAddresses = cleanEmailAddresses(emailStr);
     return cleanedAddresses || [];
   };
-
-  // Cast draft to our extended type that includes CC and BCC
-  const typedDraft = draft as unknown as DraftType;
 
   const close = () => {
     setTo(null);
@@ -234,7 +256,8 @@ export function CreateEmail({
               key={typedDraft?.id || 'composer'}
               className="mb-12 rounded-2xl border max-md:mb-0 max-md:h-dvh max-md:max-h-none max-md:rounded-none max-md:border-0"
               onSendEmail={handleSendEmail}
-              otherMailboxes
+              otherMailboxes={!conversation}
+              draftThreading={conversation}
               initialUnsaved={!!restored && !draftId}
               onDraftCreated={setCreated}
               displayNames={new Map(known?.people.map(({ email, name }) => [email, name]))}

@@ -57,7 +57,7 @@ export function useSendEmail() {
       connections: connections?.connections,
       aliases,
       open: active ?? undefined,
-      reply: !!written.replyToMessageId,
+      reply: !!(written.replyToMessageId ?? written.threadId),
     });
     if (!connectionId) throw fromIsGone;
     const email = { ...written, connectionId };

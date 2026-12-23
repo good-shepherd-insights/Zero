@@ -325,6 +325,7 @@ function ReplyComposerBody({
 
   const draftThreading = useMemo(
     () => ({
+      threadId,
       inReplyTo: replyToMessage.messageId || undefined,
       references:
         [...(replyToMessage.references?.split(/\s+/) ?? []), replyToMessage.messageId]

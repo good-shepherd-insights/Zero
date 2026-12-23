@@ -299,6 +299,31 @@ describe('CloudflareMailManager', () => {
     expect(sent.at(-1)!.from).toBe('me@biz.test');
   });
 
+  it('keeps a reply draft that is opened, saved and sent again in its conversation', async () => {
+    const { driver } = setup();
+    const { threadId } = await driver.deliver(
+      raw({ From: 'a@else.test', 'Message-ID': '<q1@else.test>' }),
+    );
+    const draft = { to: 'a@else.test', subject: 'Re: Q', message: '<p>v1</p>' };
+    const reply = { threadId, inReplyTo: '<q1@else.test>', references: '<q1@else.test>' };
+    const { id } = await driver.createDraft({ ...draft, ...reply } as never);
+    const conversation = async () => {
+      const { threadId, inReplyTo, references } = await driver.getDraft(id!);
+      return { threadId, inReplyTo, references };
+    };
+    const opened = await conversation();
+    expect(opened).toEqual(reply);
+    await driver.createDraft({ ...draft, id, ...opened } as never);
+    expect(await conversation()).toEqual(reply);
+    const headers = { 'In-Reply-To': opened.inReplyTo!, References: opened.references! };
+    const sent = await driver.sendDraft(id!, outgoing({ threadId: opened.threadId, headers }));
+    expect(sent.threadId).toBe(threadId);
+
+    // The app tells a reply by this: any other draft answers nothing.
+    const alone = await driver.createDraft(draft as never);
+    expect((await driver.getDraft(alone.id!)).inReplyTo).toBeUndefined();
+  });
+
   it('keeps a draft that has no recipient or subject yet', async () => {
     const { driver } = setup();
     const { id } = await driver.createDraft({
