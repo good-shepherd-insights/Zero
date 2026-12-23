@@ -71,6 +71,7 @@ export function useChatAttachments() {
             contentType?: string;
             error?: string;
           };
+          if (res.status === 429) throw new Error(m['errors.rateLimited']());
           if (!res.ok || !json.url)
             throw new Error(json.error ?? m['chat.attachments.uploadFailed']({ name: file.name }));
           setItems((current) =>
