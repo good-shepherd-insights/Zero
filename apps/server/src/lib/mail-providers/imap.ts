@@ -7,8 +7,6 @@ import type { ImapManagerSettings } from '../driver/types';
 import { and, eq, exists } from 'drizzle-orm';
 import { withDb } from '../server-utils';
 import { logError } from '../log-error';
-import { createDb } from '../../db';
-import { env } from '../../env';
 
 /** Builds the driver's IMAP settings from a `mail0_connection_imap` row. */
 const settingsFromRow = (
@@ -39,9 +37,8 @@ const settingsFromRow = (
   serverSavesSent: row.serverSavesSent,
   // Persists a refresh token the OAuth provider rotated.
   onSecretRotated: async (secret) => {
-    const { db, conn: pg } = createDb(env.HYPERDRIVE.connectionString);
-    try {
-      await db
+    await withDb((db) =>
+      db
         .update(connectionImap)
         .set({
           encryptedSecret: secret.ciphertext,
@@ -49,10 +46,8 @@ const settingsFromRow = (
           keyVersion: secret.keyVersion,
           updatedAt: new Date(),
         })
-        .where(eq(connectionImap.connectionId, conn.id));
-    } finally {
-      await pg.end();
-    }
+        .where(eq(connectionImap.connectionId, conn.id)),
+    );
   },
 });
 

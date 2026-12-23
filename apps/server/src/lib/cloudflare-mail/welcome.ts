@@ -4,6 +4,7 @@
  * like any other message. Branding comes from config; with no sender configured, none is sent.
  */
 import { createMimeMessage } from 'mimetext';
+import * as he from 'he';
 
 interface WelcomeConfig {
   /** Sender shown on the welcome message, e.g. `welcome@mail.example.com`. */
@@ -25,8 +26,6 @@ export const welcomeConfig = ({
 }): WelcomeConfig | null =>
   // An address with a domain: the welcome's Message-ID is made on it.
   from && /^[^@\s]+@[^@\s]+$/.test(from) ? { from, brand: brand || undefined, appUrl } : null;
-
-const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export const welcomeMessage = (
   config: WelcomeConfig,
@@ -55,10 +54,10 @@ export const welcomeMessage = (
   });
   msg.addMessage({
     contentType: 'text/html',
-    data: `<p>${escapeHtml(greeting)}</p>
-<p>Your address <strong>${escapeHtml(address)}</strong> is ready. Anyone can email it now, and you can send from it with <strong>New email</strong>.</p>
+    data: `<p>${he.escape(greeting)}</p>
+<p>Your address <strong>${he.escape(address)}</strong> is ready. Anyone can email it now, and you can send from it with <strong>New email</strong>.</p>
 <p>To try it, send a message to your address from another account, or send one from here to yourself.</p>
-<p>Your folders are on the left: Inbox, Favorites, Drafts, Sent, Archive, Spam and Bin. You can change the layout and more in <a href="${escapeHtml(settings)}">Settings</a>.</p>`,
+<p>Your folders are on the left: Inbox, Favorites, Drafts, Sent, Archive, Spam and Bin. You can change the layout and more in <a href="${he.escape(settings)}">Settings</a>.</p>`,
   });
   return new TextEncoder().encode(msg.asRaw());
 };
