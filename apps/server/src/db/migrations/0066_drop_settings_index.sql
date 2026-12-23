@@ -1,0 +1,1 @@
+DROP INDEX "user_settings_settings_idx";

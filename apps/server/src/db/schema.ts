@@ -470,20 +470,16 @@ export const note = createTable(
   ],
 );
 
-export const userSettings = createTable(
-  'user_settings',
-  {
-    id: text('id').primaryKey(),
-    userId: text('user_id')
-      .notNull()
-      .references(() => user.id, { onDelete: 'cascade' })
-      .unique(),
-    settings: jsonb('settings').notNull().default(defaultUserSettings),
-    createdAt: timestamp('created_at').notNull(),
-    updatedAt: timestamp('updated_at').notNull(),
-  },
-  (t) => [index('user_settings_settings_idx').on(t.settings)],
-);
+export const userSettings = createTable('user_settings', {
+  id: text('id').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' })
+    .unique(),
+  settings: jsonb('settings').notNull().default(defaultUserSettings),
+  createdAt: timestamp('created_at').notNull(),
+  updatedAt: timestamp('updated_at').notNull(),
+});
 
 export const writingStyleMatrix = createTable(
   'writing_style_matrix',

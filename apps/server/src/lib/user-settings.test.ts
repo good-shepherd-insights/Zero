@@ -1,8 +1,10 @@
 import { defaultUserSettings, readUserSettings, userSettingsPatchSchema } from './schemas';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { getTableConfig } from 'drizzle-orm/pg-core';
 import { saveUserSettings } from './user-settings';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
+import { userSettings } from '../db/schema';
 import type { DB } from '../db';
 
 describe('settings save input', () => {
@@ -39,6 +41,11 @@ describe('saving settings', () => {
       settings jsonb NOT NULL, created_at timestamp NOT NULL, updated_at timestamp NOT NULL)`),
   );
   afterAll(() => pg.close());
+
+  // An index entry holds at most 2.7 KB, so a signature with a logo could not be saved.
+  it('has no index on the settings themselves', () => {
+    expect(getTableConfig(userSettings).indexes).toEqual([]);
+  });
 
   it('starts from the defaults, then each save keeps what the others wrote', async () => {
     await saveUserSettings(db, 'bo', { homeQuiet: true });
