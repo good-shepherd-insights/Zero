@@ -555,7 +555,7 @@ export function ThreadDisplay() {
                     {m['common.threadDisplay.replyAll']()}
                   </span>
                 </button>
-                <NotesPanel threadId={id} />
+                <NotesPanel key={id} threadId={id} />
                 <ThreadBarButton
                   label={
                     isStarred

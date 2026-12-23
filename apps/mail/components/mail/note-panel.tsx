@@ -56,6 +56,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useTRPC } from '@/providers/query-provider';
@@ -67,6 +68,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { m } from '@/paraglide/messages';
 import { CSS } from '@dnd-kit/utilities';
+import { createPortal } from 'react-dom';
 import type { Note } from '@/types';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -244,7 +246,6 @@ export function NotesPanel({ threadId }: NotesPanelProps) {
   const [selectedColor, setSelectedColor] = useState('default');
   const [activeId, setActiveId] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
   const trpc = useTRPC();
   const { mutateAsync: createNote } = useMutation(trpc.notes.create.mutationOptions());
   const { mutateAsync: updateNote } = useMutation(trpc.notes.update.mutationOptions());
@@ -492,38 +493,44 @@ export function NotesPanel({ threadId }: NotesPanelProps) {
   );
 
   return (
-    <div className="relative" ref={panelRef}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="sm"
-            className={cn(
-              'bg-surface dark:bg-strong inline-flex h-7 w-7 items-center justify-center gap-1 overflow-hidden rounded-lg',
-              notes.length > 0 && 'text-warning',
-              isOpen && 'bg-surface/80 dark:bg-strong/80',
-            )}
-            onClick={() => setIsOpen(!isOpen)}
-          >
-            <StickyNote
-              className={cn('h-4 w-4', notes.length > 0 ? 'fill-warning' : 'text-muted-foreground')}
-            />
-            {notes.length > 0 && (
-              <span className="bg-primary text-primary-foreground absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full text-[10px]">
-                {notes.length}
-              </span>
-            )}
-            <span className="sr-only">{m['common.notes.title']()}</span>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom" className="bg-surface dark:bg-strong">
-          <p>{m['common.notes.noteCount']({ count: notes.length })}</p>
-        </TooltipContent>
-      </Tooltip>
+    <div className="relative">
+      <Popover open={isOpen} onOpenChange={setIsOpen}>
+        <Tooltip>
+          {/* Closing the panel focuses this button; that must not open its tooltip. */}
+          <TooltipTrigger asChild onFocus={(e) => e.preventDefault()}>
+            <PopoverTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className={cn(
+                  'bg-surface dark:bg-strong inline-flex h-7 w-7 items-center justify-center gap-1 overflow-hidden rounded-lg',
+                  notes.length > 0 && 'text-warning',
+                  isOpen && 'bg-surface/80 dark:bg-strong/80',
+                )}
+              >
+                <StickyNote
+                  className={cn(
+                    'h-4 w-4',
+                    notes.length > 0 ? 'fill-warning' : 'text-muted-foreground',
+                  )}
+                />
+                {notes.length > 0 && (
+                  <span className="bg-primary text-primary-foreground absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full text-[10px]">
+                    {notes.length}
+                  </span>
+                )}
+                <span className="sr-only">{m['common.notes.title']()}</span>
+              </Button>
+            </PopoverTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="bg-surface dark:bg-strong">
+            <p>{m['common.notes.noteCount']({ count: notes.length })}</p>
+          </TooltipContent>
+        </Tooltip>
 
-      {isOpen && (
-        <div
-          className="animate-in fade-in-20 zoom-in-95 dark:bg-panelDark max-w-screen bg-canvas dark:border-hairline fixed top-20 z-50 h-[calc(100dvh-5rem)] max-h-[calc(100dvh-5rem)] w-full overflow-hidden rounded-t-lg border border-t shadow-lg duration-100 sm:absolute sm:left-full sm:top-0 sm:ml-2 sm:h-auto sm:max-h-[80vh] sm:w-[350px] sm:max-w-[90vw] sm:rounded-xl sm:border"
+        <PopoverContent
+          align="end"
+          className="dark:bg-panelDark bg-canvas dark:border-hairline h-(--radix-popover-content-available-height) flex w-screen flex-col overflow-hidden rounded-b-none rounded-t-lg p-0 shadow-lg sm:h-auto sm:max-h-[min(80vh,var(--radix-popover-content-available-height))] sm:w-[350px] sm:max-w-[90vw] sm:rounded-xl"
           onClick={handlePanelClick}
         >
           <div className="border-hairline sticky top-0 z-10 flex items-center justify-between border-b p-3">
@@ -561,7 +568,7 @@ export function NotesPanel({ threadId }: NotesPanelProps) {
             </div>
           )}
 
-          <div className="flex h-full flex-col sm:max-h-[calc(80vh-100px)]">
+          <div className="flex min-h-0 flex-1 flex-col">
             <DndContext
               sensors={sensors}
               collisionDetection={closestCenter}
@@ -771,17 +778,21 @@ export function NotesPanel({ threadId }: NotesPanelProps) {
                 </div>
               </ScrollArea>
 
-              <DragOverlay>
-                {activeId ? (
-                  <div className="border-hairline bg-surface dark:bg-raised rounded-md border p-3 pl-7 shadow-md">
-                    <div className="pl-1.5">
-                      <div className="text-foreground dark:text-foreground/90 whitespace-pre-wrap break-words text-sm">
-                        {notes.find((n) => n.id === activeId)?.content}
+              {/* In the body: the popover's transform would shift a fixed overlay inside it. */}
+              {createPortal(
+                <DragOverlay>
+                  {activeId ? (
+                    <div className="border-hairline bg-surface dark:bg-raised rounded-md border p-3 pl-7 shadow-md">
+                      <div className="pl-1.5">
+                        <div className="text-foreground dark:text-foreground/90 whitespace-pre-wrap break-words text-sm">
+                          {notes.find((n) => n.id === activeId)?.content}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ) : null}
-              </DragOverlay>
+                  ) : null}
+                </DragOverlay>,
+                document.body,
+              )}
             </DndContext>
 
             {editingNoteId && (
@@ -819,8 +830,8 @@ export function NotesPanel({ threadId }: NotesPanelProps) {
               </div>
             )}
           </div>
-        </div>
-      )}
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }
