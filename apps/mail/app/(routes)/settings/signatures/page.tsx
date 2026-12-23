@@ -4,7 +4,12 @@ import {
   primaryButton,
   SettingsGroup,
 } from '@/components/settings/settings-ui';
-import { MAX_SIGNATURES, type Signature, type UserSettings } from '@zero/server/schemas';
+import {
+  MAX_SIGNATURES,
+  SIGNATURE_NAME_MAX,
+  type Signature,
+  type UserSettings,
+} from '@zero/server/schemas';
 import { SignatureEditor } from '@/components/signatures/signature-editor';
 import { SignatureView } from '@/components/signatures/signature-view';
 import { ArrowLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
@@ -13,8 +18,10 @@ import { useSaveSettings, useSettings } from '@/hooks/use-settings';
 import { SettingsCard } from '@/components/settings/settings-card';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { MailboxPicks, type Picks } from './mailbox-picks';
+import { LoadFailed } from '@/components/ui/load-failed';
 import { useConnections } from '@/hooks/use-connections';
 import { useTRPC } from '@/providers/query-provider';
+import { loadFailure } from '@/lib/load-failure';
 import { useIsMobile } from '@/hooks/use-mobile';
 import type { Outputs } from '@zero/server/trpc';
 import { Button } from '@/components/ui/button';
@@ -46,15 +53,17 @@ const toTop = (element: HTMLElement | null) => element?.scrollIntoView();
 
 export default function SignaturesPage() {
   const trpc = useTRPC();
-  const { data: settings } = useSettings();
-  const { data: connections } = useConnections();
-  const { data: organizations } = useQuery(trpc.team.signatures.queryOptions());
-  if (!settings || !connections || !organizations) return null;
+  const settings = useSettings();
+  const connections = useConnections();
+  const organizations = useQuery(trpc.team.signatures.queryOptions());
+  const failed = loadFailure([settings, connections, organizations]);
+  if (failed) return <LoadFailed error={failed.error} onRetry={failed.refetch} />;
+  if (!settings.data || !connections.data || !organizations.data) return null;
   return (
     <Signatures
-      settings={settings.settings}
-      mailboxes={connections.connections}
-      organizations={organizations}
+      settings={settings.data.settings}
+      mailboxes={connections.data.connections}
+      organizations={organizations.data}
     />
   );
 }
@@ -228,7 +237,7 @@ function Signatures({
       <Input
         id="signature-name"
         value={open.name}
-        maxLength={60}
+        maxLength={SIGNATURE_NAME_MAX}
         onChange={(event) => change(open.id, { name: event.target.value })}
         className={cn(field, 'h-11 flex-1 md:h-8')}
       />

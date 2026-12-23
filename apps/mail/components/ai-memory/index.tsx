@@ -18,6 +18,7 @@ import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { memoryFactsMode, type AiSettings } from '@zero/server/schemas';
 import { useActiveConnection } from '@/hooks/use-connections';
+import { LoadFailed } from '@/components/ui/load-failed';
 import { useAiSettings } from '@/hooks/use-ai-settings';
 import { useTRPC } from '@/providers/query-provider';
 import { BrandLogo } from '@/components/brand-logo';
@@ -29,9 +30,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { brand } from '@zero/server/brand';
 import { m } from '@/paraglide/messages';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { cn } from '@/lib/utils';
-import { useState } from 'react';
 import { toast } from 'sonner';
 
 type Mode = AiSettings['memoryFacts'];
@@ -63,9 +64,7 @@ function useMemory() {
   const { settings } = useAiSettings();
   // Only providers whose AI can recall hold memory; the server refuses the rest.
   const supported = !!active?.capabilities?.recall;
-  const { data: facts = [] } = useQuery(
-    trpc.ai.memoryFacts.queryOptions(undefined, { enabled: supported }),
-  );
+  const factsQuery = useQuery(trpc.ai.memoryFacts.queryOptions(undefined, { enabled: supported }));
   const options = {
     onSuccess: () => queryClient.invalidateQueries(trpc.ai.memoryFacts.queryFilter()),
     onError: () => toast.error(m['aiMemory.failed']()),
@@ -77,7 +76,8 @@ function useMemory() {
     supported,
     on: supported && !settings.disabled && settings.memoryFacts !== 'off',
     mailbox: active?.email ?? '',
-    facts,
+    facts: factsQuery.data ?? [],
+    factsQuery,
     forget,
     edit,
     forgetAll,
@@ -318,9 +318,13 @@ function FactRow({
   openThread?: boolean;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
-  const save = () => {
+  // Enter and Escape end the edit by blurring, so the edit is saved, or dropped, once.
+  const cancelled = useRef(false);
+  const finish = () => {
     const text = draft?.trim();
-    if (text && text !== fact.fact) memory.edit.mutate({ key: fact.key, fact: text });
+    if (!cancelled.current && text && text !== fact.fact)
+      memory.edit.mutate({ key: fact.key, fact: text });
+    cancelled.current = false;
     setDraft(null);
   };
   const from = fact.from
@@ -340,10 +344,11 @@ function FactRow({
             aria-label={m['aiMemory.edit']()}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            onBlur={save}
+            onBlur={finish}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') save();
-              if (e.key === 'Escape') setDraft(null);
+              if (e.key !== 'Enter' && e.key !== 'Escape') return;
+              cancelled.current = e.key === 'Escape';
+              e.currentTarget.blur();
             }}
             className="h-8 text-sm"
           />
@@ -411,7 +416,13 @@ export function MemorySettings() {
           className="bg-muted h-8 border-0 pl-8 text-sm"
         />
       </div>
-      {memory.facts.length ? (
+      {memory.factsQuery.isLoading ? (
+        <div className="text-muted-foreground flex justify-center py-6">
+          <Spinner size={16} />
+        </div>
+      ) : memory.factsQuery.isLoadingError ? (
+        <LoadFailed error={memory.factsQuery.error} onRetry={memory.factsQuery.refetch} />
+      ) : memory.facts.length ? (
         <FactList facts={shown} memory={memory} openThread />
       ) : (
         <p className="text-muted-foreground py-6 text-center text-sm">{m['aiMemory.empty']()}</p>

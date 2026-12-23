@@ -7,6 +7,7 @@ import type { inferRouterOutputs } from '@trpc/server';
 import { useTRPC } from '@/providers/query-provider';
 import type { AppRouter } from '@zero/server/trpc';
 import { useQuery } from '@tanstack/react-query';
+import { loadFailure } from '@/lib/load-failure';
 import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { planName } from '@/lib/catalog-text';
@@ -89,17 +90,30 @@ const byDomain = (report: Report): Row[] => {
 
 export default function UsagePage() {
   const trpc = useTRPC();
-  const { data: team } = useQuery(trpc.team.get.queryOptions());
+  const teamQuery = useQuery(trpc.team.get.queryOptions());
+  const team = teamQuery.data;
   const isAdmin = team?.myRole === 'owner' || team?.myRole === 'admin';
-  const {
-    data: report,
-    isError,
-    refetch,
-  } = useQuery({
+  const usage = useQuery({
     ...trpc.team.usage.queryOptions({ organizationId: team?.id ?? '' }),
     enabled: !!team && isAdmin,
   });
+  const report = usage.data;
+  const failed = loadFailure([teamQuery, usage]);
 
+  if (failed)
+    return (
+      <SettingsCard
+        title={m['pages.settings.usage.title']()}
+        description={m['pages.settings.usage.loadError']()}
+        action={
+          <Button variant="outline" size="sm" onClick={() => void failed.refetch()}>
+            {m['pages.settings.usage.retry']()}
+          </Button>
+        }
+      >
+        {null}
+      </SettingsCard>
+    );
   if (team === undefined) return null;
   if (!team || !isAdmin)
     return (
@@ -107,20 +121,6 @@ export default function UsagePage() {
         title={m['pages.settings.usage.title']()}
         description={
           team ? m['pages.settings.usage.notAdmin']() : m['pages.settings.usage.noBusiness']()
-        }
-      >
-        {null}
-      </SettingsCard>
-    );
-  if (isError)
-    return (
-      <SettingsCard
-        title={m['pages.settings.usage.title']()}
-        description={m['pages.settings.usage.loadError']()}
-        action={
-          <Button variant="outline" size="sm" onClick={() => void refetch()}>
-            {m['pages.settings.usage.retry']()}
-          </Button>
         }
       >
         {null}
