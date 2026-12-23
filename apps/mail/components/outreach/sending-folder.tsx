@@ -1,17 +1,19 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SidebarToggle } from '@/components/ui/sidebar-toggle';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { sentNowText } from '@/lib/outreach/status-text';
 import { limitText, when } from '@/lib/outreach/rules';
 import { useSendingCapabilities } from './sending-nav';
+import { useHeldSends } from '@/hooks/use-held-sends';
 import { useTRPC } from '@/providers/query-provider';
 import { Button } from '@/components/ui/button';
 import { errorText } from '@/lib/error-text';
 import { m } from '@/paraglide/messages';
-import { act } from './act';
+import { toast } from 'sonner';
 
-/** Waiting to send: mail the provider holds back for sending hours or pace. */
+/** Waiting to send: mail held back by sending hours, pace or today's limit. */
 export function SendingFolder() {
   const trpc = useTRPC();
-  const queryClient = useQueryClient();
+  const { refresh } = useHeldSends();
   const sending = useSendingCapabilities();
   const held = useQuery(trpc.sending.held.queryOptions(undefined, { enabled: !!sending?.queue }));
   const { data: rules } = useQuery(
@@ -19,11 +21,21 @@ export function SendingFolder() {
       enabled: !!(sending?.sendingHours || sending?.rateLimits),
     }),
   );
-  const refresh = () =>
-    queryClient.invalidateQueries({
-      queryKey: trpc.sending.held.queryKey(),
-    });
-  const sendNow = useMutation(trpc.sending.sendNow.mutationOptions({ onSettled: refresh }));
+  const options = {
+    onSettled: refresh,
+    onError: (error: unknown) => void toast.error(errorText(error)),
+  };
+  const sendNow = useMutation(
+    trpc.sending.sendNow.mutationOptions({
+      ...options,
+      onSuccess: (answers) => {
+        const { is, text } = sentNowText(answers);
+        toast[is](text);
+      },
+    }),
+  );
+  const cancel = useMutation(trpc.sending.cancel.mutationOptions(options));
+  const busy = sendNow.isPending || cancel.isPending;
 
   if (!sending?.queue)
     return (
@@ -50,7 +62,23 @@ export function SendingFolder() {
     time: item.estimatedSendAt ? m['sending.about']({ time: when(item.estimatedSendAt) }) : null,
     reason: reason(item.heldBy),
     at: item.estimatedSendAt,
+    partly: item.partly,
+    // Sent now, it would only wait for the same limit again.
+    byDay: item.heldBy?.kind === 'day',
   }));
+  const sendable = rows.filter((row) => !row.byDay).map((row) => row.id);
+  const stop = ({ id, partly }: (typeof rows)[number]) =>
+    cancel.mutate(
+      { id },
+      {
+        onSuccess: ({ stopped, draftId }) => {
+          if (!stopped) return toast(m['outbox.tooLateSending']());
+          // Kept by the provider, which has no draft of it.
+          if (!draftId) return toast(m['outbox.canceled']());
+          return toast((partly ? m['outbox.movedRest'] : m['outbox.movedToDrafts'])());
+        },
+      },
+    );
   const next = rows
     .map((row) => row.at)
     .filter((at): at is string => !!at)
@@ -66,17 +94,12 @@ export function SendingFolder() {
             <span className="text-muted-foreground">{rows.length || ''}</span>
           </h1>
         </div>
-        {rows.length > 0 && (
+        {sendable.length > 0 && (
           <Button
             size="xs"
             variant="secondary"
-            disabled={sendNow.isPending}
-            onClick={() =>
-              act(
-                sendNow.mutateAsync({ ids: rows.map((row) => row.id).slice(0, 500) }),
-                m['sending.sent'](),
-              )
-            }
+            disabled={busy}
+            onClick={() => sendNow.mutate({ ids: sendable.slice(0, 500) })}
           >
             {m['sending.sendAllNow']()}
           </Button>
@@ -84,7 +107,11 @@ export function SendingFolder() {
       </div>
       {rows.length > 0 && (
         <p className="text-muted-foreground border-b px-4 py-2.5 text-[13px]">
-          {hours ? m['sending.heldByHoursAndPace']() : m['sending.heldByPace']()}
+          {sendable.length < rows.length
+            ? m['sending.heldByLimits']()
+            : hours
+              ? m['sending.heldByHoursAndPace']()
+              : m['sending.heldByPace']()}
           {next && ` ${m['sending.nextOut']({ time: when(next) })}`} {m['sending.estimates']()}
         </p>
       )}
@@ -106,19 +133,27 @@ export function SendingFolder() {
                 )}
               </div>
               <div className="truncate">{row.subject}</div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <div className="mt-1.5 flex flex-col items-start gap-1 md:flex-row md:items-center md:gap-2">
                 {row.reason && (
                   <span className="bg-muted text-muted-foreground rounded-md px-1.5 py-0.5 text-[11px]">
                     {row.reason}
                   </span>
                 )}
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => act(sendNow.mutateAsync({ ids: [row.id] }), m['sending.sent']())}
-                >
-                  {m['sending.sendNow']()}
-                </Button>
+                <div className="flex items-center gap-2 max-md:-ml-2">
+                  {!row.byDay && (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => sendNow.mutate({ ids: [row.id] })}
+                    >
+                      {m['sending.sendNow']()}
+                    </Button>
+                  )}
+                  <Button size="xs" variant="ghost" disabled={busy} onClick={() => stop(row)}>
+                    {m['sending.cancelSend']()}
+                  </Button>
+                </div>
               </div>
             </div>
           </li>

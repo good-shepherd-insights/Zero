@@ -17,6 +17,8 @@ interface Held {
   /** The mailbox it goes out from. */
   connectionId: string;
   dueAt: string;
+  /** Its sending hours or a limit hold it until `dueAt`: no Undo, it is in Waiting to send. */
+  waiting?: boolean;
 }
 interface Options {
   /** Set by the person for later, not only held for their undo time. */
@@ -48,6 +50,7 @@ export function useHeldSends() {
 
   const refresh = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: trpc.sending.scheduled.queryKey() });
+    void queryClient.invalidateQueries({ queryKey: trpc.sending.held.queryKey() });
     void draftsChanged();
     // Undone, a draft holds what was sent, which may be newer than the copy kept here.
     queryClient.removeQueries({ queryKey: trpc.drafts.get.pathKey(), type: 'inactive' });
@@ -67,7 +70,30 @@ export function useHeldSends() {
     [client, navigate],
   );
 
-  /** Says how it ended. Folders and drafts can only be opened in the mailbox that is open. */
+  /** A notice's button. Folders and drafts can only be opened in the mailbox that is open. */
+  const opener = useCallback(
+    async (connectionId: string) => {
+      // Asked now: the person may have changed mailbox since they pressed Send.
+      const active = await client.connections.getDefault.query().catch(() => null);
+      return (label: string, onClick: () => void) =>
+        connectionId === active?.id ? { label, onClick } : undefined;
+    },
+    [client],
+  );
+
+  const waits = useCallback(
+    async ({ id, connectionId }: Held, dueAt: string) => {
+      const button = await opener(connectionId);
+      toast(goesOut(dueAt), {
+        id,
+        duration: 8000,
+        action: button(m['outbox.open'](), () => navigate('/mail/sending/waiting')),
+      });
+    },
+    [navigate, opener],
+  );
+
+  /** Says how it ended. */
   const settled = useCallback(
     async (
       { id, connectionId }: Pick<Held, 'id' | 'connectionId'>,
@@ -76,10 +102,7 @@ export function useHeldSends() {
     ) => {
       const end = endOf({ id, dueAt: status.dueAt });
       told.add(end);
-      // Asked now: the person may have changed mailbox since they pressed Send.
-      const active = await client.connections.getDefault.query().catch(() => null);
-      const button = (label: string, onClick: () => void) =>
-        connectionId === active?.id ? { label, onClick } : undefined;
+      const button = await opener(connectionId);
       const { state, reason, threadId, draftId, inScheduled } = status;
       if (state === 'sent')
         return toast((undoFailed ? m['outbox.tooLate'] : m['outbox.sent'])(), {
@@ -117,7 +140,7 @@ export function useHeldSends() {
         }),
       });
     },
-    [client, navigate, openDraft],
+    [client, navigate, openDraft, opener],
   );
 
   const follow = useCallback(
@@ -173,6 +196,7 @@ export function useHeldSends() {
         },
       };
       refresh();
+      if (held.waiting) return void waits(held, dueAt);
       if (later) {
         toast(goesOut(dueAt), {
           id,
@@ -191,6 +215,10 @@ export function useHeldSends() {
           .catch(() => undefined);
         if (over) return;
         if (status === null) return void toast.dismiss(id);
+        if (status?.waiting) {
+          refresh();
+          return void waits(held, status.dueAt);
+        }
         if (status && ['sent', 'failed', 'unconfirmed'].includes(status.state)) {
           if (status.state === 'sent') onSent?.();
           refresh();
@@ -199,7 +227,7 @@ export function useHeldSends() {
         await sleep(wait);
       }
     },
-    [client, openDraft, refresh, settled],
+    [client, openDraft, refresh, settled, waits],
   );
 
   return { follow, settled, refresh, openDraft };

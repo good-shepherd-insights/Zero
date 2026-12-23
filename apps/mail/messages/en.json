@@ -1467,6 +1467,8 @@
         }
       }
     ],
+    "dayLimitQueue": "Today’s limit is reached. Send puts it in Waiting to send for about {time}.",
+    "noSendsLeftMonth": "No sends left this month",
     "noSendsLeft": "No sends left today",
     "noQueue": "This mailbox has no sending queue.",
     "noSchedule": "This mailbox has no scheduled mail.",
@@ -1481,6 +1483,7 @@
     "reasonRule": "Pace: {rule}",
     "heldByPace": "Held by your pace.",
     "heldByHoursAndPace": "Held by your sending hours and pace.",
+    "heldByLimits": "Held by your sending hours, pace or daily limit.",
     "nextOut": "The next one goes out about {time}.",
     "estimates": "Times are estimates from the current queue.",
     "reasonDay": "Today’s limit reached",
@@ -2557,6 +2560,7 @@
     "noAnswer": "The server didn't answer. Press Send again: the same email won't go out twice.",
     "goesOut": "Goes out {time}",
     "movedToDrafts": "Moved to Drafts. It won't be sent.",
+    "movedRest": "Moved to Drafts for the people who didn't get it yet.",
     "canceled": "It won't be sent.",
     "sendLater": "Send later",
     "tomorrowMorning": "Tomorrow morning",
