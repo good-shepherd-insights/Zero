@@ -233,10 +233,7 @@ function SortableNote({
 }
 
 export function NotesPanel({ threadId }: NotesPanelProps) {
-  const {
-    data: { notes },
-    refetch,
-  } = useThreadNotes(threadId);
+  const { data: { notes } = { notes: [] }, refetch } = useThreadNotes(threadId);
   const [isOpen, setIsOpen] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [newNoteContent, setNewNoteContent] = useState('');
