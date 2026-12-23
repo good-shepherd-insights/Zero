@@ -1,7 +1,7 @@
 /** Postgres access for hosted mailboxes' tenant records, whichever provider carries their mail. */
 import { hostedAddress, hostedDeliveryEvent, hostedMailbox, connection } from '../../db/schema';
+import { and, count, eq, gte, inArray, isNull, lt, ne, sql, type SQL } from 'drizzle-orm';
 import type { HostedMailboxSettings, HostedMailboxHooks } from '../driver/cloudflare';
-import { and, eq, gte, inArray, isNull, lt, ne, sql, type SQL } from 'drizzle-orm';
 import { isExtraAddress, lockAddress } from './extra-addresses';
 import type { MailProviderId } from '../mail-providers/ids';
 import { HOSTED_TOKEN_MARKER } from '../connection-status';
@@ -12,9 +12,9 @@ import { uncached, type DB } from '../../db';
 import { envInt } from '../env-values';
 import { env } from '../../env';
 
-/** Delivery problems (bounces, complaints, suppressions) before sending is suspended. */
+/** Recent delivery problems (hard bounces, complaints) before sending is suspended. */
 export const suspendAfterProblems = () => envInt(env.HOSTED_SUSPEND_AFTER_PROBLEMS, 5);
-/** Days a counted delivery event's id is kept, to ignore a redelivery of it. */
+/** Days a delivery problem counts, and its event's id is kept to ignore a redelivery of it. */
 export const deliveryEventRetentionDays = () =>
   envInt(env.HOSTED_DELIVERY_EVENT_RETENTION_DAYS, 14);
 
@@ -205,11 +205,11 @@ export const mailboxStatus = async (db: Pick<DB, 'select'>, connectionId: string
  * `from` (and `when`, if given). Returns false, changing nothing, when it no longer was.
  */
 export const transitionMailbox = async <From extends MailboxStatus>(
-  db: DB,
+  db: Pick<DB, 'update'>,
   connectionId: string,
   from: From,
   to: MailboxTransition<From>,
-  options: { when?: SQL; set?: { deliveryProblems?: number } } = {},
+  when?: SQL,
 ) => {
   // A `from` typed as the whole union lets any `to` compile, and a value read from the database
   // may be no status at all: this catches what the types can't.
@@ -217,73 +217,68 @@ export const transitionMailbox = async <From extends MailboxStatus>(
   if (!allowed?.includes(to)) throw new Error(`A mailbox cannot go from ${from} to ${to}`);
   const rows = await db
     .update(hostedMailbox)
-    .set({ ...options.set, status: to, updatedAt: new Date() })
-    .where(
-      and(
-        eq(hostedMailbox.connectionId, connectionId),
-        eq(hostedMailbox.status, from),
-        options.when,
-      ),
-    )
+    .set({ status: to, updatedAt: new Date() })
+    .where(and(eq(hostedMailbox.connectionId, connectionId), eq(hostedMailbox.status, from), when))
     .returning({ connectionId: hostedMailbox.connectionId });
   return rows.length > 0;
 };
 
+/** When a delivery problem is too old to count, and its event id is forgotten. */
+const deliveryEventsSince = () => new Date(Date.now() - deliveryEventRetentionDays() * 86_400_000);
+
 /**
- * Counts a delivery problem; suspends sending once the mailbox reaches the threshold. True when
- * this problem suspended it. A problem with an `eventId` already counted counts nothing.
+ * Counts a delivery problem; suspends sending once the mailbox has too many recent ones. True when
+ * this problem suspended it. An `eventId` already counted counts nothing.
  */
 export const recordDeliveryProblem = async (
   db: DB,
   connectionId: string,
   code: string,
-  eventId?: string,
+  eventId: string,
 ) => {
-  // The event id and the count commit together: a redelivery after either finds both or neither.
-  await db.transaction(async (tx) => {
-    if (eventId) {
-      const [fresh] = await tx
-        .insert(hostedDeliveryEvent)
-        .values({ eventId, createdAt: new Date() })
-        .onConflictDoNothing()
-        .returning({ eventId: hostedDeliveryEvent.eventId });
-      if (!fresh) return;
-    }
-    await tx
-      .update(hostedMailbox)
-      .set({
-        deliveryProblems: sql`${hostedMailbox.deliveryProblems} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(eq(hostedMailbox.connectionId, connectionId));
-  });
-  // Also after a redelivery: the run that counted may have died before this step. Matches only
-  // at the limit, so a reactivation since the increment (which reset the count) stands.
-  const limit = suspendAfterProblems();
-  const suspended = await transitionMailbox(db, connectionId, 'active', 'suspended', {
-    when: gte(hostedMailbox.deliveryProblems, limit),
-  });
+  await db
+    .insert(hostedDeliveryEvent)
+    .values({ eventId, connectionId, createdAt: new Date() })
+    .onConflictDoNothing();
+  // Also after a redelivery: the run that counted may have died before this step.
+  const recent = db
+    .select({ count: count() })
+    .from(hostedDeliveryEvent)
+    .where(
+      and(
+        eq(hostedDeliveryEvent.connectionId, connectionId),
+        gte(hostedDeliveryEvent.createdAt, deliveryEventsSince()),
+      ),
+    );
+  const suspended = await transitionMailbox(
+    db,
+    connectionId,
+    'active',
+    'suspended',
+    sql`(${recent}) >= ${suspendAfterProblems()}`,
+  );
   if (suspended) console.warn('[cloudflare-mail] sending suspended', { connectionId, code });
   return suspended;
 };
 
 /** Forgets counted delivery event ids older than the retention; run by the daily sweep. */
 export const sweepDeliveryEvents = (db: Pick<DB, 'delete'>) =>
-  db
-    .delete(hostedDeliveryEvent)
-    .where(
-      lt(
-        hostedDeliveryEvent.createdAt,
-        new Date(Date.now() - deliveryEventRetentionDays() * 86_400_000),
-      ),
-    );
+  db.delete(hostedDeliveryEvent).where(lt(hostedDeliveryEvent.createdAt, deliveryEventsSince()));
 
 /**
  * Lets a suspended mailbox send again with a clean problem count. Returns false, changing
  * nothing, when the mailbox was not suspended (already reactivated, or never suspended).
  */
 export const reactivateMailbox = (db: DB, connectionId: string) =>
-  transitionMailbox(db, connectionId, 'suspended', 'active', { set: { deliveryProblems: 0 } });
+  db.transaction(async (tx) => {
+    if (!(await transitionMailbox(tx, connectionId, 'suspended', 'active'))) return false;
+    // Kept without their mailbox: they count no more, and a redelivery is still known.
+    await tx
+      .update(hostedDeliveryEvent)
+      .set({ connectionId: null })
+      .where(eq(hostedDeliveryEvent.connectionId, connectionId));
+    return true;
+  });
 
 /** Pending mailboxes on `domain`: `userId`'s own (`mine`), or everyone else's. */
 export const pendingOn = (db: DB, domain: string, userId: string, mine: boolean) =>

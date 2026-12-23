@@ -6,6 +6,7 @@
 import { findMailboxByAddress, recordDeliveryProblem } from './mailboxes';
 import { addressOf } from '../driver/outgoing-mime';
 import { bounceNotice } from './bounce-notice';
+import { stableId } from '../imap/imap-store';
 import type { DB } from '../../db';
 import { z } from 'zod';
 
@@ -26,7 +27,7 @@ export const sendingEventSchema = z.object({
   }),
   metadata: z.object({ eventTimestamp: shown }).optional().catch(undefined),
 });
-type SendingEvent = z.infer<typeof sendingEventSchema>;
+export type SendingEvent = z.infer<typeof sendingEventSchema>;
 
 /** An Email Sending event's `type` is this prefix and its short name. */
 const EVENT_PREFIX = 'cf.email.sending.';
@@ -66,15 +67,18 @@ export const handleSendingEvent = async (
   const mailbox = await findMailboxByAddress(db, sender);
   if (!mailbox) return;
   const { connectionId } = mailbox;
+  // Hashed: it is logged, and a recipient's address isn't.
+  const id =
+    eventId ?? (sent.messageId && stableId('event.', `${sent.messageId} ${sent.recipient}`));
+  if (!id) return console.warn('[cloudflare-mail] sending event without an id', { connectionId });
   if (code) {
-    if (await recordDeliveryProblem(db, connectionId, code, eventId))
-      hooks.onSuspended(connectionId);
-    // A redelivery logs again; its eventId shows it is the same event.
-    console.log('[cloudflare-mail] delivery problem', { connectionId, code, eventId });
+    if (await recordDeliveryProblem(db, connectionId, code, id)) hooks.onSuspended(connectionId);
+    // A redelivery logs again; its id shows it is the same event.
+    console.log('[cloudflare-mail] delivery problem', { connectionId, code, id });
   }
   if (undelivered)
     await hooks.deliver(
       connectionId,
-      bounceNotice({ ...sent, ...bounce, eventId, sender, at: event.metadata?.eventTimestamp }),
+      bounceNotice({ ...sent, ...bounce, id, sender, at: event.metadata?.eventTimestamp }),
     );
 };

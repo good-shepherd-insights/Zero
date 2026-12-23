@@ -3,7 +3,7 @@ import { bounceNotice } from './bounce-notice';
 import { describe, expect, it } from 'vitest';
 
 const bounce = {
-  eventId: 'ev1',
+  id: 'ev1',
   messageId: '<sent1@biz.test>',
   sender: 'me@biz.test',
   recipient: 'gone@else.test',
@@ -38,15 +38,11 @@ describe('bounceNotice', () => {
     expect(text).not.toContain('typos');
   });
 
-  it('is the same message for the same event, and another for another recipient', () => {
-    const same = (overrides = {}) =>
-      new TextDecoder().decode(bounceNotice({ ...bounce, ...overrides }));
-    expect(same()).toBe(same());
-    const id = (raw: string) => /^Message-ID: (.*)$/m.exec(raw)![1];
-    expect(id(same({ eventId: undefined }))).toBe(id(same({ eventId: undefined })));
-    expect(id(same({ eventId: undefined }))).not.toBe(
-      id(same({ eventId: undefined, recipient: 'other@else.test' })),
-    );
+  it('is the same message for the same event, and another for another one', () => {
+    const raw = (id = 'ev1') => new TextDecoder().decode(bounceNotice({ ...bounce, id }));
+    expect(raw()).toBe(raw());
+    const messageId = (text: string) => /^Message-ID: (.*)$/m.exec(text)![1];
+    expect(messageId(raw('ev2'))).not.toBe(messageId(raw()));
   });
 
   it("keeps the other server's text and the subject plain, on one line and short", async () => {

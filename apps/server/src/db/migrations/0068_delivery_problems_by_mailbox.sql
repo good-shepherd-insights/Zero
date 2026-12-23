@@ -1,0 +1,2 @@
+ALTER TABLE "mail0_hosted_delivery_event" ADD COLUMN "connection_id" text;--> statement-breakpoint
+CREATE INDEX "hosted_delivery_event_connection_id_idx" ON "mail0_hosted_delivery_event" USING btree ("connection_id");

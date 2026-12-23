@@ -26,8 +26,8 @@ const { findOpenConnection, getZeroAgent } = await import('../../lib/server-util
 const as = (id: string) => teamRouter.createCaller({ sessionUser: { id } } as never);
 const status = async () =>
   (
-    await pg.query<{ status: string; delivery_problems: number }>(
-      "SELECT status, delivery_problems FROM mail0_hosted_mailbox WHERE connection_id = 'bo-box'",
+    await pg.query<{ status: string; problems: number }>(
+      "SELECT status, (SELECT count(*)::int FROM mail0_hosted_delivery_event e WHERE e.connection_id = m.connection_id) AS problems FROM mail0_hosted_mailbox m WHERE connection_id = 'bo-box'",
     )
   ).rows[0];
 
@@ -36,6 +36,7 @@ beforeAll(async () => {
     CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL, mail_provider text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
     CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at timestamp NOT NULL DEFAULT now());
     CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, name text, picture text, access_token text, refresh_token text, scope text NOT NULL DEFAULT '', provider_id text NOT NULL, expires_at timestamp NOT NULL DEFAULT now(), created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
+    CREATE TABLE mail0_hosted_delivery_event (event_id text PRIMARY KEY, created_at timestamp NOT NULL, connection_id text);
     CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
     CREATE TABLE mail0_user (id text PRIMARY KEY, name text, email text NOT NULL, email_verified boolean, image text, default_connection_id text, custom_prompt text, phone_number text, phone_number_verified boolean, created_at timestamp, updated_at timestamp);
     CREATE TABLE mail0_hosted_address (address text PRIMARY KEY, connection_id text, name text, is_default boolean NOT NULL DEFAULT false, created_at timestamp NOT NULL DEFAULT now(), deleted_at timestamp);
@@ -49,7 +50,10 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   told.length = 0;
-  await pg.exec("UPDATE mail0_hosted_mailbox SET status = 'suspended', delivery_problems = 6");
+  await pg.exec("UPDATE mail0_hosted_mailbox SET status = 'suspended'");
+  await pg.exec(
+    "DELETE FROM mail0_hosted_delivery_event; INSERT INTO mail0_hosted_delivery_event VALUES ('e1', now(), 'bo-box'), ('e2', now(), 'bo-box')",
+  );
 });
 
 afterAll(() => pg.close());
@@ -57,7 +61,7 @@ afterAll(() => pg.close());
 describe('team.reactivateMailbox', () => {
   it('lets an admin of the business that holds it reactivate it', async () => {
     expect(await as('ann').reactivateMailbox({ connectionId: 'bo-box' })).toBe(true);
-    expect(await status()).toEqual({ status: 'active', delivery_problems: 0 });
+    expect(await status()).toEqual({ status: 'active', problems: 0 });
     // The mailbox's open clients are told its send status changed.
     await vi.waitFor(() => expect(told).toEqual(['bo-box']));
   });
@@ -67,14 +71,14 @@ describe('team.reactivateMailbox', () => {
     await expect(as('dee').reactivateMailbox({ connectionId: 'bo-box' })).rejects.toMatchObject({
       code: 'FORBIDDEN',
     });
-    expect(await status()).toEqual({ status: 'suspended', delivery_problems: 6 });
+    expect(await status()).toEqual({ status: 'suspended', problems: 2 });
   });
 
   it('refuses the holder: a suspended sender cannot lift its own suspension', async () => {
     await expect(as('bo').reactivateMailbox({ connectionId: 'bo-box' })).rejects.toMatchObject({
       code: 'FORBIDDEN',
     });
-    expect(await status()).toEqual({ status: 'suspended', delivery_problems: 6 });
+    expect(await status()).toEqual({ status: 'suspended', problems: 2 });
   });
 
   it('refuses anyone else, and a mailbox that does not exist', async () => {
@@ -87,14 +91,14 @@ describe('team.reactivateMailbox', () => {
       await expect(as(user).reactivateMailbox({ connectionId })).rejects.toMatchObject({
         code: 'FORBIDDEN',
       });
-    expect(await status()).toEqual({ status: 'suspended', delivery_problems: 6 });
+    expect(await status()).toEqual({ status: 'suspended', problems: 2 });
   });
 
   it('returns false and changes nothing when the mailbox is not suspended', async () => {
-    await pg.exec("UPDATE mail0_hosted_mailbox SET status = 'active', delivery_problems = 2");
+    await pg.exec("UPDATE mail0_hosted_mailbox SET status = 'active'");
     expect(await as('ann').reactivateMailbox({ connectionId: 'bo-box' })).toBe(false);
     expect(told).toEqual([]);
-    expect(await status()).toEqual({ status: 'active', delivery_problems: 2 });
+    expect(await status()).toEqual({ status: 'active', problems: 2 });
   });
 });
 

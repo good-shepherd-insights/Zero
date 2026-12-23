@@ -7,7 +7,8 @@ import { decodeEncodedWords, normalizeMessageId, stableId } from '../imap/imap-s
 import { createMimeMessage } from 'mimetext';
 
 export interface Bounce {
-  eventId?: string;
+  /** What it is known by: the same for the same event. */
+  id: string;
   /** The id the email was sent under, which its Sent copy has. */
   messageId?: string;
   /** The address it was sent from. */
@@ -26,7 +27,7 @@ const oneLine = (text = '', max: number) =>
   [...text.replace(/[\p{C}\s]+/gu, ' ').trim()].slice(0, max).join('');
 
 export const bounceNotice = (bounce: Bounce): Uint8Array => {
-  const { eventId, messageId, sender, type, at } = bounce;
+  const { id, messageId, sender, type, at } = bounce;
   const recipient = oneLine(bounce.recipient, 320) || 'one of its recipients';
   const subject = oneLine(decodeEncodedWords(bounce.subject ?? ''), 200);
   const reason = oneLine(bounce.reason, 300);
@@ -36,7 +37,7 @@ export const bounceNotice = (bounce: Bounce): Uint8Array => {
   msg.setTo(sender);
   msg.setSubject(subject ? `Couldn't be delivered: ${subject}` : "Couldn't be delivered");
   // The same bytes for the same event: one delivered twice is filed once.
-  const key = stableId('bounce.', eventId ?? `${messageId} ${recipient}`);
+  const key = stableId('bounce.', id);
   msg.setHeader('Message-ID', `<${key}@${domain}>`);
   if (at && !Number.isNaN(Date.parse(at))) msg.setHeader('Date', new Date(at).toUTCString());
   const bounced = normalizeMessageId(messageId);

@@ -97,7 +97,6 @@ const setup = (
 ) => {
   const blobs = new Map<string, Uint8Array>();
   const sent: { from: string; recipients: string[]; raw: string }[] = [];
-  const problems: string[] = [];
   const local: string[] = [];
   // The mailbox record's status; tests change it under a driver that is already built.
   const mailbox: { status: MailboxStatus | null } = { status: 'active' };
@@ -116,7 +115,6 @@ const setup = (
           () => mailbox.status,
           fakePool(options.limit ?? 10, options.monthly ?? 100, options.sentThisMonth),
         ),
-        onDeliveryProblem: async (code) => void problems.push(code),
         ...(options.local !== false && {
           local: {
             deliver: async (recipients) => {
@@ -146,7 +144,7 @@ const setup = (
       },
     },
   );
-  return { driver, blobs, sent, problems, local, mailbox };
+  return { driver, blobs, sent, local, mailbox };
 };
 
 const outgoing = (overrides: Partial<IOutgoingMessage> = {}): IOutgoingMessage => ({
@@ -200,9 +198,9 @@ describe('CloudflareMailManager', () => {
     const { threadId } = await driver.create(
       outgoing({ subject: 'Quote', to: [{ email: 'a@else.test' }, { email: 'b@else.test' }] }),
     );
-    const notice = (messageId: string, eventId: string) =>
+    const notice = (messageId: string, id: string) =>
       driver.deliver(
-        bounceNotice({ eventId, messageId, sender: 'me@biz.test', recipient: 'x@else.test' }),
+        bounceNotice({ id, messageId, sender: 'me@biz.test', recipient: 'x@else.test' }),
       );
     // Each recipient's copy had its own id.
     expect((await notice('cf1-0@biz.test', 'ev1')).threadId).toBe(threadId);
@@ -504,15 +502,17 @@ describe('CloudflareMailManager', () => {
     expect((await sentFolder()).threads).toHaveLength(1);
   });
 
-  it('reports sender-attributable failures', async () => {
+  it('gives the reason for a refused send and counts nothing as sent', async () => {
     const transport = {
       send: vi.fn(async () => {
         throw new MailSendError('suppressed', 'E_RECIPIENT_SUPPRESSED', NOT_SENT);
       }),
     };
-    const { driver, problems } = setup({ transport });
-    await expect(driver.create(outgoing())).rejects.toThrow();
-    expect(problems).toEqual(['E_RECIPIENT_SUPPRESSED']);
+    const { driver } = setup({ transport });
+    await expect(driver.create(outgoing())).rejects.toMatchObject({
+      message: 'suppressed',
+      originalError: { code: 'E_RECIPIENT_SUPPRESSED', fate: NOT_SENT },
+    });
     // Nothing went out, so nothing is counted.
     await expect(driver.sendingStatus()).resolves.toMatchObject({ sentToday: 0, sentThisMonth: 0 });
   });

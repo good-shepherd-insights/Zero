@@ -249,7 +249,7 @@ describe("a provider's own limits (send-plans.json mailboxLimits)", () => {
       INSERT INTO mail0_zitadel_organization VALUES ('org1', 'biz');
       CREATE TABLE mail0_send_usage (pool_id text NOT NULL, day text NOT NULL, sent integer NOT NULL, PRIMARY KEY (pool_id, day));
       CREATE TABLE mail0_send_usage_sender (pool_id text NOT NULL, day text NOT NULL, mailbox_id text NOT NULL, count integer NOT NULL, PRIMARY KEY (pool_id, day, mailbox_id));
-      CREATE TABLE mail0_hosted_delivery_event (event_id text PRIMARY KEY, created_at timestamp NOT NULL);
+      CREATE TABLE mail0_hosted_delivery_event (event_id text PRIMARY KEY, connection_id text, created_at timestamp NOT NULL);
       INSERT INTO mail0_organization_domain VALUES ('cold.test', 'biz', 'aiinbx');
       INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('1', 'biz', 'ann', 'owner');
       INSERT INTO mail0_connection VALUES ('l1', 'ann', 'ann@gmail.test', 'Ann', 'aiinbxLinked');

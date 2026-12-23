@@ -9,7 +9,7 @@
  * - Inbound: the Email Routing handler stores nothing itself; it hands the raw message to the
  *   mailbox's ZeroDriver DO, which calls `deliver()`. Push only: no polling, no history.
  * - Outbound: `MailTransport` (Cloudflare Email Sending by default), behind a per-mailbox
- *   daily cap; delivery problems are reported through `onDeliveryProblem`.
+ *   daily cap.
  */
 import {
   MailSendError,
@@ -94,8 +94,6 @@ export interface HostedMailboxSettings {
   extraAddresses?: () => Promise<ExtraAddress[]>;
   /** Where this mailbox's sends are counted and capped (lib/usage). */
   sendPool: SendPool;
-  /** A send failed for a reason that counts against the sender (bounce, complaint, ...). */
-  onDeliveryProblem?: (code: string) => Promise<void>;
   /** `recipients` of the message `messageId` were sent: the count the pool kept, for billing. */
   onSent?: (recipients: number, messageId: string) => Promise<void>;
   /**
@@ -130,7 +128,6 @@ export type HostedMailboxHooks = Pick<
   HostedMailboxSettings,
   | 'readStatus'
   | 'extraAddresses'
-  | 'onDeliveryProblem'
   | 'local'
   | 'sendPool'
   | 'onSent'
@@ -161,13 +158,6 @@ export interface CloudflareDriverDeps {
   blobs: BlobStore;
   transport: MailTransport;
 }
-
-/** Codes that say something about the sender's behaviour rather than our infrastructure. */
-export const SENDER_PROBLEM_CODES = new Set([
-  'E_RECIPIENT_SUPPRESSED',
-  'E_DELIVERY_FAILED',
-  'E_RECIPIENT_NOT_ALLOWED',
-]);
 
 const FOLDERS: Record<SystemFolderLabel, string> = {
   INBOX: 'INBOX',
@@ -950,12 +940,6 @@ export class CloudflareMailManager implements MailManager {
         .release(unsentOf(fate, others.length) + selfCopies, countedAt)
         .catch((reason) =>
           logError('Cloudflare Driver refund', reason, undefined, { level: 'warn' }),
-        );
-      if (error instanceof MailSendError && SENDER_PROBLEM_CODES.has(error.code))
-        await this.settings.onDeliveryProblem?.(error.code).catch((reason) =>
-          logError('Cloudflare Driver delivery problem record', reason, undefined, {
-            level: 'warn',
-          }),
         );
       const reached = [...(fate.is === 'partly' ? fate.reached : []), ...local];
       if (!reached.length) throw error;

@@ -6,18 +6,18 @@ import type { DB } from '../../db';
 
 const pg = new PGlite();
 const db = drizzle(pg, { schema }) as unknown as DB;
-const broadcastChatMessage = vi.fn();
 const delivered: string[] = [];
 
 vi.mock('../../env', () => ({ env: {} }));
 vi.mock('../services', () => ({ redis: () => ({}) }));
 vi.mock('../server-utils', () => ({
   getZeroAgent: async (id: string) => ({ deliverMail: async () => void delivered.push(id) }),
-  getZeroSocketAgent: async () => ({ broadcastChatMessage }),
+  getZeroSocketAgent: async () => ({ broadcastChatMessage: () => {} }),
   withDb: <T>(run: (db: DB) => Promise<T>) => run(db),
 }));
 
 const { hostedMailboxHooks } = await import('./hosted');
+const { recordDeliveryProblem } = await import('../cloudflare-mail/mailboxes');
 const hooks = hostedMailboxHooks({ id: 'c1', email: 'me@solo.test', userId: 'u1' });
 const at = new Date();
 const counted = async () =>
@@ -42,14 +42,14 @@ beforeAll(async () => {
     CREATE TABLE mail0_send_usage_sender (pool_id text NOT NULL, day text NOT NULL, mailbox_id text NOT NULL, count integer NOT NULL, PRIMARY KEY (pool_id, day, mailbox_id));
     CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, provider_id text NOT NULL);
     CREATE TABLE mail0_hosted_address (address text PRIMARY KEY, connection_id text, deleted_at timestamp);
+    CREATE TABLE mail0_hosted_delivery_event (event_id text PRIMARY KEY, created_at timestamp NOT NULL, connection_id text);
     CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, linked_account text, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());`);
 });
 
-beforeEach(() => {
-  broadcastChatMessage.mockClear();
-  return pg.exec(`DELETE FROM mail0_send_usage; DELETE FROM mail0_send_usage_sender; DELETE FROM mail0_hosted_mailbox;
-    INSERT INTO mail0_hosted_mailbox (address, connection_id, domain) VALUES ('me@solo.test', 'c1', 'solo.test');`);
-});
+beforeEach(() =>
+  pg.exec(`DELETE FROM mail0_send_usage; DELETE FROM mail0_send_usage_sender; DELETE FROM mail0_hosted_mailbox;
+    INSERT INTO mail0_hosted_mailbox (address, connection_id, domain) VALUES ('me@solo.test', 'c1', 'solo.test');`),
+);
 
 afterAll(() => pg.close());
 
@@ -67,26 +67,16 @@ describe('hostedMailboxHooks send pool guard', () => {
   // PGlite is one connection, so transactions run one after another here: this proves the
   // guard and the count share a transaction, not how Postgres row locks interleave.
   it('counts no send once the suspending problem has committed', async () => {
-    await pg.exec('UPDATE mail0_hosted_mailbox SET delivery_problems = 4');
-    const inFlight = [reserve(), reserve(), hooks.onDeliveryProblem!('E_HARD_BOUNCE'), reserve()];
+    await pg.exec(`INSERT INTO mail0_hosted_delivery_event
+      SELECT 'e' || i, now(), 'c1' FROM generate_series(1, 4) i`);
+    const suspending = recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', 'e5');
+    const inFlight = [reserve(), reserve(), suspending, reserve()];
     const results = await Promise.all(inFlight);
     expect(await hooks.readStatus()).toBe('suspended');
     const after = await Promise.all([reserve(), reserve(), reserve()]);
     expect(after).toEqual(['E_MAILBOX_SUSPENDED', 'E_MAILBOX_SUSPENDED', 'E_MAILBOX_SUSPENDED']);
     // Every send counted is one that passed the guard, and nothing else was counted.
     expect(await counted()).toBe(results.filter((result) => result === 'counted').length);
-  });
-
-  it('tells the mailbox when a problem suspends it, and only then', async () => {
-    await pg.exec('UPDATE mail0_hosted_mailbox SET delivery_problems = 3');
-    await hooks.onDeliveryProblem!('E_HARD_BOUNCE');
-    await hooks.onDeliveryProblem!('E_HARD_BOUNCE');
-    await hooks.onDeliveryProblem!('E_HARD_BOUNCE');
-    await vi.waitFor(() =>
-      expect(broadcastChatMessage).toHaveBeenCalledWith({ type: 'zero_mail_usage' }),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(broadcastChatMessage).toHaveBeenCalledTimes(1);
   });
 });
 

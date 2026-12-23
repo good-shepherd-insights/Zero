@@ -20,18 +20,20 @@ vi.mock('../../env', () => ({ env: {} }));
 let pg: PGlite;
 let db: DB;
 
-const problems = async () =>
-  (
-    await pg.query<{ delivery_problems: number }>(
-      "SELECT delivery_problems FROM mail0_hosted_mailbox WHERE connection_id = 'c1'",
-    )
-  ).rows[0]!.delivery_problems;
+/** Counts `n` hard bounces against c1, each its own event. */
+const bounce = async (n: number, id: string) => {
+  for (let i = 0; i < n; i++) await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', `${id}${i}`);
+};
+/** `n` events counted against c1, `days` ago. */
+const past = (n: number, days: number) =>
+  pg.exec(`INSERT INTO mail0_hosted_delivery_event
+    SELECT 'past' || i, now() - interval '${days} days', 'c1' FROM generate_series(1, ${n}) i`);
 
 beforeAll(async () => {
   pg = new PGlite();
   await pg.exec(
     `CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL UNIQUE, domain text NOT NULL, status text NOT NULL DEFAULT 'active', daily_send_limit integer NOT NULL DEFAULT 10, monthly_send_limit integer NOT NULL DEFAULT 100, delivery_problems integer NOT NULL DEFAULT 0, created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now());
-    CREATE TABLE mail0_hosted_delivery_event (event_id text PRIMARY KEY, created_at timestamp NOT NULL);`,
+    CREATE TABLE mail0_hosted_delivery_event (event_id text PRIMARY KEY, created_at timestamp NOT NULL, connection_id text);`,
   );
   db = drizzle(pg, { schema }) as unknown as DB;
 });
@@ -47,40 +49,45 @@ afterEach(() => vi.restoreAllMocks());
 afterAll(() => pg.close());
 
 describe('mailbox status', () => {
-  it('suspends at the threshold, and reactivation clears the count so it is not re-suspended', async () => {
-    for (let i = 1; i < suspendAfterProblems(); i++)
-      await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE');
+  it('suspends at the threshold, and reactivation starts the count again', async () => {
+    const limit = suspendAfterProblems();
+    await bounce(limit - 1, 'a');
     expect(await mailboxStatus(db, 'c1')).toBe('active');
-    await recordDeliveryProblem(db, 'c1', 'E_COMPLAINT');
+    expect(await recordDeliveryProblem(db, 'c1', 'E_COMPLAINT', 'last')).toBe(true);
     expect(await mailboxStatus(db, 'c1')).toBe('suspended');
-    // Problems after suspension still count, but suspend nothing twice.
-    await recordDeliveryProblem(db, 'c1', 'E_COMPLAINT');
+    // A problem after the suspension suspends nothing twice.
+    expect(await recordDeliveryProblem(db, 'c1', 'E_COMPLAINT', 'late')).toBe(false);
     expect(console.warn).toHaveBeenCalledTimes(1);
 
     expect(await reactivateMailbox(db, 'c1')).toBe(true);
+    // The events are kept, so one of them delivered again still counts nothing.
+    expect(await recordDeliveryProblem(db, 'c1', 'E_COMPLAINT', 'late')).toBe(false);
+    await bounce(limit - 1, 'b');
     expect(await mailboxStatus(db, 'c1')).toBe('active');
-    expect(await problems()).toBe(0);
-    await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE');
-    expect(await mailboxStatus(db, 'c1')).toBe('active');
-    expect(await problems()).toBe(1);
+    await bounce(1, 'c');
+    expect(await mailboxStatus(db, 'c1')).toBe('suspended');
   });
 
-  it('counts a redelivered event once, and an event without an id each time', async () => {
-    await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', 'ev1');
-    await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', 'ev1');
-    expect(await problems()).toBe(1);
-    await recordDeliveryProblem(db, 'c1', 'E_SUPPRESSED');
-    await recordDeliveryProblem(db, 'c1', 'E_SUPPRESSED');
-    expect(await problems()).toBe(3);
+  it('counts a redelivered event once', async () => {
+    for (let i = 0; i < suspendAfterProblems(); i++) await bounce(1, 'same');
+    expect(await mailboxStatus(db, 'c1')).toBe('active');
+  });
+
+  it("counts recent problems only, and only the mailbox's own", async () => {
+    await bounce(suspendAfterProblems() - 1, 'old');
+    const days = deliveryEventRetentionDays() + 1;
+    await pg.exec(
+      `UPDATE mail0_hosted_delivery_event SET created_at = now() - interval '${days} days'`,
+    );
+    await pg.exec(`INSERT INTO mail0_hosted_delivery_event
+      SELECT 'theirs' || i, now(), 'c2' FROM generate_series(1, 9) i`);
+    await bounce(1, 'new');
+    expect(await mailboxStatus(db, 'c1')).toBe('active');
   });
 
   it('suspends on a redelivery when the run that counted died before suspending', async () => {
-    await pg.exec(
-      `UPDATE mail0_hosted_mailbox SET delivery_problems = ${suspendAfterProblems()};
-       INSERT INTO mail0_hosted_delivery_event VALUES ('ev9', now())`,
-    );
-    expect(await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', 'ev9')).toBe(true);
-    expect(await problems()).toBe(suspendAfterProblems());
+    await past(suspendAfterProblems(), 1);
+    expect(await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', 'past1')).toBe(true);
   });
 
   it('keeps the event id when the mailbox is gone, counting nothing', async () => {
@@ -111,16 +118,17 @@ describe('mailbox status', () => {
   // PGlite is one connection, so the two run one after the other: this checks the
   // `WHERE status = 'suspended'` guard turns the second into a no-op, not real concurrency.
   it('reactivates once when asked twice (the status guard makes the second a no-op)', async () => {
-    await pg.exec("UPDATE mail0_hosted_mailbox SET status = 'suspended', delivery_problems = 7");
+    await pg.exec("UPDATE mail0_hosted_mailbox SET status = 'suspended'");
     const results = await Promise.all([reactivateMailbox(db, 'c1'), reactivateMailbox(db, 'c1')]);
     expect(results.sort()).toEqual([false, true]);
     expect(await mailboxStatus(db, 'c1')).toBe('active');
   });
 
   it('changes nothing when the mailbox is not in the state the transition starts from', async () => {
-    await pg.exec('UPDATE mail0_hosted_mailbox SET delivery_problems = 3');
+    await past(suspendAfterProblems() - 1, 1);
     expect(await reactivateMailbox(db, 'c1')).toBe(false);
-    expect(await problems()).toBe(3);
+    // So its problems still count.
+    expect(await recordDeliveryProblem(db, 'c1', 'E_HARD_BOUNCE', 'next')).toBe(true);
     expect(await reactivateMailbox(db, 'missing')).toBe(false);
     expect(await mailboxStatus(db, 'missing')).toBeNull();
   });

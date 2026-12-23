@@ -201,7 +201,8 @@ export const hostedMailbox = createTable(
     // environment runs the pooled worker.
     dailySendLimit: integer('daily_send_limit').notNull().default(10),
     monthlySendLimit: integer('monthly_send_limit').notNull().default(100),
-    /** Bounces/complaints/suppressions reported by the sending provider. */
+    // shortcut: unused since problems are counted from hosted_delivery_event; kept for a worker from
+    // before that. Drop once every environment runs a worker that counts from there.
     deliveryProblems: integer('delivery_problems').notNull().default(0),
     /** For a person's own linked account: the business paying for it; null once they left it. */
     payerId: text('payer_id').references(() => organization.id, { onDelete: 'set null' }),
@@ -242,13 +243,19 @@ export const hostedAddress = createTable(
 );
 
 /**
- * Sending-provider event ids already counted against a mailbox (recordDeliveryProblem), so a
- * redelivered event counts once. Swept after HOSTED_DELIVERY_EVENT_RETENTION_DAYS.
+ * Delivery problems the sending provider reported, by event id so a redelivered event counts once
+ * (recordDeliveryProblem). Swept after HOSTED_DELIVERY_EVENT_RETENTION_DAYS.
  */
-export const hostedDeliveryEvent = createTable('hosted_delivery_event', {
-  eventId: text('event_id').primaryKey(),
-  createdAt: timestamp('created_at').notNull(),
-});
+export const hostedDeliveryEvent = createTable(
+  'hosted_delivery_event',
+  {
+    eventId: text('event_id').primaryKey(),
+    /** The mailbox it counts against; null once that one was reactivated. */
+    connectionId: text('connection_id'),
+    createdAt: timestamp('created_at').notNull(),
+  },
+  (t) => [index('hosted_delivery_event_connection_id_idx').on(t.connectionId)],
+);
 
 /**
  * A customer domain being set up for hosted mail. `state` is written by the domain setup

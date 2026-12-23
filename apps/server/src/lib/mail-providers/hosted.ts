@@ -3,18 +3,17 @@
  * provider hosting mailboxes here shares: Cloudflare Email Routing and AI Inbx today.
  */
 import {
-  findMailboxesByAddress,
-  mailboxStatus,
-  reactivateMailbox,
-  recordDeliveryProblem,
-} from '../cloudflare-mail/mailboxes';
-import {
   poolMailboxes,
   postgresSendPool,
   recordSent,
   type PoolId,
   type PoolMailbox,
 } from '../usage';
+import {
+  findMailboxesByAddress,
+  mailboxStatus,
+  reactivateMailbox,
+} from '../cloudflare-mail/mailboxes';
 import { getZeroAgent, getZeroSocketAgent, withDb, withFreshDb } from '../server-utils';
 import { assertSendable, type HostedMailboxHooks } from '../driver/cloudflare';
 import { extraAddresses } from '../cloudflare-mail/extra-addresses';
@@ -43,9 +42,9 @@ export const hostedCapabilities = {
 
 declare module './types' {
   interface ProviderEnv {
-    /** Delivery problems (bounces, complaints) before a hosted mailbox stops sending (default 5). */
+    /** Recent delivery problems (hard bounces, complaints) before a hosted mailbox stops sending (default 5). */
     HOSTED_SUSPEND_AFTER_PROBLEMS?: string;
-    /** Days a counted delivery event's id is kept to ignore a redelivery of it (default 14). */
+    /** Days a delivery problem counts as recent (default 14). */
     HOSTED_DELIVERY_EVENT_RETENTION_DAYS?: string;
     /** Hosted mailboxes' search-field backfill: messages read per pass (default 25). */
     HOSTED_SEARCH_BACKFILL_BATCH?: string;
@@ -112,11 +111,6 @@ export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
     guard: async (tx) => assertSendable(await mailboxStatus(tx, conn.id)),
   }),
   onSent: (recipients, messageId) => recordSent(withDb, conn, recipients, messageId),
-  onDeliveryProblem: async (code) => {
-    // A suspension concerns only this mailbox: `mailbox:<id>` tells it alone, in a business or not.
-    if (await withDb((db) => recordDeliveryProblem(db, conn.id, code)))
-      tellPool(`mailbox:${conn.id}`);
-  },
   local: {
     deliver: async (recipients, raw) => {
       const mailboxes = await hostedAmong(recipients);

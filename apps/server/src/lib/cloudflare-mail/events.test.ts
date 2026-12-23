@@ -1,4 +1,4 @@
-import { handleSendingEvent, problemCode, sendingEventSchema } from './events';
+import { handleSendingEvent, problemCode, sendingEventSchema, type SendingEvent } from './events';
 import { findMailboxByAddress, recordDeliveryProblem } from './mailboxes';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -46,7 +46,13 @@ describe('sendingEventSchema', () => {
 describe('handleSendingEvent', () => {
   const db = {} as never;
   const deliver = vi.fn(async (_connectionId: string, _raw: Uint8Array) => {});
-  const handle = (type: string, bounce?: string, sender = 'Me <me@biz.test>') =>
+  const onSuspended = vi.fn();
+  const handle = (
+    type: string,
+    bounce?: string,
+    sender = 'Me <me@biz.test>',
+    more: Partial<SendingEvent['payload']> = {},
+  ) =>
     handleSendingEvent(
       db,
       {
@@ -56,9 +62,10 @@ describe('handleSendingEvent', () => {
           eventId: 'ev1',
           recipient: 'gone@else.test',
           ...(bounce && { bounce: { type: bounce } }),
+          ...more,
         },
       },
-      { deliver, onSuspended: () => {} },
+      { deliver, onSuspended },
     );
   beforeEach(() => {
     vi.clearAllMocks();
@@ -88,6 +95,38 @@ describe('handleSendingEvent', () => {
     await handle('deferred', 'soft');
     vi.mocked(findMailboxByAddress).mockResolvedValueOnce(undefined);
     await handle('bounced', 'hard', 'noreply@login.test');
+    expect(recordDeliveryProblem).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it('tells the mailbox when a problem suspends it, and only then', async () => {
+    await handle('complained');
+    expect(onSuspended).not.toHaveBeenCalled();
+    vi.mocked(recordDeliveryProblem).mockResolvedValueOnce(true);
+    await handle('complained');
+    expect(onSuspended).toHaveBeenCalledExactlyOnceWith('c1');
+  });
+
+  it('knows an event without an id by its email and recipient, for the count and the notice', async () => {
+    const noId = { eventId: undefined, messageId: 'm1@biz.test' };
+    await handle('bounced', 'hard', undefined, noId);
+    await handle('bounced', 'hard', undefined, noId);
+    await handle('bounced', 'hard', undefined, { ...noId, recipient: 'other@else.test' });
+    const counted = vi.mocked(recordDeliveryProblem).mock.calls.map((call) => call[3]);
+    expect(counted[1]).toBe(counted[0]);
+    expect(counted[0]).not.toContain('@');
+    expect(counted[2]).not.toBe(counted[0]);
+    const [first, again, other] = deliver.mock.calls.map(
+      ([, raw]) => /^Message-ID: (.*)$/m.exec(new TextDecoder().decode(raw))?.[1],
+    );
+    expect(again).toBe(first);
+    expect(other).not.toBe(first);
+  });
+
+  it('logs an event with nothing to know it by, and counts nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await handle('bounced', 'hard', undefined, { eventId: undefined });
+    expect(warn).toHaveBeenCalledOnce();
     expect(recordDeliveryProblem).not.toHaveBeenCalled();
     expect(deliver).not.toHaveBeenCalled();
   });
