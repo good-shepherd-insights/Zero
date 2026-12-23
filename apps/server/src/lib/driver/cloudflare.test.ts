@@ -575,6 +575,18 @@ describe('CloudflareMailManager', () => {
     expect(driver.hasDraft(id!)).toBe(false);
   });
 
+  it('makes a folder, which is listed and opens', async () => {
+    const { driver } = setup();
+    await driver.createLabel({ name: 'Quotes' });
+    const quotes = (await driver.getUserLabels()).find(({ name }) => name === 'Quotes')!;
+    const listed = async () =>
+      (await driver.list({ folder: 'inbox', labelIds: [quotes.id] })).threads.map(({ id }) => id);
+    expect(await listed()).toEqual([]);
+    const { threadId } = await driver.deliver(raw({ From: 'a@else.test' }));
+    await driver.modifyLabels([threadId], { addLabels: [quotes.id], removeLabels: [] });
+    expect(await listed()).toEqual([threadId]);
+  });
+
   it('files delivered mail with the tag labels it arrives with', async () => {
     const { driver } = setup();
     await driver.createLabel({ name: 'Practice' });

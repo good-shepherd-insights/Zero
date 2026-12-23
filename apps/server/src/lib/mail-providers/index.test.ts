@@ -24,6 +24,10 @@ describe('mail provider registry', () => {
     expect(mailProvider('google').available?.({} as never)).toBe(false);
   });
 
+  it.each(['cloudflare', 'aiinbx'])('offers to make a folder in a mailbox on %s', (id) => {
+    expect(mailProvider(id).capabilities.labels.create).toBe(true);
+  });
+
   it('brings outreach domains through connect only once AI Inbx, DNS and connect are set up', () => {
     const aiinbx = mailProvider('aiinbx');
     const setUp = {
