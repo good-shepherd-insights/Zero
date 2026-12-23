@@ -13,6 +13,7 @@ import {
   businessMailboxes,
   holdMailboxes,
   lockBusinesses,
+  MANAGERS,
   memberBusiness,
 } from '.';
 import { assertRoleVisible, setRole, ZITADEL, zitadelConfig } from '../zitadel';
@@ -111,7 +112,7 @@ export const handOverMailboxes = async (
           and(
             eq(member.organizationId, organizationId),
             eq(member.userId, adminId),
-            inArray(member.role, ['owner', 'admin']),
+            inArray(member.role, MANAGERS),
           ),
         )
         .for('update');
@@ -266,7 +267,7 @@ export const deleteAccount = (
       and(
         eq(member.organizationId, organizationId),
         eq(member.userId, adminId),
-        inArray(member.role, ['owner', 'admin']),
+        inArray(member.role, MANAGERS),
       );
     for (const heir of owners)
       if (!(await tx.query.member.findFirst({ columns: { id: true }, where: runs(heir) })))

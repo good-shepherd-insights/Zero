@@ -9,17 +9,20 @@ import {
   type SendingCapabilities,
 } from '../../lib/mail-providers/types';
 import { notHeld, type Canceled, type DraftSource, type HeldEmail } from '../../lib/outbox';
+import { activeConnectionProcedure, activeDriverProcedure, router } from '../trpc';
+import { getZeroAgent, getZeroDB, withFreshDb } from '../../lib/server-utils';
 import type { OutreachAnswer, ScheduledSend } from '../../lib/driver/types';
-import { getZeroAgent, getZeroDB, withDb } from '../../lib/server-utils';
+import { sendingBusiness } from '../../lib/outreach/business';
 import { findMailProvider } from '../../lib/mail-providers';
-import { hostedMailbox, member } from '../../db/schema';
-import { activeDriverProcedure, router } from '../trpc';
 import { outboxConfig } from '../../lib/outbox-config';
+import { member, organization } from '../../db/schema';
 import { ReasonError } from '../../lib/error-reasons';
 import type { IOutgoingMessage } from '../../types';
-import { memberBusiness } from '../../lib/teams';
+import { mailTypeOf } from '../../lib/mail-types';
 import { logError } from '../../lib/log-error';
+import { MANAGERS } from '../../lib/teams';
 import { and, eq } from 'drizzle-orm';
+import type { DB } from '../../db';
 import { z } from 'zod';
 
 const minute = z.number().int().min(0).max(1440);
@@ -168,30 +171,26 @@ const agentOf = (ctx: { activeConnection: { id: string } }) =>
 /** For its outbox, which signs in only when it must: mail waits in a disconnected mailbox too. */
 const outboxOf = (mailbox: { id: string }) => getZeroAgent(mailbox.id, { initializeAuth: false });
 
-/**
- * Owners and admins of the business change its business-wide rules: the one that owns the
- * mailbox's domain, or that pays for a linked account.
- */
-const managesBusiness = (ctx: {
-  sessionUser: { id: string };
-  activeConnection: { id: string; email: string };
-}) =>
-  withDb(async (db) => {
-    const roles = ['owner', 'admin'];
-    const userId = ctx.sessionUser.id;
-    const [paying] = await db
-      .select({ role: member.role })
-      .from(hostedMailbox)
-      .innerJoin(
-        member,
-        and(eq(member.organizationId, hostedMailbox.payerId), eq(member.userId, userId)),
-      )
-      .where(eq(hostedMailbox.connectionId, ctx.activeConnection.id));
-    if (paying) return roles.includes(paying.role);
-    return (
-      (await memberBusiness(db, { userId, email: ctx.activeConnection.email, roles })).length > 0
-    );
-  });
+type Opened = { sessionUser: { id: string }; activeConnection: Connection };
+
+/** The business the open mailbox sends for, and whether the person may change it: owners and admins. */
+const businessFor = async (db: DB, { sessionUser, activeConnection }: Opened) => {
+  const business = await sendingBusiness(db, activeConnection);
+  const me =
+    business &&
+    (await db.query.member.findFirst({
+      columns: { role: true },
+      where: and(eq(member.organizationId, business.id), eq(member.userId, sessionUser.id)),
+    }));
+  return me ? { ...business, canEdit: MANAGERS.includes(me.role) } : null;
+};
+
+/** `businessFor` a mailbox that sends marketing email; null for any other. */
+const marketingFor = async (db: DB, ctx: Opened) =>
+  mailTypeOf(ctx.activeConnection).unsubscribeLink ? businessFor(db, ctx) : null;
+
+const managesBusiness = (ctx: Opened) =>
+  withFreshDb(async (db) => !!(await businessFor(db, ctx))?.canEdit);
 
 export const sendingRouter = router({
   held: capable((s) => s.queue).query(async ({ ctx }) =>
@@ -283,6 +282,25 @@ export const sendingRouter = router({
       (await agentOf(ctx))
         .outreach('deleteRule', input.id, await managesBusiness(ctx))
         .then(answered),
+    ),
+  /** The postal address at the end of the business's marketing email; null where there is none. */
+  postalAddress: activeConnectionProcedure.query(({ ctx }) =>
+    withFreshDb(async (db) => {
+      const business = await marketingFor(db, ctx);
+      return business && { address: business.postalAddress, canEdit: business.canEdit };
+    }),
+  ),
+  setPostalAddress: activeConnectionProcedure
+    .input(z.object({ address: z.string().trim().min(1).max(200) }))
+    .mutation(({ ctx, input }) =>
+      withFreshDb(async (db) => {
+        const business = await marketingFor(db, ctx);
+        if (!business?.canEdit) throw new ReasonError('ownersAndAdminsOnly');
+        await db
+          .update(organization)
+          .set({ postalAddress: input.address })
+          .where(eq(organization.id, business.id));
+      }),
     ),
   optOuts: capable((s) => s.suppressions).query(async ({ ctx }) =>
     (await agentOf(ctx)).outreach('optOuts').then(answered),

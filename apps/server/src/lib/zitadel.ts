@@ -184,6 +184,17 @@ export async function personOf(db: DB, userId: string) {
 }
 export type Person = NonNullable<Awaited<ReturnType<typeof personOf>>>;
 
+/** The person with the business they sign in to; null for someone who has none. */
+export const companyOf = async (db: DB, userId: string) => {
+  const person = await personOf(db, userId);
+  const business =
+    person &&
+    (await db.query.zitadelOrganization.findFirst({
+      where: eq(zitadelOrganization.zitadelOrgId, person.orgId),
+    }));
+  return business ? { ...person, organizationId: business.organizationId } : null;
+};
+
 // Better Auth sends a refusal to /login?error=<code> only when it has a code.
 const refuse = (code: string, message: string) => new APIError('FORBIDDEN', { code, message });
 

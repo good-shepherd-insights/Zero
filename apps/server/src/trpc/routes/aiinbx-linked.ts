@@ -9,12 +9,12 @@ import {
   startLink,
 } from '../../lib/mail-providers/aiinbx-links';
 import { linkedCover, planCatalog, postgresSendPool, receivedThisMonth } from '../../lib/usage';
-import { connection, member, zitadelOrganization } from '../../db/schema';
 import { linkingAddOns } from '../../lib/usage/add-ons';
 import { ReasonError } from '../../lib/error-reasons';
+import { connection, member } from '../../db/schema';
 import { privateProcedure, router } from '../trpc';
 import { withDb } from '../../lib/server-utils';
-import { personOf } from '../../lib/zitadel';
+import { companyOf } from '../../lib/zitadel';
 import { and, eq, ne } from 'drizzle-orm';
 import type { DB } from '../../db';
 import { env } from '../../env';
@@ -22,14 +22,9 @@ import { z } from 'zod';
 
 /** The person's company, which pays, and whether they may buy for it (billing takes owners only). */
 const payerOf = async (db: DB, userId: string) => {
-  const person = await personOf(db, userId);
-  const business =
-    person &&
-    (await db.query.zitadelOrganization.findFirst({
-      where: eq(zitadelOrganization.zitadelOrgId, person.orgId),
-    }));
-  if (!business) throw new ReasonError('notInBusiness');
-  return { id: business.organizationId, name: person.orgName, canBuy: person.role === 'owner' };
+  const company = await companyOf(db, userId);
+  if (!company) throw new ReasonError('notInBusiness');
+  return { id: company.organizationId, name: company.orgName, canBuy: company.role === 'owner' };
 };
 
 const limits = () => {

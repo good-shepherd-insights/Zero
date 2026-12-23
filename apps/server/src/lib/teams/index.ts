@@ -31,6 +31,9 @@ import { organization } from 'better-auth/plugins';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DB } from '../../db';
 
+/** The roles that run a business: they change what holds for all of it. */
+export const MANAGERS = ['owner', 'admin'];
+
 /** How long an invite link works. */
 const INVITE_DAYS = 7;
 
@@ -351,7 +354,7 @@ export const attachDomain = async (
   const [runs] = await db
     .select({ id: member.organizationId })
     .from(member)
-    .where(and(eq(member.userId, input.userId), inArray(member.role, ['owner', 'admin'])))
+    .where(and(eq(member.userId, input.userId), inArray(member.role, MANAGERS)))
     .orderBy(sql`${member.role} = 'owner' desc`, member.createdAt)
     .limit(1);
   if (!runs) throw new Error(`${input.userId} runs no business to give ${domain} to`);

@@ -21,6 +21,7 @@ vi.mock('../../lib/server-utils', () => ({
   withFreshDb: (run: (db: unknown) => unknown) => run('fresh'),
 }));
 vi.mock('../../lib/teams', () => ({
+  MANAGERS: ['owner', 'admin'],
   memberBusiness: (db: unknown, mailbox: unknown) => memberBusiness(db, mailbox),
 }));
 vi.mock('../../lib/cloudflare-mail/mailboxes', async (actual) => ({

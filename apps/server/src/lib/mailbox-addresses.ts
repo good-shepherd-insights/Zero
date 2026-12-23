@@ -24,10 +24,10 @@ import {
 } from './cloudflare-mail/extra-addresses';
 import { findMailboxesByAddress } from './cloudflare-mail/mailboxes';
 import { findMailProvider } from './mail-providers';
+import { MANAGERS, memberBusiness } from './teams';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { ReasonError } from './error-reasons';
 import { addressesAllowed } from './usage';
-import { memberBusiness } from './teams';
 import type { DB } from '../db';
 
 /** The mailbox and who asks; both the holder and the business's owners and admins may look. */
@@ -53,9 +53,9 @@ const mailboxFor = async (db: DB, { connectionId, viewerId }: Asked, lock = fals
   const [business] = provider?.capabilities.heldByBusiness
     ? await memberBusiness(db, { userId, email })
     : [];
-  const roles = ['owner', 'admin'];
   const canManage =
-    !!business && (await memberBusiness(db, { userId: viewerId, email, roles })).length > 0;
+    !!business &&
+    (await memberBusiness(db, { userId: viewerId, email, roles: MANAGERS })).length > 0;
   if (!canManage && userId !== viewerId) throw new ReasonError('mailboxNotFound');
   return { mailbox: { ...mailbox, providerId: provider?.id }, provider, business, canManage };
 };

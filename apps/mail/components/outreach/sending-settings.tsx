@@ -23,6 +23,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import type { Window } from '@/lib/outreach/hours';
 import { displayTimezone } from '@/lib/timezones';
 import { formatPrice } from '@/lib/format-price';
+import { PostalAddress } from './postal-address';
 import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { SendingUsage } from './sending-usage';
@@ -87,6 +88,7 @@ export function SendingSettings() {
           : m['sending.description']({ email: active.email })
       }
     >
+      <PostalAddress key={active.id} />
       {usage?.active && (
         <SettingsGroup>
           <div className="space-y-4 px-4 py-3 text-[13px]">

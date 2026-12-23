@@ -7,9 +7,9 @@ import { domainSchema, localPartSchema } from '../../lib/schemas';
 import { domainList } from '../../lib/cloudflare-mail/domains';
 import { opening } from '../../lib/cloudflare-mail/mailboxes';
 import { withDb, withFreshDb } from '../../lib/server-utils';
+import { MANAGERS, memberBusiness } from '../../lib/teams';
 import { ReasonError } from '../../lib/error-reasons';
 import { privateProcedure, router } from '../trpc';
-import { memberBusiness } from '../../lib/teams';
 import { env } from '../../env';
 import { z } from 'zod';
 
@@ -31,7 +31,7 @@ export const aiInbxMailRouter = router({
       const address = `${input.localPart}@${input.domain}`;
       // Only those who run the business that owns the domain make addresses on it.
       const [business] = await withFreshDb((db) =>
-        memberBusiness(db, { userId, email: address, roles: ['owner', 'admin'] }),
+        memberBusiness(db, { userId, email: address, roles: MANAGERS }),
       );
       if (!business) throw new ReasonError('notDomainMember');
       return opening(() =>

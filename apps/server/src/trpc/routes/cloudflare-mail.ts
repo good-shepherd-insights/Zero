@@ -5,9 +5,9 @@
 import { connectOrigin, domainList, domainSetup } from '../../lib/cloudflare-mail/domains';
 import { openMailbox, openPendingMailbox } from '../../lib/cloudflare-mail/open-mailbox';
 import { createRateLimiterMiddleware, privateProcedure, router } from '../trpc';
+import { findBusiness, MANAGERS, memberBusiness } from '../../lib/teams';
 import { DEFAULT_MAIL_TYPE, MAIL_TYPES } from '../../lib/mail-types';
 import { domainSchema, localPartSchema } from '../../lib/schemas';
-import { findBusiness, memberBusiness } from '../../lib/teams';
 import { opening } from '../../lib/cloudflare-mail/mailboxes';
 import { practiceConfig } from '../../lib/practice/practice';
 import { withDb, withFreshDb } from '../../lib/server-utils';
@@ -24,8 +24,7 @@ const controls = async (
   userId: string,
 ) =>
   (await findBusiness(db, status.domain))
-    ? (await memberBusiness(db, { userId, email: `@${status.domain}`, roles: ['owner', 'admin'] }))
-        .length > 0
+    ? (await memberBusiness(db, { userId, email: `@${status.domain}`, roles: MANAGERS })).length > 0
     : status.ownerId === userId;
 
 const visible = async (
