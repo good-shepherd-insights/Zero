@@ -3,18 +3,19 @@
  * AI Inbx instead of Cloudflare: its record, limits and local delivery are the hosted ones.
  */
 import {
+  aiInbxEmailToRaw,
+  AiInbxMailManager,
+  addAiInbxOptOuts,
+  aiInbxOptOuts,
+  fetchAiInbxEmail,
+} from '../driver/aiinbx';
+import {
   RATE_LIMIT_SCOPES,
   tokenAuth,
   type Connection,
   type MailboxHost,
   type MailProvider,
 } from './types';
-import {
-  aiInbxEmailToRaw,
-  AiInbxMailManager,
-  aiInbxOptOuts,
-  fetchAiInbxEmail,
-} from '../driver/aiinbx';
 import { hostedSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/mailboxes';
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted } from './hosted';
 import { connectOrigin, domainList } from '../cloudflare-mail/domains';
@@ -217,6 +218,9 @@ export const aiinbx = {
   async optOuts(organizationId) {
     const apiKey = env.AIINBX_API_KEY;
     return apiKey ? aiInbxOptOuts(apiKey, organizationId) : [];
+  },
+  async addOptOuts(organizationId, addresses) {
+    if (env.AIINBX_API_KEY) await addAiInbxOptOuts(env.AIINBX_API_KEY, organizationId, addresses);
   },
   domainConnect: { reserved: AIINBX_RESERVED, live: aiInbxDomainLive },
   inbound: { webhook },

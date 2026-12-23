@@ -187,6 +187,11 @@ export interface MailProvider {
    * business's, all of it. Null names no business. Reads only; ours is lib/outreach/opt-outs.
    */
   optOuts?(organizationId?: string): Promise<(OptOut & { organizationId: string | null })[]>;
+  /**
+   * For a provider that keeps mail for later itself: stops the business's marketing email to these
+   * bare addresses, what it already holds too. Idempotent.
+   */
+  addOptOuts?(organizationId: string, addresses: string[]): Promise<void>;
   /** Lets a suspended mailbox send again with a clean problem count; false if it was not suspended. */
   reactivate?(connectionId: string): Promise<boolean>;
   /**

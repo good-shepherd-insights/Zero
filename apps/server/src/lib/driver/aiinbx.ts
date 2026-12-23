@@ -160,6 +160,11 @@ const REFUSED_STATUSES = new Set([400, 401, 402, 403, 413, 422]);
 
 /** Headers of ours it writes on the email as they are; those of a conversation are its own fields. */
 const PASSED_HEADERS = ['List-Unsubscribe', 'List-Unsubscribe-Post'];
+/**
+ * The AI Inbx list marketing copies are checked against, again when a scheduled one leaves. Mail
+ * the app itself writes names no list, so an opt-out on this one doesn't stop it.
+ */
+const MARKETING_LIST = 'marketing';
 
 const addresses = (list: Address[] | undefined) =>
   (list ?? [])
@@ -203,7 +208,11 @@ export const aiInbxTransport = (
       ...(email.text && { text: email.text }),
       ...(header('in-reply-to') && { in_reply_to: header('in-reply-to') }),
       ...(references?.length && { references }),
-      ...(passed.length && { headers: Object.fromEntries(passed) }),
+      // Only a marketing copy has them.
+      ...(passed.length && {
+        headers: Object.fromEntries(passed),
+        suppression_key: MARKETING_LIST,
+      }),
       ...(scheduledAt && { scheduled_at: scheduledAt }),
       ...(email.attachments.length && {
         attachments: email.attachments.map((attachment) => ({
@@ -323,6 +332,33 @@ export const aiInbxOptOuts = async (apiKey: string, organizationId?: string) => 
   return optOuts;
 };
 
+/** Entries AI Inbx takes in one call. */
+const OPT_OUT_BATCH = 1000;
+
+/**
+ * Puts addresses on `organizationId`'s list for marketing copies, so one already scheduled doesn't
+ * leave. Again changes nothing. A business without a space has no mail there, and none is made.
+ */
+export const addAiInbxOptOuts = async (
+  apiKey: string,
+  organizationId: string,
+  addresses: string[],
+) => {
+  const space = await findSpace(apiKey, organizationId);
+  if (!space) return;
+  for (let i = 0; i < addresses.length; i += OPT_OUT_BATCH)
+    await aiInbxApi(apiKey, '/suppressions', {
+      method: 'POST',
+      body: JSON.stringify({
+        addresses: addresses.slice(i, i + OPT_OUT_BATCH),
+        key: MARKETING_LIST,
+        // `optional` would stop only mail with AI Inbx's own unsubscribe link.
+        scope: 'all',
+        space_id: space,
+      }),
+    });
+};
+
 /** The name on a linked account. */
 export const aiInbxAccountName = async (apiKey: string, linkedId: string) =>
   (
@@ -431,22 +467,23 @@ type AiInbxRule = {
     }
 );
 
+const findSpace = async (apiKey: string, key: string, fetcher: Fetch = fetch) =>
+  (
+    await aiInbxApi<Page<{ id: string }>>(
+      apiKey,
+      `/spaces?external_id=${encodeURIComponent(key)}`,
+      {},
+      fetcher,
+    )
+  ).data[0]?.id;
+
 /**
  * The id of `key`'s space, made on first use. AI Inbx keeps `external_id` unique in the workspace
  * (409 `external_id_taken`, docs.aiinbx.com/guides/spaces), so two mailboxes opening it at once
  * make one space.
  */
 export const aiInbxSpace = async (apiKey: string, key: string, fetcher: Fetch = fetch) => {
-  const find = async () =>
-    (
-      await aiInbxApi<Page<{ id: string }>>(
-        apiKey,
-        `/spaces?external_id=${encodeURIComponent(key)}`,
-        {},
-        fetcher,
-      )
-    ).data[0]?.id;
-  const found = await find();
+  const found = await findSpace(apiKey, key, fetcher);
   if (found) return found;
   const body = JSON.stringify({ name: key, external_id: key });
   try {
@@ -455,7 +492,9 @@ export const aiInbxSpace = async (apiKey: string, key: string, fetcher: Fetch = 
   } catch (error) {
     // Another mailbox of the business made it first.
     const made =
-      error instanceof MailSendError && error.code === 'external_id_taken' && (await find());
+      error instanceof MailSendError &&
+      error.code === 'external_id_taken' &&
+      (await findSpace(apiKey, key, fetcher));
     if (made) return made;
     throw error;
   }

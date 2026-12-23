@@ -15,10 +15,10 @@ import {
 } from './db/schema';
 import { WorkerEntrypoint, DurableObject, RpcTarget } from 'cloudflare:workers';
 import { sweepExtraAddresses } from './lib/cloudflare-mail/extra-addresses';
+import { copyOptOuts, shareAllOptOuts } from './lib/outreach/copy-opt-outs';
 import { getZeroClient, getZeroDB, getZeroAgent } from './lib/server-utils';
 import { sweepDeliveryEvents } from './lib/cloudflare-mail/mailboxes';
 import { authorizeAgentRequest } from './lib/agent-socket-auth';
-import { copyOptOuts } from './lib/outreach/copy-opt-outs';
 import { eq, and, desc, asc, inArray } from 'drizzle-orm';
 import { unsubscribeRouter } from './routes/unsubscribe';
 import { handleAuthRequest } from './lib/auth-recovery';
@@ -757,7 +757,9 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
           tellUnusedAddOns(db).catch((error) => logError('add-on owner notices', error)),
           copyOptOuts(db)
             .then((copied) => console.info('[outreach] opt-outs copied', copied))
-            .catch((error) => logError('opt-out copy', error)),
+            .catch((error) => logError('opt-out copy', error))
+            .then(() => shareAllOptOuts(db))
+            .catch((error) => logError('opt-out share', error)),
           renewPushSubscriptions(db).catch((error) => logError('push renewal', error)),
         ]);
         return;

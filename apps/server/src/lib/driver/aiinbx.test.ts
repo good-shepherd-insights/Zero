@@ -142,7 +142,8 @@ it('passes on the unsubscribe headers, never its own link, and names a copy the 
     raw: lines.join('') + RAW,
     idempotencyKey: 'email:lead',
   });
-  expect(calls[0]!.body).toMatchObject({ headers });
+  // The list an opt-out on our page goes on.
+  expect(calls[0]!.body).toMatchObject({ headers, suppression_key: 'marketing' });
   expect(calls[0]!.body).not.toHaveProperty('unsubscribe');
   expect(calls[0]!.init!.headers).toMatchObject({
     Authorization: 'Bearer key',
@@ -150,6 +151,8 @@ it('passes on the unsubscribe headers, never its own link, and names a copy the 
   });
   await aiInbxTransport('key', fetcher).send(copy);
   expect(calls[1]!.body).not.toHaveProperty('headers');
+  // An invite, for example: it goes to someone who opted out of marketing email too.
+  expect(calls[1]!.body).not.toHaveProperty('suppression_key');
   expect(calls[1]!.init!.headers).not.toHaveProperty('Idempotency-Key');
 });
 

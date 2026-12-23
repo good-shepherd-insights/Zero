@@ -1,8 +1,9 @@
+import { organization, outreachOptOut } from '../../db/schema';
 import { mailProviders } from '../mail-providers';
-import { organization } from '../../db/schema';
 import type { OptOut } from '../driver/types';
+import { eq, inArray } from 'drizzle-orm';
+import { logError } from '../log-error';
 import { addOptOuts } from './opt-outs';
-import { inArray } from 'drizzle-orm';
 import type { DB } from '../../db';
 
 const countReasons = (entries: Pick<OptOut, 'reason'>[]) => {
@@ -40,4 +41,37 @@ export const copyOptOuts = async (db: DB, organizationId?: string) => {
     /** Of no business: should be none, as nobody's list has them. */
     unowned: kept.filter((entry) => !entry.organizationId && entry.reason === 'unsubscribe').length,
   };
+};
+
+/**
+ * Tells mail providers who opted out of a business's marketing email, so what they already hold for
+ * them doesn't go. Never throws: `shareAllOptOuts` says it again every day.
+ */
+export const shareOptOuts = async (organizationId: string, addresses: string[]) => {
+  await Promise.all(
+    mailProviders.map((provider) =>
+      provider
+        .addOptOuts?.(organizationId, addresses)
+        .catch((error: unknown) =>
+          logError('opt-out share', error, undefined, { org: organizationId }),
+        ),
+    ),
+  );
+};
+
+/** `shareOptOuts` for every business: all of its list, as a provider may have missed any of it. */
+export const shareAllOptOuts = async (db: DB) => {
+  const businesses = await db
+    .selectDistinct({ id: outreachOptOut.organizationId })
+    .from(outreachOptOut);
+  for (const { id } of businesses) {
+    const entries = await db
+      .select({ address: outreachOptOut.address })
+      .from(outreachOptOut)
+      .where(eq(outreachOptOut.organizationId, id));
+    await shareOptOuts(
+      id,
+      entries.map(({ address }) => address),
+    );
+  }
 };

@@ -3,8 +3,9 @@
  * since mail scanners open links; it tells the business's name and never the address.
  */
 import { createRateLimiterMiddleware, publicProcedure, router } from '../trpc';
+import { addOptOuts, optOutAddress } from '../../lib/outreach/opt-outs';
+import { shareOptOuts } from '../../lib/outreach/copy-opt-outs';
 import { openUnsubscriber } from '../../lib/outreach/link';
-import { addOptOuts } from '../../lib/outreach/opt-outs';
 import { ReasonError } from '../../lib/error-reasons';
 import { withDb } from '../../lib/server-utils';
 import { organization } from '../../db/schema';
@@ -33,10 +34,14 @@ export const unsubscribeRouter = router({
   business: linkProcedure.query(({ input }) =>
     withDb(async (db) => (await openLink(db, input.token)).business),
   ),
-  confirm: linkProcedure.mutation(({ input }) =>
+  confirm: linkProcedure.mutation(({ ctx, input }) =>
     withDb(async (db) => {
       const { unsubscriber } = await openLink(db, input.token);
       await addOptOuts(db, [{ ...unsubscriber, reason: 'unsubscribe' }]);
+      // After ours, which decides: they need not wait for a provider.
+      ctx.c.executionCtx.waitUntil(
+        shareOptOuts(unsubscriber.organizationId, [optOutAddress(unsubscriber.address)]),
+      );
     }),
   ),
 });
