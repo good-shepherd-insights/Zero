@@ -41,6 +41,11 @@ const navItemClass =
   'text-muted-foreground hover:text-foreground flex h-8 shrink-0 items-center gap-2 rounded-lg px-2.5 text-[13px] whitespace-nowrap transition-colors hover:bg-raised ';
 const navItemActiveClass = 'text-foreground bg-raised ';
 
+/** On a phone the sections scroll sideways: brings the open one into view, at once. */
+const showInMenu = (link: HTMLElement | null) => {
+  link?.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
+};
+
 export function SettingsLayoutContent({ children }: { children: React.ReactNode }) {
   const { items, backHref } = useSettingsNav();
 
@@ -74,8 +79,9 @@ export function SettingsLayoutContent({ children }: { children: React.ReactNode 
           {items.map((item) => (
             <Link
               key={item.url}
+              ref={item.active ? showInMenu : undefined}
               to={item.href}
-              className={cn(navItemClass, item.active && navItemActiveClass)}
+              className={cn(navItemClass, 'scroll-mx-8', item.active && navItemActiveClass)}
             >
               {item.title}
             </Link>
