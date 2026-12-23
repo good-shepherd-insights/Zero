@@ -1293,7 +1293,6 @@ export function EmailComposer({
                   <SelectValue placeholder={m['common.composer.selectFrom']()}>
                     {fromEmail}
                   </SelectValue>
-                  <ChevronDown className="text-muted-foreground size-4 shrink-0" />
                 </SelectTrigger>
                 <SelectContent className="z-99999 max-w-[calc(100vw-24px)]">
                   {fromOptions.map((alias, index) => (

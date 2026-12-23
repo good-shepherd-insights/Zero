@@ -23,9 +23,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { nameMaxLength } from '@zero/server/mailbox-profile';
 import { errorText, isRefusal } from '@/lib/error-text';
 import type { inferRouterOutputs } from '@trpc/server';
@@ -314,7 +314,6 @@ function AddAddress({
               aria-label={m['mailboxPage.domain']()}
             >
               <SelectValue />
-              <ChevronDown className="size-3.5 shrink-0" />
             </SelectTrigger>
             <SelectContent className="z-[101]">
               {domains.map((each) => (

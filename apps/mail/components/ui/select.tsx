@@ -34,6 +34,9 @@ const SelectTrigger = React.forwardRef<
     {...props}
   >
     {children}
+    <SelectPrimitive.Icon asChild>
+      <ChevronDown className="text-muted-foreground size-4 shrink-0" />
+    </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 ));
 SelectTrigger.displayName = SelectPrimitive.Trigger.displayName;

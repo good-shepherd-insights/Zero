@@ -8,10 +8,10 @@ import {
 import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from '@/components/ui/drawer';
 import { selectTrigger, SettingsGroup } from '@/components/settings/settings-ui';
 import type { Signature, UserSettings } from '@zero/server/schemas';
-import { ChevronDown, ChevronRight } from 'lucide-react';
 import { signatureFor } from '@zero/server/signature';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { emailProviders } from '@/lib/constants';
+import { ChevronRight } from 'lucide-react';
 import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
 
@@ -62,7 +62,6 @@ export function MailboxPicks({
         className={cn(selectTrigger, 'max-md:h-11 md:w-full')}
       >
         <SelectValue />
-        <ChevronDown className="text-muted-foreground shrink-0" />
       </SelectTrigger>
       <SelectContent>
         {signatures.map((signature) => (
