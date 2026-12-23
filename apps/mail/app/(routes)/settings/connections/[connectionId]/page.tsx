@@ -32,7 +32,7 @@ type Mailbox = NonNullable<ReturnType<typeof useConnections>['data']>['connectio
 /** One mailbox: the name and photo people see, and its addresses. */
 export default function MailboxPage() {
   const { connectionId } = useParams();
-  const { data, error, refetch } = useConnections();
+  const { data } = useConnections();
   const mailbox = data?.connections.find((each) => each.id === connectionId);
 
   return (
@@ -60,8 +60,7 @@ export default function MailboxPage() {
           <KeptElsewhere mailbox={mailbox} />
         )
       ) : (
-        (data && <p className={rowDescription}>{m['errors.mailboxNotFound']()}</p>) ||
-        (error && <LoadFailed error={error} onRetry={refetch} />)
+        data && <p className={rowDescription}>{m['errors.mailboxNotFound']()}</p>
       )}
     </section>
   );

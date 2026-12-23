@@ -21,7 +21,6 @@ import { MailboxPicks, type Picks } from './mailbox-picks';
 import { LoadFailed } from '@/components/ui/load-failed';
 import { useConnections } from '@/hooks/use-connections';
 import { useTRPC } from '@/providers/query-provider';
-import { loadFailure } from '@/lib/load-failure';
 import { useIsMobile } from '@/hooks/use-mobile';
 import type { Outputs } from '@zero/server/trpc';
 import { Button } from '@/components/ui/button';
@@ -56,8 +55,9 @@ export default function SignaturesPage() {
   const settings = useSettings();
   const connections = useConnections();
   const organizations = useQuery(trpc.team.signatures.queryOptions());
-  const failed = loadFailure([settings, connections, organizations]);
-  if (failed) return <LoadFailed error={failed.error} onRetry={failed.refetch} />;
+  // Settings and mailboxes: the signed-in layout shows their failed load.
+  if (organizations.isLoadingError)
+    return <LoadFailed error={organizations.error} onRetry={organizations.refetch} />;
   if (!settings.data || !connections.data || !organizations.data) return null;
   return (
     <Signatures

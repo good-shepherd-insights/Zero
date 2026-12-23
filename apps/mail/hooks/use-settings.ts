@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
 import type { Outputs } from '@zero/server/trpc';
+import { retryOnce } from '@/lib/load-failure';
 import { useSession } from '@/lib/auth-client';
 
 export function useSettings() {
@@ -11,6 +12,7 @@ export function useSettings() {
     trpc.settings.get.queryOptions(void 0, {
       enabled: !!session?.user.id,
       staleTime: Infinity,
+      retry: retryOnce,
     }),
   );
 

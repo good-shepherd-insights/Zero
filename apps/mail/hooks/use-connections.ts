@@ -1,10 +1,10 @@
 import { useTRPC } from '@/providers/query-provider';
 import { useQuery } from '@tanstack/react-query';
+import { retryOnce } from '@/lib/load-failure';
 
 export const useConnections = () => {
   const trpc = useTRPC();
-  const connectionsQuery = useQuery(trpc.connections.list.queryOptions());
-  return connectionsQuery;
+  return useQuery(trpc.connections.list.queryOptions(void 0, { retry: retryOnce }));
 };
 
 /**

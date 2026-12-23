@@ -3,7 +3,6 @@ import { ModeSwitch, Swatches, ThemeThumb, type Mode } from '@/components/theme/
 import { useSaveSettings, useSettings } from '@/hooks/use-settings';
 import { SettingsCard } from '@/components/settings/settings-card';
 import { useActiveConnection } from '@/hooks/use-connections';
-import { LoadFailed } from '@/components/ui/load-failed';
 import type { UserSettings } from '@zero/server/schemas';
 import { useTRPC } from '@/providers/query-provider';
 import { useMutation } from '@tanstack/react-query';
@@ -33,8 +32,7 @@ const Tick = () => (
  * website, as at sign-up), the neutral default or a preset. Saved to settings; ThemeStyle wears it.
  */
 export default function AppearancePage() {
-  const { data, isLoadingError, error, refetch } = useSettings();
-  if (isLoadingError) return <LoadFailed error={error} onRetry={refetch} />;
+  const { data } = useSettings();
   return data?.settings ? <Appearance settings={data.settings} /> : null;
 }
 

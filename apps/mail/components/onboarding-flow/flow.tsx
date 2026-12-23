@@ -64,7 +64,8 @@ export function OnboardingFlow() {
     mailTypesQuery.data,
     providersQuery.data,
   ];
-  const failed = loadFailure([settingsQuery, configQuery, mailTypesQuery, providersQuery]);
+  // Settings: the signed-in layout shows its failed load.
+  const failed = loadFailure([configQuery, mailTypesQuery, providersQuery]);
 
   // Switched off: new accounts go where upstream sends them.
   if (config && !config.enabled) return <Navigate to={ADD_MAILBOX_PATH} replace />;
