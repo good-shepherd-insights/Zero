@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { useLabels } from '@/hooks/use-labels';
 import { Badge } from '@/components/ui/badge';
 import { useStats } from '@/hooks/use-stats';
+import { errorText } from '@/lib/error-text';
 import SidebarLabels from './sidebar-labels';
 import { useCallback, useRef } from 'react';
 import { brand } from '@zero/server/brand';
@@ -176,7 +177,7 @@ export function NavMain({ items }: NavMainProps) {
     toast.promise(createLabel(data), {
       loading: m['common.labels.creatingLabel'](),
       success: m['common.labels.createLabelSuccess'](),
-      error: m['common.labels.failedToCreateLabel'](),
+      error: (error) => errorText(error, m['common.labels.failedToCreateLabel']()),
       finally: () => {
         refetch();
       },

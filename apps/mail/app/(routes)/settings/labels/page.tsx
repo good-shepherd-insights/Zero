@@ -41,7 +41,7 @@ export default function LabelsPage() {
       {
         loading: m['common.labels.savingLabel'](),
         success: m['common.labels.saveLabelSuccess'](),
-        error: m['common.labels.failedToSavingLabel'](),
+        error: (error) => errorText(error, m['common.labels.failedToSavingLabel']()),
       },
     );
   };

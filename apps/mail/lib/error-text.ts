@@ -59,6 +59,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   templateSubjectTooLong: m['errors.templateSubjectTooLong'],
   templateBodyTooLong: m['errors.templateBodyTooLong'],
   templateNameTaken: m['errors.templateNameTaken'],
+  labelNameTaken: m['errors.labelNameTaken'],
   imapDisabled: m['errors.imapDisabled'],
   imapLoginFailed: m['errors.imapLoginFailed'],
   smtpLoginFailed: m['errors.smtpLoginFailed'],

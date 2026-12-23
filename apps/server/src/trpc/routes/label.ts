@@ -1,6 +1,15 @@
 import { activeDriverProcedure, createRateLimiterMiddleware, router } from '../trpc';
+import { ReasonError } from '../../lib/error-reasons';
 import { getZeroAgent } from '../../lib/server-utils';
 import { z } from 'zod';
+
+/** Refuses a name another label in the list has; `id` is the label that is being changed. */
+const refuseTaken = (labels: { id: string; name: string }[], name: string, id?: string) => {
+  const plain = (text: string) => text.trim().toLowerCase();
+  const same = labels.filter((label) => plain(label.name) === plain(name));
+  if (same[0] && !same.some((label) => label.id === id))
+    throw new ReasonError('labelNameTaken', { params: { name: same[0].name } });
+};
 
 export const labelsRouter = router({
   list: activeDriverProcedure
@@ -48,6 +57,7 @@ export const labelsRouter = router({
         ...input,
         type: 'user',
       };
+      refuseTaken(await agent.getUserLabels(), input.name);
       return await agent.createLabel(label);
     }),
   update: activeDriverProcedure
@@ -69,6 +79,7 @@ export const labelsRouter = router({
       const { activeConnection } = ctx;
       const agent = await getZeroAgent(activeConnection.id);
       const { id, ...label } = input;
+      refuseTaken(await agent.getUserLabels(), label.name, id);
       return await agent.updateLabel(id, label);
     }),
   delete: activeDriverProcedure

@@ -1795,6 +1795,7 @@
     "templateSubjectTooLong": "Template subject must be at most {max} characters",
     "templateBodyTooLong": "Template body must be at most {max} characters",
     "templateNameTaken": "A template named \"{name}\" already exists. Please choose a different name.",
+    "labelNameTaken": "You already have “{name}”. Pick another name.",
     "imapDisabled": "IMAP connections are not enabled",
     "imapLoginFailed": "IMAP login failed. Check the username and password (many providers require an app password).",
     "smtpLoginFailed": "SMTP login failed. Check the username and password (many providers require an app password).",

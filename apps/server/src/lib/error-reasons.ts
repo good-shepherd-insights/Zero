@@ -59,6 +59,7 @@ export const ERROR_REASONS = {
   templateSubjectTooLong: 'BAD_REQUEST',
   templateBodyTooLong: 'BAD_REQUEST',
   templateNameTaken: 'BAD_REQUEST',
+  labelNameTaken: 'BAD_REQUEST',
   imapDisabled: 'FORBIDDEN',
   imapLoginFailed: 'UNAUTHORIZED',
   smtpLoginFailed: 'UNAUTHORIZED',
@@ -97,6 +98,7 @@ type ReasonParams = {
   addressOnMailbox: { address: string; mailbox: string };
   inviteFromOwnAddress: { domain: string };
   templateNameTaken: { name: string };
+  labelNameTaken: { name: string };
   templateNameTooLong: { max: number };
   templateSubjectTooLong: { max: number };
   templateBodyTooLong: { max: number };
