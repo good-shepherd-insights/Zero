@@ -29,7 +29,9 @@ const WELL_KNOWN: Record<SystemFolderLabel, string> = {
 /** Mail on its way out, and Outlook's own logs. */
 const SKIPPED = ['outbox', 'syncissues'];
 
-const PREFER = `IdType="ImmutableId", odata.maxpagesize=${config.pageSize}`;
+/** Ids that stay the same when a message moves, the only ones the index knows. */
+export const LASTING_IDS = 'IdType="ImmutableId"';
+const PREFER = `${LASTING_IDS}, odata.maxpagesize=${config.pageSize}`;
 /** What the index keeps of a message. */
 export const FIELDS =
   'conversationId,internetMessageId,subject,receivedDateTime,isRead,isDraft,flag,importance,categories';
@@ -56,7 +58,6 @@ const isBusy = ({ statusCode }: GraphFailure) =>
 const labelIdOf = (path: string) => `F_${stableId('', path).toUpperCase()}`;
 
 export class OutlookSync {
-  private passes = 0;
   /** Graph asked for no more calls until then (epoch ms). */
   private pausedUntil = 0;
   /** The person's own folders that Graph won't list; asked again when the folders are. */
@@ -74,13 +75,21 @@ export class OutlookSync {
       path TEXT PRIMARY KEY, name TEXT NOT NULL, since TEXT NOT NULL, link TEXT,
       state TEXT NOT NULL DEFAULT 'new'
     )`);
+    // AUTOINCREMENT: the number of a forgotten message is never given to another.
+    storage.exec(`CREATE TABLE IF NOT EXISTS outlook_messages (
+      uid INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE
+    )`);
+    // Kept here because the mailbox is unloaded between passes.
     storage.exec(
-      'CREATE TABLE IF NOT EXISTS outlook_messages (uid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE)',
+      'CREATE TABLE IF NOT EXISTS outlook_passes (id INTEGER PRIMARY KEY, done INTEGER NOT NULL)',
     );
-    // Left the folder, or not in its new listing so far. Dropped once every folder is up to date, so
-    // a message that only moved is found in its new folder first.
+    storage.exec('INSERT OR IGNORE INTO outlook_passes VALUES (1, 0)');
+    // Left the folder, or not in its new listing so far. Dropped after a pass in which no folder
+    // was down, so a message that only moved is found in its new folder first. `looked`: found
+    // nowhere, and the folders were read again since.
     storage.exec(`CREATE TABLE IF NOT EXISTS outlook_gone (
-      folder TEXT NOT NULL, uid INTEGER NOT NULL, PRIMARY KEY (folder, uid)
+      folder TEXT NOT NULL, uid INTEGER NOT NULL, looked INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (folder, uid)
     )`);
   }
 
@@ -93,13 +102,15 @@ export class OutlookSync {
     const result = { complete: false, fetched: 0 };
     if (this.paused) return result;
     try {
-      if (this.passes % config.foldersEvery === 0) {
+      const [passes] = this.rows<{ done: number }>('SELECT done FROM outlook_passes');
+      if (passes!.done % config.foldersEvery === 0) {
         await this.refreshFolders();
         await this.forgetMessages();
       }
-      this.passes++;
+      this.storage.exec('UPDATE outlook_passes SET done = done + 1');
       let pages = config.pagesPerPass;
       let failed: unknown;
+      let down = false;
       for (const folder of this.folders()) {
         if (this.refused.has(folder.path)) continue;
         try {
@@ -116,6 +127,7 @@ export class OutlookSync {
             throw error;
           // One broken folder must not stop the others. One just deleted is forgotten soon.
           if (failure.statusCode === 404) continue;
+          down ||= Number(failure.statusCode) >= 500;
           // A refusal of the person's own folder lasts, so it is no reason to call the mailbox broken.
           if (Number(failure.statusCode) < 500 && !this.store.folder(folder.path)?.system) {
             this.refused.add(folder.path);
@@ -124,8 +136,15 @@ export class OutlookSync {
           } else failed = error;
         }
       }
-      this.dropGone();
+      // A refusal lasts, so what is gone does not wait for it.
+      const look = !down && this.isNowhere();
+      if (look) {
+        // It may be in a new folder, or in one this pass read before it moved: one more pass.
+        await this.refreshFolders();
+        this.storage.exec('UPDATE outlook_gone SET looked = 1');
+      } else if (!down) this.dropGone();
       if (failed) throw failed;
+      if (look) return result;
       return { ...result, complete: true };
     } catch (error) {
       if (!this.pauseIfBusy(error)) throw error;
@@ -282,7 +301,7 @@ export class OutlookSync {
     folder.link = null;
     if (folder.state === 'current') folder.state = 'relisting';
     this.storage.exec(
-      `INSERT OR IGNORE INTO outlook_gone SELECT l.folder, l.uid FROM imap_locations l
+      `INSERT OR IGNORE INTO outlook_gone (folder, uid) SELECT l.folder, l.uid FROM imap_locations l
        JOIN imap_messages m ON m.key = l.key WHERE l.folder = ? AND m.date >= ?`,
       folder.path,
       Date.parse(folder.since),
@@ -415,7 +434,11 @@ export class OutlookSync {
     const uid = this.numberOf(change.id!);
     if (change['@removed']) {
       if (this.store.hasLocation(path, uid))
-        this.storage.exec('INSERT OR IGNORE INTO outlook_gone VALUES (?, ?)', path, uid);
+        this.storage.exec(
+          'INSERT OR IGNORE INTO outlook_gone (folder, uid) VALUES (?, ?)',
+          path,
+          uid,
+        );
       return;
     }
     const { conversationId, internetMessageId, subject, receivedDateTime } = change;
@@ -448,6 +471,15 @@ export class OutlookSync {
     const recent = !!receivedDateTime && Date.parse(receivedDateTime) >= Date.parse(since);
     if (created && recent && state !== 'new' && receives && !change.isDraft)
       this.store.recordNewMail(threadId);
+  }
+
+  /** Whether a message is gone from its folder, in no other, and not looked for yet. */
+  private isNowhere() {
+    return !!this.rows(
+      `SELECT 1 FROM outlook_gone g JOIN imap_locations l ON l.folder = g.folder AND l.uid = g.uid
+       WHERE g.looked = 0 AND NOT EXISTS (
+         SELECT 1 FROM imap_locations o WHERE o.key = l.key AND o.folder <> l.folder) LIMIT 1`,
+    ).length;
   }
 
   private dropGone() {

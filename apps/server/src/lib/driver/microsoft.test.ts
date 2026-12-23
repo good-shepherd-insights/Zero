@@ -179,6 +179,38 @@ describe('mail in Outlook', () => {
     expect(graph.find('j1')).toBeUndefined();
   });
 
+  it('is all deleted from spam, also when Graph still lists what was just deleted', async () => {
+    graph.pageSize = 2;
+    const junk = ['j1', 'j2', 'j3', 'j4', 'j5'];
+    graph.change('JUNK', ...junk.map((id, daysAgo) => mail(id, daysAgo)));
+    await sync();
+    const listed = [...graph.mail.JUNK!];
+    const answer = graph.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (!String(url).includes('JUNK/messages?')) return answer(url, init);
+      const now = graph.mail.JUNK;
+      graph.mail.JUNK = listed;
+      const page = await answer(url, init);
+      graph.mail.JUNK = now;
+      return page;
+    });
+    expect(await driver.deleteAllSpam()).toMatchObject({ count: 5 });
+    expect(junk.filter((id) => graph.find(id))).toEqual([]);
+  });
+
+  it('is asked for by ids that last in every request, also those sent together', async () => {
+    graph.change('IN', mail('a', 1, { categories: ['Work'] }));
+    await sync();
+    const id = await threadOf('a');
+    const [work] = await driver.getUserLabels().then((all) => all.filter((l) => l.name === 'Work'));
+    await driver.modifyLabels([id], { addLabels: ['STARRED'], removeLabels: [work!.id] });
+    await driver.modifyLabels([id], { addLabels: ['TRASH'], removeLabels: ['INBOX'] });
+    expect(asked(/^(GET|PATCH|POST) /)).toBeGreaterThan(3);
+    expect(graph.asked.filter(({ prefer }) => !prefer?.includes('IdType="ImmutableId"'))).toEqual(
+      [],
+    );
+  });
+
   it('is marked read, starred and important where it is not yet', async () => {
     graph.change('IN', mail('a'), mail('b', 2, { conversationId: 'c-a', isRead: true }));
     await sync();

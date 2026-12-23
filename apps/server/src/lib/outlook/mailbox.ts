@@ -7,11 +7,11 @@
  */
 import { indexedThreads, isCacheable, ReadPause, readThread } from '../imap/indexed-mail';
 import { attachmentPayload, attachmentPayloads, parseRawMessage } from '../imap/message';
+import { FIELDS, LASTING_IDS, OutlookSync, type GraphFailure, type Page } from './sync';
 import { keywordForName, keywordFromLabelId, keywordLabelId } from '../imap/keywords';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import { ResponseType, type Client } from '@microsoft/microsoft-graph-client';
 import type { MailFolder, Message } from '@microsoft/microsoft-graph-types';
-import { FIELDS, OutlookSync, type GraphFailure, type Page } from './sync';
 import { ImapIndexStore, type StoredMessage } from '../imap/imap-store';
 import { translateOutlookSearch, type OutlookSearch } from './search';
 import { hasFlag, LOCAL_LABEL_TERMS } from '../imap/message-tags';
@@ -94,7 +94,12 @@ export class OutlookMailbox {
             requests: waiting.slice(at, at + config.batchSize).map((index) => ({
               id: String(index),
               ...requests[index],
-              headers: { 'Content-Type': 'application/json', ...requests[index]!.headers },
+              // Graph applies none of the batch's own headers to the requests in it.
+              headers: {
+                'Content-Type': 'application/json',
+                Prefer: LASTING_IDS,
+                ...requests[index]!.headers,
+              },
             })),
           });
         for (const { id, ...answer } of responses) {
@@ -501,23 +506,21 @@ export class OutlookMailbox {
   }
 
   async deleteAllSpam() {
-    const deleted = new Set<number>();
+    // Not from the index: junk older than it goes too. Listed to the end before any is deleted,
+    // because Graph may go on listing what is gone.
+    const ids = new Set<string>();
     for (const { path, labelId } of this.store.folders()) {
       if (labelId !== 'SPAM') continue;
-      for (;;) {
-        // Not from the index: junk older than it goes too. Until Graph lists nothing new.
-        const page: Page<Message> = await this.graph
-          .api(`/me/mailFolders/${path}/messages?$select=id&$top=${config.pageSize}`)
-          .get();
-        const uids = page.value
-          .map(({ id }) => this.sync.numberOf(id!))
-          .filter((uid) => !deleted.has(uid));
-        if (!uids.length) break;
-        await this.remove(uids);
-        for (const uid of uids) deleted.add(uid);
+      let link: string | undefined =
+        `/me/mailFolders/${path}/messages?$select=id&$top=${config.pageSize}`;
+      while (link) {
+        const page: Page<Message> = await this.graph.api(link).get();
+        for (const { id } of page.value) ids.add(id!);
+        link = page['@odata.nextLink'];
       }
     }
-    const count = deleted.size;
+    await this.remove([...ids].map((id) => this.sync.numberOf(id)));
+    const count = ids.size;
     return { success: true, message: `Deleted ${count} spam messages`, count };
   }
 

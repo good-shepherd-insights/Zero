@@ -195,8 +195,11 @@ describe('an Outlook mailbox', () => {
     await expect(sync.run()).rejects.toMatchObject({ statusCode: 403 });
     expect(index()).toEqual(['a: INBOX UNREAD', 'k: KENT UNREAD']);
     graph.change('KENT', mail('new'), { id: 'k', '@removed': { reason: 'deleted' } });
-    graph.fail.push(refused);
-    await expect(sync.run()).rejects.toMatchObject({ statusCode: 403 });
+    // The second pass looks for the deleted message once more.
+    for (let pass = 0; pass < 2; pass++) {
+      graph.fail.push(refused);
+      await expect(sync.run()).rejects.toMatchObject({ statusCode: 403 });
+    }
     expect(index()).toEqual(['a: INBOX UNREAD', 'new: KENT UNREAD']);
   });
 
@@ -245,16 +248,101 @@ describe('an Outlook mailbox', () => {
     expect(db.prepare('SELECT id FROM outlook_messages').all()).toEqual([{ id: 'b' }]);
   });
 
+  it("never gives a forgotten message's number to another", async () => {
+    graph.change('IN', mail('a'), mail('b'));
+    const sync = open();
+    await settle(sync);
+    const forgotten = sync.numberOf('b');
+    graph.change('IN', { id: 'b', '@removed': { reason: 'deleted' } });
+    for (let pass = 0; pass < config.foldersEvery; pass++) await sync.run();
+    expect(() => sync.idOf(forgotten)).toThrow();
+    graph.change('IN', mail('c'));
+    await settle(sync);
+    expect(sync.numberOf('c')).toBeGreaterThan(forgotten);
+  });
+
+  it('reads the folders every so many passes, not each time the mailbox wakes', async () => {
+    const reads = () => graph.asked.filter(({ path }) => path === '').length;
+    for (let pass = 0; pass < config.foldersEvery; pass++) await open().run();
+    expect(reads()).toBe(1);
+    await open().run();
+    expect(reads()).toBe(2);
+  });
+
+  it.each([500, 429, undefined])(
+    'keeps a moved message where it was while its new folder cannot be read (%s)',
+    async (status) => {
+      graph.change('IN', mail('a'), mail('b'));
+      const sync = open();
+      await settle(sync);
+      graph.move('b', 'IN', 'KENT');
+      if (status) graph.fail.push({ match: /^\/KENT\/messages/, status, retryAfter: '0.01' });
+      // Without a status: the connection dropped.
+      else
+        vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+          if (String(url).includes('/KENT/messages')) throw new TypeError('fetch failed');
+          return graph.fetch(url, init);
+        });
+      const pass = await sync.run().catch((error: { statusCode?: number }) => error);
+      expect(pass).toMatchObject(
+        status === 429 ? { complete: false } : { name: expect.any(String) },
+      );
+      expect(index()).toEqual(['a: INBOX UNREAD', 'b: INBOX UNREAD']);
+      vi.stubGlobal('fetch', graph.fetch);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await settle(sync);
+      expect(index()).toEqual(['a: INBOX UNREAD', 'b: KENT UNREAD']);
+      // Found there without ever having been gone, so it is not taken for new mail.
+      expect(store.takeNewMail()).toEqual([]);
+    },
+  );
+
+  /** Runs passes until all is done; the message must be listed after each. */
+  const settleListing = async (sync: OutlookSync, subject: string) => {
+    for (let complete = false; !complete; ) {
+      ({ complete } = await sync.run());
+      expect(index().join()).toContain(`${subject}: `);
+    }
+  };
+
+  it('keeps a message listed that moves to a folder made since the folders were read', async () => {
+    graph.change('IN', mail('a'), mail('b'));
+    const sync = open();
+    await settle(sync);
+    graph.children['']!.push({ id: 'NEW', displayName: 'New' });
+    graph.move('b', 'IN', 'NEW');
+    await settleListing(sync, 'b');
+    expect(index()).toEqual(['a: INBOX UNREAD', 'b: NEW UNREAD']);
+    expect(store.takeNewMail()).toEqual([]);
+  });
+
+  it('keeps a message listed that moves to a folder the pass has already read', async () => {
+    graph.change('KENT', mail('k'));
+    const sync = open();
+    await settle(sync);
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/KENT/messages') && graph.find('k')?.folder === 'KENT')
+        graph.move('k', 'KENT', 'IN');
+      return graph.fetch(url, init);
+    });
+    await settleListing(sync, 'k');
+    expect(index()).toEqual(['k: INBOX UNREAD']);
+    expect(store.takeNewMail()).toEqual([]);
+  });
+
   it('files a folder moved to Deleted Items as deleted, and forgets one that is gone', async () => {
     graph.change('KENT', mail('k'));
     graph.change('JOBS', mail('j'));
     await settle(open());
     graph.children.BIN = graph.children.JOBS!;
     graph.children.JOBS = [];
-    await settle(open());
+    const sync = open();
+    await sync.refreshFolders();
+    await settle(sync);
     expect(index()).toEqual(['j: JOBS UNREAD', 'k: TRASH UNREAD']);
     graph.children.BIN = [];
-    await settle(open());
+    await sync.refreshFolders();
+    await settle(sync);
     expect(index()).toEqual(['j: JOBS UNREAD']);
   });
 });

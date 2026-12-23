@@ -10,6 +10,7 @@ import { withoutSignatures } from '../signed-part';
 import type { CreateDraftData } from '../schemas';
 import { httpFate, judged } from './send-fate';
 import { stableId } from '../imap/imap-store';
+import { LASTING_IDS } from '../outlook/sync';
 import * as he from 'he';
 
 /** The token endpoint's error reaches here inside a longer message; Graph's own is a 401. */
@@ -36,8 +37,7 @@ export class OutlookMailManager implements MailManager {
     // With this mailbox's own login: a person may have several Outlook accounts.
     this.graphClient = Client.initWithMiddleware({
       authProvider: { getAccessToken: outlookLogin(config, this.getScope().split(' ')) },
-      // Ids that stay the same when a message moves, the only ones the index knows.
-      fetchOptions: { headers: { Prefer: 'IdType="ImmutableId"' } },
+      fetchOptions: { headers: { Prefer: LASTING_IDS } },
     });
     const { storage, settings } = config;
     if (storage && settings?.raws)
