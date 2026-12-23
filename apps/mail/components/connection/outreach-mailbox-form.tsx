@@ -1,5 +1,4 @@
 import { DomainSetupOverlay, useDomainSetup } from './cloudflare-mailbox-form';
-import { LoadFailed } from '@/components/ui/load-failed';
 import { useTRPC } from '@/providers/query-provider';
 import { useQuery } from '@tanstack/react-query';
 import { m } from '@/paraglide/messages';
@@ -23,19 +22,13 @@ export function OutreachMailboxForm({
   onSetupOpenChange?: (open: boolean) => void;
 }) {
   const trpc = useTRPC();
-  const {
-    data: types,
-    isLoadingError,
-    error,
-    refetch,
-  } = useQuery(trpc.mailTypes.list.queryOptions());
+  const { data: types } = useQuery(trpc.mailTypes.list.queryOptions());
   const type = types?.find((t) => t.step === 'domain-connect');
   const setup = useDomainSetup(type?.id);
   useEffect(() => onSetupOpenChange?.(!!setup.url), [setup.url, onSetupOpenChange]);
 
   return (
     <div className="mt-4 flex flex-col gap-3 text-[13px]">
-      {isLoadingError && <LoadFailed error={error} onRetry={refetch} />}
       {type && (
         <div className="flex flex-col gap-2">
           <span className="flex justify-between gap-3">
