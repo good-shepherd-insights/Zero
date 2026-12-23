@@ -5,6 +5,7 @@ import {
   field,
   ghostButton,
   primaryButton,
+  selectTrigger,
   subtleButton,
 } from '@/components/settings/settings-ui';
 import {
@@ -15,7 +16,15 @@ import {
   scopeText,
   type Scope,
 } from '@/lib/outreach/rules';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { TimezoneSelect } from '@/components/settings/timezone-select';
 import { SettingsCard } from '@/components/settings/settings-card';
 import type { SendingWindow } from '@zero/server/sending-hours';
 import { useActiveConnection } from '@/hooks/use-connections';
@@ -262,11 +271,10 @@ function SendingHours({
               value={end}
               onChange={(e) => setEnd(e.target.value)}
             />
-            <Input
+            <TimezoneSelect
               aria-label={m['sending.timezone']()}
-              className={cn(field, 'h-8 w-56')}
               value={timezone}
-              onChange={(e) => setTimezone(e.target.value)}
+              onChange={setTimezone}
             />
           </div>
           <label className="flex items-center gap-2">
@@ -299,7 +307,7 @@ function AddLimit({
   const [scope, setScope] = useState<Scope>(
     scopes.includes('from_address') ? 'from_address' : (scopes[0] ?? 'rule'),
   );
-  const select = cn(field, 'h-8 border px-2');
+  const select = cn(selectTrigger, 'w-auto gap-2 md:w-auto');
   return (
     <form
       className="flex flex-wrap items-center gap-2 px-4 py-3 text-[13px]"
@@ -316,30 +324,36 @@ function AddLimit({
         value={amount}
         onChange={(e) => setAmount(Math.max(1, Number(e.target.value)))}
       />
-      <select
-        aria-label={m['sending.per']()}
-        className={select}
-        value={perSeconds}
-        onChange={(e) => setPerSeconds(Number(e.target.value))}
+      <Select
+        value={String(perSeconds)}
+        onValueChange={(seconds) => setPerSeconds(Number(seconds))}
       >
-        {PERIODS.map((period) => (
-          <option key={period.seconds} value={period.seconds}>
-            {period.word()}
-          </option>
-        ))}
-      </select>
-      <select
-        aria-label={m['sending.counted']()}
-        className={select}
+        <SelectTrigger aria-label={m['sending.per']()} className={select}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {PERIODS.map((period) => (
+            <SelectItem key={period.seconds} value={String(period.seconds)} className="text-[13px]">
+              {period.word()}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Select
         value={scope}
-        onChange={(e) => setScope(scopes.find((s) => s === e.target.value) ?? scope)}
+        onValueChange={(value) => setScope(scopes.find((s) => s === value) ?? scope)}
       >
-        {scopes.map((s) => (
-          <option key={s} value={s}>
-            {scopeText(s)}
-          </option>
-        ))}
-      </select>
+        <SelectTrigger aria-label={m['sending.counted']()} className={select}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {scopes.map((s) => (
+            <SelectItem key={s} value={s} className="text-[13px]">
+              {scopeText(s)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       <Button type="submit" variant="ghost" className={subtleButton} disabled={busy}>
         {m['sending.addLimit']()}
       </Button>

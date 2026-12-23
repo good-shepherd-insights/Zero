@@ -1,20 +1,11 @@
 import {
   SettingsGroup,
-  field as field_,
   primaryButton,
   rowClass,
   rowDescription,
   rowTitle,
   selectTrigger,
 } from '@/components/settings/settings-ui';
-import {
-  Select,
-  SelectArrow,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import {
   Form,
   FormControl,
@@ -23,19 +14,24 @@ import {
   FormItem,
   FormLabel,
 } from '@/components/ui/form';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { TimezoneSelect } from '@/components/settings/timezone-select';
 import { DEFAULT_MAIL_LAYOUT, mailLayouts } from '@/lib/mail-layouts';
-import { useForm, type ControllerRenderProps } from 'react-hook-form';
 import { SettingsCard } from '@/components/settings/settings-card';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { getLocale, setLocale } from '@/paraglide/runtime';
-import { useState, useEffect, useMemo, memo } from 'react';
 import { userSettingsSchema } from '@zero/server/schemas';
 import { locales } from '@/project.inlang/settings.json';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { getBrowserTimezone } from '@/lib/timezones';
-import { Globe, Clock, Mail } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Globe, Mail } from 'lucide-react';
+import { useForm } from 'react-hook-form';
 
 import { useSaveSettings, useSettings } from '@/hooks/use-settings';
 import { locales as localesData } from '@/locales';
@@ -48,9 +44,6 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import * as z from 'zod';
 
-const timezoneLabel = (timezone: string) =>
-  timezone || m['pages.settings.general.deviceTime']({ timezone: getBrowserTimezone() });
-
 /** Only what this page shows is saved, so it never puts back an old value of anything else. */
 const generalSchema = userSettingsSchema.pick({
   language: true,
@@ -61,81 +54,6 @@ const generalSchema = userSettingsSchema.pick({
   mailLayout: true,
   undoSeconds: true,
 });
-
-const TimezoneSelect = memo(
-  ({ field }: { field: ControllerRenderProps<z.input<typeof generalSchema>, 'timezone'> }) => {
-    const [open, setOpen] = useState(false);
-    const [timezoneSearch, setTimezoneSearch] = useState('');
-
-    // Device time ('') first: it follows the browser, so travelling users keep local times.
-    const timezones = useMemo(() => ['', ...Intl.supportedValuesOf('timeZone')], []);
-
-    const filteredTimezones = useMemo(() => {
-      if (!timezoneSearch) return timezones;
-      return timezones.filter((timezone) =>
-        timezoneLabel(timezone).toLowerCase().includes(timezoneSearch.toLowerCase()),
-      );
-    }, [timezones, timezoneSearch]);
-
-    return (
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <FormControl>
-            <Button
-              variant="outline"
-              role="combobox"
-              aria-expanded={open}
-              className={cn(
-                selectTrigger,
-                'flex items-center justify-start gap-2 px-3 font-normal',
-              )}
-            >
-              <Clock className="text-iconLight dark:text-iconDark shrink-0" />
-              <span className="truncate">{timezoneLabel(field.value)}</span>
-              <SelectArrow className="ml-auto" />
-            </Button>
-          </FormControl>
-        </PopoverTrigger>
-        <PopoverContent className="w-[280px] rounded-xl p-0" align="end">
-          <div className="p-2">
-            <input
-              className={cn(field_, 'flex h-8 w-full border px-2.5 text-[13px] outline-none')}
-              placeholder={m['pages.settings.general.selectTimezone']()}
-              value={timezoneSearch}
-              onChange={(e) => setTimezoneSearch(e.target.value)}
-            />
-          </div>
-          <ScrollArea className="h-[300px]">
-            <div className="p-1">
-              {filteredTimezones.length === 0 && (
-                <div className="text-muted-foreground p-2 text-center text-[13px]">
-                  {m['pages.settings.general.noResultsFound']()}
-                </div>
-              )}
-              {filteredTimezones.map((timezone) => (
-                <div
-                  key={timezone}
-                  className={cn(
-                    'relative flex h-8 cursor-pointer select-none items-center rounded-lg px-2 text-[13px] outline-none',
-                    field.value === timezone ? 'bg-raised' : 'hover:bg-raised',
-                  )}
-                  onClick={() => {
-                    field.onChange(timezone);
-                    setOpen(false);
-                  }}
-                >
-                  {timezoneLabel(timezone)}
-                </div>
-              ))}
-            </div>
-          </ScrollArea>
-        </PopoverContent>
-      </Popover>
-    );
-  },
-);
-
-TimezoneSelect.displayName = 'TimezoneSelect';
 
 function SwitchRow({
   title,
@@ -271,7 +189,9 @@ export default function GeneralPage() {
                   <FormLabel className={cn(rowTitle, 'flex-1')}>
                     {m['pages.settings.general.timezone']()}
                   </FormLabel>
-                  <TimezoneSelect field={field} />
+                  <FormControl>
+                    <TimezoneSelect value={field.value} onChange={field.onChange} deviceTime />
+                  </FormControl>
                 </FormItem>
               )}
             />
