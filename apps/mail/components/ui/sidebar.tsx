@@ -62,13 +62,18 @@ const Sidebar = React.forwardRef<
           <SheetContent
             data-sidebar="sidebar"
             data-mobile="true"
-            className="text-sidebar-foreground bg-sidebar w-(--sidebar-width) p-4 [&>button]:hidden"
+            className="text-sidebar-foreground bg-sidebar w-(--sidebar-width) p-4 outline-none [&>button]:hidden"
             style={
               {
                 '--sidebar-width': SIDEBAR_WIDTH_MOBILE,
               } as React.CSSProperties
             }
             side={side}
+            // Else its first button has the focus, and shows its tooltip over the name.
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
+            }}
           >
             <SheetTitle className="sr-only">{m['layout.navigationMenu']()}</SheetTitle>
             <SheetDescription className="sr-only">
