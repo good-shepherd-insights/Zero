@@ -28,6 +28,16 @@ describe('outgoing MIME', () => {
     expect(Buffer.from(from, 'base64').toString()).toBe('Zoë Lee');
   });
 
+  it('says an email it cannot write was not sent', async () => {
+    const mail = { subject: 'Hi', message: '<p>x</p>', attachments: [], headers: {} };
+    await expect(
+      buildOutgoingMime(
+        { ...mail, to: [], bcc: [{ email: 'b@x.com' }] },
+        { defaultFrom: 'me@x.com' },
+      ),
+    ).rejects.toMatchObject({ message: 'Recipient address required', fate: { is: 'notSent' } });
+  });
+
   it('collects envelope recipients and honours a fixed Message-ID', async () => {
     const { raw, recipients } = await buildOutgoingMime(
       {

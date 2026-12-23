@@ -10,6 +10,7 @@ import passes from '../outlook/sync.json';
 vi.mock('../../env', () => ({ env: { MICROSOFT_CLIENT_ID: 'id', MICROSOFT_CLIENT_SECRET: 's' } }));
 vi.mock('../server-utils', () => ({ withDb: vi.fn() }));
 const { OutlookMailManager } = await import('./microsoft');
+const { orRefusal } = await import('../outbox');
 
 let graph: FakeGraph;
 let driver: InstanceType<typeof OutlookMailManager>;
@@ -681,6 +682,12 @@ describe('mail sent from Outlook', () => {
         null,
       ]);
       expect(asked(/create(Reply|Forward)/)).toBe(0);
+    });
+
+    it('says it was not sent when it has nobody in To', async () => {
+      const mail = { ...outgoing, to: [], bcc: outgoing.to, headers: optOut };
+      expect(await orRefusal(driver.create(mail))).toMatchObject({ notSent: 'providerRefused' });
+      expect(asked(/sendMail/)).toBe(0);
     });
 
     it('is no longer a draft once sent, and still one when it was refused', async () => {

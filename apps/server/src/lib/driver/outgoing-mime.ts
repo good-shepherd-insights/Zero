@@ -7,6 +7,8 @@ import { sanitizeTipTapHtml } from '../sanitize-tip-tap-html';
 import type { IOutgoingMessage } from '../../types';
 import type { CreateDraftData } from '../schemas';
 import { createMimeMessage } from 'mimetext';
+import { judged } from './send-fate';
+import { NOT_SENT } from './types';
 
 export const ZERO_SUGGESTION_HEADER = 'X-Zero-Suggestion';
 
@@ -66,7 +68,11 @@ export interface BuildOptions {
   literalSender?: boolean;
 }
 
-export const buildOutgoingMime = async (
+/** Nothing has been handed over yet: an email that can't be written was not sent. */
+export const buildOutgoingMime = (mail: IOutgoingMessage, options: BuildOptions) =>
+  judged(writeMime(mail, options), () => NOT_SENT);
+
+const writeMime = async (
   {
     to,
     subject,
