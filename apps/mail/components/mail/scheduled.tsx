@@ -7,6 +7,7 @@ import { SidebarToggle } from '@/components/ui/sidebar-toggle';
 import { useActiveConnection } from '@/hooks/use-connections';
 import { PickTime } from '@/components/create/send-later';
 import { LoadFailed } from '@/components/ui/load-failed';
+import { leftOutNotice } from '@/lib/outreach/left-out';
 import { useHeldSends } from '@/hooks/use-held-sends';
 import { useTRPC } from '@/providers/query-provider';
 import { useScheduled } from '@/hooks/use-scheduled';
@@ -59,7 +60,7 @@ export function Scheduled() {
       { id },
       {
         onSuccess: (status) => {
-          if (status?.state === 'sent') toast.success(m['outbox.sent']());
+          if (status?.state === 'sent') toast.success(m['outbox.sent'](), leftOutNotice(status));
           else if (status?.state === 'failed' || status?.state === 'unconfirmed')
             toast.error(heldText(status.reason));
         },

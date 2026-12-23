@@ -1454,6 +1454,9 @@
     "sentToday": "Sent today",
     "outsideHoursQueue": "Outside your sending hours. Send puts it in Waiting to send for about {time}.",
     "outsideHours": "Outside your sending hours. It goes out about {time}.",
+    "optedOut": "{names} unsubscribed from your marketing email and won’t get this.",
+    "othersCount": "{count} others",
+    "addPostalAddress": "Add it in Settings",
     "sendsLeft": [
       {
         "declarations": ["input count", "local countPlural = count: plural"],
@@ -2526,6 +2529,7 @@
     "sending": "Sending…",
     "undo": "Undo",
     "sent": "Email sent",
+    "leftOut": "Not sent to {names}: they unsubscribed from your marketing email.",
     "view": "View",
     "open": "Open",
     "tooLate": "Too late to undo. The email was sent.",

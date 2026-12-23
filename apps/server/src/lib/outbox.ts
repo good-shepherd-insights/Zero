@@ -58,6 +58,8 @@ interface OutboxStatus {
   draftId: string | null;
   /** Whether the Scheduled folder shows it, until it is sent or canceled. */
   inScheduled: boolean;
+  /** Who it did not go to because they opted out. */
+  leftOut: string[];
 }
 
 interface Row {
@@ -75,6 +77,8 @@ interface Row {
   recipients: string;
   /** The recipients who already got it. */
   reached: string;
+  /** Who the last try left out, as JSON; null for nobody. */
+  left_out: string | null;
   /** 1 once a try may have reached someone it can't name: no later try can say it never went. */
   unclear: number;
   subject: string;
@@ -111,6 +115,8 @@ export interface SendTry {
   id: string;
   /** Told of a person once their own copy went. */
   reached(address: string): void;
+  /** Told, before the first copy, who gets none because they opted out. */
+  leftOut(addresses: string[]): void;
 }
 
 /** What the mailbox does for its outbox. */
@@ -306,7 +312,7 @@ export class Outbox {
       attempts INTEGER NOT NULL DEFAULT 0
     )`);
     const columns = [...host.storage.exec('PRAGMA table_info(mail_outbox)')].map((c) => c.name);
-    for (const column of ['source_mailbox', 'source_send', 'draft_mailbox'])
+    for (const column of ['source_mailbox', 'source_send', 'draft_mailbox', 'left_out'])
       if (!columns.includes(column))
         host.storage.exec(`ALTER TABLE mail_outbox ADD COLUMN ${column} TEXT`);
     host.storage.exec(
@@ -643,6 +649,7 @@ export class Outbox {
       const sent = await this.host.send(unreached(mail, row), row.draft_id, {
         id,
         reached: (address) => this.keepReached(id, [address]),
+        leftOut: (addresses) => this.set(id, { left_out: JSON.stringify(addresses) }),
       });
       this.set(id, { state: 'sent', thread_id: sent?.threadId ?? mail.threadId ?? null });
       if (row.draft_id) this.setClaim(row.draft_id, '', KEPT);
@@ -969,4 +976,5 @@ const statusOf = (row: Row): OutboxStatus => ({
   threadId: row.thread_id,
   draftId: row.draft_id,
   inScheduled: !!row.later || row.state === 'unconfirmed',
+  leftOut: JSON.parse(row.left_out ?? '[]') as string[],
 });

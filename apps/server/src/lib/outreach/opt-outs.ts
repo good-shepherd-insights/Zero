@@ -1,8 +1,8 @@
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { addressOf } from '../driver/outgoing-mime';
 import { outreachOptOut } from '../../db/schema';
 import type { OptOut } from '../driver/types';
 import type { Unsubscriber } from './link';
-import { desc, eq } from 'drizzle-orm';
 import type { DB } from '../../db';
 
 type Entry = Unsubscriber & Pick<OptOut, 'reason'> & { createdAt?: string };
@@ -38,6 +38,22 @@ export const addOptOuts = async (db: DB, entries: Entry[]) => {
     );
   return added;
 };
+
+/** Which of these addresses, as `optOutAddress` gives them, a business may not send it to. */
+export const optedOutOf = async (db: DB, organizationId: string, addresses: string[]) =>
+  new Set(
+    (
+      await db
+        .select({ address: outreachOptOut.address })
+        .from(outreachOptOut)
+        .where(
+          and(
+            eq(outreachOptOut.organizationId, organizationId),
+            inArray(outreachOptOut.address, addresses),
+          ),
+        )
+    ).map(({ address }) => address),
+  );
 
 /** Who a business may not send marketing email to, newest first. */
 export const optOutsOf = async (db: DB, organizationId: string): Promise<OptOut[]> =>

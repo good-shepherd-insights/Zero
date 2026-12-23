@@ -1,13 +1,14 @@
 import { escapeXml } from '../../thread-workflow-utils/workflow-utils';
 import { unsubscribe } from '../../../../mail/messages/en.json';
-import { connection, outreachOptOut } from '../../db/schema';
 import { notStarted } from '../driver/send-fate';
 import { MailSendError } from '../driver/types';
-import { and, eq, inArray } from 'drizzle-orm';
 import { copyOptOuts } from './copy-opt-outs';
 import { withFreshDb } from '../server-utils';
+import { connection } from '../../db/schema';
 import { sendingBusiness } from './business';
 import { unsubscribeLinks } from './link';
+import { optedOutOf } from './opt-outs';
+import { eq } from 'drizzle-orm';
 
 /** What one person's copy of a marketing email adds to it. */
 export interface CopyTerms {
@@ -31,16 +32,7 @@ export const marketingTerms = async (connectionId: string, people: string[]) => 
     // shortcut: reads a provider's whole list for every email, remember the last copy once a list
     // reaches some thousands.
     await copyOptOuts(db, business.id);
-    const optedOut = await db
-      .select({ address: outreachOptOut.address })
-      .from(outreachOptOut)
-      .where(
-        and(
-          eq(outreachOptOut.organizationId, business.id),
-          inArray(outreachOptOut.address, people),
-        ),
-      );
-    const stopped = new Set(optedOut.map(({ address }) => address));
+    const stopped = await optedOutOf(db, business.id, people);
     const sender = escapeXml(`${business.name}, ${business.postalAddress}`);
     return new Map(
       await Promise.all(

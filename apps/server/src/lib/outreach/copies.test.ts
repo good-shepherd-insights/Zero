@@ -133,6 +133,19 @@ it('leaves out who opted out, and is no failure when only they were left', async
   expect(aiInbx.calls).toHaveLength(4);
 });
 
+it('says who was left out of an email that went, as they were at its last try', async () => {
+  const aiInbx = fakeAiInbx();
+  const { outbox, id } = await held(aiInbx);
+  optedOut = ['two@x.test', 'five@x.test'];
+  space = null;
+  await outbox.run();
+  optedOut = ['two@x.test'];
+  space = 'spc_1';
+  vi.advanceTimersByTime(60_000);
+  await outbox.run();
+  expect(await outbox.status(id)).toMatchObject({ state: 'sent', leftOut: ['two@x.test'] });
+});
+
 it.each([
   ['the others opted out', ['one@x.test']],
   ['it was cut off after the last copy', everyone],

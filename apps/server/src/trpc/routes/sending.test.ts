@@ -23,6 +23,7 @@ let providerId = 'google';
 const row = (id: string) => ({
   id,
   providerId,
+  mailType: null,
   email: `${id}@x.test`,
   accessToken: 'a',
   refreshToken: 'r',
@@ -39,6 +40,12 @@ vi.mock('../../lib/server-utils', () => ({
   getZeroAgent,
   getZeroDB: async () => ({ findUserConnection: async (id: string) => row(id) }),
   withDb: vi.fn(),
+  withFreshDb: (run: (db: unknown) => unknown) => run({}),
+}));
+/** What the business gave as its postal address. */
+let postalAddress: string | null;
+vi.mock('../../lib/outreach/business', () => ({
+  sendingBusiness: async () => ({ id: 'acme', postalAddress }),
 }));
 const { checkHolds, checkSendTime, sendingRouter } = await import('./sending');
 const { mailRouter } = await import('./mail');
@@ -60,7 +67,28 @@ const send = (input: object) =>
 beforeEach(() => {
   vi.clearAllMocks();
   providerId = 'google';
+  postalAddress = '100 Example Street';
   boxes = { active: mailbox(), other: mailbox() };
+});
+
+describe('marketing email of a business without a postal address', () => {
+  it('is refused as Send is pressed, from any mailbox, before anything is held or claimed', async () => {
+    providerId = 'aiinbx';
+    postalAddress = null;
+    for (const input of [{}, { connectionId: 'other' }, { undo: false }])
+      await expect(send(input)).rejects.toMatchObject({ reason: 'noPostalAddress' });
+    for (const box of Object.values(boxes))
+      for (const call of [box.outbox, box.create, box.sendDraft])
+        expect(call).not.toHaveBeenCalled();
+    postalAddress = '100 Example Street';
+    expect((await send({})).held).toMatchObject({ id: 'held-1' });
+  });
+
+  it('does not stop business email', async () => {
+    providerId = 'cloudflare';
+    postalAddress = null;
+    expect((await send({})).held).toMatchObject({ id: 'held-1' });
+  });
 });
 
 describe('what a mailbox can hold before sending', () => {

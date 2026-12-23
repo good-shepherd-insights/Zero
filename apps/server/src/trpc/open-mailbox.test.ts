@@ -6,6 +6,7 @@ const row = (id: string) => ({
   id,
   email: `${id}@x.test`,
   providerId: 'cloudflare',
+  mailType: null,
   accessToken: 'a',
   refreshToken: 'r',
 });

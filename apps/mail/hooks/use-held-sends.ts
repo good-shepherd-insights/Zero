@@ -2,6 +2,7 @@ import { useTRPC, useTRPCClient } from '@/providers/query-provider';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useActiveConnection } from '@/hooks/use-connections';
 import { heldText, type HeldStatus } from '@/lib/outbox-text';
+import { leftOutNotice } from '@/lib/outreach/left-out';
 import { useDraftsChanged } from '@/hooks/use-drafts';
 import { useCallback, useEffect } from 'react';
 import { errorText } from '@/lib/error-text';
@@ -84,6 +85,7 @@ export function useHeldSends() {
         return toast((undoFailed ? m['outbox.tooLate'] : m['outbox.sent'])(), {
           id,
           duration: 6000,
+          ...leftOutNotice(status),
           action:
             threadId &&
             button(m['outbox.view'](), () =>

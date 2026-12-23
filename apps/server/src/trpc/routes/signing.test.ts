@@ -13,6 +13,7 @@ vi.mock('../../lib/server-utils', () => ({
   getActiveConnection: async () => ({
     id: 'box',
     providerId: 'google',
+    mailType: null,
     accessToken: 'a',
     refreshToken: 'r',
   }),

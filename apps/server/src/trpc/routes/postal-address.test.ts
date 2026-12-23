@@ -10,6 +10,8 @@ await pg.exec(`CREATE TABLE mail0_organization (id text PRIMARY KEY, name text N
   CREATE TABLE mail0_member (id text PRIMARY KEY, organization_id text NOT NULL, user_id text NOT NULL, role text NOT NULL);
   CREATE TABLE mail0_organization_domain (domain text PRIMARY KEY, organization_id text NOT NULL);
   CREATE TABLE mail0_hosted_mailbox (address text PRIMARY KEY, connection_id text NOT NULL, payer_id text);
+  CREATE TABLE mail0_outreach_opt_out (organization_id text NOT NULL, address text NOT NULL, reason text NOT NULL, created_at timestamp NOT NULL, PRIMARY KEY (organization_id, address));
+  INSERT INTO mail0_outreach_opt_out VALUES ('acme', 'lee@example.com', 'unsubscribe', now()), ('other', 'kim@example.com', 'unsubscribe', now());
   INSERT INTO mail0_hosted_mailbox VALUES ('ann@acme.test', 'box-ann', NULL), ('ann@gmail.com', 'paid-by-other', 'other');
   INSERT INTO mail0_organization VALUES ('acme', 'Example Comfort'), ('other', 'Example Roofing');
   INSERT INTO mail0_member VALUES ('1', 'acme', 'ann', 'owner'), ('2', 'acme', 'bo', 'member'), ('3', 'other', 'cy', 'owner'), ('4', 'acme', 'eve', 'billing'), ('5', 'acme', 'al', 'admin');
@@ -118,5 +120,20 @@ describe('the postal address under marketing email', () => {
     await expect(
       as('ann', 'ann@acme.test').setPostalAddress({ address: '  ' }),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  });
+});
+
+describe('who won’t get a marketing email', () => {
+  const emails = ['Lee <Lee@Example.com>', 'kim@example.com', 'jo@example.com'];
+  const asked = (caller: ReturnType<typeof as>) =>
+    caller.optedOut({ connectionId: mailbox.id, emails });
+
+  it('is named as written, from the business’s own list', async () => {
+    expect(await asked(as('ann', 'ann@acme.test'))).toEqual(['Lee <Lee@Example.com>']);
+    expect(await asked(as('cy', 'cy@gmail.com'))).toEqual(['kim@example.com']);
+  });
+
+  it('is nobody for business email', async () => {
+    expect(await asked(as('ann', 'ann@acme.test', 'cloudflare'))).toEqual([]);
   });
 });

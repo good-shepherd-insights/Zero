@@ -16,15 +16,10 @@ import {
 } from '@/components/ui/select';
 import { SignatureView } from '@/components/signatures/signature-view';
 import { SignatureMenu } from '@/components/signatures/signature-menu';
+import { OptedOutNote } from '@/components/outreach/opted-out-note';
 import { signatureFor, signaturesOf } from '@zero/server/signature';
 import { SendingNote } from '@/components/outreach/sending-note';
 
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import {
   Fragment,
   useCallback,
@@ -33,7 +28,14 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from 'react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { ChevronDown, Forward, Reply, ReplyAll, Trash2, TriangleAlert } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip';
 import { Check, Command, Loader, Paperclip, Type, X as XIcon } from 'lucide-react';
@@ -59,12 +61,12 @@ import { useSettings } from '@/hooks/use-settings';
 import { keepPage, offerAgain } from '@/lib/undo-send';
 import { useThreadById } from '@/hooks/use-threads';
 import { worthADraft } from '@/lib/draft-content';
+import { Link, useNavigate } from 'react-router';
 import { cn, formatFileSize } from '@/lib/utils';
 import { tabMailbox } from '@/lib/tab-mailbox';
 import { serializeFiles } from '@/lib/schemas';
 import { Input } from '@/components/ui/input';
 import { EditorContent } from '@tiptap/react';
-import { useNavigate } from 'react-router';
 import { useForm } from 'react-hook-form';
 import { m } from '@/paraglide/messages';
 import { Button } from '../ui/button';
@@ -275,7 +277,7 @@ export function EmailComposer({
   const [showLeaveConfirmation, setShowLeaveConfirmation] = useState(false);
   /** The send that waits for an answer about its missing attachment. */
   const [unattachedSend, setUnattachedSend] = useState<{ at?: string } | null>(null);
-  const [sendError, setSendError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<ReactNode>(null);
   const [originalAttachments, setOriginalAttachments] = useState<File[]>(initialAttachments);
   const [imageQuality, setImageQuality] = useState<ImageQuality>(
     settings?.settings?.imageCompression || 'medium',
@@ -662,7 +664,19 @@ export function EmailComposer({
       console.error('Error sending email:', error);
       if (!mountedRef.current) return;
       setHasUnsavedChanges(true);
-      setSendError(sendErrorText(error));
+      const text = sendErrorText(error);
+      setSendError(
+        isTRPCClientError<AppRouter>(error) && error.data?.reason === 'noPostalAddress' ? (
+          <>
+            {text}. {/* In a tab of its own: the email stays as it is. */}
+            <Link to="/settings/sending" target="_blank" className="font-medium underline">
+              {m['sending.addPostalAddress']()}
+            </Link>
+          </>
+        ) : (
+          text
+        ),
+      );
     } finally {
       sendingRef.current = false;
       setIsSending(false);
@@ -1370,6 +1384,15 @@ export function EmailComposer({
       >
         <div className="flex flex-col items-start justify-start gap-2">
           {!phone && sendProblem}
+          <OptedOutNote
+            from={sendFrom}
+            emails={[
+              ...(toEmails ?? []),
+              ...(showCc ? (ccEmails ?? []) : []),
+              ...(showBcc ? (bccEmails ?? []) : []),
+            ]}
+            nameOf={labelFor}
+          />
           {toggleToolbar && <Toolbar editor={editor} />}
           <div className="flex flex-wrap items-center justify-start gap-2">
             {!phone && sendButtons}

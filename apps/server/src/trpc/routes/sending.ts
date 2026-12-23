@@ -9,6 +9,7 @@ import {
   type SendingCapabilities,
 } from '../../lib/mail-providers/types';
 import { notHeld, type Canceled, type DraftSource, type HeldEmail } from '../../lib/outbox';
+import { optedOutOf, optOutAddress, optOutsOf } from '../../lib/outreach/opt-outs';
 import { activeConnectionProcedure, activeDriverProcedure, router } from '../trpc';
 import { getZeroAgent, getZeroDB, withFreshDb } from '../../lib/server-utils';
 import type { OutreachAnswer, ScheduledSend } from '../../lib/driver/types';
@@ -16,7 +17,6 @@ import { isReasonError, ReasonError } from '../../lib/error-reasons';
 import { copyOptOuts } from '../../lib/outreach/copy-opt-outs';
 import { sendingBusiness } from '../../lib/outreach/business';
 import { findMailProvider } from '../../lib/mail-providers';
-import { optOutsOf } from '../../lib/outreach/opt-outs';
 import { outboxConfig } from '../../lib/outbox-config';
 import { member, organization } from '../../db/schema';
 import type { IOutgoingMessage } from '../../types';
@@ -99,6 +99,13 @@ export const checkSendTime = (providerId: string, at: string) => {
   const ahead = Date.parse(at) - Date.now();
   if (ahead <= 0) throw new ReasonError('scheduleInPast');
   if (ahead > days * 86_400_000) throw new ReasonError('scheduleOutOfRange', { params: { days } });
+};
+
+/** Refuses marketing email of a business without a postal address, while its writer is there. */
+export const checkPostalAddress = async (mailbox: Connection) => {
+  if (!mailTypeOf(mailbox).unsubscribeLink) return;
+  const business = await withFreshDb((db) => sendingBusiness(db, mailbox));
+  if (!business?.postalAddress) throw new ReasonError('noPostalAddress');
 };
 
 /** Puts mail in the mailbox's outbox, until its `scheduledAt` or for the person's undo time. */
@@ -308,6 +315,20 @@ export const sendingRouter = router({
           .where(eq(organization.id, business.id));
       }),
     ),
+  /** Which of these people opted out of the marketing email of the mailbox `connectionId`. */
+  optedOut: activeConnectionProcedure
+    .input(z.object({ connectionId: z.string(), emails: z.array(z.string()).min(1).max(1000) }))
+    .query(async ({ ctx, input }) => {
+      const mailbox = await ownMailbox(ctx, input.connectionId);
+      if (!mailTypeOf(mailbox).unsubscribeLink) return [];
+      return withFreshDb(async (db) => {
+        const business = await sendingBusiness(db, mailbox);
+        if (!business) return [];
+        // Ours alone, for a hint: the send itself reads the provider's list first.
+        const stopped = await optedOutOf(db, business.id, input.emails.map(optOutAddress));
+        return input.emails.filter((email) => stopped.has(optOutAddress(email)));
+      });
+    }),
   /** Who the business may not send marketing email to; null where there is none. */
   optOuts: capable((s) => s.suppressions).query(({ ctx }) =>
     withFreshDb(async (db) => {

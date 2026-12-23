@@ -20,7 +20,7 @@ const peopleOf = ({ to, cc = [], bcc = [], skip = [] }: IOutgoingMessage) => {
 /**
  * Sends an email as one copy per person, addressed to them alone, with what `termsFor` says each
  * must carry; who has no terms gets none. `held` hears of each copy before the next one starts, so
- * whatever stops it, a later try leaves out who has theirs.
+ * whatever stops it, a later try leaves out who has theirs. It hears of who gets none too.
  */
 export const sendCopies = async (
   driver: MailManager,
@@ -43,6 +43,7 @@ export const sendCopies = async (
     throw new MailSendError('No recipients', 'E_VALIDATION_ERROR', NOT_SENT);
   }
   const terms = await termsFor([...people.keys()]);
+  held?.leftOut([...people.keys()].filter((address) => !terms.has(address)));
   if (!terms.size) {
     // Whoever could get it already did.
     if (mail.skip?.length) return dropDraft();

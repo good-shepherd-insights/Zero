@@ -1,9 +1,16 @@
 import {
+  checkHolds,
+  checkPostalAddress,
+  checkSendTime,
+  holdMail,
+  ownMailbox,
+  sendFromElsewhere,
+} from './sending';
+import {
   IGetThreadResponseSchema,
   IGetThreadsResponseSchema,
   type IGetThreadsResponse,
 } from '../../lib/driver/types';
-import { checkHolds, checkSendTime, holdMail, ownMailbox, sendFromElsewhere } from './sending';
 import { activeDriverProcedure, router, privateProcedure } from '../trpc';
 import { learnWritingStyle } from '../../services/writing-style-service';
 import { pickForwardedAttachments } from '../../lib/forward-attachments';
@@ -537,6 +544,7 @@ export const mailRouter = router({
       const providerSchedules = !!mailProvider(sendFrom.providerId).capabilities.sending?.schedule;
       const holds = mail.scheduledAt ? !providerSchedules : undo;
       if (holds) checkHolds(sendFrom.providerId, mail.scheduledAt ? 'later' : 'undo');
+      await checkPostalAddress(sendFrom);
       const agent = await getZeroAgent(sendFrom.id);
 
       if (mail.isForward && mail.replyToMessageId && forwardAttachments?.length) {
