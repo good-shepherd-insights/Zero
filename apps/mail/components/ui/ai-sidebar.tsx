@@ -526,7 +526,7 @@ function AISidebarPanel({ className }: AISidebarProps) {
               'md:hidden',
               isPopup && !isFullScreen && 'md:flex',
               isFullScreen && 'inset-0! flex! p-0! opacity-100! backdrop-blur-none!',
-              'rounded-2xl focus:opacity-100',
+              'rounded-2xl lg:focus-within:opacity-100',
             )}
           >
             <div
