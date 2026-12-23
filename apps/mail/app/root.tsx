@@ -9,7 +9,6 @@ import {
   type MetaFunction,
 } from 'react-router';
 import { isStaleBuildError, reloadForNewBuild } from '@/lib/stale-build';
-import { Analytics as DubAnalytics } from '@dub/analytics/react';
 import { ServerProviders } from '@/providers/server-providers';
 import { ClientProviders } from '@/providers/client-providers';
 import { createTRPCClient, httpBatchLink } from '@trpc/client';
@@ -108,11 +107,6 @@ export function Layout({ children }: PropsWithChildren) {
         </div>
         <ServerProviders connectionId={null}>
           <ClientProviders>{children}</ClientProviders>
-          <DubAnalytics
-            domainsConfig={{
-              refer: 'mail0.com',
-            }}
-          />
         </ServerProviders>
         <ScrollRestoration />
         <Scripts />

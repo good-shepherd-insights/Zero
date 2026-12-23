@@ -146,9 +146,6 @@ importers:
       '@dnd-kit/utilities':
         specifier: 3.2.2
         version: 3.2.2(react@19.1.0)
-      '@dub/analytics':
-        specifier: 0.0.29
-        version: 0.0.29
       '@elevenlabs/react':
         specifier: 0.1.5
         version: 0.1.5(react@19.1.0)
@@ -1456,9 +1453,6 @@ packages:
 
   '@drizzle-team/brocli@0.10.2':
     resolution: {integrity: sha512-z33Il7l5dKjUgGULTqBsQBQwckHh5AbIuxhdsIxDDiZAzBOrZO6q9ogcWC65kU382AfynTfgNumVcNIjuIua6w==}
-
-  '@dub/analytics@0.0.29':
-    resolution: {integrity: sha512-/h6KyOdhCFy+pHEOQB/82uCCLU4x9PPtQuw6TZ9iqgaDZXQjL0+M6LZ0B0k4vIQkuLMyRwcvx4Mjl1YPMqoADw==}
 
   '@effect/language-service@0.31.1':
     resolution: {integrity: sha512-XnnM1crPsikx/qT5nSkOgmdXBsaucZPa3O5tO63mqqFxqiThkhKb8XTUCrixJmcbcAcGAxm4eUZUQVjXJnXf6g==}
@@ -10215,9 +10209,6 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  server-only@0.0.1:
-    resolution: {integrity: sha512-qepMx2JxAa5jjfzxG79yPPq+8BuFToHd1hm7kI+Z4zAq1ftQiP7HcxMhDDItrbtwVeLg/cY2JnKnrcFkmiswNA==}
-
   set-cookie-parser@2.7.1:
     resolution: {integrity: sha512-IOc8uWeOZgnb3ptbCURJWNjWUPcO3ZnTTdzsurqERrP6nPyv+paC55vJM0LpOlT2ne+Ix+9+CRG1MNLlyZ4GjQ==}
 
@@ -12221,10 +12212,6 @@ snapshots:
       tslib: 2.8.1
 
   '@drizzle-team/brocli@0.10.2': {}
-
-  '@dub/analytics@0.0.29':
-    dependencies:
-      server-only: 0.0.1
 
   '@effect/language-service@0.31.1': {}
 
@@ -21592,8 +21579,6 @@ snapshots:
   semver@7.7.2: {}
 
   semver@7.8.5: {}
-
-  server-only@0.0.1: {}
 
   set-cookie-parser@2.7.1: {}
 
