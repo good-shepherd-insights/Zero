@@ -150,11 +150,14 @@ export function SendingSettings() {
                   ? switchHours.variables.enabled
                   : !!hours?.enabled || (save.isPending && save.variables.kind === 'hours')
               }
-              disabled={busy}
+              disabled={rules.isError}
+              // Not `disabled` while it saves: that would lose the keyboard focus.
+              aria-disabled={busy}
               onCheckedChange={(enabled) =>
-                hours
+                !busy &&
+                (hours
                   ? act(switchHours.mutateAsync({ id: hours.id, enabled }))
-                  : act(save.mutateAsync(newHours()), m['sending.hoursSaved']())
+                  : act(save.mutateAsync(newHours()), m['sending.hoursSaved']()))
               }
             />
           </SettingsRow>
