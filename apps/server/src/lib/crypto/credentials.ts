@@ -78,9 +78,29 @@ export class CredentialCipher {
   }
 
   /** `aad` binds the ciphertext to its owner (e.g. the connection id) so rows can't be swapped. */
-  async encrypt(plaintext: string, aad: string): Promise<EncryptedSecret> {
+  encrypt(plaintext: string, aad: string): Promise<EncryptedSecret> {
+    return this.seal(plaintext, aad, crypto.getRandomValues(new Uint8Array(12)));
+  }
+
+  /**
+   * The same result each time for the same text and `aad`, so it shows when two are equal: only
+   * for what may show that. The iv is a keyed hash, so it can't be used to test a guess at the text.
+   */
+  async encryptRepeatably(plaintext: string, aad: string): Promise<EncryptedSecret> {
+    const key = await crypto.subtle.importKey(
+      'raw',
+      this.keys.get(this.currentVersion)!,
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign'],
+    );
+    const text = new TextEncoder().encode(JSON.stringify([aad, plaintext]));
+    const hash = await crypto.subtle.sign('HMAC', key, text);
+    return this.seal(plaintext, aad, new Uint8Array(hash, 0, 12));
+  }
+
+  private async seal(plaintext: string, aad: string, iv: Uint8Array): Promise<EncryptedSecret> {
     const keyVersion = this.currentVersion;
-    const iv = crypto.getRandomValues(new Uint8Array(12));
     const ciphertext = await crypto.subtle.encrypt(
       { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(aad) },
       await this.key(keyVersion),

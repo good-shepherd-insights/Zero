@@ -1,4 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CredentialCipher } from '../lib/crypto/credentials';
+import { toBase64Url } from '../lib/base64url';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import type { HonoContext } from '../ctx';
@@ -95,6 +97,21 @@ describe('the unsubscribe page', () => {
     env.CREDENTIALS_ENCRYPTION_KEYS = key(2);
     await expect(caller.confirm({ token })).rejects.toThrow('unsubscribeLinkBroken');
     expect(await optOuts()).toEqual([]);
+  });
+
+  it('has one link per business and address, and still opens links made before that', async () => {
+    const link = await sealUnsubscriber(ann);
+    expect(await sealUnsubscriber(ann)).toBe(link);
+    expect(await sealUnsubscriber({ ...ann, organizationId: 'other' })).not.toBe(link);
+    expect(await sealUnsubscriber({ ...ann, address: 'bo@example.com' })).not.toBe(link);
+    const old = await new CredentialCipher(key(1)).encrypt(
+      JSON.stringify([ann.organizationId, ann.address]),
+      'unsubscribe-link',
+    );
+    const token = toBase64Url(`${old.keyVersion}:${old.iv}:${old.ciphertext}`);
+    expect(token).not.toBe(link);
+    await caller.confirm({ token });
+    expect(await optOuts()).toEqual(stored);
   });
 
   it('does not call a link broken when the keys are missing', async () => {

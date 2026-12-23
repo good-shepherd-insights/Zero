@@ -9,9 +9,12 @@ export type Unsubscriber = { organizationId: string; address: string };
 const AAD = 'unsubscribe-link';
 const cipher = () => new CredentialCipher(env.CREDENTIALS_ENCRYPTION_KEYS);
 
-/** The link's last part. Encrypted, so nobody can read the address in it or make one for another. */
+/**
+ * The link's last part. Encrypted, so nobody can read the address in it or make one for another.
+ * The same each time, so an email sent again after a lost answer is the same email.
+ */
 export const sealUnsubscriber = async ({ organizationId, address }: Unsubscriber) => {
-  const sealed = await cipher().encrypt(JSON.stringify([organizationId, address]), AAD);
+  const sealed = await cipher().encryptRepeatably(JSON.stringify([organizationId, address]), AAD);
   return toBase64Url(`${sealed.keyVersion}:${sealed.iv}:${sealed.ciphertext}`);
 };
 

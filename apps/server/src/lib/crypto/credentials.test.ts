@@ -30,10 +30,26 @@ describe('CredentialCipher', () => {
     expect(a.ciphertext).not.toBe(b.ciphertext);
   });
 
+  it('repeats itself only where asked to, and differently per text, AAD and key', async () => {
+    const cipher = new CredentialCipher(`1:${key(3)}`);
+    const a = await cipher.encryptRepeatably('same', 'c');
+    expect(await cipher.encryptRepeatably('same', 'c')).toEqual(a);
+    expect(await cipher.decrypt(a, 'c')).toBe('same');
+    const others = await Promise.all([
+      cipher.encryptRepeatably('other', 'c'),
+      cipher.encryptRepeatably('same', 'd'),
+      new CredentialCipher(`1:${key(4)}`).encryptRepeatably('same', 'c'),
+      cipher.encrypt('same', 'c'),
+    ]);
+    expect(new Set([a, ...others].map(({ iv }) => iv)).size).toBe(5);
+  });
+
   it('rejects malformed key config', async () => {
     expect(() => parseKeyring('nope')).toThrow(CredentialKeyError);
     expect(() => parseKeyring(`1:${btoa('short')}`)).toThrow(CredentialKeyError);
     expect(parseKeyring('').size).toBe(0);
-    await expect(new CredentialCipher('').encrypt('x', 'c')).rejects.toThrow(CredentialKeyError);
+    const none = new CredentialCipher('');
+    await expect(none.encrypt('x', 'c')).rejects.toThrow(CredentialKeyError);
+    await expect(none.encryptRepeatably('x', 'c')).rejects.toThrow(CredentialKeyError);
   });
 });
