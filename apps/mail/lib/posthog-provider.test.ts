@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CaptureResult } from 'posthog-js';
 
 vi.mock('@/lib/auth-client', () => ({ useSession: () => ({}) }));
-const { hideAddresses } = await import('./posthog-provider');
+const { hideAddresses, posthogOptions } = await import('./posthog-provider');
 
 describe('hideAddresses', () => {
   it('hides a secret in the page address and in a clicked link', () => {
@@ -24,5 +24,15 @@ describe('hideAddresses', () => {
     expect(event.properties.$elements_chain).toBe(
       'a:attr__href="/invite/:value"href="/invite/:value"nth-child="1";div:nth-child="2"',
     );
+  });
+
+  it('starts PostHog with recordings and the nested-address captures off', () => {
+    expect(posthogOptions).toMatchObject({
+      before_send: hideAddresses,
+      disable_session_recording: true,
+      capture_performance: false,
+      capture_heatmaps: false,
+      capture_exceptions: false,
+    });
   });
 });

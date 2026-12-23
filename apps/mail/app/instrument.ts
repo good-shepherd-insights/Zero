@@ -17,13 +17,9 @@ const hideIn = (data: Record<string, unknown> | undefined) => {
 Sentry.init({
   dsn: dsn ?? `${backend.protocol}//crash@${backend.host}/0`,
   tunnel: `${backend.origin}/monitoring/sentry`,
-  // Replays and traces only go to a real Sentry project; the tunnel alone keeps crashes only.
-  ...(dsn && {
-    integrations: [Sentry.replayIntegration()],
-    tracesSampleRate: 1,
-    replaysSessionSampleRate: 0.1,
-    replaysOnErrorSampleRate: 1.0,
-  }),
+  // Traces only go to a real Sentry project; the tunnel alone keeps crashes only. No replays:
+  // recordings would hold people's email and secret links.
+  ...(dsn && { tracesSampleRate: 1 }),
   debug: false,
   // Addresses can carry a link's secret: hidden by the one rule in lib/private-address.
   beforeSend: (event) => {

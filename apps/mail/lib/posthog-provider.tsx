@@ -31,17 +31,25 @@ export const hideAddresses = (event: CaptureResult | null) => {
   return event;
 };
 
+/** Off whatever the PostHog project says: recordings would hold people's email and secret links,
+ * and these carry addresses nested deeper than hideAddresses looks. */
+export const posthogOptions = {
+  api_host: import.meta.env.VITE_PUBLIC_POSTHOG_HOST,
+  capture_pageview: true,
+  before_send: hideAddresses,
+  disable_session_recording: true,
+  capture_performance: false,
+  capture_heatmaps: false,
+  capture_exceptions: false,
+};
+
 export function PostHogProvider({ children }: { children: React.ReactNode }) {
   const { data: session } = useSession();
 
   useEffect(() => {
     if (!import.meta.env.VITE_PUBLIC_POSTHOG_KEY) return;
     try {
-      posthog.init(import.meta.env.VITE_PUBLIC_POSTHOG_KEY as string, {
-        api_host: import.meta.env.VITE_PUBLIC_POSTHOG_HOST,
-        capture_pageview: true,
-        before_send: hideAddresses,
-      });
+      posthog.init(import.meta.env.VITE_PUBLIC_POSTHOG_KEY as string, posthogOptions);
     } catch (error) {
       console.error('Error initializing PostHog:', error);
     }
