@@ -3,12 +3,11 @@ import { m } from '@/paraglide/messages';
 import { errorText } from './error-text';
 import { toast } from 'sonner';
 
-let pendingSends = 0;
-const warnIfSending = (e: BeforeUnloadEvent) => {
-  if (pendingSends > 0) {
-    e.preventDefault();
-    e.returnValue = '';
-  }
+/** Emails only this page has: waiting, on their way, or failed and not reopened or closed yet. */
+const unsent = new Set<object>();
+const warnIfUnsent = (e: BeforeUnloadEvent) => {
+  e.preventDefault();
+  e.returnValue = '';
 };
 
 /**
@@ -30,11 +29,16 @@ export function sendWithUndo({
   sentText?: string;
   undoSeconds: number;
 }) {
-  pendingSends++;
-  if (pendingSends === 1) window.addEventListener('beforeunload', warnIfSending);
+  const email = {};
+  unsent.add(email);
+  window.addEventListener('beforeunload', warnIfUnsent);
   const settle = () => {
-    pendingSends = Math.max(0, pendingSends - 1);
-    if (pendingSends === 0) window.removeEventListener('beforeunload', warnIfSending);
+    unsent.delete(email);
+    if (!unsent.size) window.removeEventListener('beforeunload', warnIfUnsent);
+  };
+  const openAgain = () => {
+    settle();
+    reopen();
   };
 
   let toastId: string | number = '';
@@ -44,27 +48,26 @@ export function sendWithUndo({
       // It may be the only copy left.
       duration: Infinity,
       closeButton: true,
-      action: { label: m['outbox.reopen'](), onClick: reopen },
+      onDismiss: settle,
+      action: { label: m['outbox.reopen'](), onClick: openAgain },
     });
   const now = async () => {
     if (!take()) return;
     toast.loading(m['outbox.sending'](), { id: toastId, action: undefined, duration: Infinity });
     try {
       await send();
+      settle();
       onSent?.();
       toast.success(sentText, { id: toastId, duration: 4000 });
     } catch (error) {
       console.error('Error sending email:', error);
       failed(errorText(error, m['pages.createEmail.failedToSendEmail']()));
-    } finally {
-      settle();
     }
   };
   const take = untilSwitch({
     send: now,
     drop: () => {
       if (!take()) return;
-      settle();
       failed(m['pages.createEmail.failedToSendEmail']());
     },
   });
@@ -75,9 +78,7 @@ export function sendWithUndo({
     action: {
       label: m['outbox.undo'](),
       onClick: () => {
-        if (!take()) return;
-        settle();
-        reopen();
+        if (take()) openAgain();
       },
     },
   });

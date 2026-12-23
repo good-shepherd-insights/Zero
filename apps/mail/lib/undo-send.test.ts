@@ -5,7 +5,10 @@ import { toast } from 'sonner';
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), { loading: vi.fn(), success: vi.fn(), error: vi.fn() }),
 }));
-vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+const page = new EventTarget();
+vi.stubGlobal('window', page);
+/** Whether leaving the page now asks first. */
+const asksToStay = () => !page.dispatchEvent(new Event('beforeunload', { cancelable: true }));
 const store = new Map<string, string>();
 vi.stubGlobal('sessionStorage', {
   getItem: (key: string) => store.get(key) ?? null,
@@ -82,4 +85,26 @@ it.each([
   );
   press(vi.mocked(toast.error).mock.lastCall![1]!.action);
   expect(email!.reopen).toHaveBeenCalledOnce();
+});
+
+it('asks before the page is left, until the email is sent, taken back, or its error is done with', async () => {
+  expect(asksToStay()).toBe(false);
+  keep();
+  expect(asksToStay()).toBe(true);
+  await vi.advanceTimersByTimeAsync(20_001);
+  expect(asksToStay()).toBe(false);
+  keep().undo();
+  expect(asksToStay()).toBe(false);
+
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const fail = () => Promise.reject(new Error('offline'));
+  sendWithUndo({ send: fail, reopen: vi.fn(), undoSeconds: 0 });
+  sendWithUndo({ send: fail, reopen: vi.fn(), undoSeconds: 0 });
+  await vi.advanceTimersByTimeAsync(1);
+  const [first, second] = vi.mocked(toast.error).mock.calls.map(([, options]) => options!);
+  press(first!.action);
+  first!.onDismiss!({} as never); // its toast closes too
+  expect(asksToStay()).toBe(true);
+  second!.onDismiss!({} as never);
+  expect(asksToStay()).toBe(false);
 });

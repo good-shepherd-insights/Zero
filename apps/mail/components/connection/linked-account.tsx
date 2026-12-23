@@ -4,6 +4,7 @@
  */
 import { emailProviders, LINK_ACCOUNT_PATH } from '@/lib/constants';
 import { RadioGroup, RadioGroupItem } from '../ui/radio-group';
+import { useSwitchMailbox } from '@/hooks/use-switch-mailbox';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
 import { UsageMeter } from '../usage/usage-meter';
@@ -12,6 +13,7 @@ import { formatPrice } from '@/lib/format-price';
 import { formatDateTime } from '@/lib/timezones';
 import { planName } from '@/lib/catalog-text';
 import { errorText } from '@/lib/error-text';
+import { useNavigate } from 'react-router';
 import { BrandLogo } from '../brand-logo';
 import { m } from '@/paraglide/messages';
 import { Settings2 } from 'lucide-react';
@@ -261,15 +263,10 @@ export function DeletedPlanNotes({ connectionIds }: { connectionIds: string[] })
 
 /** Opens the account's sending hours and pace. That page is about the mailbox in use. */
 export function LinkedAccountSettings({ connectionId }: { connectionId: string }) {
-  const setDefault = useMutation(useTRPC().connections.setDefault.mutationOptions());
+  const switchMailbox = useSwitchMailbox();
+  const navigate = useNavigate();
   const open = async () => {
-    try {
-      await setDefault.mutateAsync({ connectionId });
-      // A full load, so nothing of the mailbox used before stays on screen.
-      window.location.assign('/settings/sending');
-    } catch (error) {
-      toast.error(errorText(error, m['common.navUser.failedToSwitchAccount']()));
-    }
+    if (await switchMailbox(connectionId)) void navigate('/settings/sending');
   };
   return (
     <Button
@@ -277,7 +274,6 @@ export function LinkedAccountSettings({ connectionId }: { connectionId: string }
       size="icon"
       className="text-muted-foreground size-8"
       aria-label={m['linkedAccount.settings']()}
-      disabled={setDefault.isPending}
       onClick={open}
     >
       <Settings2 className="size-4" />

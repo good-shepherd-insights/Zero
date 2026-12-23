@@ -20,15 +20,14 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useActiveConnection, useConnections } from '@/hooks/use-connections';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CircleCheck, Inboxes, ThreeDots } from '../icons/icons';
+import { useSwitchMailbox } from '@/hooks/use-switch-mailbox';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { useLoading } from '../context/loading-context';
 import { signOut, useSession } from '@/lib/auth-client';
 import { AddConnectionDialog } from '../connection/add';
-import { useTRPC } from '@/providers/query-provider';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSidebar } from '@/components/ui/sidebar';
 import { useBilling } from '@/hooks/use-billing';
 import { SunIcon } from '../icons/animated/sun';
@@ -51,20 +50,16 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
   const { theme, setTheme } = useTheme();
   const { state: sidebarState } = useSidebar();
   const state = compact ? 'collapsed' : sidebarState;
-  const trpc = useTRPC();
   const [, setThreadId] = useQueryState('threadId');
-  const { mutateAsync: setDefaultConnection } = useMutation(
-    trpc.connections.setDefault.mutationOptions(),
-  );
+  const switchMailbox = useSwitchMailbox();
   const { openBillingPortal, hasPaymentMethod, isPro } = useBilling();
   const pathname = useLocation().pathname;
   const navigate = useNavigate();
   const isUnifiedActive = pathname === '/mail/unified';
   const queryClient = useQueryClient();
-  const { data: activeConnection, refetch: refetchActiveConnection } = useActiveConnection();
+  const { data: activeConnection } = useActiveConnection();
   const [, setPricingDialog] = useQueryState('pricingDialog');
   const [category] = useQueryState('category', { defaultValue: 'All Mail' });
-  const { setLoading } = useLoading();
 
   const getSettingsHref = useCallback(() => {
     const currentPath = category
@@ -91,38 +86,13 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
 
   useEffect(() => setIsRendered(true), []);
 
-  const isSwitchingRef = useRef(false);
-
   const handleAccountSwitch = (connectionId: string) => async () => {
     const currentId = activeConnection?.id ?? activeAccount?.id;
     // Picking an account from the unified inbox leaves it for that account's own inbox.
     if (isUnifiedActive) navigate('/mail/inbox');
     if (!connectionId || !currentId || connectionId === currentId) return;
-    if (isSwitchingRef.current) return;
-    isSwitchingRef.current = true;
-
-    try {
-      setLoading(true, m['common.navUser.switchingAccounts']());
-
-      setThreadId(null);
-
-      await setDefaultConnection({ connectionId });
-
-      // Not clear(): it drops queries from under mounted observers without notifying them,
-      // so e.g. this switcher kept rendering the previous account while the mail list
-      // refetched for the new one. resetQueries wipes every query's data, notifies observers
-      // and refetches the active ones (including connections.getDefault) before resolving.
-      await queryClient.cancelQueries();
-      await queryClient.resetQueries();
-    } catch (error) {
-      console.error('Error switching accounts:', error);
-      toast.error(m['common.navUser.failedToSwitchAccount']());
-
-      await refetchActiveConnection();
-    } finally {
-      isSwitchingRef.current = false;
-      setLoading(false);
-    }
+    setThreadId(null);
+    await switchMailbox(connectionId);
   };
 
   const handleLogout = async () => {

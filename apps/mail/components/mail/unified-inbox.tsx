@@ -5,10 +5,9 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExclamationCircle, GroupPeople, PencilCompose } from '../icons/icons';
 import { useOptimisticActions } from '@/hooks/use-optimistic-actions';
 import { useOptimisticThreadState } from './optimistic-thread-state';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useLoading } from '@/components/context/loading-context';
 import { ThreadDisplay } from '@/components/mail/thread-display';
 import { PricingDialog } from '@/components/ui/pricing-dialog';
+import { useSwitchMailbox } from '@/hooks/use-switch-mailbox';
 import { useActiveConnection } from '@/hooks/use-connections';
 import { cn, formatListDate, titleIfCut } from '@/lib/utils';
 import { useUnifiedInbox } from '@/hooks/use-unified-inbox';
@@ -30,7 +29,6 @@ import { BimiAvatar } from '../ui/bimi-avatar';
 import { Skeleton } from '../ui/skeleton';
 import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
-import { toast } from 'sonner';
 
 /** Distinguishes accounts at a glance; assigned by each account's position in the list. */
 const ACCOUNT_COLORS = [
@@ -129,8 +127,7 @@ export function UnifiedInboxLayout() {
 
 function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
   const trpc = useTRPC();
-  const queryClient = useQueryClient();
-  const { setLoading } = useLoading();
+  const switchMailbox = useSwitchMailbox();
   const { data: activeConnection } = useActiveConnection();
   const { data: settingsData } = useSettings();
   const { optimisticMarkAsRead } = useOptimisticActions();
@@ -138,12 +135,8 @@ function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
   const [, setDraftId] = useQueryState('draftId');
   const [, setMode] = useQueryState('mode');
   const [, setActiveReplyId] = useQueryState('activeReplyId');
-  const { mutateAsync: setDefaultConnection } = useMutation(
-    trpc.connections.setDefault.mutationOptions(),
-  );
   const { query, threads, connections, failedConnectionIds, loadMore } = useUnifiedInbox();
   const vListRef = useRef<VListHandle>(null);
-  const isSwitchingRef = useRef(false);
 
   const accounts = useMemo(() => {
     const map = new Map<string, AccountInfo>();
@@ -170,29 +163,15 @@ function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
    */
   const openThread = useCallback(
     async (thread: UnifiedThread) => {
-      if (isSwitchingRef.current) return;
       const autoRead = settingsData?.settings?.autoRead ?? true;
       const needsSwitch = !!activeConnection?.id && thread.connectionId !== activeConnection.id;
 
       if (needsSwitch) {
-        isSwitchingRef.current = true;
-        try {
-          setLoading(true, m['common.navUser.switchingAccounts']());
-          setThreadId(null);
-          await setDefaultConnection({ connectionId: thread.connectionId });
-          const unifiedKey = JSON.stringify(trpc.mail.listUnifiedInbox.pathKey()[0]);
-          const notUnified = (q: { queryKey: readonly unknown[] }) =>
-            JSON.stringify(q.queryKey[0]) !== unifiedKey;
-          await queryClient.cancelQueries({ predicate: notUnified });
-          await queryClient.resetQueries({ predicate: notUnified });
-        } catch (error) {
-          console.error('[UnifiedInbox] Failed to switch account', error);
-          toast.error(m['common.navUser.failedToSwitchAccount']());
-          return;
-        } finally {
-          isSwitchingRef.current = false;
-          setLoading(false);
-        }
+        setThreadId(null);
+        const unifiedKey = JSON.stringify(trpc.mail.listUnifiedInbox.pathKey()[0]);
+        const notUnified = (q: { queryKey: readonly unknown[] }) =>
+          JSON.stringify(q.queryKey[0]) !== unifiedKey;
+        if (!(await switchMailbox(thread.connectionId, { predicate: notUnified }))) return;
       }
 
       if (thread.summary?.hasUnread && autoRead) optimisticMarkAsRead([thread.id], true);
@@ -204,11 +183,9 @@ function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
     [
       activeConnection?.id,
       settingsData,
-      setLoading,
       setThreadId,
-      setDefaultConnection,
+      switchMailbox,
       trpc,
-      queryClient,
       optimisticMarkAsRead,
       setMode,
       setActiveReplyId,

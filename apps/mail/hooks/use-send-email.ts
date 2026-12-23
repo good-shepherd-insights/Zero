@@ -12,6 +12,7 @@ import { sendWithUndo } from '@/lib/undo-send';
 import { errorText } from '@/lib/error-text';
 import { mailboxOf } from '@/lib/send-from';
 import { goesOut } from '@/lib/send-times';
+import { useNavigate } from 'react-router';
 import { m } from '@/paraglide/messages';
 import outbox from '@zero/server/outbox';
 import { toast } from 'sonner';
@@ -52,6 +53,7 @@ export function useSendEmail() {
   const { data: aliases } = useEmailAliases();
   const { data: settings } = useSettings();
   const { follow, refresh } = useHeldSends();
+  const navigate = useNavigate();
   const { mutate: deleteDraft } = useMutation(trpc.drafts.delete.mutationOptions());
   const pressed = useRef<{ email: string; sendId?: string; draftId?: string }>({ email: '' });
 
@@ -66,10 +68,18 @@ export function useSendEmail() {
     if (!connectionId) throw fromIsGone;
     const email = { ...written, connectionId };
     const openedIn = tabMailbox();
+    const page = window.location.pathname;
     // Undo can come while the composer is still sweeping away: opened then, it would close again.
     const reopen = async (draftId?: string | null) => {
       for (let i = 0; i < 40 && isOpen(); i++) await new Promise((done) => setTimeout(done, 50));
-      composer.reopen(draftId, openedIn !== tabMailbox());
+      const moved = openedIn !== tabMailbox();
+      // A reply opens in its conversation, as the page it was written on shows; a new email on any
+      // mail page.
+      const answers = !!email.replyToMessageId && !moved;
+      const { pathname } = window.location;
+      if (answers ? pathname !== page : !pathname.startsWith('/mail/'))
+        await navigate(answers ? page : '/mail/inbox');
+      composer.reopen(draftId, moved);
     };
     const mailbox =
       connections?.connections.find((each) => each.id === email.connectionId) ?? active;
