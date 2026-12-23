@@ -1,7 +1,7 @@
 /**
  * Mail memory (Mem-States, Mem-Saved, Mem-Settings and Mem-Phone frames): a Remember button on a
  * thread, the facts it saved under the subject, and the mode and facts list in Settings › AI ›
- * Memory. Upstream files only mount these. The server owns every rule (mode, Maryland Insights
+ * Memory. Upstream files only mount these. The server owns every rule (mode, this app's own
  * AI only, provider support); this hides what it would refuse.
  */
 import {

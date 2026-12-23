@@ -3,12 +3,11 @@
  * sends and receives, so creating one needs no route: only the hosted mailbox.
  */
 import { openHostedMailbox } from '../../lib/cloudflare-mail/open-mailbox';
-import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
 import { domainSchema, localPartSchema } from '../../lib/schemas';
 import { domainList } from '../../lib/cloudflare-mail/domains';
+import { opening } from '../../lib/cloudflare-mail/mailboxes';
 import { withDb, withFreshDb } from '../../lib/server-utils';
 import { ReasonError } from '../../lib/error-reasons';
-import { MailboxLimitError } from '../../lib/usage';
 import { privateProcedure, router } from '../trpc';
 import { memberBusiness } from '../../lib/teams';
 import { env } from '../../env';
@@ -35,18 +34,16 @@ export const aiInbxMailRouter = router({
         memberBusiness(db, { userId, email: address, roles: ['owner', 'admin'] }),
       );
       if (!business) throw new ReasonError('notDomainMember');
-      return openHostedMailbox(withDb, env, {
-        userId,
-        address,
-        domain: input.domain,
-        name: input.name,
-        providerId: 'aiinbx',
-        // Outreach mailboxes are for sending; a product greeting would only clutter them.
-        welcome: false,
-      }).catch((error) => {
-        if (error instanceof MailboxTakenError) throw new ReasonError(error.reason);
-        if (error instanceof MailboxLimitError) throw new ReasonError('mailboxLimit');
-        throw error;
-      });
+      return opening(() =>
+        openHostedMailbox(withDb, env, {
+          userId,
+          address,
+          domain: input.domain,
+          name: input.name,
+          providerId: 'aiinbx',
+          // Outreach mailboxes are for sending; a product greeting would only clutter them.
+          welcome: false,
+        }),
+      );
     }),
 });

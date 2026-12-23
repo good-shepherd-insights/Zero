@@ -1,7 +1,8 @@
 /**
  * Email Routing handler: routes each inbound message to its mailbox's ZeroDriver DO, which
  * stores and indexes it (idempotently, as Cloudflare may redeliver). Returns false when no
- * Cloudflare mailbox has the address (another provider's mailbox never takes Routing mail); any other failure throws, so the sending server retries later.
+ * Cloudflare mailbox has the address (another provider's mailbox never takes Routing mail); any
+ * other failure throws, so the sending server retries later.
  */
 import { findMailboxesByAddress } from './mailboxes';
 import { getZeroAgent } from '../server-utils';

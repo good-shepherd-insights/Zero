@@ -1,16 +1,19 @@
+import { closeSideDoors, guardedText, hostChecker, servePage } from './guard';
 import type { Page as Tab } from '@cloudflare/puppeteer';
 import { readPage } from './page-script.js';
-import { withPage } from './browsers';
-import { palette } from './look';
-import { closeSideDoors, guardedText, hostChecker, servePage } from './guard';
 import { robotsRules } from './robots';
+import { withPage } from './browsers';
 import config from './reader.json';
+import { palette } from './look';
 
 /** One page as read: `name` is the link text that led to it, none for the homepage. */
 export type Page = { url: string; name?: string; text: string };
 
 /** Pages worth reading after the homepage, found by link text, then by path. */
 const WANTED = [/contact/i, /about|who we are/i, /^(our )?services$/i];
+
+/** The browser window; the look's picture is its top 490 pixels. */
+const VIEWPORT = { width: 1440, height: 810 };
 
 const visit = async (tab: Tab, url: string, timeout: number) => {
   const response = await tab.goto(url, { waitUntil: 'domcontentloaded', timeout });
@@ -43,8 +46,11 @@ const homeOf = async (tab: Tab, website: string) => {
   await cdp.send('Network.setBlockedURLs', { urls: ['ws://*', 'wss://*'] });
   await tab.setRequestInterception(true);
   const budget = { bytes: config.maxReadBytes };
-  tab.on('request', servePage((request) => request.frame() === tab.mainFrame(), publicHost, budget));
-  await tab.setViewport({ width: 1440, height: 810 });
+  tab.on(
+    'request',
+    servePage((request) => request.frame() === tab.mainFrame(), publicHost, budget),
+  );
+  await tab.setViewport(VIEWPORT);
   return { home: await visit(tab, start, config.homeTimeoutMs), allows };
 };
 
@@ -56,9 +62,10 @@ export const readLook = (website: string) =>
       type: 'jpeg',
       quality: 70,
       encoding: 'base64',
-      clip: { x: 0, y: 0, width: 1440, height: 490 },
+      clip: { x: 0, y: 0, width: VIEWPORT.width, height: 490 },
     });
-    const logo = home.logo?.startsWith('https://') && home.logo.length <= 2000 ? home.logo : undefined;
+    const logo =
+      home.logo?.startsWith('https://') && home.logo.length <= 2000 ? home.logo : undefined;
     return { picture, colours: palette(home.colours), logo };
   });
 
@@ -69,7 +76,8 @@ export const readPages = (website: string, seconds: number) =>
     const { home, allows } = await homeOf(tab, website);
     const host = new URL(home.url).host;
     const links = home.links.filter(
-      ({ url }) => URL.canParse(url) && new URL(url).host === host && url !== home.url && allows(url),
+      ({ url }) =>
+        URL.canParse(url) && new URL(url).host === host && url !== home.url && allows(url),
     );
     const next = WANTED.flatMap(
       (name) =>

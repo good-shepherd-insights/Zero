@@ -2,11 +2,11 @@
 import { hostedAddress, hostedDeliveryEvent, hostedMailbox, connection } from '../../db/schema';
 import { and, count, eq, gte, inArray, isNull, lt, ne, sql, type SQL } from 'drizzle-orm';
 import type { HostedMailboxSettings, HostedMailboxHooks } from '../driver/cloudflare';
+import { assertMailboxAllowance, MailboxLimitError } from '../usage';
+import { ReasonError, type ErrorReason } from '../error-reasons';
 import { isExtraAddress, lockAddress } from './extra-addresses';
 import type { MailProviderId } from '../mail-providers/ids';
 import { HOSTED_TOKEN_MARKER } from '../connection-status';
-import type { ErrorReason } from '../error-reasons';
-import { assertMailboxAllowance } from '../usage';
 import { unionAll } from 'drizzle-orm/pg-core';
 import { uncached, type DB } from '../../db';
 import { envInt } from '../env-values';
@@ -37,6 +37,17 @@ export class MailboxTakenError extends Error {
     this.reason = reason;
   }
 }
+
+/** A mailbox open, with its known refusals as reasons the client shows. */
+export const opening = async <T>(open: () => Promise<T>) => {
+  try {
+    return await open();
+  } catch (error) {
+    if (error instanceof MailboxTakenError) throw new ReasonError(error.reason);
+    if (error instanceof MailboxLimitError) throw new ReasonError('mailboxLimit');
+    throw error;
+  }
+};
 
 /** A linked account: who pays, the provider's id for it, and where it signs in. */
 export type LinkedAccount = {

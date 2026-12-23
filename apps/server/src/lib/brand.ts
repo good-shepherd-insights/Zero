@@ -18,7 +18,7 @@ export const brand = z
     url: z.string().url(),
     /** Sender address of account emails (sign-up, password reset); its domain must be verified in Resend. */
     mailFrom: z.string().email(),
-    /** One mark for every theme: the full-colour Maryland mark, never an inverted copy. */
+    /** One mark for every theme: the brand's full-colour mark, never an inverted copy. */
     logo: path,
     favicon: path,
     /** Square app icons; each size is read from its file name (icon-512.png). */

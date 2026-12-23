@@ -5,15 +5,14 @@
 import { connectOrigin, domainList, domainSetup } from '../../lib/cloudflare-mail/domains';
 import { openMailbox, openPendingMailbox } from '../../lib/cloudflare-mail/open-mailbox';
 import { createRateLimiterMiddleware, privateProcedure, router } from '../trpc';
-import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
 import { DEFAULT_MAIL_TYPE, MAIL_TYPES } from '../../lib/mail-types';
 import { domainSchema, localPartSchema } from '../../lib/schemas';
 import { findBusiness, memberBusiness } from '../../lib/teams';
+import { opening } from '../../lib/cloudflare-mail/mailboxes';
 import { practiceConfig } from '../../lib/practice/practice';
 import { withDb, withFreshDb } from '../../lib/server-utils';
 import { findMailProvider } from '../../lib/mail-providers';
 import { ReasonError } from '../../lib/error-reasons';
-import { MailboxLimitError } from '../../lib/usage';
 import type { DB } from '../../db';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -54,17 +53,6 @@ const mailboxInput = z.object({
   domain: domainSchema,
   name: z.string().trim().max(200).optional(),
 });
-
-/** A mailbox open, with its known refusals as reasons the client shows. */
-const opening = async <T>(open: () => Promise<T>) => {
-  try {
-    return await open();
-  } catch (error) {
-    if (error instanceof MailboxTakenError) throw new ReasonError(error.reason);
-    if (error instanceof MailboxLimitError) throw new ReasonError('mailboxLimit');
-    throw error;
-  }
-};
 
 export const cloudflareMailRouter = router({
   /** What the add-mailbox screen can offer: shared domains and hosted domain setup. */

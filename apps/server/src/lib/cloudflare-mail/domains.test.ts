@@ -104,7 +104,7 @@ describe('ConnectDomainSetup', () => {
   });
 
   it('names the product only in a form connect accepts', () => {
-    expect(connectProductName('Maryland Insights')).toBe('Maryland Insights');
+    expect(connectProductName('[Brand] Mail')).toBe('[Brand] Mail');
     expect(connectProductName('x'.repeat(100))).toBe('x'.repeat(100));
     for (const bad of ['', '  ', 'x'.repeat(101), 'Mail\nApp', 'Mail\u200bApp', 'Mail\u2028App'])
       expect(connectProductName(bad)).toBeUndefined();

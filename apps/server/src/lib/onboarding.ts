@@ -1,7 +1,7 @@
 /**
  * The sign-up flow's options: on or off, where the AI switch starts, address suggestions, the
- * agent tool rows and the AI apps shown beside the brand. Words live in the app's messages. A deployment changes these in
- * onboarding.json, never in code.
+ * agent tool rows and the AI apps shown beside the brand. Words live in the app's messages. A
+ * deployment changes these in onboarding.json, never in code.
  */
 import config from './onboarding.json';
 import { z } from 'zod';
