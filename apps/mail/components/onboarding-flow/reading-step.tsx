@@ -75,7 +75,7 @@ export function ReadingStep({ state, nav, next }: StepProps) {
     [
       m['signup.reading.mail'](),
       mailCheck.isLoadingError ? (
-        <LoadFailed error={mailCheck.error} onRetry={mailCheck.refetch} />
+        <LoadFailed key="mail" error={mailCheck.error} onRetry={mailCheck.refetch} />
       ) : (
         mail &&
         (mail.provider
