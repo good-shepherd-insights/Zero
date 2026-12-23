@@ -33,6 +33,12 @@ describe('errorText', () => {
     expect(errorText(refused({}), 'Could not save')).toBe('Could not save');
     expect(errorText(new Error('db password=x'))).toBe('Something went wrong');
   });
+
+  it('falls back on a reason newer than this build', () => {
+    expect(errorText(refused({ reason: 'fromTheFuture', params: {} }), 'Could not save')).toBe(
+      'Could not save',
+    );
+  });
 });
 
 it('tells a refusal from a call worth trying again', () => {

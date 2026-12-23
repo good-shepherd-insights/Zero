@@ -111,7 +111,8 @@ export const chatErrorText = (text: string) =>
  */
 export const errorText = (error: unknown, fallback = m['errors.unexpected']()) => {
   const data = isTRPCClientError<AppRouter>(error) ? error.data : undefined;
-  if (!data?.reason) return fallback;
+  // A newer server may give a reason this build has no text for.
+  if (!data?.reason || !Object.hasOwn(TEXT, data.reason)) return fallback;
   const text = say(data.reason, data.params);
   return data.detail ? `${text}: ${data.detail}` : text;
 };

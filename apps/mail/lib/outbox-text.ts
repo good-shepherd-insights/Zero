@@ -23,5 +23,6 @@ export const heldText = (reason: Reason | null | undefined, inDrafts = false) =>
   if (reason === 'canceled') return m['outbox.canceled']();
   if (!reason) return m['outbox.unconfirmed']();
   const say = inDrafts ? m['outbox.notSentDraft'] : m['outbox.notSent'];
-  return say({ reason: REASONS[reason]() });
+  // A newer server may give a reason this build has no text for.
+  return say({ reason: (REASONS[reason] ?? m['errors.unexpected'])() });
 };
