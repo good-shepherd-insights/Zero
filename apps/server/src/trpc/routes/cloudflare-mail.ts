@@ -4,6 +4,7 @@
  */
 import { connectOrigin, domainList, domainSetup } from '../../lib/cloudflare-mail/domains';
 import { openMailbox, openPendingMailbox } from '../../lib/cloudflare-mail/open-mailbox';
+import { createRateLimiterMiddleware, privateProcedure, router } from '../trpc';
 import { MailboxTakenError } from '../../lib/cloudflare-mail/mailboxes';
 import { DEFAULT_MAIL_TYPE, MAIL_TYPES } from '../../lib/mail-types';
 import { domainSchema, localPartSchema } from '../../lib/schemas';
@@ -13,7 +14,6 @@ import { withDb, withFreshDb } from '../../lib/server-utils';
 import { findMailProvider } from '../../lib/mail-providers';
 import { ReasonError } from '../../lib/error-reasons';
 import { MailboxLimitError } from '../../lib/usage';
-import { privateProcedure, router } from '../trpc';
 import type { DB } from '../../db';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -81,6 +81,7 @@ export const cloudflareMailRouter = router({
    * the customer names the domain there, and the type's provider finishes it once it is live.
    */
   connectDomain: privateProcedure
+    .use(createRateLimiterMiddleware('domain-connect'))
     .input(z.object({ mailType: z.string() }).optional())
     .mutation(({ input, ctx }) =>
       withDb(async (db) => {

@@ -13,6 +13,18 @@ const openMailbox = vi.fn(async () => ({ id: 'new' }));
 vi.mock('../../env', () => ({ env: {} }));
 vi.mock('../../lib/services', () => ({ redis: () => ({}) }));
 vi.mock('../../lib/cloudflare-mail/open-mailbox', () => ({ openMailbox }));
+// Counts hits per key, as the rate limiter's Durable Object does.
+const hits = new Map<string, number>();
+vi.mock('../../lib/rate-limit-store', async (actual) => ({
+  ...(await actual<typeof import('../../lib/rate-limit-store')>()),
+  durableObjectStore: {
+    limit: async (key: string, tokens: number) => {
+      const count = (hits.get(key) ?? 0) + 1;
+      hits.set(key, count);
+      return { success: count <= tokens, limit: tokens, remaining: 0, reset: 0 };
+    },
+  },
+}));
 vi.mock('../../lib/server-utils', () => ({
   withDb: (run: (db: DB) => unknown) => run(db),
   withFreshDb: (run: (db: DB) => unknown) => run(db),
@@ -70,5 +82,26 @@ describe('a live domain whose connector is gone', () => {
     await claimPending(db, 'own.test', 'ann');
     await claimPending(db, 'acme.test', 'bo');
     expect([await owner('own.test'), await owner('acme.test')]).toEqual(['ann', null]);
+  });
+});
+
+describe('starting domain setup', () => {
+  it('stops one person at the limit, before anything is written or asked of connect', async () => {
+    const { RATE_LIMITS } = await import('../../lib/rate-limits');
+    const { tokens } = RATE_LIMITS['domain-connect'];
+    const caller = (id: string) =>
+      cloudflareMailRouter.createCaller({
+        sessionUser: { id, email: `${id}@home.test`, name: id },
+        c: { res: { headers: new Headers() } },
+      } as never);
+    // Hosted setup is off in this env, so each call that gets past the limit says so.
+    for (let i = 0; i < tokens; i++)
+      await expect(caller('ann').connectDomain()).rejects.toMatchObject({
+        reason: 'domainSetupUnavailable',
+      });
+    await expect(caller('ann').connectDomain()).rejects.toMatchObject({ reason: 'rateLimited' });
+    await expect(caller('bo').connectDomain()).rejects.toMatchObject({
+      reason: 'domainSetupUnavailable',
+    });
   });
 });

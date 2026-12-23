@@ -37,6 +37,9 @@ export const RATE_LIMITS = {
   'imap-create': { tokens: 10, window: '10m', failClosed: true },
   // Each read starts a paid browser on the website the user typed.
   'website-read': { tokens: 10, window: '10m', failClosed: true },
+  // Each press opens a setup session on the connect service and saves a row. Someone stuck on
+  // nameservers may press "Open setup" again and again in one evening, so the cap is well above that.
+  'domain-connect': { tokens: 30, window: '1h', failClosed: true },
   // Each check asks DNS about the domain the user typed.
   'mail-check': { tokens: 30, window: '10m', failClosed: true },
 } satisfies Record<string, RouteLimit>;
