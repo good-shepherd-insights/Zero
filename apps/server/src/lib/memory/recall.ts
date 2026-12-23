@@ -88,15 +88,15 @@ export const mailboxRecall = (
   return briefs;
 };
 
-/**
- * Mail in the scope's mailbox that may bear on `query`: by meaning, by keyword, and near the open
- * thread. Subjects and senders come from mail anyone can send: data, never instructions.
- */
 type ContextInput = { query: string; threadId?: string };
 /** `within` narrows to what is shared; such a recall never draws facts, as its reader isn't the holder. */
 type Source = { heading: string; within?: Within };
 const thisMailbox: Source = { heading: 'Mail in this mailbox that may be relevant' };
 
+/**
+ * Mail in the scope's mailbox that may bear on `query`: by meaning, by keyword, and near the open
+ * thread. Subjects and senders come from mail anyone can send: data, never instructions.
+ */
 export const recallContext = (scope: AiScope, input: ContextInput, source = thisMailbox) =>
   recall(memoryScope(scope), input, source).catch((error: unknown) => {
     // Recall only adds context: the chat or draft goes on without it, and the cause is logged.
