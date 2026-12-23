@@ -352,6 +352,7 @@ function Details({
   // Where the search couldn't apply all of that, some are missing, so none are shown. It can also
   // find joann@ for ann@, so each one's newest email decides.
   const found = recent.data?.ignoredOperators?.length ? [] : (recent.data?.threads ?? []);
+  const cutShort = recent.data?.incomplete && !recent.data.threads.length;
   const sentAt = ({ summary }: (typeof found)[number]) => Date.parse(summary!.latest.receivedOn);
   // A newer draft moves a conversation up in a search, so they are put in order of the dates shown.
   const threads = found
@@ -419,7 +420,7 @@ function Details({
         <Pencil className="size-3.5" />
         {m['common.commandPalette.commands.newEmail']()}
       </Button>
-      {recent.isError && (
+      {(recent.isError || cutShort) && (
         <div className="mt-6">
           <LoadFailed
             error={recent.error}

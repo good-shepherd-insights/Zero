@@ -6,7 +6,12 @@ const labels = [
   { id: 'old', name: 'Old', type: 'user' },
   { id: 'old-tag', name: 'old', type: 'user' }, // made elsewhere
 ];
-const agent = { getUserLabels: async () => labels, createLabel: vi.fn(), updateLabel: vi.fn() };
+const agent = {
+  getUserLabels: async () => labels,
+  createLabel: vi.fn(),
+  updateLabel: vi.fn(),
+  deleteLabel: vi.fn(),
+};
 vi.mock('../../lib/server-utils', () => ({ getZeroAgent: async () => agent }));
 vi.mock('../trpc', async () => {
   const { initTRPC } = await import('@trpc/server');
@@ -37,6 +42,17 @@ it("refuses another label's name, but not a label's own", async () => {
   await caller.update({ id: 'jobs', name: 'JOBS' });
   await caller.update({ id: 'old', name: 'Old', color }); // there were two already
   expect(agent.updateLabel).toHaveBeenCalledTimes(3);
+});
+
+it('says why the mailbox refused to rename or delete a label', async () => {
+  const params = { name: 'Old', max: 1000 };
+  const refused = { refused: 'labelOnTooMany', params };
+  agent.updateLabel.mockResolvedValueOnce(refused);
+  agent.deleteLabel.mockResolvedValueOnce(refused);
+  const told = { reason: 'labelOnTooMany', params };
+  await expect(caller.update({ id: 'old', name: 'New' })).rejects.toMatchObject(told);
+  await expect(caller.delete({ id: 'old' })).rejects.toMatchObject(told);
+  await caller.delete({ id: 'old' });
 });
 
 it('passes on that the list cannot be read', async () => {

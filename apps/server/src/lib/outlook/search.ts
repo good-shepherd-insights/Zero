@@ -28,6 +28,8 @@ export interface OutlookSearch {
   ignoredOperators: string[];
   /** They decide every message. */
   hopeless: boolean;
+  /** Words and labels in one OR or NOT: Graph finds the words, but only the app knows the labels. */
+  unsupported: boolean;
   /** Whether a message Graph found belongs. `labelId`: the label a name stands for. */
   matches(
     message: Message,
@@ -79,16 +81,16 @@ const textOf = (node: QueryNode): string | undefined => {
     const all = [joined(texts(false), 'AND'), ...texts(true)].filter((part) => part !== undefined);
     return all.length > 1 ? `(${all.join(' ')})` : all[0];
   }
-  if (!isText(node)) {
-    // The app says that the search failed; this is for the log.
-    if (searchQueryTerms(node).some((term) => termText(term) !== undefined))
-      throw new Error('Search not supported by Outlook: words and labels in one OR or NOT');
-    return undefined;
-  }
+  if (!isText(node)) return undefined;
   return node.kind === 'not'
     ? `NOT ${textOf(node.node)}`
     : joined(node.nodes.map(textOf) as string[], 'OR');
 };
+
+const isUnsupported = (node: QueryNode): boolean =>
+  node.kind === 'and'
+    ? node.nodes.some(isUnsupported)
+    : !isText(node) && searchQueryTerms(node).some((term) => termText(term) !== undefined);
 
 /** What Graph does not answer of `node`: undefined when that is nothing. */
 const restOf = (node: QueryNode): QueryNode | undefined => {
@@ -139,6 +141,7 @@ export const translateOutlookSearch = (query: string): OutlookSearch => {
     ...(after.length && { after: Math.max(...after) }),
     ...(before.length && { before: Math.min(...before) }),
     ignoredOperators: [...new Set(unknown.map((term) => splitSearchTerm(term).field ?? 'text'))],
+    unsupported: isUnsupported(node),
     hopeless: parts.some((part) => searchQueryTerms(part).every(isUnknown)),
     matches: (message, labels, labelId) =>
       !rest ||

@@ -18,6 +18,7 @@ import { useTRPC } from '@/providers/query-provider';
 import { useMutation } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useLabels } from '@/hooks/use-labels';
+import { errorText } from '@/lib/error-text';
 import { m } from '@/paraglide/messages';
 import { Trash } from '../icons/icons';
 import { Button } from '../ui/button';
@@ -40,7 +41,7 @@ export function LabelSidebarContextMenu({ children, labelId, hide }: LabelSideba
   const handleDelete = () => {
     toast.promise(deleteLabel({ id: labelId }), {
       success: m['common.labels.deleteLabelSuccess'](),
-      error: m['common.labels.errorDeletingLabel'](),
+      error: (error) => errorText(error, m['common.labels.errorDeletingLabel']()),
       finally: () => {
         refetch();
         setDeleteDialogOpen(false);

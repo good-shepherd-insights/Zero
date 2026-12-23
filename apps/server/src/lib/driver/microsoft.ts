@@ -233,6 +233,9 @@ export class OutlookMailManager implements MailManager {
       pageToken,
     });
   }
+  folderState(folder: string) {
+    return this.withErrorHandler('folderState', () => this.mailbox.folderState(folder), { folder });
+  }
   public get(id: string) {
     return this.withErrorHandler('get', () => this.mailbox.thread(id), { id });
   }

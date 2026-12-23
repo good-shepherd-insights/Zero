@@ -16,6 +16,13 @@ describe('errorText', () => {
     );
   });
 
+  it('says how many emails stop a label from being changed', () => {
+    const params = { name: 'Invoices', max: 1000 };
+    expect(errorText(refused({ reason: 'labelOnTooMany', params }))).toBe(
+      '“Invoices” is on more than 1,000 emails. Take it off some of them first.',
+    );
+  });
+
   it("puts another system's detail after the reason", () => {
     expect(
       errorText(refused({ reason: 'providerRefused', params: {}, detail: 'quota reached' })),

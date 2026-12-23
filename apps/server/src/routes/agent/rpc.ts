@@ -161,6 +161,10 @@ export class DriverRpcDO extends RpcTarget {
     return await this.mainDo.sendingStatus();
   }
 
+  async folderState(folder: string) {
+    return await this.mainDo.folderState(folder);
+  }
+
   async waitingOnReply() {
     return await this.mainDo.waitingOnReply();
   }

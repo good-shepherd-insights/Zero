@@ -36,6 +36,11 @@ export interface ProviderCapabilities {
     open: 'filter' | 'route';
   };
   /**
+   * The app keeps only its recent mail; `app` is where the person finds the rest. Its driver says
+   * what a folder leaves out (`folderState`).
+   */
+  recentOnly?: { app: string };
+  /**
    * How the connect screen adds a mailbox: OAuth sign-in, the IMAP/SMTP server form, a hosted
    * address, a sign-in the provider hosts for an account that needs a paid plan, or not there
    * (e.g. made in another step).

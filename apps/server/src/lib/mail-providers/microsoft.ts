@@ -29,6 +29,7 @@ export const microsoft = {
     // Graph cannot thread a reply to a message from another mailbox.
     crossMailboxReplies: false,
     labels: { noun: 'folders', create: true, color: false, open: 'route' },
+    recentOnly: { app: 'Outlook' },
     connect: 'oauth',
     reconnect: 'oauth',
     heldByBusiness: false,

@@ -3,5 +3,6 @@
   "listedMax": 5000,
   "pageSize": 100,
   "pagesPerPass": 10,
-  "foldersEvery": 15
+  "foldersEvery": 15,
+  "stuckMinutes": 60
 }

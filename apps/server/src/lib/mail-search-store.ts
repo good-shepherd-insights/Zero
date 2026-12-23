@@ -94,8 +94,10 @@ export class MailSearchStore {
       threads: provider.threads.map((thread) => ({ id: thread.id, historyId: thread.historyId })),
       nextPageToken: provider.nextPageToken,
       ignoredOperators: provider.ignoredOperators,
+      incomplete: provider.incomplete,
     };
-    if (this.revision() === revision) {
+    // One that was cut short may find more when it is asked again.
+    if (!response.incomplete && this.revision() === revision) {
       this.storage.transaction(() => {
         this.storage.exec('DELETE FROM mail_search_cache WHERE expires_at <= ?', now);
         this.storage.exec(

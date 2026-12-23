@@ -50,7 +50,7 @@ export default function LabelsPage() {
     toast.promise(deleteLabel({ id }), {
       loading: m['common.labels.deletingLabel'](),
       success: m['common.labels.deleteLabelSuccess'](),
-      error: m['common.labels.failedToDeleteLabel'](),
+      error: (error) => errorText(error, m['common.labels.failedToDeleteLabel']()),
       finally: async () => {
         await refetch();
       },

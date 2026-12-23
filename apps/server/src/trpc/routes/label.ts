@@ -1,4 +1,5 @@
 import { activeDriverProcedure, createRateLimiterMiddleware, router } from '../trpc';
+import type { LabelRefusal } from '../../lib/driver/types';
 import { ReasonError } from '../../lib/error-reasons';
 import { getZeroAgent } from '../../lib/server-utils';
 import { z } from 'zod';
@@ -9,6 +10,10 @@ const refuseTaken = (labels: { id: string; name: string }[], name: string, id?: 
   const same = labels.filter((label) => plain(label.name) === plain(name));
   if (same[0] && !same.some((label) => label.id === id))
     throw new ReasonError('labelNameTaken', { params: { name: same[0].name } });
+};
+
+const orThrow = (refusal: LabelRefusal | void) => {
+  if (refusal) throw new ReasonError(refusal.refused, { params: refusal.params });
 };
 
 export const labelsRouter = router({
@@ -80,7 +85,7 @@ export const labelsRouter = router({
       const agent = await getZeroAgent(activeConnection.id);
       const { id, ...label } = input;
       refuseTaken(await agent.getUserLabels(), label.name, id);
-      return await agent.updateLabel(id, label);
+      orThrow(await agent.updateLabel(id, label));
     }),
   delete: activeDriverProcedure
     .use(createRateLimiterMiddleware('labels-delete'))
@@ -88,6 +93,6 @@ export const labelsRouter = router({
     .mutation(async ({ ctx, input }) => {
       const { activeConnection } = ctx;
       const agent = await getZeroAgent(activeConnection.id);
-      return await agent.deleteLabel(input.id);
+      orThrow(await agent.deleteLabel(input.id));
     }),
 });

@@ -31,6 +31,7 @@ export const toolExecutors = {
 
       return {
         success: true,
+        incomplete: result.incomplete,
         threads: threads.flatMap(({ id, detail }) =>
           detail.latest
             ? [
@@ -236,6 +237,7 @@ export const toolExecutors = {
 
       return {
         success: true,
+        incomplete: result.incomplete,
         results: threads.flatMap(({ id, detail }) =>
           detail.latest
             ? [

@@ -126,9 +126,11 @@ export const mailRouter = router({
     .query(async ({ ctx, input }) => {
       const { folder, maxResults, cursor, q, labelIds } = input;
       const { activeConnection } = ctx;
+      const { recentOnly } = mailProvider(activeConnection.providerId).capabilities;
       const agent = await getZeroAgent(activeConnection.id, {
         initializeAuth:
           !!q ||
+          !!recentOnly ||
           folder === FOLDERS.DRAFT ||
           folder === FOLDERS.SNOOZED ||
           !isConnectionActive(activeConnection),
@@ -230,7 +232,9 @@ export const mailRouter = router({
         withSummary: threadsResponse.threads.filter((t) => t.summary).length,
         hasNextPage: !!threadsResponse.nextPageToken,
       });
-      return threadsResponse;
+      return recentOnly
+        ? { ...threadsResponse, ...(await agent.folderState(folder)) }
+        : threadsResponse;
     }),
   /**
    * Inbox threads across every connected account, merged newest-first.

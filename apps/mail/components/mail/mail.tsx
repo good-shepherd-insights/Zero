@@ -23,6 +23,7 @@ import { MailboxNote } from '@/components/getting-started/mailbox-note';
 import { ThreadDisplay } from '@/components/mail/thread-display';
 import { useActiveConnection } from '@/hooks/use-connections';
 import { MailHome } from '@/components/mail/mail-home';
+import { StuckNote } from './list-note';
 
 import { useMediaQuery } from '../../hooks/use-media-query';
 
@@ -287,6 +288,7 @@ export function MailLayout() {
               </div>
 
               <MailboxNote />
+              <StuckNote />
               <div className="z-1 relative min-h-0 flex-1 overflow-hidden pt-0">
                 <MailList />
               </div>

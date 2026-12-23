@@ -13,6 +13,7 @@ import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import type { MailFolder, Message } from '@microsoft/microsoft-graph-types';
 import { hasFlag, messageTags } from '../imap/message-tags';
 import type { LabelStorage } from '../mail-label-store';
+import type { FolderState } from '../driver/types';
 import { keywordForName } from '../imap/keywords';
 import { logError } from '../log-error';
 import config from './sync.json';
@@ -71,9 +72,11 @@ export class OutlookSync {
     private onForgotten: (uids: number[]) => Promise<void> = async () => {},
   ) {
     // `link`: where to go on in the folder's change feed; none starts a new listing.
+    // `total`: how many messages Graph counts in it, until `older` (more than the index has) is
+    // worked out from it. `read_at`: when its feed was last read to the end.
     storage.exec(`CREATE TABLE IF NOT EXISTS outlook_folders (
       path TEXT PRIMARY KEY, name TEXT NOT NULL, since TEXT NOT NULL, link TEXT,
-      state TEXT NOT NULL DEFAULT 'new'
+      state TEXT NOT NULL DEFAULT 'new', total INTEGER, older INTEGER, read_at INTEGER
     )`);
     // AUTOINCREMENT: the number of a forgotten message is never given to another.
     storage.exec(`CREATE TABLE IF NOT EXISTS outlook_messages (
@@ -213,15 +216,15 @@ export class OutlookSync {
     const skipped = new Set<string | undefined>();
     for (const name of SKIPPED) skipped.add(await this.folderId(name));
 
-    const found = new Map<string, { name: string; labelId: string }>();
+    const found = new Map<string, { name: string; labelId: string; total: number }>();
     const list = async (path: string, prefix: string, within?: string) => {
       for (let next: string | undefined = path; next; ) {
         const page: Page<MailFolder> = await this.get(next);
-        for (const { id, displayName, childFolderCount } of page.value) {
+        for (const { id, displayName, childFolderCount, totalItemCount } of page.value) {
           if (!id || skipped.has(id)) continue;
           const name = `${prefix}${displayName}`;
           const labelId = system.get(id) ?? within ?? labelIdOf(id);
-          found.set(id, { name, labelId });
+          found.set(id, { name, labelId, total: totalItemCount ?? 0 });
           // A folder inside Deleted Items or Junk Email holds deleted mail or junk.
           const inherited = labelId === 'TRASH' || labelId === 'SPAM' ? labelId : undefined;
           if (childFolderCount)
@@ -240,7 +243,7 @@ export class OutlookSync {
         this.storage.exec('DELETE FROM outlook_gone WHERE folder = ?', path);
       }
     const since = new Date(Date.now() - config.days * 86_400_000).toISOString();
-    for (const [path, { name, labelId }] of found) {
+    for (const [path, { name, labelId, total }] of found) {
       this.store.upsertFolder({
         path,
         labelId,
@@ -249,11 +252,12 @@ export class OutlookSync {
         skip: false,
       });
       this.storage.exec(
-        `INSERT INTO outlook_folders (path, name, since) VALUES (?, ?, ?)
-         ON CONFLICT(path) DO UPDATE SET name = excluded.name`,
+        `INSERT INTO outlook_folders (path, name, since, total) VALUES (?, ?, ?, ?)
+         ON CONFLICT(path) DO UPDATE SET name = excluded.name, total = excluded.total`,
         path,
         name,
         since,
+        total,
       );
     }
   }
@@ -282,9 +286,38 @@ export class OutlookSync {
     if (page['@odata.deltaLink']) {
       if (folder.state !== 'current') this.keepUnlisted(path);
       folder.state = 'current';
+      this.finished(path);
     }
     this.save(folder);
     return page;
+  }
+
+  /** The feed was read to the end, so the index has all it lists: what Graph counts beyond is older. */
+  private finished(path: string) {
+    this.storage.exec(
+      `UPDATE outlook_folders SET read_at = ?2, total = NULL, older = CASE
+         WHEN total IS NULL THEN older
+         ELSE total > (SELECT COUNT(*) FROM imap_locations l WHERE l.folder = ?1 AND NOT EXISTS (
+           SELECT 1 FROM outlook_gone g WHERE g.folder = l.folder AND g.uid = l.uid)) END
+       WHERE path = ?1`,
+      path,
+      Date.now(),
+    );
+  }
+
+  /** What Outlook has in these folders that the index doesn't: older mail, or newer. */
+  stateOf(paths: string[]): FolderState {
+    const [row] = this.rows<{ older: number | null; readAt: number | null }>(
+      `SELECT MAX(older) AS older, MIN(read_at) AS readAt FROM outlook_folders
+       WHERE path IN (SELECT value FROM json_each(?))`,
+      JSON.stringify(paths),
+    );
+    const { older, readAt } = row!;
+    const stuck = readAt !== null && readAt < Date.now() - config.stuckMinutes * 60_000;
+    return {
+      ...(older && { older: true }),
+      ...(stuck && { stuckSince: new Date(readAt).toISOString() }),
+    };
   }
 
   private save({ path, link, state }: Folder) {

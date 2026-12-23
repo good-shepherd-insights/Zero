@@ -151,10 +151,7 @@ export interface MailManager {
     maxResults?: number;
     labelIds?: string[];
     pageToken?: string | number;
-  }): Promise<{
-    threads: { id: string; historyId: string | null; $raw?: unknown }[];
-    nextPageToken: string | null;
-  }>;
+  }): Promise<IGetThreadsResponse>;
   count(): Promise<{ count?: number; label?: string; labelId?: string }[]>;
   /** Providers that meter sending report it here; others leave it out. */
   /** Threads for AI recall: by keyword over `words`, and related to `threadId` by sender. */
@@ -266,8 +263,10 @@ export interface MailManager {
   updateLabel(
     id: string,
     label: { name: string; color?: { backgroundColor: string; textColor: string } },
-  ): Promise<void>;
-  deleteLabel(id: string): Promise<void>;
+  ): Promise<LabelRefusal | void>;
+  deleteLabel(id: string): Promise<LabelRefusal | void>;
+  /** Providers with `recentOnly`: what a list of this folder leaves out. */
+  folderState?(folder: string): Promise<FolderState>;
   /** `isDefault`: new mail goes out from it, where the mailbox itself keeps that choice. */
   getEmailAliases(): Promise<
     { email: string; name?: string; primary?: boolean; isDefault?: boolean }[]
@@ -276,7 +275,21 @@ export interface MailManager {
   deleteAllSpam(): Promise<DeleteAllSpamResponse>;
 }
 
-export interface IGetThreadsResponse {
+/** Why a label was not changed. A value: an error loses its reason on the way (Workers RPC). */
+export interface LabelRefusal {
+  refused: 'labelOnTooMany';
+  params: { name: string; max: number };
+}
+
+/** What the provider's folder has that the app's doesn't. */
+export interface FolderState {
+  /** Mail older than the app keeps; a search finds it. */
+  older?: boolean;
+  /** Newer mail: the folder could not be read since then (ISO time), longer than a short fault. */
+  stuckSince?: string;
+}
+
+export interface IGetThreadsResponse extends FolderState {
   threads: {
     id: string;
     historyId: string | null;
@@ -303,6 +316,8 @@ export const IGetThreadsResponseSchema = z.object({
   nextPageToken: z.string().nullable(),
   ignoredOperators: z.array(z.string()).optional(),
   incomplete: z.boolean().optional(),
+  older: z.boolean().optional(),
+  stuckSince: z.string().optional(),
 });
 
 export interface SendingStatus extends SendUsage {

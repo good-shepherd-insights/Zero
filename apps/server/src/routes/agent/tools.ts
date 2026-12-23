@@ -341,8 +341,8 @@ const deleteLabel = (connectionId: string) =>
     }),
     execute: async ({ id }) => {
       const driver = await getZeroAgent(connectionId);
-      await driver.deleteLabel(id);
-      return { id, success: true };
+      const refusal = await driver.deleteLabel(id);
+      return { id, success: !refusal, ...refusal };
     },
   });
 
@@ -482,6 +482,8 @@ export const tools = async (scope: AiScope, { serverRag = false } = {}) => {
       execute: async ({ query, maxResults, folder }) => {
         const agent = await getZeroAgent(connectionId);
         const res = await agent.searchThreads({ scope, query, maxResults, folder });
+        if ('incomplete' in res && res.incomplete && !res.threadIds.length)
+          throw new Error('The search stopped before it found anything, so such mail may exist');
         return res.threadIds;
       },
     }),

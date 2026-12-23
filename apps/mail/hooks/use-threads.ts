@@ -47,7 +47,7 @@ export const useThreads = () => {
   const threadsQuery = useInfiniteQuery(
     trpc.mail.listThreads.infiniteQueryOptions(listInput, {
       initialCursor: '',
-      getNextPageParam: (lastPage) => lastPage?.nextPageToken ?? null,
+      getNextPageParam: (lastPage) => lastPage?.nextPageToken || null,
       staleTime: 60 * 1000 * 1, // 1 minute
       refetchOnMount: true,
       refetchInterval: false, // Updates arrive through mailbox notifications and reconnect/focus catch-up.

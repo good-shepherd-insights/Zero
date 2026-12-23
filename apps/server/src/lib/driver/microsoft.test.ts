@@ -5,6 +5,7 @@ import type { RawCopies } from '../outlook/mailbox';
 import reads from '../imap/indexed-mail.json';
 import config from '../outlook/mailbox.json';
 import { DatabaseSync } from 'node:sqlite';
+import passes from '../outlook/sync.json';
 
 vi.mock('../../env', () => ({ env: { MICROSOFT_CLIENT_ID: 'id', MICROSOFT_CLIENT_SECRET: 's' } }));
 vi.mock('../server-utils', () => ({ withDb: vi.fn() }));
@@ -54,6 +55,10 @@ afterEach(() => {
 const sync = async () => {
   while (!(await driver.syncMailbox()).complete);
 };
+/** Passes until one has read the folders again, which it does every so many. */
+const foldersRead = async () => {
+  for (let i = 0; i < passes.foldersEvery; i++) await sync();
+};
 /** The subjects of a list, without "Subject ". */
 const listed = async (folder: string, query?: string) => {
   const { threads } = await driver.list({ folder, query });
@@ -65,6 +70,8 @@ const threadOf = async (subject: string, folder = 'inbox') => {
     if ((await driver.get(id)).messages.some((m) => m.subject === `Subject ${subject}`)) return id;
   throw new Error(`${subject} is not in ${folder}`);
 };
+/** A search that ended before anything was found. */
+const cutShort = { threads: [], nextPageToken: null, incomplete: true };
 const folderIn = (id: string) => graph.find(id)?.folder;
 const asked = (match: RegExp) => graph.asked.filter(({ path }) => match.test(path)).length;
 
@@ -310,7 +317,9 @@ describe('a tag on Outlook mail', () => {
     graph.old.IN = [mail('ancient', 400, { categories: ['Bills'] })];
     await sync();
     const bills = await tag('Bills');
-    await expect(driver.updateLabel(bills, { name: 'New' })).rejects.toThrow('More than 1');
+    const refused = { refused: 'labelOnTooMany', params: { name: 'Bills', max: 1 } };
+    expect(await driver.updateLabel(bills, { name: 'New' })).toEqual(refused);
+    expect(await driver.deleteLabel(bills)).toEqual(refused);
     graph.fail.push({ match: /categories\/any/, status: 400 });
     await expect(driver.deleteLabel(bills)).rejects.toThrow('no');
     expect([categories('a'), categories('ancient')]).toEqual([['Bills'], ['Bills']]);
@@ -347,6 +356,57 @@ describe('a tag on Outlook mail', () => {
     expect((await driver.get(id)).labels.map((label) => label.id)).toContain(invoices);
     await driver.deleteLabel(invoices);
     expect(categories('a')).toEqual(['Red category']);
+  });
+});
+
+describe('what the app does not have of a folder', () => {
+  it('is told by counting emails, not conversations', async () => {
+    // One conversation of three emails.
+    const more = { conversationId: 'c-a' };
+    graph.change('IN', mail('a'), mail('b', 2, more), mail('c', 3, more));
+    await sync();
+    expect((await driver.list({ folder: 'inbox' })).threads).toHaveLength(1);
+    expect(await driver.folderState('inbox')).toEqual({});
+    graph.old.IN = [mail('ancient', 400, more)];
+    await driver.syncMailbox();
+    expect(await driver.folderState('inbox')).toEqual({});
+    await foldersRead();
+    expect(await driver.folderState('inbox')).toEqual({ older: true });
+    expect(await driver.folderState('sent')).toEqual({});
+    expect(await driver.folderState('snoozed')).toEqual({});
+  });
+
+  it('stays the same while mail is deleted or arrives', async () => {
+    graph.change('IN', mail('a'), mail('b'));
+    await sync();
+    await driver.delete(await threadOf('a'));
+    expect(await driver.folderState('inbox')).toEqual({});
+    graph.change('IN', { id: 'b', '@removed': { reason: 'deleted' } });
+    graph.old.IN = [mail('ancient', 400)];
+    await foldersRead();
+    expect(await driver.folderState('inbox')).toEqual({ older: true });
+    graph.change('IN', mail('new', 0));
+    await sync();
+    expect(await driver.folderState('inbox')).toEqual({ older: true });
+  });
+
+  it('is what is newer when the folder could not be read for a while', async () => {
+    await sync();
+    const start = Date.now();
+    const now = vi.spyOn(Date, 'now');
+    const read = async (minutes: number) => {
+      now.mockReturnValue(start + minutes * 60_000);
+      graph.fail = [{ match: /^\/IN\/messages/, status: 500 }];
+      await driver.syncMailbox().catch(() => {});
+    };
+    await read(59);
+    expect(await driver.folderState('inbox')).toEqual({});
+    await read(61);
+    const { stuckSince } = await driver.folderState('inbox');
+    expect(Math.abs(Date.parse(stuckSince!) - start)).toBeLessThan(5000);
+    expect(await driver.folderState('sent')).toEqual({});
+    await sync();
+    expect(await driver.folderState('inbox')).toEqual({});
   });
 });
 
@@ -395,7 +455,7 @@ describe('a search in Outlook', () => {
     expect(asked(/evil/)).toBe(0);
   });
 
-  it('fails when Graph refuses it or is too slow, instead of finding nothing', async () => {
+  it('fails when Graph refuses it, and says it was cut short when Graph is too slow', async () => {
     graph.fail.push({ match: /\$search/, status: 400, code: 'BadRequest' });
     await expect(driver.list({ folder: 'inbox', query: 'boat' })).rejects.toThrow();
     vi.spyOn(config, 'searchSeconds', 'get').mockReturnValue(0.01);
@@ -406,14 +466,29 @@ describe('a search in Outlook', () => {
           signal!.addEventListener('abort', () => fail(signal!.reason as Error)),
         ),
     );
-    await expect(driver.list({ folder: 'inbox', query: 'boat' })).rejects.toThrow();
+    expect(await driver.list({ folder: 'inbox', query: 'boat' })).toEqual(cutShort);
   });
 
-  it("says so when it stopped at Graph's limit, and fails if nothing fitted until then", async () => {
+  it('keeps what it found before Graph became too slow', async () => {
+    graph.pageSize = 1;
+    vi.spyOn(config, 'searchSeconds', 'get').mockReturnValue(0.05);
+    let asks = 0;
+    vi.stubGlobal('fetch', (input: string, init: RequestInit) => {
+      if (String(input).startsWith('https://login.')) return Response.json({ access_token: 't' });
+      if (asks++ < 1) return graph.fetch(input, init);
+      return new Promise((_done, fail) =>
+        init.signal!.addEventListener('abort', () => fail(init.signal!.reason as Error)),
+      );
+    });
+    const found = await driver.list({ folder: 'inbox', query: 'boat' });
+    expect(found).toMatchObject({ threads: [{}], nextPageToken: null, incomplete: true });
+  });
+
+  it("says so when it stopped at Graph's limit, also if nothing fitted until then", async () => {
     vi.spyOn(config, 'searchedMax', 'get').mockReturnValue(3);
     const some = await driver.list({ folder: 'inbox', query: 'boat newer_than:7d' });
     expect(some).toMatchObject({ threads: [{}], nextPageToken: null, incomplete: true });
-    await expect(driver.list({ folder: 'inbox', query: 'boat older_than:2y' })).rejects.toThrow();
+    expect(await driver.list({ folder: 'inbox', query: 'boat older_than:2y' })).toEqual(cutShort);
   });
 
   it('leaves out what must not be in a mail, also when only its text has it', async () => {
@@ -436,8 +511,10 @@ describe('a search in Outlook', () => {
     expect(graph.asked.length).toBe(before);
   });
 
-  it('refuses words OR labels, which Graph cannot answer', async () => {
-    await expect(driver.list({ folder: 'inbox', query: 'boat OR is:unread' })).rejects.toThrow();
+  it('finds nothing for words OR labels, which Graph cannot answer, and says it was cut short', async () => {
+    const before = graph.asked.length;
+    expect(await driver.list({ folder: 'inbox', query: 'boat OR is:unread' })).toEqual(cutShort);
+    expect(graph.asked.length).toBe(before);
   });
 });
 

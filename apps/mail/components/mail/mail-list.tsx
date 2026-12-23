@@ -40,6 +40,7 @@ import { type ThreadDestination } from '@/lib/thread-actions';
 import { useSearchValue } from '@/hooks/use-search-value';
 import { highlightText } from '@/lib/email-utils.client';
 import { getMailLoadState } from '@/lib/mail-load-state';
+import { ListEndNote, useListNotes } from './list-note';
 import { useTRPC } from '@/providers/query-provider';
 import { useMail } from '@/components/mail/use-mail';
 import { useOpenDraft } from './thread-draft-card';
@@ -1071,6 +1072,7 @@ export const MailList = memo(
     }, [isLoading, isFiltering, setSearchValue]);
 
     const filteredItems = useMemo(() => items.filter((item) => item.id), [items]);
+    const { end, app, incomplete } = useListNotes();
 
     // Latest values for the stable row actions below (read at event time, not render time).
     const rowActionStateRef = useRef({
@@ -1205,7 +1207,7 @@ export const MailList = memo(
             )}
           </>
         ) : (
-          <></>
+          <ListEndNote end={end} app={app} />
         );
       },
       [
@@ -1221,6 +1223,8 @@ export const MailList = memo(
         highlight,
         wideRows,
         userLabels,
+        end,
+        app,
       ],
     );
 
@@ -1243,8 +1247,13 @@ export const MailList = memo(
             ) : threadsQuery.isError && items.length === 0 ? (
               <MailLoadError onRetry={() => void threadsQuery.refetch()} />
             ) : !items || items.length === 0 ? (
-              <div className="flex w-full flex-col items-center gap-1 px-6 pt-24 text-center">
-                {activeFilters.length > 0 ? (
+              <div
+                className={cn(
+                  'flex w-full flex-col items-center gap-1 px-6 text-center',
+                  end === 'unfinished' ? 'justify-center' : 'pt-24',
+                )}
+              >
+                {end ? null : activeFilters.length > 0 || incomplete ? (
                   <p className="text-muted-foreground text-sm">
                     {m['common.mail.noSearchMatches']()}
                   </p>
@@ -1262,6 +1271,7 @@ export const MailList = memo(
                     )}
                   </>
                 )}
+                <ListEndNote end={end} app={app} />
               </div>
             ) : (
               <div className="flex flex-1 flex-col" id="mail-list-scroll">
@@ -1273,7 +1283,7 @@ export const MailList = memo(
                 >
                   <VList
                     ref={vListRef}
-                    count={filteredItems.length}
+                    count={filteredItems.length + (end ? 1 : 0)}
                     // Rows are uniform and cheap to mount now; fewer offscreen rows per scroll.
                     overscan={3}
                     // Estimates match the rendered row heights so first paint doesn't re-measure/jump.

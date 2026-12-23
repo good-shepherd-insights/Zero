@@ -2804,6 +2804,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       throw new Error('No driver available');
     }
     const result = await this.driver.deleteLabel(id);
+    if (result) return result;
     this.labelStore.forgetAppLabel(id);
     this.invalidateSearches();
     if (this.driver.batchModifyMessageLabels) this.countStore.invalidate();
@@ -2894,6 +2895,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
   async sendingStatus() {
     return (await this.driver?.sendingStatus?.()) ?? null;
+  }
+
+  async folderState(folder: string) {
+    return (await this.driver?.folderState?.(folder)) ?? {};
   }
 
   /** Outreach sending (MailManager.sending), for providers that declare it. */
@@ -3617,6 +3622,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
     const genQueryResult = await Effect.runPromise(genQueryEffect);
 
+    let incomplete: boolean | undefined;
     const rawEffect = Effect.tryPromise(() =>
       this.driver!.list({
         folder,
@@ -3624,7 +3630,10 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         labelIds,
         maxResults,
         pageToken,
-      }).then((r) => r.threads.map((t) => t.id)),
+      }).then((r) => {
+        incomplete = r.incomplete;
+        return r.threads.map((t) => t.id);
+      }),
     );
 
     const effects: Effect.Effect<string[], unknown>[] = [rawEffect];
@@ -3647,6 +3656,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         threadIds: rawIds,
         source: 'raw' as const,
         nextPageToken: pageToken,
+        incomplete,
       };
     }
     const [rawIds] = results;
@@ -3654,6 +3664,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       threadIds: rawIds,
       source: 'raw' as const,
       nextPageToken: pageToken,
+      incomplete,
     };
   }
 

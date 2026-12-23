@@ -250,6 +250,7 @@ export class FakeGraph {
       value: (this.children[folder] ?? []).map((f) => ({
         ...f,
         childFolderCount: this.children[f.id]?.length ?? 0,
+        totalItemCount: (this.mail[f.id]?.length ?? 0) + (this.old[f.id]?.length ?? 0),
       })),
     });
   };

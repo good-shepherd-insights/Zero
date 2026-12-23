@@ -62,6 +62,7 @@ const ERROR_REASONS = {
   templateBodyTooLong: 'BAD_REQUEST',
   templateNameTaken: 'BAD_REQUEST',
   labelNameTaken: 'BAD_REQUEST',
+  labelOnTooMany: 'FORBIDDEN',
   imapDisabled: 'FORBIDDEN',
   imapLoginFailed: 'UNAUTHORIZED',
   smtpLoginFailed: 'UNAUTHORIZED',
@@ -105,6 +106,7 @@ type ReasonParams = {
   inviteFromOwnAddress: { domain: string };
   templateNameTaken: { name: string };
   labelNameTaken: { name: string };
+  labelOnTooMany: { name: string; max: number };
   templateNameTooLong: { max: number };
   templateSubjectTooLong: { max: number };
   templateBodyTooLong: { max: number };

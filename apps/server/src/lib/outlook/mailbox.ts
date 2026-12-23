@@ -12,11 +12,11 @@ import { keywordForName, keywordFromLabelId, keywordLabelId } from '../imap/keyw
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import { ResponseType, type Client } from '@microsoft/microsoft-graph-client';
 import type { MailFolder, Message } from '@microsoft/microsoft-graph-types';
+import type { IGetThreadsResponse, LabelRefusal } from '../driver/types';
 import { ImapIndexStore, type StoredMessage } from '../imap/imap-store';
 import { translateOutlookSearch, type OutlookSearch } from './search';
 import { hasFlag, LOCAL_LABEL_TERMS } from '../imap/message-tags';
 import { compileLocalLabelQuery } from '../mail-search-overlay';
-import type { IGetThreadsResponse } from '../driver/types';
 import type { LabelStorage } from '../mail-label-store';
 import { FOLDER_ALIASES } from '../imap/search';
 import { planMoves } from '../imap/moves';
@@ -297,7 +297,9 @@ export class OutlookMailbox {
     pageToken?: string,
   ): Promise<IGetThreadsResponse> {
     const ignored = search.ignoredOperators.length && { ignoredOperators: search.ignoredOperators };
-    if (search.hopeless) return { threads: [], nextPageToken: null, ...ignored };
+    const nothing = { threads: [], nextPageToken: null };
+    if (search.unsupported) return { ...nothing, incomplete: true };
+    if (search.hopeless) return { ...nothing, ...ignored };
     if (!this.store.folders().length) await this.sync.refreshFolders();
     const isTag = (label: string) => keywordFromLabelId(label) !== null;
     const named = search.folder ? [this.labelId(search.folder)] : [];
@@ -316,10 +318,19 @@ export class OutlookMailbox {
     let read = 0;
     let path: string | undefined = folders[at]?.path;
     while (path && threads.size < maxResults && read < config.searchedMax) {
-      const page: Page<Message> = await this.graph
+      const page: Page<Message> | undefined = await this.graph
         .api(link ?? this.searchUrl(path, search))
         .option('signal', signal)
-        .get();
+        .get()
+        .catch((error: unknown) => {
+          if (!signal.aborted) throw error;
+        });
+      if (!page) {
+        // Too slow: what was found until then, and no more.
+        path = undefined;
+        cut = true;
+        break;
+      }
       read += page.value.length;
       seen += page.value.length;
       for (const message of page.value) {
@@ -334,8 +345,9 @@ export class OutlookMailbox {
       seen = 0;
       path = folders[++at]?.path;
     }
+    // Nothing fits among the newest matches.
     if (!threads.size && !pageToken && (path || cut))
-      throw new Error('Search stopped: nothing fits among the newest matches');
+      return { ...nothing, incomplete: true, ...ignored };
     return {
       threads: [...threads].map((id) => ({ id, historyId: null })),
       nextPageToken: path ? JSON.stringify({ at, seen, cut, link } satisfies SearchPlace) : null,
@@ -361,6 +373,13 @@ export class OutlookMailbox {
       ask('$orderby', 'receivedDateTime desc');
     }
     return url.href;
+  }
+
+  /** What a list of this folder leaves out. */
+  folderState(folder: string) {
+    const label = this.labelId(folder);
+    const folders = this.store.folders().filter(({ labelId }) => labelId === label);
+    return this.sync.stateOf(folders.map(({ path }) => path));
   }
 
   // ---------------------------------------------------------------- changes
@@ -569,9 +588,13 @@ export class OutlookMailbox {
 
   /**
    * Replaces a category, or takes it off without `next`, on every message that has it: also those
-   * older than the index, where a search would find it again.
+   * older than the index, where a search would find it again. Refuses before anything is changed.
    */
-  private async changeTag(keyword: string, category: string, next?: string) {
+  private async changeTag(
+    keyword: string,
+    category: string,
+    next?: string,
+  ): Promise<LabelRefusal | void> {
     const uids = new Set(this.store.keywordLocations(keyword).map(({ uid }) => uid));
     const has = `categories/any(c:c eq '${category.replaceAll("'", "''")}')`;
     let link: string | undefined =
@@ -581,9 +604,9 @@ export class OutlookMailbox {
       for (const { id } of page.value) uids.add(this.sync.numberOf(id!));
       link = page['@odata.nextLink'];
     }
-    // shortcut: refused before anything is changed, do it in the background when people need more.
+    // shortcut: refused above a limit, do it in the background when people need more.
     if (link || uids.size > config.taggedMax)
-      throw new Error(`More than ${config.taggedMax} messages have this label`);
+      return { refused: 'labelOnTooMany', params: { name: category, max: config.taggedMax } };
     await this.changeCategories([...uids], (now) => {
       const others = now.filter((name) => !sameName(name, category));
       if (others.length === now.length || !next) return others;
@@ -591,37 +614,40 @@ export class OutlookMailbox {
     });
   }
 
-  async renameLabel(id: string, name: string) {
+  async renameLabel(id: string, name: string): Promise<LabelRefusal | void> {
     const keyword = keywordFromLabelId(id);
     if (keyword) {
       const old = this.label(id).name;
       const taken = this.store.keywordByName(name);
       if (taken && taken !== keyword) {
         // One category in Outlook is one label here, so the two become one.
-        await this.changeTag(keyword, old, this.store.keywordLabel(taken)!.name);
-        return this.store.forgetKeyword(keyword);
+        const refused = await this.changeTag(keyword, old, this.store.keywordLabel(taken)!.name);
+        if (!refused) this.store.forgetKeyword(keyword);
+        return refused;
       }
       // First, so the new category is known as this tag wherever it turns up.
       this.store.renameKeyword(keyword, name);
+      let done = false;
       try {
-        await this.changeTag(keyword, old, name);
-      } catch (error) {
-        this.store.renameKeyword(keyword, old);
-        throw error;
+        const refused = await this.changeTag(keyword, old, name);
+        done = !refused;
+        return refused;
+      } finally {
+        if (!done) this.store.renameKeyword(keyword, old);
       }
-      return;
     }
     const displayName = name.split('/').at(-1);
     await this.graph.api(this.ownFolder(id)).patch({ displayName } satisfies MailFolder);
     await this.sync.refreshFolders();
   }
 
-  async deleteLabel(id: string) {
+  async deleteLabel(id: string): Promise<LabelRefusal | void> {
     const keyword = keywordFromLabelId(id);
     if (keyword) {
       const { name } = this.label(id);
-      await this.changeTag(keyword, name);
-      return this.store.forgetKeyword(keyword);
+      const refused = await this.changeTag(keyword, name);
+      if (!refused) this.store.forgetKeyword(keyword);
+      return refused;
     }
     await this.graph.api(this.ownFolder(id)).delete();
     await this.sync.refreshFolders();

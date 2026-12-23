@@ -140,6 +140,15 @@ describe('mailbox search membership cache', () => {
     expect(load).toHaveBeenCalledTimes(3);
   });
 
+  it('asks again after a search that was cut short, and says that it was', async () => {
+    const { store } = fixture();
+    const load = vi.fn(async (): Promise<IGetThreadsResponse> => page);
+    load.mockResolvedValueOnce({ ...page, incomplete: true });
+    expect(await store.read(search, 0, '100', load)).toMatchObject({ incomplete: true });
+    expect(await store.read(search, 1, '100', load)).toEqual(membership);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it('bounds persistent cache growth and prunes expired pages on new searches', async () => {
     const { db, store } = fixture();
     const load = vi.fn(async () => page);
