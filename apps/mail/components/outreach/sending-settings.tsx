@@ -43,8 +43,8 @@ import { Input } from '@/components/ui/input';
 import { planName } from '@/lib/catalog-text';
 import { brand } from '@zero/server/brand';
 import { m } from '@/paraglide/messages';
+import { useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { useState } from 'react';
 import { act } from './act';
 
 type Rule = inferRouterOutputs<AppRouter>['sending']['rules'][number];
@@ -316,9 +316,14 @@ function Pace({
   };
   /** Another limit may have been opened since. */
   const close = (id: string) => setOpen((now) => (now === id ? null : now));
+  const add = useRef<HTMLButtonElement>(null);
   const removeLimit = (rule: Limit) =>
     act(
-      remove({ id: rule.id }).then(() => close(rule.id)),
+      remove({ id: rule.id }).then(() => {
+        close(rule.id);
+        // Its row is gone, and the focus with it.
+        add.current?.focus();
+      }),
       m['sending.limitRemoved'](),
     );
 
@@ -330,6 +335,7 @@ function Pace({
       >
         {open !== 'new' && (
           <Button
+            ref={add}
             variant="ghost"
             className={subtleButton}
             autoFocus={opened === 'new'}
