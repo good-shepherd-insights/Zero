@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { waitsToSend, type Approval, type ToolCall } from './chat-parts';
 import { Check, Inbox, Loader2, Send, X } from 'lucide-react';
-import type { Approval, ToolCall } from './chat-parts';
 import { useTRPC } from '@/providers/query-provider';
 import { createContext, useContext } from 'react';
 import { formatDateTime } from '@/lib/timezones';
@@ -84,7 +84,7 @@ function SendApproval({ call, approval }: { call: ToolCall; approval: Approval }
       <Outcome
         approval={approval}
         running={m['chat.approval.sending']()}
-        done={m['chat.approval.sent']()}
+        done={waitsToSend(call) ? m['sending.waiting']() : m['chat.approval.sent']()}
         denied={m['chat.approval.sendDenied']()}
         failed={m['chat.approval.sendFailed']()}
       />

@@ -68,6 +68,10 @@ export const DISPLAY_TOOL_NAMES = new Set<string>([
   Tools.ComposeEmail,
 ]);
 
+/** A send whose email its hours or limits hold: not sent, at least not to everyone. */
+export const waitsToSend = ({ result }: ToolCall) =>
+  !!(result as { waitingUntil?: string } | undefined)?.waitingUntil;
+
 type ToolLabels = { loading: () => string; done: (call: ToolCall) => string };
 
 /** 'unknown' picks the wording without a number. */
@@ -97,7 +101,7 @@ const TOOL_LABELS: Record<string, ToolLabels> = {
   },
   [Tools.SendEmail]: {
     loading: m['chat.tools.sendingEmail'],
-    done: () => m['chat.tools.sentEmail'](),
+    done: (c) => (waitsToSend(c) ? m['sending.waiting']() : m['chat.tools.sentEmail']()),
   },
   [Tools.MarkThreadsRead]: {
     loading: m['chat.tools.markingRead'],

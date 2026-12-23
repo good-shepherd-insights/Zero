@@ -1,8 +1,15 @@
+import { getToolLabel, toApproval } from './chat-parts';
 import { describe, expect, it } from 'vitest';
-import { toApproval } from './chat-parts';
 
 const part = (state: string, approval?: object) =>
   ({ type: 'tool-sendEmail', toolCallId: 'c1', state, input: {}, approval }) as never;
+
+it('says an email its hours or limits hold is waiting, not sent', () => {
+  const call = (result: object) =>
+    getToolLabel({ toolName: 'sendEmail', toolCallId: 'c1', status: 'complete', args: {}, result });
+  expect(call({ waitingUntil: '2026-12-23T14:00:00Z' })).toBe('Waiting to send');
+  expect(call({ success: true })).not.toBe('Waiting to send');
+});
 
 describe('toApproval', () => {
   it('follows a call that asked for approval through each state', () => {

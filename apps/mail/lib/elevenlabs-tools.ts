@@ -98,14 +98,19 @@ export const toolExecutors = {
     threadId: string;
   }) => {
     try {
-      await trpcClient.mail.send.mutate({
+      const { held } = await trpcClient.mail.send.mutate({
         to: params.to.map((email: string) => ({ email })),
         subject: params.subject,
         message: params.message,
         threadId: params.threadId,
         serverSigns: true,
       });
-      return { success: true, message: 'Email sent successfully' };
+      return {
+        success: true,
+        message: held?.waiting
+          ? `Not sent yet, at least not to everyone: its sending hours or limits hold it until ${held.dueAt}. Say it is waiting until then, never that it was sent, and do not send it again.`
+          : 'Email sent successfully',
+      };
     } catch (error) {
       return { success: false, error: errorMessage(error) };
     }
