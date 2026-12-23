@@ -410,7 +410,8 @@ function ReplyComposerBody({
       signatureId: data.signatureId,
       removedForwardKeys,
     };
-    const reopen = (reopenedId = data.draftId) => {
+    const reopen = (reopenedId = data.draftId, moved: boolean) => {
+      if (moved) return goOnAsNewEmail(stash);
       restoreStash.set(original.id, { ...stash, draftId: reopenedId });
       if (sendThreadId) void setThreadId(sendThreadId);
       void setMode(sendMode);

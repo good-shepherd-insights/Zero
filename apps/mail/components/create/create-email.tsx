@@ -166,9 +166,9 @@ export function CreateEmail({
     };
 
     await send(payload, {
-      reopen: (reopenedId = data.draftId) => {
+      reopen: (reopenedId = data.draftId, moved) => {
         restoreStash = data;
-        void setDraftId(reopenedId ?? null);
+        void setDraftId(moved ? null : (reopenedId ?? null));
         void setIsComposeOpen('true');
       },
       isOpen: data.isOpen,

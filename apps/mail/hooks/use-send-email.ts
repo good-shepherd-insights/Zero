@@ -7,6 +7,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useSettings } from '@/hooks/use-settings';
 import type { AppRouter } from '@zero/server/trpc';
 import { isTRPCClientError } from '@trpc/client';
+import { tabMailbox } from '@/lib/tab-mailbox';
 import { sendWithUndo } from '@/lib/undo-send';
 import { errorText } from '@/lib/error-text';
 import { mailboxOf } from '@/lib/send-from';
@@ -30,8 +31,11 @@ export const sendErrorText = (error: unknown) => {
 };
 
 interface Composer {
-  /** Opens it again as it was written, in the draft it is kept as. */
-  reopen: (draftId?: string | null) => void;
+  /**
+   * Opens it again as it was written, in the draft it is kept as. `moved`: the tab shows another
+   * mailbox by now, which has neither that draft nor the conversation.
+   */
+  reopen: (draftId: string | null | undefined, moved: boolean) => void;
   onSent: () => void;
   isOpen: () => boolean;
 }
@@ -61,10 +65,11 @@ export function useSendEmail() {
     });
     if (!connectionId) throw fromIsGone;
     const email = { ...written, connectionId };
+    const openedIn = tabMailbox();
     // Undo can come while the composer is still sweeping away: opened then, it would close again.
     const reopen = async (draftId?: string | null) => {
       for (let i = 0; i < 40 && isOpen(); i++) await new Promise((done) => setTimeout(done, 50));
-      composer.reopen(draftId);
+      composer.reopen(draftId, openedIn !== tabMailbox());
     };
     const mailbox =
       connections?.connections.find((each) => each.id === email.connectionId) ?? active;

@@ -1,3 +1,4 @@
+import { untilSwitch } from './tab-mailbox';
 import { m } from '@/paraglide/messages';
 import { errorText } from './error-text';
 import { toast } from 'sonner';
@@ -12,8 +13,9 @@ const warnIfSending = (e: BeforeUnloadEvent) => {
 
 /**
  * Gmail-style send: the caller has already closed its composer. One toast offers Undo for
- * `undoSeconds` (the person's setting), then turns into "Sending…" and "Sent". Undo or a failure
- * calls `reopen`.
+ * `undoSeconds` (the person's setting), then turns into "Sending…" and "Sent". A switch of mailbox
+ * sends it at once. Undo calls `reopen`; so does the button shown when it failed, or when its mailbox
+ * is gone before it was sent.
  */
 export function sendWithUndo({
   send,
@@ -36,7 +38,16 @@ export function sendWithUndo({
   };
 
   let toastId: string | number = '';
-  const timer = setTimeout(async () => {
+  const failed = (text: string) =>
+    toast.error(text, {
+      id: toastId,
+      // It may be the only copy left.
+      duration: Infinity,
+      closeButton: true,
+      action: { label: m['outbox.reopen'](), onClick: reopen },
+    });
+  const now = async () => {
+    if (!take()) return;
     toast.loading(m['outbox.sending'](), { id: toastId, action: undefined, duration: Infinity });
     try {
       await send();
@@ -44,22 +55,27 @@ export function sendWithUndo({
       toast.success(sentText, { id: toastId, duration: 4000 });
     } catch (error) {
       console.error('Error sending email:', error);
-      toast.error(errorText(error, m['pages.createEmail.failedToSendEmail']()), {
-        id: toastId,
-        duration: 10000,
-        action: { label: m['outbox.reopen'](), onClick: reopen },
-      });
+      failed(errorText(error, m['pages.createEmail.failedToSendEmail']()));
     } finally {
       settle();
     }
-  }, undoSeconds * 1000);
+  };
+  const take = untilSwitch({
+    send: now,
+    drop: () => {
+      if (!take()) return;
+      settle();
+      failed(m['pages.createEmail.failedToSendEmail']());
+    },
+  });
+  setTimeout(now, undoSeconds * 1000);
 
   toastId = toast(m['outbox.sending'](), {
     duration: Infinity,
     action: {
       label: m['outbox.undo'](),
       onClick: () => {
-        clearTimeout(timer);
+        if (!take()) return;
         settle();
         reopen();
       },
