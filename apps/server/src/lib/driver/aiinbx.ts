@@ -156,6 +156,9 @@ export const aiInbxApi = async <T>(
 const refused = (message: string, code: string, reason: SendRefusal['notSent']) =>
   new MailSendError(message, code, NOT_SENT, [], { reason });
 
+/** Statuses of an email that is on its way or was given up; no other is known to be over. */
+const GONE_STATUSES = new Set(['sent', 'delivered', 'bounced', 'complained', 'failed']);
+
 /** Statuses AI Inbx answers before sending anything. */
 const REFUSED_STATUSES = new Set([400, 401, 402, 403, 413, 422]);
 
@@ -598,6 +601,7 @@ export const aiInbxSending = (
       message_id: string;
       from: { address: string };
       space_id: string | null;
+      status: string;
     }>(`/emails/${encodeURIComponent(id)}`);
     if (!ours(email.from.address) || email.space_id !== (await space()))
       throw refused('Not this mailbox’s email', 'not_found', 'notThisMailbox');
@@ -803,7 +807,15 @@ export const aiInbxSending = (
 
     async cancel(id) {
       const email = await ownEmail(id);
-      await post(`/emails/${encodeURIComponent(id)}/cancel`, {});
+      await post(`/emails/${encodeURIComponent(id)}/cancel`, {}).catch(async (error: unknown) => {
+        if (!(error instanceof MailSendError) || error.code !== 'not_scheduled') throw error;
+        const { status } = await ownEmail(id);
+        // Canceled before, by a press whose answer was lost or came second: tidy up as if now.
+        if (status === 'canceled') return;
+        throw GONE_STATUSES.has(status)
+          ? refused(error.message, error.code, 'heldEmailNotFound')
+          : error;
+      });
       // Canceled is final: failing to tidy up after it must not report a failed cancel.
       const warn = (what: string) => (error: unknown) =>
         logError(what, error, undefined, { level: 'warn' });

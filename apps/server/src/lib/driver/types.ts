@@ -502,6 +502,7 @@ export type SendRefusal = {
   notSent:
     | Exclude<NotSentReason, 'reconnect' | 'refused'>
     | 'connectionExpired'
+    | 'heldEmailNotFound'
     | 'notThisMailbox'
     | 'outboxTooLarge'
     | 'ownersAndAdminsOnly'

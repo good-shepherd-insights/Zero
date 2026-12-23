@@ -486,6 +486,60 @@ describe('aiInbxSending', () => {
     expect(calls.at(-1)).toMatchObject({ init: { method: 'DELETE' } });
   });
 
+  /** AI Inbx refusing to cancel `eml_a`, whose status is `status` when asked for it after. */
+  const uncancelable = async (status: string | null) => {
+    const { fetcher: inbox } = outreachApi();
+    let refusals = 0;
+    const fetcher = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/emails/eml_a/cancel')) {
+        refusals += 1;
+        return json({ code: 'not_scheduled', detail: 'not scheduled' }, 409);
+      }
+      if (!refusals || !url.endsWith('/emails/eml_a')) return inbox(url, init);
+      return status === null
+        ? json({}, 500)
+        : json({
+            message_id: 'msg_a@cold.test',
+            from: { address: 'me@cold.test' },
+            space_id: 'spc_1',
+            status,
+          });
+    }) as typeof fetch;
+    const using = host();
+    const sending = open(fetcher, using);
+    sending.record(
+      { id: 'eml_a', message_id: 'm', suppressed: [], pacing: null },
+      { recipients: 3, countedAt: new Date(5), scheduledAt: '2030-01-01T09:00:00Z' },
+    );
+    return { sending, using };
+  };
+
+  it.each([
+    ['held', 'queued', undefined],
+    ['sent', 'sent', 'heldEmailNotFound'],
+    ['bounced', 'bounced', 'heldEmailNotFound'],
+    ['unreadable', null, undefined],
+    ['differently named', 'on_hold', undefined],
+  ])('leaves a %s email it could not cancel as it was', async (_, status, reason) => {
+    const { sending, using } = await uncancelable(status);
+    const failed = await sending.cancel('eml_a').catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(MailSendError);
+    expect(outreachRefusal(failed)?.refused).toBe(reason);
+    // Its status could not be read: that is what failed, not the cancel.
+    expect(failed).toMatchObject({
+      code: status === null ? 'E_HTTP_500' : 'not_scheduled',
+    });
+    expect(using).toMatchObject({ released: [], unfiled: [] });
+  });
+
+  it('tidies up once after a cancel whose answer was lost, however many presses race', async () => {
+    const { sending, using } = await uncancelable('canceled');
+    await Promise.all([sending.cancel('eml_a'), sending.cancel('eml_a')]);
+    expect(using.released).toEqual([[3, 5]]);
+    // The mailbox finds nothing left to remove the second time.
+    expect(new Set(using.unfiled)).toEqual(new Set(['msg_a@cold.test']));
+  });
+
   it('removes the Sent copy of a canceled send', async () => {
     const { fetcher } = outreachApi();
     const using = host();
