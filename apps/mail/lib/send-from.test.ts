@@ -21,6 +21,8 @@ it('is none for an address of no mailbox here, so the open one never sends for i
   expect(mailboxOf('service@x.test', known)).toBeUndefined();
   expect(mailboxOf('me@x.test', { ...known, aliases: [] })).toBeUndefined();
   expect(mailboxOf('', known)).toBeUndefined();
+  // A reply sent before its mailbox loads.
+  expect(mailboxOf('Ann <>', { reply: true })).toBeUndefined();
 });
 
 it('knows the open mailbox by its own address before the lists are read', () => {
