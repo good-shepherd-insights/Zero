@@ -25,6 +25,7 @@
     "./brand": "./src/lib/brand.ts",
     "./private-address": "./src/lib/private-address.ts",
     "./signature": "./src/lib/signature.ts",
+    "./sending-hours": "./src/lib/outreach/hours.ts",
     "./mailbox-profile": "./src/lib/mailbox-profile.json",
     "./outbox": "./src/lib/outbox.json"
   },

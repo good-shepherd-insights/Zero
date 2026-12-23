@@ -59,9 +59,14 @@ const catalogSchema = z
     withoutBilling: z.enum(['default', 'mailTypes']),
     /** What one mailbox of a provider may send, on any plan, within what its plan allows. */
     mailboxLimits: z.partialRecord(z.enum(MAIL_PROVIDER_IDS), mailboxLimitsSchema),
+    /**
+     * Marketing email from mailboxes people connected themselves, on any plan: what one business's
+     * send together, apart from its other mail, and how many pace limits each may have.
+     */
+    connectedMarketing: z.object({ daily: count, monthly: count, paceLimits: count }),
     plans: z.record(z.string(), planSchema),
   })
-  .transform(({ default: id, withoutBilling, mailboxLimits, plans: config }, ctx) => {
+  .transform(({ default: id, plans: config, ...rest }, ctx) => {
     const plans = Object.fromEntries(
       Object.entries(config).map(([id, plan]) => [id, { id, ...plan }]),
     );
@@ -70,7 +75,7 @@ const catalogSchema = z
     const ranks = Object.values(plans).map((plan) => plan.rank);
     if (new Set(ranks).size !== ranks.length)
       ctx.addIssue({ code: 'custom', message: 'two plans share a rank' });
-    return defaultPlan ? { plans, defaultPlan, withoutBilling, mailboxLimits } : z.NEVER;
+    return defaultPlan ? { plans, defaultPlan, ...rest } : z.NEVER;
   });
 
 export type Plan = z.infer<typeof planSchema> & { id: string };
@@ -81,6 +86,7 @@ export interface PlanCatalog {
   defaultPlan(): Plan;
   withoutBilling(): 'default' | 'mailTypes';
   mailboxLimits(provider: MailProviderId): MailboxLimits | undefined;
+  connectedMarketing(): z.infer<typeof catalogSchema>['connectedMarketing'];
 }
 
 /** How many `provider` mailboxes `plan` allows. */
@@ -110,13 +116,15 @@ export const combinePlans = (held: Plan[]): Plan | undefined => {
 };
 
 // An invalid file fails the Worker's startup, so a bad catalog never deploys.
-const { plans, defaultPlan, withoutBilling, mailboxLimits } = catalogSchema.parse(sendPlans);
+const { plans, defaultPlan, withoutBilling, mailboxLimits, connectedMarketing } =
+  catalogSchema.parse(sendPlans);
 
 export const planCatalog: PlanCatalog = {
   plans: () => plans,
   defaultPlan: () => defaultPlan,
   withoutBilling: () => withoutBilling,
   mailboxLimits: (provider) => mailboxLimits[provider],
+  connectedMarketing: () => connectedMarketing,
 };
 
 /** The limit that `recipients` more sends would pass, if any. */

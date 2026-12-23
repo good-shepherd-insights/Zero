@@ -374,7 +374,7 @@ export type SendingRule =
   | {
       id: string;
       kind: 'hours';
-      reach: 'business';
+      reach: 'business' | 'mailbox';
       timezone: string;
       windows: SendingWindow[];
       /** Opening and closing drift by up to this many minutes either way. */
@@ -489,6 +489,7 @@ export type SendRefusal = {
     | 'pacingRulesFull'
     | 'providerRefused'
     | 'rateLimited'
+    | 'ruleUnsupported'
     | 'signaturesUnavailable'
     | 'signingFailed'
     | 'unexpected';

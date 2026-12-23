@@ -12,6 +12,11 @@
       "received": 2000
     }
   },
+  "connectedMarketing": {
+    "daily": 100,
+    "monthly": 1000,
+    "paceLimits": 10
+  },
   "plans": {
     "free": {
       "rank": 0,

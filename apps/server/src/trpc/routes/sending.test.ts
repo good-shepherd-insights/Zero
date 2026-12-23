@@ -137,17 +137,18 @@ describe('what a mailbox can hold before sending', () => {
     expect(await sendingRouter.createCaller(ctx).rules()).toEqual([]);
   });
 
-  it('refuses sending hours that end when or before they start', async () => {
+  it('refuses sending hours that end when or before they start, or in no time zone', async () => {
     providerId = 'aiinbx';
-    const hours = (startMinute: number, endMinute: number) =>
+    const hours = (startMinute: number, endMinute: number, timezone = 'UTC') =>
       sendingRouter.createCaller(ctx).saveRule({
         kind: 'hours',
-        timezone: 'UTC',
+        timezone,
         windows: [{ days: [0], startMinute, endMinute }],
         jitterMinutes: 0,
       });
     for (const end of [540, 539])
       await expect(hours(540, end)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(hours(540, 600, 'Mars/Base')).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(boxes.active.outreach).not.toHaveBeenCalled();
   });
 });

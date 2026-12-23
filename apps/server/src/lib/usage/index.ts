@@ -120,8 +120,8 @@ const heldBy = (db: Pick<DB, 'select'>, holder: PlanHolder) => {
 /** The holder of a mailbox's pool's plan: who pays for it, its business, else its owner. */
 const holderOf = (pool: PoolId, mailbox: PoolMailbox): PlanHolder => {
   if (mailbox.payerId) return `business:${mailbox.payerId}`;
-  const { kind, id } = parseId(pool, ['business', 'mailbox']);
-  return kind === 'business' ? `business:${id}` : `user:${mailbox.userId}`;
+  const { kind, id } = parseId(pool, POOLS);
+  return kind !== 'mailbox' ? `business:${id}` : `user:${mailbox.userId}`;
 };
 
 /**
@@ -181,8 +181,12 @@ export const recordSent = (withDb: WithDb, mailbox: PoolMailbox, recipients: num
     key,
   );
 
-/** A pool's id: `business:<organization id>` or `mailbox:<connection id>`. */
-export type PoolId = `${'business' | 'mailbox'}:${string}`;
+/**
+ * A pool's id: `business:<organization id>`, `mailbox:<connection id>`, or, for the marketing email
+ * of mailboxes a business's people connected themselves, `marketing:<organization id>`.
+ */
+const POOLS = ['business', 'mailbox', 'marketing'] as const;
+export type PoolId = `${(typeof POOLS)[number]}:${string}`;
 
 /** A mailbox as the pools see it: whose it is decides whether its domain's business pays. */
 export type PoolMailbox = {
@@ -193,11 +197,14 @@ export type PoolMailbox = {
   providerId?: MailProviderId;
   /** The business paying for a linked account, which draws from a pool of its own. */
   payerId?: string | null;
+  /** The business a connected mailbox sends marketing email for: that has a pool of its own. */
+  marketingFor?: string;
 };
 
 /** The pool a mailbox sends from: its business's if its owner is a member, else its own. */
 const poolOf = async (db: Pick<DB, 'select'>, mailbox: PoolMailbox): Promise<PoolId> => {
   if (mailbox.payerId) return `mailbox:${mailbox.id}`;
+  if (mailbox.marketingFor) return `marketing:${mailbox.marketingFor}`;
   const [business] = await memberBusiness(db, mailbox);
   return business ? `business:${business.id}` : `mailbox:${mailbox.id}`;
 };
@@ -206,10 +213,20 @@ const poolOf = async (db: Pick<DB, 'select'>, mailbox: PoolMailbox): Promise<Poo
 export const addressesAllowed = async (db: DB, mailbox: PoolMailbox) =>
   (await planOf(db, holderOf(await poolOf(db, mailbox), mailbox))).addresses;
 
-/** The mailboxes drawing from `pool`: the one, or its business's members' on its domains. */
-export const poolMailboxes = async (db: Pick<DB, 'select'>, pool: PoolId) => {
-  const { kind, id } = parseId(pool, ['business', 'mailbox']);
+/**
+ * The mailboxes drawing from `pool`: the one, its business's members' on its domains, or, for
+ * marketing email, those that sent some this month.
+ */
+export const poolMailboxes = async (db: Pick<DB, 'select' | 'selectDistinct'>, pool: PoolId) => {
+  const { kind, id } = parseId(pool, POOLS);
   if (kind === 'mailbox') return [id];
+  if (kind === 'marketing') {
+    const senders = await db
+      .selectDistinct({ id: sendUsageSender.mailboxId })
+      .from(sendUsageSender)
+      .where(and(eq(sendUsageSender.poolId, pool), gte(sendUsageSender.day, monthStart(today()))));
+    return senders.map((r) => r.id);
+  }
   const rows = await db.select({ id: connection.id }).from(connection).where(inBusiness(db, id));
   return rows.map((r) => r.id);
 };
@@ -324,7 +341,7 @@ const used = async (db: Pick<DB, 'select'>, pool: string, day: string) => {
       month: sql<number>`coalesce(sum(${sendUsage.sent}), 0)::int`,
     })
     .from(sendUsage)
-    .where(and(eq(sendUsage.poolId, pool), gte(sendUsage.day, day.slice(0, 8) + '01')));
+    .where(and(eq(sendUsage.poolId, pool), gte(sendUsage.day, monthStart(day))));
   return { today: row?.today ?? 0, month: row?.month ?? 0 };
 };
 
@@ -340,7 +357,7 @@ const usedBy = async (db: Pick<DB, 'select'>, pool: string, mailboxId: string, d
       and(
         eq(sendUsageSender.poolId, pool),
         eq(sendUsageSender.mailboxId, mailboxId),
-        gte(sendUsageSender.day, day.slice(0, 8) + '01'),
+        gte(sendUsageSender.day, monthStart(day)),
       ),
     );
   return { today: row?.today ?? 0, month: row?.month ?? 0 };
@@ -365,7 +382,8 @@ const covers = (plan: Plan, providerId: MailProviderId) =>
 
 /**
  * The limits of a mailbox's pool: its plan's. A linked account's pool holds it alone, so there
- * the provider's own limits are the pool's, while the plan still pays for it.
+ * the provider's own limits are the pool's, while the plan still pays for it. Marketing email from
+ * connected mailboxes has the same limits on every plan.
  */
 const limitsOf = async (
   db: Pick<DB, 'select' | 'selectDistinct'>,
@@ -374,6 +392,10 @@ const limitsOf = async (
   planFor: PlanOf,
 ) => {
   const plan = await planFor(db, holderOf(pool, mailbox));
+  if (mailbox.marketingFor) {
+    const { daily, monthly } = planCatalog.connectedMarketing();
+    return { ...plan, daily, monthly };
+  }
   const own = mailboxLimitsOf(mailbox);
   return mailbox.payerId && mailbox.providerId && own && covers(plan, mailbox.providerId)
     ? { ...plan, daily: own.daily, monthly: own.monthly }
@@ -463,6 +485,7 @@ export const linkedCover = async (
 
 const dayOf = (at: Date) => at.toISOString().slice(0, 10);
 const today = () => dayOf(new Date());
+const monthStart = (day: string) => day.slice(0, 8) + '01';
 
 /** Send counts are kept this many days by default; `SEND_USAGE_RETENTION_DAYS` overrides it. */
 const RETENTION_DAYS = 62;
@@ -615,12 +638,11 @@ export const poolReport = async (
   plan: PlanOf = planOf,
 ) => {
   const day = today();
-  const monthStart = day.slice(0, 8) + '01';
   const [days, senders] = await Promise.all([
     db
       .select({ day: sendUsage.day, sent: sendUsage.sent })
       .from(sendUsage)
-      .where(and(eq(sendUsage.poolId, pool), gte(sendUsage.day, monthStart)))
+      .where(and(eq(sendUsage.poolId, pool), gte(sendUsage.day, monthStart(day))))
       .orderBy(asc(sendUsage.day)),
     db
       .select({
@@ -633,7 +655,7 @@ export const poolReport = async (
       })
       .from(sendUsageSender)
       .leftJoin(connection, eq(connection.id, sendUsageSender.mailboxId))
-      .where(and(eq(sendUsageSender.poolId, pool), gte(sendUsageSender.day, monthStart)))
+      .where(and(eq(sendUsageSender.poolId, pool), gte(sendUsageSender.day, monthStart(day))))
       .groupBy(sendUsageSender.mailboxId, connection.email, connection.name, connection.userId)
       .orderBy(sql`sum(${sendUsageSender.count}) desc`),
   ]);

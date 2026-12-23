@@ -14,6 +14,7 @@ import { activeConnectionProcedure, activeDriverProcedure, router } from '../trp
 import { getZeroAgent, getZeroDB, withFreshDb } from '../../lib/server-utils';
 import type { OutreachAnswer, ScheduledSend } from '../../lib/driver/types';
 import { isReasonError, ReasonError } from '../../lib/error-reasons';
+import { LONGEST_PERIOD_SECONDS } from '../../lib/outreach/pace';
 import { copyOptOuts } from '../../lib/outreach/copy-opt-outs';
 import { sendingBusiness } from '../../lib/outreach/business';
 import { findMailProvider } from '../../lib/mail-providers';
@@ -29,11 +30,19 @@ import { z } from 'zod';
 
 const minute = z.number().int().min(0).max(1440);
 
+const isTimezone = (timeZone: string) => {
+  try {
+    return !!new Intl.DateTimeFormat('en-US', { timeZone });
+  } catch {
+    return false;
+  }
+};
+
 const ruleSchema = z.discriminatedUnion('kind', [
   z.object({
     id: z.string().optional(),
     kind: z.literal('hours'),
-    timezone: z.string().min(1).max(64),
+    timezone: z.string().max(64).refine(isTimezone),
     windows: z
       .array(
         z
@@ -53,7 +62,7 @@ const ruleSchema = z.discriminatedUnion('kind', [
     kind: z.literal('limit'),
     scope: z.enum(RATE_LIMIT_SCOPES),
     amount: z.number().int().min(1).max(1_000_000),
-    perSeconds: z.number().int().min(1).max(2_678_400),
+    perSeconds: z.number().int().min(1).max(LONGEST_PERIOD_SECONDS),
   }),
 ]);
 

@@ -1,6 +1,6 @@
 import { useActiveConnection } from '@/hooks/use-connections';
+import { nextOpening } from '@zero/server/sending-hours';
 import { useTRPC } from '@/providers/query-provider';
-import { nextOpening } from '@/lib/outreach/hours';
 import { useQuery } from '@tanstack/react-query';
 import { when } from '@/lib/outreach/rules';
 import { m } from '@/paraglide/messages';

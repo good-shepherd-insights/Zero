@@ -114,7 +114,7 @@ describe('postgresSendPool', () => {
     expect((await poolMailboxes(db, 'business:biz')).sort()).toEqual(['a', 'b', 'g']);
     expect(await poolMailboxes(db, 'mailbox:s')).toEqual(['s']);
     await expect(poolMailboxes(db, 'team:x' as PoolId)).rejects.toThrow(
-      'Not a business or mailbox id',
+      'Not a business or mailbox or marketing id',
     );
     // Each count and refund is reported, and a listener that throws doesn't fail the send.
     const heard: string[] = [];
@@ -332,6 +332,35 @@ describe("a provider's own limits (send-plans.json mailboxLimits)", () => {
       full: false,
       plan: { id: 'mail-linked-account' },
     });
+    await pg.close();
+  });
+
+  it('count the marketing email of connected mailboxes for their business, apart from its other mail', async () => {
+    const { pg, db, withDb } = await setup();
+    const plan = () => pro;
+    const box = (id: string) => ({ id, email: `${id}@gmail.test`, userId: 'ann' });
+    const [one, two] = ['g1', 'g2'].map((id) =>
+      postgresSendPool(withDb, { ...box(id), marketingFor: 'biz' }, { plan }),
+    );
+    const desk = postgresSendPool(withDb, { ...box('d'), email: 'd@cold.test' }, { plan });
+    const { daily, monthly } = planCatalog.connectedMarketing();
+    // Sent at once, the two can't take the last place together.
+    const last = await Promise.all([
+      one!.reserve(daily - 1, new Date()),
+      two!.reserve(1, new Date()),
+      two!.reserve(1, new Date()),
+    ]);
+    expect(last.filter((refused) => refused === 'day')).toHaveLength(1);
+    expect(await desk.reserve(1, new Date())).toBeNull();
+    expect(await two!.usage()).toMatchObject({
+      sentToday: daily,
+      dailyLimit: daily,
+      monthlyLimit: monthly,
+    });
+    expect(await desk.usage()).toMatchObject({ sentToday: 1, dailyLimit: pro.daily });
+    expect((await poolMailboxes(db, 'marketing:biz')).sort()).toEqual(['g1', 'g2']);
+    await two!.release(1, new Date());
+    expect(await one!.reserve(1, new Date())).toBeNull();
     await pg.close();
   });
 });

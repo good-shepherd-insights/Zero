@@ -17,10 +17,10 @@ import {
 } from '@/lib/outreach/rules';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SettingsCard } from '@/components/settings/settings-card';
+import type { SendingWindow } from '@zero/server/sending-hours';
 import { useActiveConnection } from '@/hooks/use-connections';
 import { useTRPC } from '@/providers/query-provider';
 import { Checkbox } from '@/components/ui/checkbox';
-import type { Window } from '@/lib/outreach/hours';
 import { displayTimezone } from '@/lib/timezones';
 import { formatPrice } from '@/lib/format-price';
 import { SectionFailed } from './section-failed';
@@ -175,7 +175,7 @@ export function SendingSettings() {
   );
 }
 
-type Hours = { timezone: string; windows: Window[]; jitterMinutes: number };
+type Hours = { timezone: string; windows: SendingWindow[]; jitterMinutes: number };
 
 /**
  * One weekly window: the days and the hours mail may go out. Hours made elsewhere with several
