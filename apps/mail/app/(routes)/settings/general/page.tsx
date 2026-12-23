@@ -8,6 +8,14 @@ import {
   selectTrigger,
 } from '@/components/settings/settings-ui';
 import {
+  Select,
+  SelectArrow,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
   Form,
   FormControl,
   FormDescription,
@@ -15,13 +23,6 @@ import {
   FormItem,
   FormLabel,
 } from '@/components/ui/form';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { DEFAULT_MAIL_LAYOUT, mailLayouts } from '@/lib/mail-layouts';
 import { useForm, type ControllerRenderProps } from 'react-hook-form';
@@ -91,6 +92,7 @@ const TimezoneSelect = memo(
             >
               <Clock className="text-iconLight dark:text-iconDark shrink-0" />
               <span className="truncate">{timezoneLabel(field.value)}</span>
+              <SelectArrow className="ml-auto" />
             </Button>
           </FormControl>
         </PopoverTrigger>

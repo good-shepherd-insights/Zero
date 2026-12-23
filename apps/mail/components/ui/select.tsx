@@ -21,6 +21,11 @@ const SelectGroup = SelectPrimitive.Group;
 
 const SelectValue = SelectPrimitive.Value;
 
+/** A closed choice box's down arrow; a combobox that isn't a Select (a popover) draws the same. */
+const SelectArrow = ({ className, ...props }: React.ComponentProps<typeof ChevronDown>) => (
+  <ChevronDown className={cn('text-muted-foreground size-4 shrink-0', className)} {...props} />
+);
+
 const SelectTrigger = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>
@@ -35,7 +40,7 @@ const SelectTrigger = React.forwardRef<
   >
     {children}
     <SelectPrimitive.Icon asChild>
-      <ChevronDown className="text-muted-foreground size-4 shrink-0" />
+      <SelectArrow />
     </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 ));
@@ -149,6 +154,7 @@ SelectSeparator.displayName = SelectPrimitive.Separator.displayName;
 
 export {
   Select,
+  SelectArrow,
   SelectGroup,
   SelectValue,
   SelectTrigger,
