@@ -3053,7 +3053,23 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   async syncThread(params: { threadId: string; durable?: boolean }): Promise<ThreadSyncResult> {
-    return this.withMailboxWork(() => this.importThread(params));
+    return this.withMailboxWork(async () => {
+      const result = await this.importThread(params);
+      // The provider has no such thread: mark only the thread, so reads stop importing it. Its
+      // messages stay, as on IMAP they may have moved to another conversation.
+      if (!result.success && result.reason === 'No latest message') {
+        this.labelStore.markThreadGone(params.threadId);
+        try {
+          await this.agent?.broadcastChatMessage({
+            type: OutgoingMessageType.Mail_Get,
+            threadId: params.threadId,
+          });
+        } catch (error) {
+          console.warn(`[syncThread] Failed to broadcast update for ${params.threadId}:`, error);
+        }
+      }
+      return result;
+    });
   }
 
   private async importThread({
@@ -3993,21 +4009,22 @@ export class ZeroDriver extends Agent<ZeroEnv> {
           LIMIT 1
         `;
 
+      // Importing only while the thread isn't marked gone.
+      const importing = !this.labelStore.isThreadDeleted(id);
       if (!result || result.length === 0) {
-        if (!this.labelStore.isThreadDeleted(id)) {
-          await this.ensureCachedThreadImport(id);
-        }
+        if (importing) await this.ensureCachedThreadImport(id);
         return {
           messages: [],
           latest: undefined,
           hasUnread: false,
           totalReplies: 0,
           labels: [],
+          ...(importing && { importing }),
         } satisfies IGetThreadResponse;
       }
       const row = result[0] as { latest_label_ids: string };
       const storedThread = await this.env.THREADS_BUCKET.get(this.getThreadKey(id));
-      if (!storedThread) {
+      if (!storedThread && importing) {
         await this.ensureCachedThreadImport(id);
       }
 
@@ -4057,6 +4074,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         totalReplies: messages.filter((e) => e.isDraft !== true).length,
         labels: latestLabelIds.map((id: string) => ({ id, name: id })),
         isLatestDraft,
+        ...(!storedThread && importing && { importing }),
       } satisfies IGetThreadResponse;
     } catch (error) {
       console.error('Failed to get thread from database:', error);

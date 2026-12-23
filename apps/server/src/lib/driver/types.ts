@@ -17,6 +17,7 @@ export interface IGetThreadResponse {
   totalReplies: number;
   labels: { id: string; name: string }[];
   isLatestDraft?: boolean;
+  importing?: boolean;
 }
 
 export const IGetThreadResponseSchema = z.object({
@@ -25,6 +26,8 @@ export const IGetThreadResponseSchema = z.object({
   hasUnread: z.boolean(),
   totalReplies: z.number(),
   labels: z.array(z.object({ id: z.string(), name: z.string() })),
+  /** Not stored yet: an import has started, and the thread is pushed to the app when it lands. */
+  importing: z.boolean().optional(),
 });
 
 export interface ParsedDraft {

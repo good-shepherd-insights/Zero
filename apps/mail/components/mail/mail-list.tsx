@@ -1,4 +1,11 @@
 import {
+  isCancelledError,
+  useQueryClient,
+  type QueryClient,
+  type QueryKey,
+  type UseQueryResult,
+} from '@tanstack/react-query';
+import {
   Archive2,
   ExclamationCircle,
   GroupPeople,
@@ -15,8 +22,13 @@ import {
   useState,
   type ComponentProps,
 } from 'react';
+import {
+  THREAD_STALE_TIME,
+  useThreadPrefetch,
+  useThreadRowData,
+  useThreads,
+} from '@/hooks/use-threads';
 import { ThreadListContextMenu, threadListFetchingAtom } from '@/components/context/thread-context';
-import { useThreadPrefetch, useThreadRowData, useThreads } from '@/hooks/use-threads';
 import type { ThreadListSummary } from '../../../server/src/lib/thread-list-summary';
 import { useOptimisticThreadState } from '@/components/mail/optimistic-thread-state';
 import { focusedIndexAtom, useMailNavigation } from '@/hooks/use-mail-navigation';
@@ -25,11 +37,12 @@ import type { MailSelectMode, ParsedMessage, ThreadProps } from '@/types';
 import type { ParsedDraft } from '../../../server/src/lib/driver/types';
 import { useOptimisticActions } from '@/hooks/use-optimistic-actions';
 import { type ThreadDestination } from '@/lib/thread-actions';
-import type { UseQueryResult } from '@tanstack/react-query';
 import { useSearchValue } from '@/hooks/use-search-value';
 import { highlightText } from '@/lib/email-utils.client';
 import { getMailLoadState } from '@/lib/mail-load-state';
+import { useTRPC } from '@/providers/query-provider';
 import { useMail } from '@/components/mail/use-mail';
+import { useOpenDraft } from './thread-draft-card';
 import { MailLoadError } from './mail-load-error';
 import { markThreadOpenStart } from '@/lib/perf';
 import { Avatar } from '../ui/avatar';
@@ -685,17 +698,77 @@ const Thread = memo(
 
 const EMPTY_LABELS: UserLabels = [];
 
+/** Bumped by every Drafts row click, so a slow earlier click never opens over a later one. */
+let lastDraftClick = 0;
+
+/** How long a Drafts click waits for its conversation to be imported before saying try again. */
+const IMPORT_WAIT_MS = 10_000;
+
+/** Resolves once the app is told the thread changed (the push invalidates it), or after the wait. */
+const importLanded = (queryClient: QueryClient, queryKey: QueryKey) =>
+  new Promise<void>((resolve) => {
+    const query = queryClient.getQueryCache().find({ queryKey, exact: true });
+    const done = () => {
+      unsubscribe();
+      clearTimeout(timer);
+      resolve();
+    };
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (event.query === query && event.type === 'updated' && event.action.type === 'invalidate')
+        done();
+    });
+    const timer = setTimeout(done, IMPORT_WAIT_MS);
+  });
+
 const Draft = memo(function Draft({ message }: { message: { id: string } }) {
   const draftQuery = useDraft(message.id) as UseQueryResult<ParsedDraft>;
   const draft = draftQuery.data;
   useDisplayTimezone();
-  const [, setComposeOpen] = useQueryState('isComposeOpen');
-  const [, setDraftId] = useQueryState('draftId');
-  const handleMailClick = useCallback(() => {
-    setComposeOpen('true');
-    setDraftId(message.id);
-    return;
-  }, [message.id]);
+  const openDraft = useOpenDraft();
+  // Waiting for its conversation to load.
+  const [opening, setOpening] = useState(false);
+  const queryClient = useQueryClient();
+  const trpc = useTRPC();
+  const handleMailClick = useCallback(async () => {
+    if (!draft) return;
+    // A saved reply opens in its conversation, so it is sent with the original under it.
+    const threadId = (draft.inReplyTo && draft.threadId) || undefined;
+    const click = ++lastDraftClick;
+    const connection = () => queryClient.getQueryData(trpc.connections.getDefault.queryKey())?.id;
+    const from = { href: location.href, connection: connection() };
+    let thread: Parameters<typeof openDraft>[0]['thread'] = { messages: [] };
+    if (threadId) {
+      const options = {
+        ...trpc.mail.get.queryOptions({ id: threadId }),
+        // An answer from before the import landed is never reused.
+        staleTime: (query: { state: { data?: { importing?: boolean } } }) =>
+          query.state.data?.importing ? 0 : THREAD_STALE_TIME,
+      };
+      setOpening(true);
+      try {
+        let read = await queryClient.fetchQuery(options);
+        // Not stored yet: wait for the import, as the open thread does, then read it once more,
+        // also when the push came before the first answer did.
+        if (read.importing) {
+          await importLanded(queryClient, options.queryKey);
+          read = await queryClient.fetchQuery(options);
+        }
+        thread = { ...read, messages: read.messages.filter((msg) => !msg.isDraft) };
+      } catch (error) {
+        if (isCancelledError(error)) return;
+        thread = null;
+      } finally {
+        setOpening(false);
+      }
+    }
+    // Only the latest click opens, and only while the person is still where they clicked.
+    const movedOn =
+      click !== lastDraftClick ||
+      location.href !== from.href ||
+      connection() !== from.connection ||
+      queryClient.isMutating({ mutationKey: trpc.connections.setDefault.mutationKey() }) > 0;
+    if (!movedOn) openDraft({ draftId: message.id, draft, thread, threadId });
+  }, [message.id, draft, openDraft, queryClient, trpc]);
 
   if (!draft) {
     return (
@@ -731,7 +804,11 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
   }
 
   return (
-    <div className="select-none py-1" onClick={handleMailClick}>
+    <div
+      className={cn('select-none py-1', opening && 'animate-pulse cursor-wait')}
+      aria-busy={opening}
+      onClick={() => void handleMailClick()}
+    >
       <div
         key={message.id}
         className={cn(

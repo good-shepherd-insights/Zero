@@ -791,7 +791,7 @@ const MessageList = ({
                   draft={draft}
                   draftId={draftIds.get(draft.id)}
                   draftIdsLoading={draftIdsLoading}
-                  anchorMessageId={message.id}
+                  messages={messages}
                   threadId={threadId}
                 />
               ))}

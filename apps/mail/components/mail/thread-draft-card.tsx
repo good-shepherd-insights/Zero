@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { anchorDrafts, draftOpening, modeForDraft, stripQuotedOriginal } from '@/lib/reply';
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { anchorDrafts, modeForDraft, stripQuotedOriginal } from '@/lib/reply';
 import { parseAsString, useQueryState, useQueryStates } from 'nuqs';
 import { PencilCompose, Sparkles } from '../icons/icons';
 import { useTRPC } from '@/providers/query-provider';
@@ -21,10 +21,53 @@ import { toast } from 'sonner';
 export const loadReplyComposer = () => import('./reply-composer');
 
 const composerUrlState = {
+  threadId: parseAsString,
+  isComposeOpen: parseAsString,
   mode: parseAsString,
   activeReplyId: parseAsString,
   draftId: parseAsString,
 };
+
+/**
+ * Opens a saved draft where `draftOpening` says: in the reply composer under the message it
+ * answers, or in the full composer. Shared by the draft card in a conversation and the Drafts
+ * folder, which also names the conversation to open.
+ */
+export function useOpenDraft() {
+  const [{ mode }, setComposer] = useQueryStates(composerUrlState);
+  return useCallback(
+    (open: {
+      draftId: string;
+      draft: Parameters<typeof draftOpening>[1];
+      thread: Parameters<typeof draftOpening>[0];
+      threadId?: string;
+    }) => {
+      const opening = draftOpening(open.thread, open.draft);
+      if (opening.open === 'error') {
+        toast.error(m['common.draftCard.openFailed']());
+        return;
+      }
+      // A composer that's already open keeps its own state, so unmount it first (that also saves
+      // whatever was in it) and then open this draft in a fresh one. nuqs updates hook state
+      // synchronously, so flushSync commits the unmount right away; both updates are coalesced
+      // into a single URL write instead of two awaited round-trips.
+      if (mode) {
+        flushSync(() => void setComposer({ mode: null, activeReplyId: null, draftId: null }));
+      }
+      void setComposer(
+        opening.open === 'composer'
+          ? { isComposeOpen: 'true', draftId: open.draftId }
+          : {
+              ...(open.threadId && { threadId: open.threadId }),
+              draftId: open.draftId,
+              mode: modeForDraft(open.draft),
+              activeReplyId: opening.anchorMessageId,
+            },
+      );
+    },
+    [mode, setComposer],
+  );
+}
 
 /** How long a discarded draft stays recoverable before it is actually deleted. */
 const UNDO_DISCARD_MS = 5000;
@@ -73,17 +116,18 @@ export function ThreadDraftCard({
   draft,
   draftId,
   draftIdsLoading,
-  anchorMessageId,
+  messages,
   threadId,
 }: {
   draft: ParsedMessage;
   /** Provider draft id (resolved separately; thread messages only carry the message id). */
   draftId?: string;
   draftIdsLoading: boolean;
-  anchorMessageId: string;
+  /** The conversation without drafts, to place the draft in when it opens. */
+  messages: ParsedMessage[];
   threadId: string;
 }) {
-  const [{ mode }, setComposer] = useQueryStates(composerUrlState);
+  const openDraft = useOpenDraft();
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const { mutateAsync: deleteDraft } = useMutation(trpc.drafts.delete.mutationOptions());
@@ -133,18 +177,7 @@ export function ThreadDraftCard({
       return;
     }
     prefetch();
-    // A composer that's already open keeps its own state, so unmount it first (that also saves
-    // whatever was in it) and then open this draft in a fresh one. nuqs updates hook state
-    // synchronously, so flushSync commits the unmount right away; both updates are coalesced
-    // into a single URL write instead of two awaited round-trips.
-    if (mode) {
-      flushSync(() => void setComposer({ mode: null, activeReplyId: null, draftId: null }));
-    }
-    void setComposer({
-      draftId,
-      mode: modeForDraft(draft),
-      activeReplyId: anchorMessageId,
-    });
+    openDraft({ draftId, draft, thread: { messages } });
   };
 
   const handleDiscard = () => {

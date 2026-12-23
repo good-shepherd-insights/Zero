@@ -502,7 +502,7 @@ export class MailLabelStore {
       ].length
     ) {
       this.removeSyntheticThreadLabels(String(row.thread_id));
-      this.storage.exec('INSERT OR IGNORE INTO mail_deleted_threads VALUES (?)', row.thread_id);
+      this.markThreadGone(String(row.thread_id));
     }
     return row ? String(row.thread_id) : undefined;
   }
@@ -518,9 +518,14 @@ export class MailLabelStore {
     );
   }
 
+  /** Marks only the thread itself as gone; importMessages takes the mark off if it comes back. */
+  markThreadGone(threadId: string) {
+    this.storage.exec('INSERT OR IGNORE INTO mail_deleted_threads VALUES (?)', threadId);
+  }
+
   removeThread(threadId: string) {
     this.removeSyntheticThreadLabels(threadId);
-    this.storage.exec('INSERT OR IGNORE INTO mail_deleted_threads VALUES (?)', threadId);
+    this.markThreadGone(threadId);
     for (const row of [
       ...this.storage.exec(
         'SELECT message_id FROM mail_message_labels WHERE thread_id = ?',

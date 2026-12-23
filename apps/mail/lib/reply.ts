@@ -322,8 +322,36 @@ export const anchorDrafts = <
   return anchored;
 };
 
+/** Where a saved draft opens: under a message of its conversation, in the full composer, or not at all. */
+export type DraftOpening =
+  | { open: 'conversation'; anchorMessageId: string }
+  | { open: 'composer' }
+  | { open: 'error' };
+
+/**
+ * `thread` is the draft's conversation without drafts, or null when it could not be read. One
+ * still being imported can't be told from one that is gone, so it is an error: try again.
+ * A reply whose message is gone goes under the last one. A forward never moves to another
+ * message: it would send that message's text and files. No conversation left: the full composer.
+ */
+export const draftOpening = (
+  thread: { messages: Pick<ParsedMessage, 'id' | 'messageId'>[]; importing?: boolean } | null,
+  draft: Parameters<typeof modeForDraft>[0] & { inReplyTo?: string },
+): DraftOpening => {
+  if (!thread || thread.importing) return { open: 'error' };
+  const { messages } = thread;
+  const wanted = bareMessageId(draft.inReplyTo);
+  const exact = wanted ? messages.find((m) => bareMessageId(m.messageId) === wanted) : undefined;
+  const anchor = exact ?? (modeForDraft(draft) === 'forward' ? undefined : messages.at(-1));
+  return anchor ? { open: 'conversation', anchorMessageId: anchor.id } : { open: 'composer' };
+};
+
 /** Which composer mode best matches an existing draft. */
-export const modeForDraft = (draft: Pick<ParsedMessage, 'subject' | 'to' | 'cc'>): ReplyMode => {
+export const modeForDraft = (draft: {
+  subject?: string;
+  to?: unknown[];
+  cc?: unknown[] | null;
+}): ReplyMode => {
   if (FORWARD_PREFIX.test(draft.subject ?? '')) return 'forward';
   return (draft.to?.length ?? 0) + (draft.cc?.length ?? 0) > 1 ? 'replyAll' : 'reply';
 };

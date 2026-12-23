@@ -7,6 +7,7 @@ import {
   buildReplySubject,
   isInlineAttachment,
   isLikelyNoReply,
+  draftOpening,
   modeForDraft,
   parseAddressList,
   pickFromAddress,
@@ -238,5 +239,56 @@ describe('modeForDraft', () => {
     expect(modeForDraft({ subject: 'Re: x', to: [{ email: 'a@x' }], cc: [{ email: 'b@x' }] })).toBe(
       'replyAll',
     );
+  });
+
+  it('reads a draft from the Drafts folder, whose recipients are plain addresses', () => {
+    expect(modeForDraft({ subject: 'Re: x', to: ['a@x', 'b@x'] })).toBe('replyAll');
+    expect(modeForDraft({ subject: 'Fwd: x' })).toBe('forward');
+  });
+});
+
+describe('draftOpening', () => {
+  const a = { id: 'a', messageId: '<a@x>' };
+  const b = { id: 'b', messageId: '<b@x>' };
+
+  it('opens a draft under the message it answers', () => {
+    expect(draftOpening({ messages: [a, b] }, { subject: 'Re: x', inReplyTo: 'A@x' })).toEqual({
+      open: 'conversation',
+      anchorMessageId: 'a',
+    });
+  });
+
+  it('puts a reply whose message is gone under the last one', () => {
+    expect(draftOpening({ messages: [a, b] }, { subject: 'Re: x', inReplyTo: '<gone@x>' })).toEqual(
+      {
+        open: 'conversation',
+        anchorMessageId: 'b',
+      },
+    );
+  });
+
+  it('never forwards another message than the one the forward was written for', () => {
+    expect(
+      draftOpening({ messages: [a, b] }, { subject: 'Fwd: x', inReplyTo: '<gone@x>' }),
+    ).toEqual({
+      open: 'composer',
+    });
+    expect(draftOpening({ messages: [a, b] }, { subject: 'Fwd: x', inReplyTo: '<b@x>' })).toEqual({
+      open: 'conversation',
+      anchorMessageId: 'b',
+    });
+  });
+
+  it('uses the full composer when the conversation is gone, and nothing when it could not be read', () => {
+    expect(draftOpening({ messages: [] }, { subject: 'Re: x', inReplyTo: '<a@x>' })).toEqual({
+      open: 'composer',
+    });
+    expect(draftOpening(null, { subject: 'Re: x', inReplyTo: '<a@x>' })).toEqual({ open: 'error' });
+  });
+
+  it('opens nothing while the conversation is still being imported', () => {
+    expect(
+      draftOpening({ messages: [], importing: true }, { subject: 'Re: x', inReplyTo: '<a@x>' }),
+    ).toEqual({ open: 'error' });
   });
 });

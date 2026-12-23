@@ -19,6 +19,10 @@ class FakeAgent {
   }
   async schedule() {}
   async cancelSchedule() {}
+  async getQueues() {
+    return [];
+  }
+  async queue() {}
 }
 vi.mock('cloudflare:workers', () => ({ RpcTarget: class {}, env: {} }));
 vi.mock('agents', () => ({ Agent: FakeAgent }));
@@ -144,4 +148,61 @@ it('files practice mail once, also when it was binned or archived before sign-up
   expect(await all()).toEqual(['About first 1', 'About first 2']);
   expect(await inFolder('inbox')).toEqual([]);
   expect(writeLetters).toHaveBeenCalledTimes(1);
+});
+
+it('says when a thread is still being imported, and marks only the thread when the provider has none', async () => {
+  const box = mailbox();
+  getZeroAgent.mockResolvedValue(new DriverRpcDO(box, 'box'));
+  const db = {
+    select: () => ({
+      from: () => ({
+        innerJoin: () => ({ where: async () => [{ id: 'box', address: 'me@biz.test' }] }),
+      }),
+    }),
+  };
+  await openPendingMailbox((run) => run(db as never), {} as never, {
+    userId: 'u',
+    address: 'me@biz.test',
+    domain: 'biz.test',
+  });
+  const [stored] = (await box.list({ folder: '' })).threads;
+  const read = (id: string) => box.getThread(id);
+  const internals = box as unknown as {
+    env: { THREADS_BUCKET: { delete: (key: string) => Promise<unknown> } };
+    getThreadKey: (id: string) => string;
+    driver: { get: (id: string) => Promise<unknown> };
+  };
+
+  const kept = await read(stored!.id);
+  expect(kept.importing).toBeUndefined();
+  const [message] = kept.messages;
+
+  // Stored row, but its copy is missing: imported again.
+  await internals.env.THREADS_BUCKET.delete(internals.getThreadKey(stored!.id));
+  expect((await read(stored!.id)).importing).toBe(true);
+
+  // Never stored: imported, until the provider says it has no such thread.
+  expect(await read('elsewhere')).toMatchObject({ messages: [], importing: true });
+  await box.syncThread({ threadId: 'elsewhere' });
+  expect(await read('elsewhere')).toMatchObject({ messages: [] });
+  expect((await read('elsewhere')).importing).toBeUndefined();
+
+  // Its message moved to another conversation (an IMAP merge): it still shows there.
+  const holding = (id: string) => (thread: string) =>
+    Promise.resolve(
+      thread === id
+        ? { messages: [message], latest: message, hasUnread: false, totalReplies: 1, labels: [] }
+        : { messages: [], hasUnread: false, totalReplies: 0, labels: [] },
+    );
+  internals.driver.get = holding('merged');
+  await box.syncThread({ threadId: stored!.id });
+  await box.syncThread({ threadId: 'merged' });
+  expect((await read('merged')).messages.map(({ id }) => id)).toEqual([message!.id]);
+
+  // A thread marked gone that comes back is shown again.
+  internals.driver.get = holding(stored!.id);
+  await box.syncThread({ threadId: stored!.id });
+  const back = await read(stored!.id);
+  expect(back.messages.map(({ id }) => id)).toEqual([message!.id]);
+  expect(back.importing).toBeUndefined();
 });
