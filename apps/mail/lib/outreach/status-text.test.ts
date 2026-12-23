@@ -43,6 +43,7 @@ const hours = {
   id: 'h',
   kind: 'hours' as const,
   reach: 'mailbox' as const,
+  enabled: true,
   timezone: 'UTC',
   windows: [{ days: [0, 1, 2, 3, 4, 5, 6], startMinute: 840, endMinute: 960 }],
   jitterMinutes: 0,

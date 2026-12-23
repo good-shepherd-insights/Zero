@@ -101,7 +101,7 @@ describe('Pace', () => {
     pace.saveRule(hours);
     pace.saveRule({ ...hours, timezone: 'UTC' });
     expect(pace.rules()).toEqual([
-      { ...hours, timezone: 'UTC', id: expect.any(String), reach: 'mailbox' },
+      { ...hours, timezone: 'UTC', id: expect.any(String), reach: 'mailbox', enabled: true },
     ]);
     for (const scope of PACE_SCOPES.slice(0, 2)) pace.saveRule(limit(scope, 1));
     const reason = (rule: SendingRuleInput) => {
@@ -119,6 +119,32 @@ describe('Pace', () => {
     expect(reason({ ...limit('from_address', 5), id: ruleId('limit') })).toBeUndefined();
     pace.deleteRule(ruleId('limit'));
     expect(reason(limit('to_domain', 1))).toBeUndefined();
+  });
+
+  it('holds nothing by hours that are off, which saving keeps off, and still counts limits', () => {
+    const night = Date.parse('2026-12-16T03:00:00Z');
+    pace.saveRule(hours);
+    pace.saveRule(limit('to_address', 1));
+    pace.switchHours(ruleId('hours'), false);
+    pace.saveRule({ ...hours, timezone: 'UTC' });
+    expect(pace.rules()[0]).toMatchObject({ enabled: false, timezone: 'UTC' });
+    expect(pace.take('bo@x.test', night)).toHaveProperty('id');
+    expect(pace.take('bo@x.test', night)).toEqual({
+      at: night + HOUR,
+      heldBy: { kind: 'limit', ruleId: ruleId('limit') },
+    });
+    pace.switchHours(ruleId('hours'), true);
+    expect(pace.opening('cy@x.test', night).heldBy).toMatchObject({ kind: 'hours' });
+    expect(() => pace.switchHours(ruleId('limit'), false)).toThrow('hours');
+    expect(() => pace.switchHours('other', false)).toThrow('hours');
+  });
+
+  it('reads hours saved before they could be switched off as on', () => {
+    const old = { ...hours, id: 'old', reach: 'mailbox' };
+    db.prepare('INSERT INTO mail_sending_rule VALUES (?, ?)').run('old', JSON.stringify(old));
+    expect(pace.rules()).toEqual([{ ...old, enabled: true }]);
+    const night = Date.parse('2026-12-16T03:00:00Z');
+    expect(pace.opening('bo@x.test', night).heldBy).toEqual({ kind: 'hours', ruleId: 'old' });
   });
 
   it('moves the hours by at most the jitter, the same way each time', () => {

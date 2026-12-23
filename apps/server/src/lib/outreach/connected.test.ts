@@ -284,6 +284,84 @@ describe('counts', () => {
   });
 });
 
+describe('a rule that changes', () => {
+  const evening = Date.UTC(2026, 11, 22, 20);
+  const morning = Date.UTC(2026, 11, 23, 9);
+  const to = (name: string) => ({ mail: { ...mail, to: [{ email: `${name}@x.test` }] } });
+  const evenings = async (names: string[], box = mailbox()) => {
+    await box.marketing.sending.saveRule(officeHours);
+    vi.setSystemTime(evening);
+    const ids: string[] = [];
+    for (const name of names) ids.push(await box.hold(to(name)));
+    await box.until(evening + 5000);
+    const [hours] = await box.marketing.sending.rules();
+    return { ...box, ids, hours: hours!.id };
+  };
+  const times = async ({ marketing }: ReturnType<typeof mailbox>) =>
+    (await marketing.sending.held()).map(({ estimatedSendAt }) => Date.parse(estimatedSendAt!));
+
+  it('lets waiting mail go oldest first once the hours are off, as far as a limit allows', async () => {
+    const box = await evenings(['ann', 'bo', 'cy']);
+    expect(await times(box)).toEqual([morning, morning, morning]);
+    await box.marketing.sending.saveRule(perHour(2));
+    await box.marketing.sending.switchHours(box.hours, false);
+    expect(box.went).toEqual([]);
+    expect(box.host.wake).toHaveBeenLastCalledWith(evening + 5000);
+    await box.until(evening + 5000);
+    expect(box.went).toEqual(['ann', 'bo']);
+    expect(await box.marketing.sending.held()).toMatchObject([
+      { id: box.ids[2], heldBy: { kind: 'limit' } },
+    ]);
+    expect(await times(box)).toEqual([evening + 5000 + HOUR]);
+  });
+
+  it('gives waiting mail no later time, and does not put it in Drafts', async () => {
+    const box = mailbox();
+    await box.direct({ ...mail, to: [{ email: 'zed@x.test' }] });
+    await evenings(['ann'], box);
+    // One a month, and it is taken: past the longest wait.
+    await box.marketing.sending.saveRule({ ...perHour(1), perSeconds: 30 * 86_400 });
+    await box.outbox.run();
+    expect(await times(box)).toEqual([morning]);
+    expect(box.host.saveDraft).not.toHaveBeenCalled();
+  });
+
+  it('leaves mail for a chosen time, in its undo time or being sent as it is', async () => {
+    const box = await evenings(['ann']);
+    const chosen = await box.hold({ ...to('later'), at: evening + DAY });
+    const undo = await box.hold(to('undo'));
+    let leave = () => {};
+    box.host.send.mockImplementationOnce(() => new Promise<void>((done) => (leave = done)));
+    const sending = await box.hold({ ...to('going'), at: evening + 6000 });
+    vi.setSystemTime(evening + 6000);
+    const run = box.outbox.run();
+    await vi.waitFor(async () =>
+      expect(await box.outbox.status(sending)).toMatchObject({ state: 'sending' }),
+    );
+    const before = await Promise.all([chosen, undo, sending].map((id) => box.outbox.status(id)));
+    await box.marketing.sending.switchHours(box.hours, false);
+    expect(await Promise.all([chosen, undo, sending].map((id) => box.outbox.status(id)))).toEqual(
+      before,
+    );
+    expect((await times(box))[0]).toBeLessThan(morning);
+    leave();
+    await run;
+    expect(await box.outbox.status(sending)).toMatchObject({ state: 'sent' });
+  });
+
+  it('sends nothing twice when it meets a run of the outbox', async () => {
+    const box = await evenings(['ann', 'bo']);
+    vi.setSystemTime(morning);
+    await Promise.all([
+      box.outbox.run(),
+      box.marketing.sending.switchHours(box.hours, false),
+      box.outbox.run(),
+    ]);
+    await box.outbox.run();
+    expect(box.went).toEqual(['ann', 'bo']);
+  });
+});
+
 describe('sending waiting mail now', () => {
   it('passes the hours and the pace, not the limit of the day', async () => {
     const { outbox, hold, marketing, went, until } = mailbox();

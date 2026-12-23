@@ -102,9 +102,23 @@ export class ConnectedMarketing {
     held: async (): Promise<HeldSend[]> => this.outbox().waiting(),
     sendNow: (ids) => this.outbox().sendWaiting(ids),
     rules: async () => this.pace.rules(),
-    saveRule: async (rule) => this.pace.saveRule(rule),
-    deleteRule: async (id) => this.pace.deleteRule(id),
+    saveRule: (rule) => this.change(() => this.pace.saveRule(rule)),
+    switchHours: (id, enabled) => this.change(() => this.pace.switchHours(id, enabled)),
+    deleteRule: (id) => this.change(() => this.pace.deleteRule(id)),
   } satisfies Partial<OutreachMethods>;
+
+  /** Changes the rules, then lets waiting mail go as soon as the new ones allow. */
+  private async change(rules: () => void) {
+    rules();
+    const now = new Date();
+    const waiting = await this.outbox().waiting();
+    await this.outbox().hasten(
+      waiting.map(({ id, to, heldBy }) => {
+        const from = heldBy?.kind === 'day' ? nextDay(now) : now.getTime();
+        return { id, at: Math.min(...to.map((address) => this.pace.opening(address, from).at)) };
+      }),
+    );
+  }
 
   /** Null for a mailbox of no business, which can send no marketing email. */
   private pool(): Promise<SendPool | null> {

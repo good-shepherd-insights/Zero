@@ -453,6 +453,7 @@ type AiInbxRule = {
   id: string;
   space_id: string | null;
   builtin: boolean;
+  enabled: boolean;
   match: { field: string; pattern: string }[];
 } & (
   | {
@@ -633,6 +634,7 @@ export const aiInbxSending = (
     if (rule.space_id !== (await space()) || rule.builtin || !reached)
       throw refused('Not this business’s rule', 'not_found', 'notThisMailbox');
     mayChange(reached, managesBusiness);
+    return rule;
   };
   /** At the plan's rule cap AI Inbx answers 402 `allowance_reached`. */
   const atCap = (error: unknown): never => {
@@ -647,6 +649,7 @@ export const aiInbxSending = (
           id: rule.id,
           kind: 'hours',
           reach: 'business',
+          enabled: rule.enabled,
           timezone: rule.schedule.timezone,
           windows: rule.schedule.windows.map((w) => ({
             days: w.days,
@@ -834,7 +837,10 @@ export const aiInbxSending = (
       const rules = await all<AiInbxRule>(`/pacing-rules?${await inSpace()}`);
       return rules.flatMap((rule) => {
         const reached = reach(rule);
-        return !rule.builtin && reached ? [toRule(rule, reached)] : [];
+        // A limit switched off at AI Inbx holds nothing and takes none of the plan's rules, so
+        // leaving it out hides nothing that could be freed here.
+        const off = rule.kind === 'limit' && !rule.enabled;
+        return !rule.builtin && !off && reached ? [toRule(rule, reached)] : [];
       });
     },
 
@@ -850,12 +856,19 @@ export const aiInbxSending = (
         await post('/pacing-rules', {
           ...body,
           kind: rule.kind,
+          enabled: true,
           name:
             rule.kind === 'hours'
               ? 'Sending hours'
               : `${rule.amount} per ${rule.perSeconds}s by ${rule.scope}`,
           space_id: await space(),
         }).catch(atCap);
+    },
+
+    async switchHours(id, enabled, managesBusiness) {
+      const rule = await ownRule(id, managesBusiness);
+      if (rule.kind !== 'hours') throw refused('Not sending hours', 'not_found', 'notThisMailbox');
+      await post(`/pacing-rules/${encodeURIComponent(id)}`, { enabled }, 'PATCH').catch(atCap);
     },
 
     async deleteRule(id, managesBusiness) {

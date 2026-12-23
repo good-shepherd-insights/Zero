@@ -40,7 +40,8 @@ vi.mock('../../lib/server-utils', () => ({
   getZeroAgent,
   getZeroDB: async () => ({ findUserConnection: async (id: string) => row(id) }),
   withDb: vi.fn(),
-  withFreshDb: (run: (db: unknown) => unknown) => run({}),
+  withFreshDb: (run: (db: unknown) => unknown) =>
+    run({ query: { member: { findFirst: async () => ({ role: 'member' }) } } }),
 }));
 /** What the business gave as its postal address. */
 let postalAddress: string | null;
@@ -162,6 +163,17 @@ describe('what a mailbox can hold before sending', () => {
     });
     boxes.active.outreach.mockResolvedValueOnce({ done: [] });
     expect(await sendingRouter.createCaller(ctx).rules()).toEqual([]);
+  });
+
+  it('switches hours only where the mailbox has them', async () => {
+    const off = () => sendingRouter.createCaller(ctx).switchHours({ id: 'pace_h', enabled: false });
+    providerId = 'microsoft';
+    await expect(off()).rejects.toMatchObject({ reason: 'mailboxLacksFeature' });
+    expect(boxes.active.outreach).not.toHaveBeenCalled();
+    providerId = 'aiinbx';
+    boxes.active.outreach.mockResolvedValueOnce({ done: undefined });
+    await off();
+    expect(boxes.active.outreach).toHaveBeenCalledWith('switchHours', 'pace_h', false, false);
   });
 
   it('refuses sending hours that end when or before they start, or in no time zone', async () => {

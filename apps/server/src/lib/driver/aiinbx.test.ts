@@ -269,6 +269,28 @@ const reasonOf = (call: Promise<unknown>) =>
     (error: unknown) => outreachRefusal(error)?.refused,
   );
 
+const hoursOff = {
+  id: 'pace_hours',
+  space_id: 'spc_1',
+  builtin: false,
+  enabled: false,
+  match: [{ field: 'from', pattern: '*' }],
+  kind: 'hours',
+  schedule: {
+    timezone: 'UTC',
+    windows: [{ days: [0], start_minute: 540, end_minute: 1020 }],
+    jitter: { open_late_minutes: 0 },
+  },
+};
+const limitOf = (id: string, enabled: boolean) => ({
+  ...hoursOff,
+  id,
+  enabled,
+  match: [{ field: 'from', pattern: 'me@cold.test' }],
+  kind: 'limit',
+  limit: { scope: 'from_address', amount: 20, per_seconds: 3600 },
+});
+
 /** An AI Inbx stand-in for one business space holding mail of two mailboxes. */
 const outreachApi = (atCap = false) =>
   fakeFetch((url, init) => {
@@ -326,6 +348,12 @@ const outreachApi = (atCap = false) =>
         200,
       );
     if (path === '/pacing-rules' && method === 'POST') return json({ id: 'pace_new' });
+    if (path === '/pacing-rules/pace_hours')
+      return atCap && method === 'PATCH'
+        ? json({ code: 'allowance_reached', detail: 'no rules left' }, 402)
+        : json(hoursOff, 200);
+    if (path.startsWith('/pacing-rules?'))
+      return json({ data: [hoursOff, limitOf('pace_on', true), limitOf('pace_off', false)] }, 200);
     if (path === '/pacing-rules/pace_mine')
       return method === 'DELETE'
         ? new Response(null, { status: 204 })
@@ -627,6 +655,37 @@ describe('aiInbxSending', () => {
     expect(calls.findLast((c) => c.url.endsWith('/pacing-rules'))?.body).toMatchObject({
       match: [{ field: 'from', pattern: '*' }],
     });
+  });
+
+  it('refuses a member who widens their own limit to the whole business', async () => {
+    const { fetcher, calls } = outreachApi();
+    const wider = { id: 'pace_mine', kind: 'limit', amount: 2, perSeconds: 86400 } as const;
+    for (const scope of ['rule', 'from_domain', 'to_address', 'to_domain'] as const)
+      expect(await reasonOf(open(fetcher).saveRule({ ...wider, scope }, false))).toBe(
+        'ownersAndAdminsOnly',
+      );
+    expect(calls.some((c) => c.init?.method === 'PATCH')).toBe(false);
+  });
+
+  it('switches hours alone, for owners and admins, and reads which rules are on', async () => {
+    const { fetcher, calls } = outreachApi();
+    const sending = open(fetcher);
+    expect(await reasonOf(sending.switchHours('pace_hours', true, false))).toBe(
+      'ownersAndAdminsOnly',
+    );
+    expect(await reasonOf(sending.switchHours('pace_mine', false, true))).toBe('notThisMailbox');
+    expect(calls.some((c) => c.init?.method === 'PATCH')).toBe(false);
+    await sending.switchHours('pace_hours', true, true);
+    const patch = calls.findLast((c) => c.init?.method === 'PATCH');
+    expect(patch?.url).toMatch(/\/pacing-rules\/pace_hours$/);
+    expect(patch?.body).toEqual({ enabled: true });
+    expect(await sending.rules()).toMatchObject([
+      { id: 'pace_hours', enabled: false },
+      { id: 'pace_on' },
+    ]);
+    expect(
+      await reasonOf(open(outreachApi(true).fetcher).switchHours('pace_hours', true, true)),
+    ).toBe('pacingRulesFull');
   });
 
   it("won't read attachment text of an email this mailbox wasn't on", async () => {

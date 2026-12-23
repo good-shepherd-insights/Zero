@@ -364,7 +364,7 @@ export class Outbox {
   private rows(where: string, ...args: (string | number)[]) {
     return [
       ...this.host.storage.exec(
-        `SELECT * FROM mail_outbox WHERE ${where} ORDER BY due_at`,
+        `SELECT * FROM mail_outbox WHERE ${where} ORDER BY due_at, rowid`,
         ...args,
       ),
     ] as unknown as Row[];
@@ -674,6 +674,19 @@ export class Outbox {
         partly: reached.length > 0,
       };
     });
+  }
+
+  /**
+   * Gives waiting mail these times where they are sooner than its own. None waits longer for it: a
+   * stricter rule is met once its time comes.
+   */
+  async hasten(times: { id: string; at: number }[]) {
+    const sooner = new Map(times.map(({ id, at }) => [id, seconds(Math.max(at, Date.now()))]));
+    for (const { id, due_at } of this.rows(WAITING)) {
+      const at = sooner.get(id);
+      if (at !== undefined && at < due_at) this.set(id, { due_at: at });
+    }
+    await this.wake();
   }
 
   /** Sends waiting mail now, past its hours and pace; what became of each. */

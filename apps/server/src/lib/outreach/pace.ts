@@ -59,7 +59,11 @@ export class Pace {
 
   rules(): SendingRule[] {
     return [...this.storage.exec('SELECT rule FROM mail_sending_rule ORDER BY rowid')].map(
-      ({ rule }) => JSON.parse(String(rule)) as SendingRule,
+      ({ rule }) => {
+        const saved = JSON.parse(String(rule)) as SendingRule;
+        // Hours saved before they could be switched off don't say.
+        return saved.kind === 'hours' ? { ...saved, enabled: saved.enabled ?? true } : saved;
+      },
     );
   }
 
@@ -78,7 +82,21 @@ export class Pace {
       if (!old && rules.filter((rule) => rule.kind === 'limit').length >= this.maxLimits)
         throw refused('No more pace limits', 'rule_limit', 'pacingRulesFull');
     }
-    const rule: SendingRule = { ...input, id: old?.id ?? crypto.randomUUID(), reach: 'mailbox' };
+    const own = { id: old?.id ?? crypto.randomUUID(), reach: 'mailbox' } as const;
+    this.put(
+      input.kind === 'hours'
+        ? { ...input, ...own, enabled: old?.kind === 'hours' ? old.enabled : true }
+        : { ...input, ...own },
+    );
+  }
+
+  switchHours(id: string, enabled: boolean) {
+    const hours = this.rules().find((rule) => rule.kind === 'hours');
+    if (hours?.id !== id) throw refused('Not this mailbox’s hours', 'not_found', 'notThisMailbox');
+    this.put({ ...hours, enabled });
+  }
+
+  private put(rule: SendingRule) {
     this.storage.exec(
       `INSERT INTO mail_sending_rule (id, rule) VALUES (?, ?)
          ON CONFLICT (id) DO UPDATE SET rule = excluded.rule`,
@@ -115,7 +133,8 @@ export class Pace {
     }
     // Last: once a limit has room it keeps it, so opening later still fits.
     const hours = rules.find((rule) => rule.kind === 'hours');
-    const opens = hours && nextOpening(hours.timezone, hours.windows, new Date(at), driftOf(hours));
+    const opens =
+      hours?.enabled && nextOpening(hours.timezone, hours.windows, new Date(at), driftOf(hours));
     return opens
       ? { at: opens.getTime(), heldBy: { kind: 'hours', ruleId: hours.id } }
       : { at, heldBy };

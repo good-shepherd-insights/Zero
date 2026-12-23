@@ -299,6 +299,13 @@ export const sendingRouter = router({
         .outreach('saveRule', input, await managesBusiness(ctx))
         .then(answered);
     }),
+  switchHours: capable((s) => s.sendingHours)
+    .input(z.object({ id: z.string(), enabled: z.boolean() }))
+    .mutation(async ({ ctx, input }) =>
+      (await agentOf(ctx))
+        .outreach('switchHours', input.id, input.enabled, await managesBusiness(ctx))
+        .then(answered),
+    ),
   deleteRule: capable((s) => s.sendingHours || s.rateLimits)
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) =>

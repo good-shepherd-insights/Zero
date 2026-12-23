@@ -387,6 +387,8 @@ export type SendingRule =
       id: string;
       kind: 'hours';
       reach: 'business' | 'mailbox';
+      /** Off, it is kept but holds nothing. */
+      enabled: boolean;
       timezone: string;
       windows: SendingWindow[];
       /** Opening and closing drift by up to this many minutes either way. */
@@ -401,9 +403,12 @@ export type SendingRule =
       perSeconds: number;
     };
 
-/** A rule to create (no id) or replace (its id). Its reach follows from its kind and scope. */
+/**
+ * A rule to create (no id) or replace (its id). Its reach follows from its kind and scope; hours
+ * stay on or off, and new ones are on.
+ */
 export type SendingRuleInput =
-  | (Omit<Extract<SendingRule, { kind: 'hours' }>, 'id' | 'reach'> & { id?: string })
+  | (Omit<Extract<SendingRule, { kind: 'hours' }>, 'id' | 'reach' | 'enabled'> & { id?: string })
   | (Omit<Extract<SendingRule, { kind: 'limit' }>, 'id' | 'reach'> & { id?: string });
 
 export interface OptOut {
@@ -433,6 +438,8 @@ export interface OutreachSending {
   rules(): Promise<SendingRule[]>;
   /** `managesBusiness`: the member is an owner or admin, so may change business-wide rules. */
   saveRule(rule: SendingRuleInput, managesBusiness: boolean): Promise<void>;
+  /** Switches hours on or off and changes nothing else of them. */
+  switchHours(id: string, enabled: boolean, managesBusiness: boolean): Promise<void>;
   deleteRule(id: string, managesBusiness: boolean): Promise<void>;
   attachmentText(messageId: string, attachmentId: string): Promise<AttachmentText | null>;
 }
