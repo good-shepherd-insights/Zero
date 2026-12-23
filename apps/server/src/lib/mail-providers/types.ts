@@ -3,8 +3,8 @@
  * `MailProvider`, listed once in ./index.ts; nothing else in the app names it.
  */
 import type { ConnectLive, ConnectRun } from '../cloudflare-mail/connect-webhook';
+import type { MailManager, ManagerConfig, OptOut } from '../driver/types';
 import { authProviders, isProviderEnabled } from '../auth-providers';
-import type { MailManager, ManagerConfig } from '../driver/types';
 import type { ConnectRecord } from '../cloudflare-mail/domains';
 import type { LabelStorage } from '../mail-label-store';
 import { openToken } from '../crypto/stored-tokens';
@@ -182,6 +182,11 @@ export interface MailProvider {
    * renewing). Refuses as assertCanLeave does.
    */
   stopRenewal?(connectionIds: string[], leaving?: string): Promise<() => Promise<boolean>>;
+  /**
+   * For a provider that keeps its own list of who opted out: `organizationId`'s, or every
+   * business's, all of it. Null names no business. Reads only; ours is lib/outreach/opt-outs.
+   */
+  optOuts?(organizationId?: string): Promise<(OptOut & { organizationId: string | null })[]>;
   /** Lets a suspended mailbox send again with a clean problem count; false if it was not suspended. */
   reactivate?(connectionId: string): Promise<boolean>;
   /**

@@ -18,6 +18,7 @@ import { sweepExtraAddresses } from './lib/cloudflare-mail/extra-addresses';
 import { getZeroClient, getZeroDB, getZeroAgent } from './lib/server-utils';
 import { sweepDeliveryEvents } from './lib/cloudflare-mail/mailboxes';
 import { authorizeAgentRequest } from './lib/agent-socket-auth';
+import { copyOptOuts } from './lib/outreach/copy-opt-outs';
 import { eq, and, desc, asc, inArray } from 'drizzle-orm';
 import { unsubscribeRouter } from './routes/unsubscribe';
 import { handleAuthRequest } from './lib/auth-recovery';
@@ -754,6 +755,9 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
             .then((found) => found && console.info('[tokens] encrypted', { found }))
             .catch((error) => logError('token encryption', error)),
           tellUnusedAddOns(db).catch((error) => logError('add-on owner notices', error)),
+          copyOptOuts(db)
+            .then((copied) => console.info('[outreach] opt-outs copied', copied))
+            .catch((error) => logError('opt-out copy', error)),
           renewPushSubscriptions(db).catch((error) => logError('push renewal', error)),
         ]);
         return;

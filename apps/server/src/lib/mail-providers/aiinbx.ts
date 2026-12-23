@@ -9,8 +9,13 @@ import {
   type MailboxHost,
   type MailProvider,
 } from './types';
+import {
+  aiInbxEmailToRaw,
+  AiInbxMailManager,
+  aiInbxOptOuts,
+  fetchAiInbxEmail,
+} from '../driver/aiinbx';
 import { hostedSettingsFor, findMailboxesByAddress } from '../cloudflare-mail/mailboxes';
-import { aiInbxEmailToRaw, AiInbxMailManager, fetchAiInbxEmail } from '../driver/aiinbx';
 import { hostedCapabilities, hostedMailboxHooks, reactivateHosted } from './hosted';
 import { connectOrigin, domainList } from '../cloudflare-mail/domains';
 import { AIINBX_RESERVED, aiInbxDomainLive } from './aiinbx-domain';
@@ -18,10 +23,12 @@ import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
 import { verifyWebhookSignature } from '../webhook-signature';
 import { hostedRawPrefix } from '../driver/cloudflare';
 import { getZeroAgent, withDb } from '../server-utils';
+import { logOutreachFacts } from './aiinbx-facts';
 import type { MailProviderId } from './ids';
 import { linkEvent } from './aiinbx-links';
 import { parseJson } from '../parse-json';
 import { memberBusiness } from '../teams';
+import { logError } from '../log-error';
 import { envInt } from '../env-values';
 import { env } from '../../env';
 import { z } from 'zod';
@@ -38,7 +45,7 @@ declare module './types' {
     AIINBX_MAIL_DOMAINS?: string;
     /** Held mail read per queue snapshot, 1–2000 (default 2000). */
     AIINBX_QUEUE_SAMPLE?: string;
-    /** Items per page when listing scheduled mail, rules and opt-outs, 1–100 (default 100). */
+    /** Items per page when listing scheduled mail and rules, 1–100 (default 100). */
     AIINBX_PAGE_SIZE?: string;
     /** Most items one such list returns, across pages (default 1000). */
     AIINBX_LIST_MAX?: string;
@@ -154,6 +161,16 @@ export const aiinbx = {
   available: (env) => !!env.AIINBX_API_KEY && !!env.CLOUDFLARE_DNS_TOKEN && !!connectOrigin(env),
   stores: (conn) => [hostedRawPrefix(conn.id)],
   reactivate: reactivateHosted,
+  // One workspace holds linked accounts too, so this reads theirs as well.
+  async optOuts(organizationId) {
+    const apiKey = env.AIINBX_API_KEY;
+    if (!apiKey) return [];
+    if (!organizationId)
+      await logOutreachFacts(apiKey).catch((error: unknown) =>
+        logError('aiinbx outreach facts', error, undefined, { level: 'warn' }),
+      );
+    return aiInbxOptOuts(apiKey, organizationId);
+  },
   domainConnect: { reserved: AIINBX_RESERVED, live: aiInbxDomainLive },
   inbound: { webhook },
   setup: aiInbxMailRouter,

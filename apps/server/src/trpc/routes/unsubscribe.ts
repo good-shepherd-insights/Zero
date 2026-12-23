@@ -4,7 +4,7 @@
  */
 import { createRateLimiterMiddleware, publicProcedure, router } from '../trpc';
 import { openUnsubscriber } from '../../lib/outreach/link';
-import { addOptOut } from '../../lib/outreach/opt-outs';
+import { addOptOuts } from '../../lib/outreach/opt-outs';
 import { ReasonError } from '../../lib/error-reasons';
 import { withDb } from '../../lib/server-utils';
 import { organization } from '../../db/schema';
@@ -36,7 +36,7 @@ export const unsubscribeRouter = router({
   confirm: linkProcedure.mutation(({ input }) =>
     withDb(async (db) => {
       const { unsubscriber } = await openLink(db, input.token);
-      await addOptOut(db, { ...unsubscriber, reason: 'unsubscribe' });
+      await addOptOuts(db, [{ ...unsubscriber, reason: 'unsubscribe' }]);
     }),
   ),
 });

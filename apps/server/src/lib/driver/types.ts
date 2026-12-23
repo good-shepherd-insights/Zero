@@ -413,7 +413,6 @@ export interface OutreachSending {
   /** `managesBusiness`: the member is an owner or admin, so may change business-wide rules. */
   saveRule(rule: SendingRuleInput, managesBusiness: boolean): Promise<void>;
   deleteRule(id: string, managesBusiness: boolean): Promise<void>;
-  optOuts(): Promise<OptOut[]>;
   attachmentText(messageId: string, attachmentId: string): Promise<AttachmentText | null>;
 }
 

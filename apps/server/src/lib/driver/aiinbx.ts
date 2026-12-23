@@ -284,17 +284,57 @@ export const aiInbxLinkUrl = async (
     )
   ).url;
 
-/** Every Gmail and Outlook account linked in the AI Inbx workspace. */
-export async function* aiInbxMailboxes(apiKey: string) {
+/** Everything on one of AI Inbx's lists, page by page. */
+export async function* aiInbxPages<T>(
+  apiKey: string,
+  path: string,
+  filter: Record<string, string> = {},
+) {
   let cursor: string | null = null;
   do {
-    const query = new URLSearchParams({ limit: '100', ...(cursor && { cursor }) });
-    const page: Page<{ id: string; address: string; metadata: Record<string, string> }> =
-      await aiInbxApi(apiKey, `/mailboxes?${query}`, {}, fetch);
+    const query = new URLSearchParams({ ...filter, limit: '100', ...(cursor && { cursor }) });
+    const page: Page<T> = await aiInbxApi(apiKey, `${path}?${query}`);
     yield* page.data;
     cursor = page.next_cursor;
   } while (cursor);
 }
+
+/** Every Gmail and Outlook account linked in the AI Inbx workspace. */
+export const aiInbxMailboxes = (apiKey: string) =>
+  aiInbxPages<{ id: string; address: string; metadata: Record<string, string> }>(
+    apiKey,
+    '/mailboxes',
+  );
+
+/**
+ * The opt-outs AI Inbx keeps: `organizationId`'s, or everyone's, each with the business whose space
+ * it is in and null for the list every space shares. Reads only, so it makes no space.
+ */
+export const aiInbxOptOuts = async (apiKey: string, organizationId?: string) => {
+  const businesses = new Map<string, string | null>();
+  for await (const space of aiInbxPages<{ id: string; external_id: string | null }>(
+    apiKey,
+    '/spaces',
+    organizationId ? { external_id: organizationId } : {},
+  ))
+    businesses.set(space.id, space.external_id);
+  const [space] = businesses.keys();
+  if (organizationId && !space) return [];
+  const optOuts: (OptOut & { organizationId: string | null })[] = [];
+  for await (const entry of aiInbxPages<{
+    address: string;
+    reason: OptOut['reason'];
+    space_id: string | null;
+    created_at: string;
+  }>(apiKey, '/suppressions', organizationId ? { space: space! } : {}))
+    optOuts.push({
+      address: entry.address,
+      reason: entry.reason,
+      createdAt: entry.created_at,
+      organizationId: (entry.space_id && businesses.get(entry.space_id)) || null,
+    });
+  return optOuts;
+};
 
 /** The name on a linked account. */
 export const aiInbxAccountName = async (apiKey: string, linkedId: string) =>
@@ -772,17 +812,6 @@ export const aiInbxSending = (
       await ownRule(id, managesBusiness);
       // DELETE answers 204 with no body.
       await call(`/pacing-rules/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    },
-
-    async optOuts() {
-      const entries = await all<{ address: string; reason: OptOut['reason']; created_at: string }>(
-        `/suppressions?${await inSpace()}`,
-      );
-      return entries.map((entry) => ({
-        address: entry.address,
-        reason: entry.reason,
-        createdAt: entry.created_at,
-      }));
     },
 
     async attachmentText(messageId, attachmentId) {

@@ -12,8 +12,10 @@ import { notHeld, type Canceled, type DraftSource, type HeldEmail } from '../../
 import { activeConnectionProcedure, activeDriverProcedure, router } from '../trpc';
 import { getZeroAgent, getZeroDB, withFreshDb } from '../../lib/server-utils';
 import type { OutreachAnswer, ScheduledSend } from '../../lib/driver/types';
+import { copyOptOuts } from '../../lib/outreach/copy-opt-outs';
 import { sendingBusiness } from '../../lib/outreach/business';
 import { findMailProvider } from '../../lib/mail-providers';
+import { optOutsOf } from '../../lib/outreach/opt-outs';
 import { outboxConfig } from '../../lib/outbox-config';
 import { member, organization } from '../../db/schema';
 import { ReasonError } from '../../lib/error-reasons';
@@ -302,8 +304,15 @@ export const sendingRouter = router({
           .where(eq(organization.id, business.id));
       }),
     ),
-  optOuts: capable((s) => s.suppressions).query(async ({ ctx }) =>
-    (await agentOf(ctx)).outreach('optOuts').then(answered),
+  /** Who the business may not send marketing email to; null where there is none. */
+  optOuts: capable((s) => s.suppressions).query(({ ctx }) =>
+    withFreshDb(async (db) => {
+      const business = await marketingFor(db, ctx);
+      if (!business) return null;
+      // First, so none that only the provider has yet is missing.
+      await copyOptOuts(db, business.id);
+      return optOutsOf(db, business.id);
+    }),
   ),
   attachmentText: capable((s) => s.attachmentText)
     .input(z.object({ messageId: z.string(), attachmentId: z.string() }))
