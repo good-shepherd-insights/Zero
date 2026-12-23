@@ -10,6 +10,10 @@ describe('label changes from the app and the AI tools', () => {
     const modifyLabels = vi.fn(async () => []);
     const rpc = new DriverRpcDO({ modifyLabels } as never, 'conn-1');
     await rpc.modifyLabels(['t1'], ['K_WmVyb19QcmFjdGljZQ', 'SNOOZED'], ['INBOX']);
-    expect(modifyLabels).toHaveBeenCalledWith(['t1'], ['K_WmVyb19QcmFjdGljZQ', 'SNOOZED'], ['INBOX']);
+    expect(modifyLabels).toHaveBeenCalledWith(
+      ['t1'],
+      ['K_WmVyb19QcmFjdGljZQ', 'SNOOZED'],
+      ['INBOX'],
+    );
   });
 });

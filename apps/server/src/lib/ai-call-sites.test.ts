@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { join, relative } from 'node:path';
 
 const ROOT = join(__dirname, '..');
-const CALL = /modelFor\(|aiText\(|AI\.run\(|webSearchTool\(|createAIWebSearch\(|\.aiSearch\(|AI\.toMarkdown\(/;
+const CALL =
+  /modelFor\(|aiText\(|AI\.run\(|webSearchTool\(|createAIWebSearch\(|\.aiSearch\(|AI\.toMarkdown\(/;
 
 /**
  * How each call carries its scope:
@@ -53,13 +54,14 @@ const found = sources(ROOT).flatMap((path) => {
       return [];
     const before = lines.slice(Math.max(0, i - 3), i).join('\n');
     const call = lines.slice(i, i + 7).join('\n');
-    const how: How | 'none' = /(modelFor|aiText)\('\w+', [^,)\s][^,)]*[,)]|modelFor\(task, scope\)/.test(line)
-      ? 'model'
-      : /AI\.run\(/.test(line) && /gatewayFor\(/.test(call) && /countModelCall\(/.test(before)
-        ? 'run'
-        : /logAiCall\(/.test(before + call)
-          ? 'logged'
-          : 'none';
+    const how: How | 'none' =
+      /(modelFor|aiText)\('\w+', [^,)\s][^,)]*[,)]|modelFor\(task, scope\)/.test(line)
+        ? 'model'
+        : /AI\.run\(/.test(line) && /gatewayFor\(/.test(call) && /countModelCall\(/.test(before)
+          ? 'run'
+          : /logAiCall\(/.test(before + call)
+            ? 'logged'
+            : 'none';
     return [{ file, how, line: i + 1 }];
   });
 });

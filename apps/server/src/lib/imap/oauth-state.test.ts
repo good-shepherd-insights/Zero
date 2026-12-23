@@ -1,9 +1,9 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { oauthStateStore, type PendingOAuthState } from './oauth-state';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '../../db/schema';
 import type { DB } from '../../db';
-import { oauthStateStore, type PendingOAuthState } from './oauth-state';
 
 const pending: PendingOAuthState = {
   userId: 'u1',
@@ -60,7 +60,12 @@ describe('oauthStateStore', () => {
   });
 
   it('treats a row that is not a valid sign-in as missing, and removes it', async () => {
-    const bad = ['not json', '{}', JSON.stringify({ ...pending, provider: 'yahoo' }), JSON.stringify({ ...pending, verifier: 7 })];
+    const bad = [
+      'not json',
+      '{}',
+      JSON.stringify({ ...pending, provider: 'yahoo' }),
+      JSON.stringify({ ...pending, verifier: 7 }),
+    ];
     for (const [i, value] of bad.entries())
       await pg.query(
         "INSERT INTO mail0_verification (id, identifier, value, expires_at) VALUES ($1, $2, $3, '2026-12-15T12:30:00')",

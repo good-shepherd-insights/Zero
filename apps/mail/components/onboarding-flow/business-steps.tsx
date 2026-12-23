@@ -1,6 +1,6 @@
 import { Textarea } from '@/components/ui/textarea';
-import { signupButton } from '@/lib/row-styles';
 import { Button } from '@/components/ui/button';
+import { signupButton } from '@/lib/row-styles';
 import { Input } from '@/components/ui/input';
 import { m } from '@/paraglide/messages';
 import type { StepProps } from './flow';

@@ -11,9 +11,7 @@ const WIDTH = 320;
  * about), or in the corner while that isn't on screen yet (the composer before Reply).
  */
 function usePlace(id: string | null) {
-  const [place, setPlace] = useState<{ top?: number; bottom?: number; left: number } | null>(
-    null,
-  );
+  const [place, setPlace] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
   useEffect(() => {
     if (!id) return;
     const measure = () => {

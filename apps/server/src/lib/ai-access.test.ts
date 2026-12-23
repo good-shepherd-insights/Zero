@@ -1,5 +1,5 @@
-import { initTRPC, TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { initTRPC, TRPCError } from '@trpc/server';
 
 const settings = vi.hoisted(() => ({ value: null as unknown }));
 const connections = vi.hoisted(() => ({ opened: 0 }));
@@ -8,7 +8,8 @@ vi.mock('./server-utils', () => ({
   withDb: async (run: (db: unknown) => unknown) => (connections.opened++, run({})),
 }));
 vi.mock('./usage', () => ({
-  aiPerMinuteOf: async (_db: unknown, holder: string) => ({ 'business:biz': 9, 'user:solo': 3 })[holder],
+  aiPerMinuteOf: async (_db: unknown, holder: string) =>
+    ({ 'business:biz': 9, 'user:solo': 3 })[holder],
 }));
 vi.mock('./ai/scope', () => ({
   AiScopeError: class extends Error {},

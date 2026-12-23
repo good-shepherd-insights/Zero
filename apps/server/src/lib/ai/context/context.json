@@ -1,12 +1,6 @@
 {
   "org": {
-    "kinds": [
-      "profile",
-      "tone",
-      "products",
-      "policies",
-      "people"
-    ],
+    "kinds": ["profile", "tone", "products", "policies", "people"],
     "bodyMaxChars": 4000
   },
   "memory": {
@@ -20,25 +14,11 @@
     "inPrompt": 50
   },
   "tasks": {
-    "assistant": [
-      "org",
-      "shared",
-      "mailbox",
-      "recall"
-    ],
-    "compose": [
-      "org",
-      "shared",
-      "mailbox",
-      "recall"
-    ]
+    "assistant": ["org", "shared", "mailbox", "recall"],
+    "compose": ["org", "shared", "mailbox", "recall"]
   },
   "shared": {
-    "kinds": [
-      "fact",
-      "thread",
-      "label"
-    ],
+    "kinds": ["fact", "thread", "label"],
     "inPrompt": 30,
     "maxMailboxes": 5
   }

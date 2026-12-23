@@ -2,7 +2,13 @@
   "enabled": true,
   "aiStartsOn": true,
   "readSeconds": 20,
-  "facts": { "valueChars": 200, "quoteChars": 300, "pageNameChars": 80, "helpWords": 15, "topicsWords": 10 },
+  "facts": {
+    "valueChars": 200,
+    "quoteChars": 300,
+    "pageNameChars": 80,
+    "helpWords": 15,
+    "topicsWords": 10
+  },
   "addressSuggestions": ["hello", "office", "service"],
   "agentTools": [
     {

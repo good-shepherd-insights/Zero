@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RateLimitName, RouteLimit } from './rate-limits';
-import type { LabelStorage } from './mail-label-store';
 import { sqliteStorage } from './testing/sqlite-storage';
+import type { LabelStorage } from './mail-label-store';
 import { DatabaseSync } from 'node:sqlite';
 
 const stub = { limit: vi.fn() };
