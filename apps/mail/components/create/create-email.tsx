@@ -138,8 +138,16 @@ export function CreateEmail({
     restoreStash = null;
   }, []);
 
+  const fromOf = (written: Written) => written.fromEmail || aliases?.[0]?.email || userEmail;
+  const reopen = (written: Written, id: string | null | undefined, moved: boolean) => {
+    // Its own From, chosen or not: another mailbox would fill in one of its own.
+    restoreCompose({ ...written, fromEmail: fromOf(written) });
+    void setDraftId(moved ? null : (id ?? null));
+    void setIsComposeOpen('true');
+  };
+
   const handleSendEmail = async (data: SendData) => {
-    const fromEmail = data.fromEmail || aliases?.[0]?.email || userEmail;
+    const fromEmail = fromOf(data);
     const sendFrom = connections?.connections.find((c) => c.email === fromEmail);
     const fromName = sendFrom?.name ?? userName;
 
@@ -166,12 +174,7 @@ export function CreateEmail({
     };
 
     await send(payload, {
-      reopen: (reopenedId = data.draftId, moved) => {
-        // Its own From, chosen or not: another mailbox would fill in one of its own.
-        restoreStash = { ...data, fromEmail };
-        void setDraftId(moved ? null : (reopenedId ?? null));
-        void setIsComposeOpen('true');
-      },
+      reopen: (reopenedId = data.draftId, moved) => reopen(data, reopenedId, moved),
       isOpen: data.isOpen,
       onSent: () => trackSent(data),
     });
@@ -259,7 +262,8 @@ export function CreateEmail({
               onSendEmail={handleSendEmail}
               otherMailboxes={!conversation}
               draftThreading={conversation}
-              initialUnsaved={!!restored && !draftId}
+              initialUnsaved={!!restored}
+              onReopen={reopen}
               onDraftCreated={setCreated}
               displayNames={new Map(known?.people.map(({ email, name }) => [email, name]))}
               initialMessage={restored?.message ?? (typedDraft?.content || initialBody)}

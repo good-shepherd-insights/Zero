@@ -55,6 +55,7 @@ import { useAiEnabled } from '@/hooks/use-ai-enabled';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
 
+import { keepPage, offerAgain } from '@/lib/undo-send';
 import { useThreadById } from '@/hooks/use-threads';
 import { worthADraft } from '@/lib/draft-content';
 import { cn, formatFileSize } from '@/lib/utils';
@@ -84,7 +85,7 @@ const getAttachmentKey = (file: File) => {
   }
   return key;
 };
-import { sendErrorText } from '@/hooks/use-send-email';
+import { sendErrorText, useReopen } from '@/hooks/use-send-email';
 import { scheduleDays } from '@/hooks/use-scheduled';
 import type { AppRouter } from '@zero/server/trpc';
 import { TemplateButton } from './template-button';
@@ -160,8 +161,8 @@ interface EmailComposerProps {
   onClose?: () => void;
   /** Set to what closes it safely, for a close button outside of it. */
   closeRef?: { current: () => unknown };
-  /** The mailbox of its conversation is gone, with any draft: what was written so far. */
-  onThreadGone?: (written: Written) => void;
+  /** Opens what was written again. `moved`: the tab shows another mailbox than its draft's. */
+  onReopen: (written: Written, draftId: string | null, moved: boolean) => void;
   className?: string;
   autofocus?: boolean;
   settingsLoading?: boolean;
@@ -219,7 +220,7 @@ export function EmailComposer({
   onDraftCreated,
   onClose,
   closeRef,
-  onThreadGone,
+  onReopen,
   className,
   autofocus = false,
   settingsLoading = false,
@@ -296,7 +297,11 @@ export function EmailComposer({
     },
   });
   const { watch, setValue, getValues } = form;
-  const startedWith = useRef(getValues());
+  // What is in no draft counts as written, all of it.
+  const startedWith = useRef({
+    ...getValues(),
+    ...(initialUnsaved && { to: [], cc: [], bcc: [], subject: '' }),
+  });
 
   // Refs used by long-lived callbacks (editor keymaps, document listeners, unmount cleanup)
   // so they always see current values instead of the first render's.
@@ -314,16 +319,17 @@ export function EmailComposer({
     hasUnsavedChangesRef.current = hasUnsavedChanges;
   }, [hasUnsavedChanges]);
   const savingRef = useRef<Promise<string | null> | null>(null);
-  const saveDraftRef = useRef<() => Promise<string | null>>(async () => null);
   const handleCloseRef = useRef<() => Promise<unknown>>(async () => {});
   const mountedRef = useRef(true);
   const discardedRef = useRef(false);
   /** Closing also saves text it opened with, which nobody touched and no draft has. */
   const closingRef = useRef(false);
-  const handOverRef = useRef<() => boolean>(() => false);
+  const leaveRef = useRef(async () => {});
   const openedIn = useRef(tabMailbox());
+  const openedOn = useRef(window.location.pathname);
+  const reopenOnPage = useReopen();
   const sendingRef = useRef(false);
-  const saveErrorShownRef = useRef(false);
+  const saveErrorRef = useRef<string | number>(undefined);
   const processAndSetAttachments = useCallback(
     async (filesToProcess: File[], quality: ImageQuality, showToast: boolean = false) => {
       if (filesToProcess.length === 0) {
@@ -541,13 +547,19 @@ export function EmailComposer({
     }
   }, [editor, autofocus]);
 
+  /** Text, a file, or recipients or a subject that differ from what it opened with. */
+  const hasContent = () =>
+    worthADraft(
+      { ...getValues(), text: editor?.getText() ?? '' },
+      { ...startedWith.current, text: '' },
+    );
+
   // Prevent browser navigation/refresh when there's unsaved content
   useEffect(() => {
     if (!editor) return;
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      const hasContent = editor?.getText()?.trim().length > 0;
-      if (hasContent && (hasUnsavedChangesRef.current || sendingRef.current)) {
+      if ((hasUnsavedChangesRef.current || sendingRef.current) && hasContent()) {
         e.preventDefault();
         e.returnValue = ''; // Required for Chrome
       }
@@ -624,6 +636,7 @@ export function EmailComposer({
         isOpen: () => mountedRef.current,
       });
       if (!mountedRef.current) return;
+      hasUnsavedChangesRef.current = false; // a save that failed meanwhile sets it again
       setHasUnsavedChanges(false);
 
       // The box sweeps down toward the toast (bottom centre) before it closes.
@@ -799,7 +812,7 @@ export function EmailComposer({
           );
           void queryClient.invalidateQueries({ queryKey, refetchType: 'none' });
         }
-        saveErrorShownRef.current = false;
+        saveErrorRef.current = undefined;
         if (mountedRef.current) setLastSavedAt(Date.now());
         return id;
       } catch (error) {
@@ -813,10 +826,9 @@ export function EmailComposer({
           return await write();
         }
         console.error('Error saving draft:', error);
-        if (!saveErrorShownRef.current) {
-          toast.error(m['common.composer.saveDraftFailed']());
-          saveErrorShownRef.current = true;
-        }
+        // Left, sent or discarded, it is no news here: `leave` or the send says what is lost.
+        if (mountedRef.current && !sendingRef.current && !discardedRef.current)
+          saveErrorRef.current ??= toast.error(m['common.composer.saveDraftFailed']());
         // Keep it dirty so the next autosave retries instead of silently dropping changes.
         hasUnsavedChangesRef.current = true;
         if (mountedRef.current) setHasUnsavedChanges(true);
@@ -867,20 +879,34 @@ export function EmailComposer({
     }
   };
 
-  /** Text, a file, or recipients or a subject that differ from what it opened with. */
-  const hasContent = () =>
-    worthADraft(
-      { ...getValues(), text: editor?.getText() ?? '' },
-      { ...startedWith.current, text: '' },
-    );
-
-  /** A reply closes when its mailbox is gone, and would take its text and any draft with it. */
-  const handOver = () => {
-    if (!onThreadGone || !openedIn.current || openedIn.current === tabMailbox()) return false;
-    if (sendingRef.current || !hasContent()) return false;
+  /** It goes without being closed: saves what isn't, and offers it again if that fails. */
+  const leave = async () => {
+    // Its error goes with it. One that stays gets a notice of its own: this one may be fading.
+    if (saveErrorRef.current !== undefined) toast.dismiss(saveErrorRef.current);
+    // A send offers its email again itself.
+    if (discardedRef.current || sendingRef.current) return;
+    const mailbox = openedIn.current ?? tabMailbox();
     const { attachments = [], ...values } = getValues();
-    onThreadGone({ ...values, attachments, message: editor.getHTML(), signatureId });
-    return true;
+    const written = hasContent() && {
+      ...values,
+      attachments,
+      message: editor.getHTML(),
+      signatureId,
+    };
+    // A reply goes when its mailbox is gone, and any draft with it.
+    if (written && inReply && mailbox !== tabMailbox()) return onReopen(written, null, true);
+    if (!hasUnsavedChangesRef.current && !savingRef.current) return;
+    const settle = keepPage();
+    await saveDraft();
+    if (!written || !hasUnsavedChangesRef.current) return settle();
+    offerAgain(
+      m['common.composer.saveDraftFailed'](),
+      () =>
+        void reopenOnPage({ mailbox, page: openedOn.current, answers: inReply }, (moved) =>
+          onReopen(written, draftIdRef.current, moved),
+        ),
+      { settle },
+    );
   };
 
   // Closing keeps the work: save the draft and go. Only ask when it couldn't be saved, because
@@ -949,10 +975,9 @@ export function EmailComposer({
   // Keep long-lived callbacks pointed at the latest closures (assigned after commit, not render).
   useLayoutEffect(() => {
     handleSendRef.current = handleSend;
-    saveDraftRef.current = saveDraft;
     handleCloseRef.current = handleClose;
     if (closeRef) closeRef.current = handleClose;
-    handOverRef.current = handOver;
+    leaveRef.current = leave;
     openedIn.current ??= tabMailbox(); // none until the server has said
   });
 
@@ -962,22 +987,20 @@ export function EmailComposer({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (discardedRef.current || handOverRef.current()) return;
-      if (hasUnsavedChangesRef.current) {
-        void saveDraftRef.current();
-      }
+      void leaveRef.current();
     };
   }, []);
 
   useEffect(() => {
-    if (!hasUnsavedChanges) return;
+    // A save that ends after its send would leave a draft, or an error, of an email that went.
+    if (!hasUnsavedChanges || isSending) return;
 
     const autoSaveTimer = setTimeout(() => {
       void saveDraft();
     }, 3000);
 
     return () => clearTimeout(autoSaveTimer);
-  }, [hasUnsavedChanges, saveDraft]);
+  }, [hasUnsavedChanges, isSending, saveDraft]);
 
   // Only attach files pasted into this composer (it used to grab pastes anywhere on the page).
   // Images pasted into the editor itself are inlined by the editor, so leave those alone.

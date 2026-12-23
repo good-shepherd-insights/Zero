@@ -15,7 +15,7 @@ vi.stubGlobal('sessionStorage', {
   setItem: (key: string, value: string) => store.set(key, value),
 });
 const { followMailbox, mailboxHeader } = await import('./tab-mailbox');
-const { sendWithUndo } = await import('./undo-send');
+const { offerAgain, sendWithUndo } = await import('./undo-send');
 
 const client = new QueryClient();
 followMailbox(client);
@@ -106,5 +106,19 @@ it('asks before the page is left, until the email is sent, taken back, or its er
   first!.onDismiss!({} as never); // its toast closes too
   expect(asksToStay()).toBe(true);
   second!.onDismiss!({} as never);
+  expect(asksToStay()).toBe(false);
+});
+
+it('an email offered again holds the page until it is opened or let go', () => {
+  const reopen = vi.fn();
+  offerAgain('Failed to save draft', reopen);
+  offerAgain('Failed to save draft', reopen);
+  const [first, second] = vi.mocked(toast.error).mock.calls.map(([, options]) => options!);
+  expect(first).toMatchObject({ duration: Infinity, closeButton: true });
+  press(first!.action);
+  expect(reopen).toHaveBeenCalledOnce();
+  expect(asksToStay()).toBe(true);
+  second!.onDismiss!({} as never);
+  expect(reopen).toHaveBeenCalledOnce();
   expect(asksToStay()).toBe(false);
 });

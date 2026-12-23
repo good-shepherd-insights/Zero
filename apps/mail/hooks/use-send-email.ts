@@ -42,6 +42,25 @@ interface Composer {
 }
 
 /**
+ * Opens an email again wherever the person is by now. A reply opens in its conversation, as the
+ * page it was written on shows; a new email on any mail page.
+ */
+export function useReopen() {
+  const navigate = useNavigate();
+  return async (
+    written: { mailbox: string | null; page: string; answers: boolean },
+    open: (moved: boolean) => void,
+  ) => {
+    const moved = written.mailbox !== tabMailbox();
+    const answers = written.answers && !moved;
+    const { pathname } = window.location;
+    if (answers ? pathname !== written.page : !pathname.startsWith('/mail/'))
+      await navigate(answers ? written.page : '/mail/inbox');
+    open(moved);
+  };
+}
+
+/**
  * Sends what a composer holds. Resolves once the server has the email, so the composer can stay
  * open until then; where the mailbox can't hold mail, this page keeps it for the undo time.
  */
@@ -53,7 +72,7 @@ export function useSendEmail() {
   const { data: aliases } = useEmailAliases();
   const { data: settings } = useSettings();
   const { follow, refresh } = useHeldSends();
-  const navigate = useNavigate();
+  const reopenOnPage = useReopen();
   const { mutate: deleteDraft } = useMutation(trpc.drafts.delete.mutationOptions());
   const pressed = useRef<{ email: string; sendId?: string; draftId?: string }>({ email: '' });
 
@@ -67,19 +86,15 @@ export function useSendEmail() {
     });
     if (!connectionId) throw fromIsGone;
     const email = { ...written, connectionId };
-    const openedIn = tabMailbox();
-    const page = window.location.pathname;
+    const from = {
+      mailbox: tabMailbox(),
+      page: window.location.pathname,
+      answers: !!email.replyToMessageId,
+    };
     // Undo can come while the composer is still sweeping away: opened then, it would close again.
     const reopen = async (draftId?: string | null) => {
       for (let i = 0; i < 40 && isOpen(); i++) await new Promise((done) => setTimeout(done, 50));
-      const moved = openedIn !== tabMailbox();
-      // A reply opens in its conversation, as the page it was written on shows; a new email on any
-      // mail page.
-      const answers = !!email.replyToMessageId && !moved;
-      const { pathname } = window.location;
-      if (answers ? pathname !== page : !pathname.startsWith('/mail/'))
-        await navigate(answers ? page : '/mail/inbox');
-      composer.reopen(draftId, moved);
+      await reopenOnPage(from, (moved) => composer.reopen(draftId, moved));
     };
     const mailbox =
       connections?.connections.find((each) => each.id === email.connectionId) ?? active;

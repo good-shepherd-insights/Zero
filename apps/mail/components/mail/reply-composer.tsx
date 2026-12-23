@@ -252,6 +252,7 @@ function ReplyComposerBody({
         ...stash,
         fromEmail: stash.fromEmail ?? prefill.fromEmail,
         draftId: stash.draftId ?? undefined,
+        unsaved: true,
       };
     }
     if (draft) {
@@ -352,6 +353,21 @@ function ReplyComposerBody({
     toast.info(m['common.composer.replyNowNew'](), { duration: 10_000 });
   };
 
+  const reopen = (written: Written, draftId: string | null | undefined, moved: boolean) => {
+    if (moved) return goOnAsNewEmail(written);
+    restoreStash.set(replyToId, {
+      ...written,
+      cc: written.cc ?? [],
+      bcc: written.bcc ?? [],
+      draftId,
+      removedForwardKeys,
+    });
+    void setThreadId(replyToMessage.threadId ?? threadId);
+    void setMode(mode);
+    void setActiveReplyId(replyToId);
+    void setDraftId(draftId ?? null);
+  };
+
   const handleSendEmail = async (data: {
     to: string[];
     cc?: string[];
@@ -368,7 +384,6 @@ function ReplyComposerBody({
     // Capture everything now; the composer is closed when the send is undone.
     const original = replyToMessage;
     const sendMode = mode;
-    const sendThreadId = threadId;
     const userName = (activeConnection?.name || session?.user?.name || '').replace(/[<>"]/g, '');
     // With none, the send is refused and what is written stays open.
     const fromAddress =
@@ -396,27 +411,6 @@ function ReplyComposerBody({
             date: originalDate,
             body: original.decodedBody,
           });
-
-    const stash: RestoreStash = {
-      to: data.to,
-      cc: data.cc ?? [],
-      bcc: data.bcc ?? [],
-      subject: data.subject,
-      message: data.message,
-      attachments: data.attachments,
-      fromEmail: fromAddress,
-      draftId: data.draftId,
-      signatureId: data.signatureId,
-      removedForwardKeys,
-    };
-    const reopen = (reopenedId = data.draftId, moved: boolean) => {
-      if (moved) return goOnAsNewEmail(stash);
-      restoreStash.set(original.id, { ...stash, draftId: reopenedId });
-      if (sendThreadId) void setThreadId(sendThreadId);
-      void setMode(sendMode);
-      void setActiveReplyId(original.id);
-      void setDraftId(reopenedId ?? null);
-    };
 
     const payload = {
       to: data.to.map((email) => toSender(email, names)),
@@ -450,7 +444,8 @@ function ReplyComposerBody({
     };
 
     await send(payload, {
-      reopen,
+      reopen: (reopenedId = data.draftId, moved) =>
+        reopen({ ...data, fromEmail: fromAddress }, reopenedId, moved),
       isOpen: data.isOpen,
       onSent: () => {
         posthog.capture('Reply Email Sent', { mode: sendMode });
@@ -479,7 +474,8 @@ function ReplyComposerBody({
       className="max-w-none! min-h-0 w-full border shadow-none"
       onSendEmail={handleSendEmail}
       onClose={close}
-      onThreadGone={goOnAsNewEmail}
+      onReopen={reopen}
+      initialUnsaved={'unsaved' in initial}
       initialMessage={initial.message}
       initialTo={initial.to}
       initialCc={initial.cc}

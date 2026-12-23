@@ -9,6 +9,36 @@ const warnIfUnsent = (e: BeforeUnloadEvent) => {
   e.preventDefault();
   e.returnValue = '';
 };
+/** Asks before the page is left, until what it returns is called. */
+export const keepPage = () => {
+  const email = {};
+  unsent.add(email);
+  window.addEventListener('beforeunload', warnIfUnsent);
+  return () => {
+    unsent.delete(email);
+    if (!unsent.size) window.removeEventListener('beforeunload', warnIfUnsent);
+  };
+};
+
+/** What went wrong with an email this page may have the only copy of. Stays, to open it again. */
+export const offerAgain = (
+  text: string,
+  reopen: () => void,
+  { id, settle = keepPage() }: { id?: string | number; settle?: () => void } = {},
+) =>
+  toast.error(text, {
+    id,
+    duration: Infinity,
+    closeButton: true,
+    onDismiss: settle,
+    action: {
+      label: m['outbox.reopen'](),
+      onClick: () => {
+        settle();
+        reopen();
+      },
+    },
+  });
 
 /**
  * Gmail-style send: the caller has already closed its composer. One toast offers Undo for
@@ -29,28 +59,9 @@ export function sendWithUndo({
   sentText?: string;
   undoSeconds: number;
 }) {
-  const email = {};
-  unsent.add(email);
-  window.addEventListener('beforeunload', warnIfUnsent);
-  const settle = () => {
-    unsent.delete(email);
-    if (!unsent.size) window.removeEventListener('beforeunload', warnIfUnsent);
-  };
-  const openAgain = () => {
-    settle();
-    reopen();
-  };
-
+  const settle = keepPage();
   let toastId: string | number = '';
-  const failed = (text: string) =>
-    toast.error(text, {
-      id: toastId,
-      // It may be the only copy left.
-      duration: Infinity,
-      closeButton: true,
-      onDismiss: settle,
-      action: { label: m['outbox.reopen'](), onClick: openAgain },
-    });
+  const failed = (text: string) => offerAgain(text, reopen, { id: toastId, settle });
   const now = async () => {
     if (!take()) return;
     toast.loading(m['outbox.sending'](), { id: toastId, action: undefined, duration: Infinity });
@@ -78,7 +89,9 @@ export function sendWithUndo({
     action: {
       label: m['outbox.undo'](),
       onClick: () => {
-        if (take()) openAgain();
+        if (!take()) return;
+        settle();
+        reopen();
       },
     },
   });
