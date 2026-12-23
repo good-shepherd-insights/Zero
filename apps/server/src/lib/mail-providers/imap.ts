@@ -94,7 +94,7 @@ export const imap = {
     scheduledRecovery: true,
     pushSubscription: false,
     crossMailboxReplies: true,
-    labels: { noun: 'folders', create: true, open: 'filter' },
+    labels: { noun: 'folders', create: true, color: false, open: 'filter' },
     connect: 'server-settings',
     reconnect: 'server-settings',
     heldByBusiness: false,

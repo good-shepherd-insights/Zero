@@ -12,7 +12,7 @@ export const google = {
     scheduledRecovery: true,
     pushSubscription: true,
     crossMailboxReplies: true,
-    labels: { noun: 'labels', create: true, open: 'filter' },
+    labels: { noun: 'labels', create: true, color: true, open: 'filter' },
     connect: 'oauth',
     reconnect: 'oauth',
     heldByBusiness: false,

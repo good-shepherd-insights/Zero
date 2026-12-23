@@ -31,7 +31,7 @@ export const hostedCapabilities = {
   scheduledRecovery: false,
   pushSubscription: false,
   crossMailboxReplies: true,
-  labels: { noun: 'folders', create: true, open: 'filter' },
+  labels: { noun: 'folders', create: true, color: false, open: 'filter' },
   connect: 'hosted',
   reconnect: 'none',
   heldByBusiness: true,

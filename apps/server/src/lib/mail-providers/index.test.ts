@@ -28,6 +28,11 @@ describe('mail provider registry', () => {
     expect(mailProvider(id).capabilities.labels.create).toBe(true);
   });
 
+  it('offers label colours only where the mailbox saves them', () => {
+    const saving = mailProviders.filter(({ capabilities }) => capabilities.labels.color);
+    expect(saving.map(({ id }) => id)).toEqual(['google']);
+  });
+
   it('brings outreach domains through connect only once AI Inbx, DNS and connect are set up', () => {
     const aiinbx = mailProvider('aiinbx');
     const setUp = {

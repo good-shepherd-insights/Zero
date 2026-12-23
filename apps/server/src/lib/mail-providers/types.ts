@@ -28,8 +28,13 @@ export interface ProviderCapabilities {
   pushSubscription: boolean;
   /** A reply drafted from another mailbox's message keeps its threading. */
   crossMailboxReplies: boolean;
-  /** How the sidebar names, creates and opens labels. */
-  labels: { noun: 'labels' | 'folders'; create: boolean; open: 'filter' | 'route' };
+  /** How the app names, creates, colours and opens labels; `color` when a chosen colour is saved. */
+  labels: {
+    noun: 'labels' | 'folders';
+    create: boolean;
+    color: boolean;
+    open: 'filter' | 'route';
+  };
   /**
    * How the connect screen adds a mailbox: OAuth sign-in, the IMAP/SMTP server form, a hosted
    * address, a sign-in the provider hosts for an account that needs a paid plan, or not there

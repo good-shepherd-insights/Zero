@@ -14,6 +14,7 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { DEFAULT_LABEL_COLOR, LABEL_COLORS } from '@/lib/label-colors';
+import { useActiveConnection } from '@/hooks/use-connections';
 import { CurvedArrow } from '@/components/icons/icons';
 import type { Label as LabelType } from '@/types';
 import { Button } from '@/components/ui/button';
@@ -56,6 +57,7 @@ export function LabelDialog({
     },
   });
 
+  const { data: activeConnection } = useActiveConnection();
   const formColor = form.watch('color');
 
   // Reset form when editingLabel changes or dialog opens
@@ -127,32 +129,34 @@ export function LabelDialog({
                   </FormItem>
                 )}
               />
-              <div className="space-y-2">
-                <Label>{m['common.labels.color']()}</Label>
-                <div className="w-full">
-                  <div className="flex flex-wrap gap-2">
-                    {LABEL_COLORS.map((color) => (
-                      <button
-                        key={color.backgroundColor}
-                        type="button"
-                        className={`border-hairline/10 h-10 w-10 rounded-[4px] border-[0.5px] transition-all ${
-                          formColor?.backgroundColor.toString() === color.backgroundColor &&
-                          formColor.textColor.toString() === color.textColor
-                            ? 'ring-primary scale-110 ring-2 ring-offset-1'
-                            : 'hover:scale-105'
-                        }`}
-                        style={{ backgroundColor: color.backgroundColor }}
-                        onClick={() =>
-                          form.setValue('color', {
-                            backgroundColor: color.backgroundColor,
-                            textColor: color.textColor,
-                          })
-                        }
-                      />
-                    ))}
+              {activeConnection?.capabilities?.labels.color && (
+                <div className="space-y-2">
+                  <Label>{m['common.labels.color']()}</Label>
+                  <div className="w-full">
+                    <div className="flex flex-wrap gap-2">
+                      {LABEL_COLORS.map((color) => (
+                        <button
+                          key={color.backgroundColor}
+                          type="button"
+                          className={`border-hairline/10 h-10 w-10 rounded-[4px] border-[0.5px] transition-all ${
+                            formColor?.backgroundColor.toString() === color.backgroundColor &&
+                            formColor.textColor.toString() === color.textColor
+                              ? 'ring-primary scale-110 ring-2 ring-offset-1'
+                              : 'hover:scale-105'
+                          }`}
+                          style={{ backgroundColor: color.backgroundColor }}
+                          onClick={() =>
+                            form.setValue('color', {
+                              backgroundColor: color.backgroundColor,
+                              textColor: color.textColor,
+                            })
+                          }
+                        />
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
             <div className="flex justify-end gap-2">
               <Button className="h-8" type="button" variant="outline" onClick={handleClose}>
