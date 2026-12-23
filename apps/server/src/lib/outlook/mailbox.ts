@@ -227,6 +227,12 @@ export class OutlookMailbox {
     return uid === undefined ? undefined : this.sync.idOf(uid);
   }
 
+  /** What an answer to the message with this key says it answers. */
+  answerHeaders(key: string): Record<string, string> {
+    const id = this.store.message(key)?.messageId;
+    return id ? { 'In-Reply-To': `<${id}>`, References: `<${id}>` } : {};
+  }
+
   /** A thread's drafts, by Graph's ids: what the draft calls take. */
   threadDrafts(threadId: string) {
     return this.store

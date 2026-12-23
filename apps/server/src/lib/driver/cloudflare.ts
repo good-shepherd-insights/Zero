@@ -50,7 +50,7 @@ import {
   keywordFromLabelId,
   keywordLabelId,
 } from '../imap/keywords';
-import { addressOf, buildDraftMime, buildOutgoingMime, senderOf } from './outgoing-mime';
+import { addressOf, buildDraftMime, buildOutgoingMime, crlf, senderOf } from './outgoing-mime';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { hasFlag, LOCAL_LABEL_TERMS, messageTags } from '../imap/message-tags';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
@@ -201,7 +201,6 @@ const fullTextFields = async (raw: Uint8Array, headers: ParsedHeaders, maxChars:
 const operatorOf = (term: string) => splitSearchTerm(term).field ?? 'text';
 
 const encoder = new TextEncoder();
-const crlf = (raw: string) => raw.replace(/\r?\n/g, '\r\n');
 
 /** The header block of a raw message (everything before the first blank line). */
 const headerBlock = (raw: Uint8Array) => {

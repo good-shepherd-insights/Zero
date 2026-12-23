@@ -63,6 +63,8 @@ export class FakeGraph {
   /** Answers instead of the next matching request, once each. */
   fail: { match: RegExp; status: number; code?: string; retryAfter?: string }[] = [];
   asked: { path: string; prefer: string | null }[] = [];
+  /** The emails sent as MIME, as they were written. */
+  mimes: string[] = [];
   /** Older than the feeds list; only a search finds it. */
   old: Record<string, Mail[]> = {};
   private versions = new Map<string, number>();
@@ -192,7 +194,8 @@ export class FakeGraph {
 
   fetch = async (input: string | Request, init?: RequestInit) => {
     const url = new URL(String(typeof input === 'string' ? input : input.url));
-    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    const isMime = new Headers(init?.headers).get('content-type') === 'text/plain';
+    const body = init?.body && !isMime ? JSON.parse(String(init.body)) : {};
     if (url.pathname === '/v1.0/$batch') return this.batch(body);
     const path = decodeURIComponent(url.pathname.replace('/v1.0/me/mailFolders', ''));
     this.asked.push({
@@ -202,7 +205,11 @@ export class FakeGraph {
     const refusal = this.refusal();
     if (refusal) return Response.json(refusal.body, refusal);
     if (url.pathname === '/v1.0/me/sendMail') {
-      this.change('SENT', mail('sent', 0, { subject: body.message.subject, isRead: true }));
+      if (isMime) this.mimes.push(Buffer.from(String(init?.body), 'base64').toString());
+      const subject = isMime
+        ? /^Subject: (.*)\r$/m.exec(this.mimes.at(-1)!)![1]
+        : body.message.subject;
+      this.change('SENT', mail('sent', 0, { subject, isRead: true }));
       return new Response(null, { status: 202 });
     }
     if (url.pathname === '/v1.0/me/messages') return this.search(undefined, url);

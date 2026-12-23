@@ -643,4 +643,79 @@ describe('mail sent from Outlook', () => {
     expect(await listed('sent')).toHaveLength(1);
     expect(await listed('draft')).toEqual([]);
   });
+
+  describe('with a header that Graph takes only in a whole message', () => {
+    const optOut = { 'List-Unsubscribe': '<https://example.com/u>' };
+
+    it('goes out as MIME with the header, and is in Sent once', async () => {
+      await sync();
+      await driver.create({ ...outgoing, message: '<p>Grüße</p>\n<p>Bo</p>', headers: optOut });
+      expect(graph.mimes).toHaveLength(1);
+      const [mime] = graph.mimes;
+      expect(mime).toMatch(/^From: .*ann@example\.com.*\r$/m);
+      expect(mime).toMatch(/^To: .*bo@example\.com.*\r$/m);
+      expect(mime).toContain('\r\nList-Unsubscribe: <https://example.com/u>\r\n');
+      expect(mime).toContain('Grüße');
+      expect(mime).not.toMatch(/[^\r]\n/);
+      await sync();
+      expect(await listed('sent')).toEqual(['sent']);
+    });
+
+    it('names the message it answers, unless the email already does', async () => {
+      graph.change('IN', mail('a'));
+      await sync();
+      const { latest } = await driver.get(await threadOf('a'));
+      const reply = { ...outgoing, replyToMessageId: latest!.id };
+      await driver.create({ ...reply, headers: { ...optOut, 'In-Reply-To': '' } });
+      await driver.create({
+        ...reply,
+        headers: { ...optOut, 'in-reply-to': '<b@example.com>', references: '<c@example.com>' },
+      });
+      await driver.create({ ...reply, isForward: true, headers: optOut });
+      const named = graph.mimes.map((mime) =>
+        mime.match(/^(In-Reply-To|References): .*(?=\r$)/gim),
+      );
+      expect(named).toEqual([
+        ['In-Reply-To: <a@example.com>', 'References: <a@example.com>'],
+        ['in-reply-to: <b@example.com>', 'references: <c@example.com>'],
+        null,
+      ]);
+      expect(asked(/create(Reply|Forward)/)).toBe(0);
+    });
+
+    it('is no longer a draft once sent, and still one when it was refused', async () => {
+      graph.change('DRAFTS', mail('d', 1, { isDraft: true }));
+      await sync();
+      graph.fail.push({ match: /sendMail/, status: 503 });
+      await expect(driver.sendDraft('d', { ...outgoing, headers: optOut })).rejects.toThrow();
+      expect(asked(/sendMail/)).toBe(1);
+      expect(folderIn('d')).toBe('DRAFTS');
+      await driver.sendDraft('d', { ...outgoing, headers: optOut });
+      expect(graph.mimes).toHaveLength(1);
+      expect(folderIn('d')).toBeUndefined();
+    });
+
+    it('is sent even when its draft cannot be removed', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      graph.change('DRAFTS', mail('d', 1, { isDraft: true }));
+      graph.fail.push({ match: /messages\/d$/, status: 400 });
+      await driver.sendDraft('d', { ...outgoing, headers: optOut });
+      expect(graph.mimes).toHaveLength(1);
+    });
+  });
+
+  it('goes out as before without one, an answer too', async () => {
+    graph.change('IN', mail('a'));
+    await sync();
+    const { latest } = await driver.get(await threadOf('a'));
+    await driver.create({ ...outgoing, headers: { 'X-Ours': '1', 'List-Unsubscribe': '' } });
+    expect(asked(/sendMail/)).toBe(1);
+    graph.fail.push({ match: /createReply/, status: 400 });
+    const headers = { 'In-Reply-To': '<a@example.com>', References: '<a@example.com>' };
+    await expect(
+      driver.create({ ...outgoing, headers, replyToMessageId: latest!.id }),
+    ).rejects.toThrow();
+    expect(asked(/createReply/)).toBe(1);
+    expect(graph.mimes).toEqual([]);
+  });
 });

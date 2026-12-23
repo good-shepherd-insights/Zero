@@ -63,7 +63,7 @@ import {
 } from '../imap/folders';
 import { ImapIndexStore, headersFromBlock, stableId, type StoredMessage } from '../imap/imap-store';
 import { OAuthRefreshError, refreshAccessToken, type OAuthClientCredentials } from '../imap/oauth';
-import { addressOf, buildDraftMime, buildOutgoingMime, senderOf } from './outgoing-mime';
+import { addressOf, buildDraftMime, buildOutgoingMime, crlf, senderOf } from './outgoing-mime';
 import { MailConnectionError, type SocketFactory } from '../mail-transport/socket';
 import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types';
 import { HEADER_FIELDS, ImapSyncEngine, defaultSyncOptions } from '../imap/sync';
@@ -98,7 +98,7 @@ const IDLE_CLOSE_MS = 20_000;
 const encoder = new TextEncoder();
 
 /** RFC 5322 requires CRLF; mimetext emits bare LF, which strict IMAP servers reject on APPEND. */
-const toCrlf = (raw: string) => encoder.encode(raw.replace(/\r?\n/g, '\r\n'));
+const toCrlf = (raw: string) => encoder.encode(crlf(raw));
 
 const defaultDeps = async (): Promise<ImapDriverDeps> => {
   const [{ env }, { cloudflareSocketFactory }] = await Promise.all([

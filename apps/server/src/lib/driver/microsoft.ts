@@ -6,6 +6,7 @@ import { outlookLogin, type OutlookSettings } from '../outlook/login';
 import { OutlookMailbox, type RawCopies } from '../outlook/mailbox';
 import type { MailManager, ManagerConfig, SendFate } from './types';
 import { sanitizeTipTapHtml } from '../sanitize-tip-tap-html';
+import { buildOutgoingMime, crlf } from './outgoing-mime';
 import { withoutSignatures } from '../signed-part';
 import type { CreateDraftData } from '../schemas';
 import { httpFate, judged } from './send-fate';
@@ -19,6 +20,11 @@ const isRefused = (error: { message?: string; statusCode?: number }) =>
 
 /** Graph's client repeats a call that failed with 503 or 504; a send may have gone through. */
 const ONCE = [new RetryHandlerOptions(undefined, 0)];
+
+/** Graph's JSON holds only `x-` headers; createReply sets the two that name the answered message. */
+const HELD_WITHOUT_MIME = /^(x-|(in-reply-to|references)$)/i;
+const needsMime = ({ headers }: IOutgoingMessage) =>
+  Object.entries(headers ?? {}).some(([name, value]) => value && !HELD_WITHOUT_MIME.test(name));
 
 /** A 404 may be about the message it just sent and moved. */
 export const graphFate = (error: unknown): SendFate => {
@@ -244,6 +250,8 @@ export class OutlookMailManager implements MailManager {
       this.withErrorHandler(
         'create',
         async () => {
+          if (needsMime(data)) return this.sendMime(data);
+
           // Replies/forwards go through createReply/createForward so Exchange sets
           // In-Reply-To/References and files them in the right conversation.
           if (data.replyToMessageId) {
@@ -302,6 +310,12 @@ export class OutlookMailManager implements MailManager {
       this.withErrorHandler(
         'sendDraft',
         async () => {
+          if (needsMime(data)) {
+            await this.sendMime(data);
+            await this.dropReplacedDraft(draftId);
+            return;
+          }
+
           if (data.replyToMessageId) {
             // Drafts saved before replies were created via createReply are standalone messages;
             // sending them would start a new conversation. Re-create those as proper replies.
@@ -316,10 +330,7 @@ export class OutlookMailManager implements MailManager {
               stableId('t', existing.conversationId) === data.threadId;
             if (!threaded) {
               await this.sendAsReply(data.replyToMessageId, data);
-              await this.graphClient
-                .api(`/me/messages/${draftId}`)
-                .delete()
-                .catch((error: unknown) => console.warn('Failed to delete replaced draft', error));
+              await this.dropReplacedDraft(draftId);
               return;
             }
           }
@@ -347,6 +358,33 @@ export class OutlookMailManager implements MailManager {
       ),
       graphFate,
     );
+  }
+
+  /** Sends the whole message as we write it: the only way to keep a header Graph's JSON refuses. */
+  private async sendMime(data: IOutgoingMessage) {
+    const headers = { ...data.headers };
+    const answers = Object.keys(headers).some(
+      (name) => name.toLowerCase() === 'in-reply-to' && headers[name],
+    );
+    if (data.replyToMessageId && !data.isForward && !answers)
+      Object.assign(headers, this.opened?.answerHeaders(data.replyToMessageId));
+    const { raw } = await buildOutgoingMime(
+      { ...data, headers },
+      { defaultFrom: this.config.auth.email },
+    );
+    return this.graphClient
+      .api('/me/sendMail')
+      .middlewareOptions(ONCE)
+      .header('Content-Type', 'text/plain')
+      .post(Buffer.from(crlf(raw)).toString('base64'));
+  }
+
+  /** The email has gone out by then: a draft left behind must not fail it. */
+  private async dropReplacedDraft(draftId: string) {
+    await this.graphClient
+      .api(`/me/messages/${draftId}`)
+      .delete()
+      .catch((error: unknown) => console.warn('Failed to delete replaced draft', error));
   }
 
   /** Create a reply/forward draft of `originalId`, fill it with `data`, and send it. */
@@ -785,7 +823,6 @@ export class OutlookMailManager implements MailManager {
     subject,
     message,
     attachments,
-    headers,
     cc,
     bcc,
     originalMessage,
@@ -825,17 +862,6 @@ export class OutlookMailManager implements MailManager {
       // If fromEmail is provided and requires Send As/On Behalf permissions:
       // from: { emailAddress: { name: 'Sender Name', address: fromEmail } } // Requires permission
     };
-
-    if (headers) {
-      // Graph can't set In-Reply-To/References. Threading for replies is handled by creating
-      // the message through createReply/createForward (see sendAsReply), not via headers.
-      // If you need to set specific headers like In-Reply-To or References for threading replies:
-      // outlookMessage.internetMessageHeaders = Object.entries(headers).map(([name, value]) => ({ name, value: value?.toString() }));
-      // Note: internetMessageHeaders might be read-only or limited for sending.
-      // Setting properties like InReplyTo, References on the message object itself is the standard way if supported.
-      // outlookMessage.inReplyTo = headers.inReplyTo as string | undefined; // Example if supported
-      // outlookMessage.references = headers.references as string | undefined; // Example if supported
-    }
 
     // Handle inline images and attachments
     const allAttachments = [];

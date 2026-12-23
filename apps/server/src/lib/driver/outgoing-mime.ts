@@ -22,6 +22,9 @@ export const toMessageIdList = (value: string) =>
     })
     .join(' ');
 
+/** With the line ends mail is sent in. */
+export const crlf = (raw: string) => raw.replace(/\r?\n/g, '\r\n');
+
 /** Bare address from `Name <a@b>` or `a@b`. */
 export const addressOf = (value: string) => {
   const match = /<([^>]+)>/.exec(value);
