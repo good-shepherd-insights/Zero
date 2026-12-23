@@ -91,6 +91,33 @@ describe('marketing email of a business without a postal address', () => {
   });
 });
 
+describe('marketing email larger than its provider sends', () => {
+  const file = (bytes: number) => ({
+    name: 'a.pdf',
+    type: 'application/pdf',
+    size: bytes,
+    lastModified: 0,
+    base64: Buffer.alloc(bytes).toString('base64'),
+  });
+
+  it('is refused as Send is pressed, before anything is held or claimed', async () => {
+    providerId = 'aiinbx';
+    for (const input of [{}, { connectionId: 'other' }, { undo: false }])
+      await expect(send({ ...input, attachments: [file(3_000_000)] })).rejects.toMatchObject({
+        reason: 'emailTooLarge',
+      });
+    for (const box of Object.values(boxes))
+      for (const call of [box.outbox, box.create, box.sendDraft])
+        expect(call).not.toHaveBeenCalled();
+    expect((await send({ attachments: [file(2_900_000)] })).held).toMatchObject({ id: 'held-1' });
+  });
+
+  it('does not stop business email', async () => {
+    providerId = 'cloudflare';
+    expect((await send({ attachments: [file(3_000_000)] })).held).toMatchObject({ id: 'held-1' });
+  });
+});
+
 describe('what a mailbox can hold before sending', () => {
   it('refuses a time already past, or too far ahead, and says which', () => {
     const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();

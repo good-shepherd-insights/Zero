@@ -36,6 +36,7 @@ export const hostedCapabilities = {
   reconnect: 'none',
   heldByBusiness: true,
   holds: ['undo', 'later'],
+  largestEmailMB: null,
   tagsFolders: true,
   keepsProfile: false,
   recall: true,

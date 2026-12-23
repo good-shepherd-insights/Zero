@@ -19,6 +19,25 @@ const peopleOf = ({ to, cc = [], bcc = [], skip = [] }: IOutgoingMessage) => {
 };
 
 /**
+ * Whether an email is over its provider's `largestEmailMB`: its files and text before encoding. A
+ * picture in the text counts as the text it is.
+ */
+export const tooLarge = (
+  {
+    message,
+    originalMessage,
+    attachments,
+  }: Pick<IOutgoingMessage, 'message' | 'originalMessage' | 'attachments'>,
+  largestMB: number | null,
+) =>
+  largestMB !== null &&
+  attachments.reduce(
+    (size, { base64 }) => size + Buffer.byteLength(base64, 'base64'),
+    Buffer.byteLength(message) + Buffer.byteLength(originalMessage ?? ''),
+  ) >
+    largestMB * 1_000_000;
+
+/**
  * Sends an email as one copy per person, addressed to them alone, with what `termsFor` says each
  * must carry; who has no terms gets none. `held` hears of each copy before the next one starts, so
  * whatever stops it, a later try leaves out who has theirs. It hears of who gets none too. `pass`
@@ -30,6 +49,7 @@ export const sendCopies = async (
   mail: IOutgoingMessage,
   draftId: string | null,
   termsFor: (people: string[]) => Promise<Map<string, CopyTerms>>,
+  largestMB: number | null,
   held?: SendTry,
   pass?: CopyPass,
 ) => {
@@ -56,6 +76,13 @@ export const sendCopies = async (
       reason: 'optedOut',
     });
   }
+  // Copies differ only in their link, so one tells for all.
+  const [copy] = terms.values();
+  if (tooLarge({ ...mail, message: mail.message + copy!.footer }, largestMB))
+    throw new MailSendError('Larger than its provider sends', 'E_CONTENT_TOO_LARGE', {
+      is: 'notSent',
+      reason: 'emailTooLarge',
+    });
   await driver.checkCopies?.([...terms.keys()], mail.scheduledAt);
   const { skip: _skip, cc: _cc, bcc: _bcc, ...email } = mail;
   if (!email.fromEmail && draftId && driver.hasDraft?.(draftId) !== false)

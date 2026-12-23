@@ -66,6 +66,11 @@ export interface ProviderCapabilities {
    */
   holds: ('undo' | 'later')[];
   /**
+   * The largest marketing email it sends, before encoding, in MB of 1,000,000 bytes (`tooLarge` in
+   * lib/outreach/copies). Null when its mailboxes send none.
+   */
+  largestEmailMB: number | null;
+  /**
    * The provider keeps the sender name and photo, so they are changed there; otherwise they are
    * kept here (`connection.name` and `picture`) and changed in settings.
    */

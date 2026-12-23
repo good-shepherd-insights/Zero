@@ -94,6 +94,7 @@ export const imap = {
     reconnect: 'server-settings',
     heldByBusiness: false,
     holds: ['undo', 'later'],
+    largestEmailMB: null,
     tagsFolders: true,
     keepsProfile: false,
     recall: false,

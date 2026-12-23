@@ -86,7 +86,7 @@ const fakeAiInbx = (options: { sentToday?: number; suppressed?: string } = {}) =
 const held = async (aiInbx: ReturnType<typeof fakeAiInbx>) => {
   const { host, outbox, hold } = outboxOf(mail);
   host.send.mockImplementation((email, draftId, held) =>
-    sendCopies(aiInbx.driver, email, draftId, termsFor, held),
+    sendCopies(aiInbx.driver, email, draftId, termsFor, null, held),
   );
   const id = await hold();
   vi.advanceTimersByTime(5000);
@@ -102,7 +102,7 @@ afterEach(() => vi.useRealTimers());
 
 it('gives each person one copy that names nobody else', async () => {
   const { driver, calls, asked } = fakeAiInbx();
-  await sendCopies(driver, mail, null, termsFor);
+  await sendCopies(driver, mail, null, termsFor, null);
   expect(asked().map((to) => String(to).toLowerCase())).toEqual(everyone);
   for (const { body } of calls) {
     const own = String(body!.to).toLowerCase();
@@ -113,7 +113,7 @@ it('gives each person one copy that names nobody else', async () => {
 
 it('gives each copy its own unsubscribe link, in its text and for the button of a mail app', async () => {
   const { driver, calls } = fakeAiInbx();
-  await sendCopies(driver, mail, null, termsFor);
+  await sendCopies(driver, mail, null, termsFor, null);
   const terms = await termsFor(everyone);
   expect(calls).toHaveLength(5);
   for (const { body } of calls) {
@@ -126,10 +126,10 @@ it('gives each copy its own unsubscribe link, in its text and for the button of 
 it('leaves out who opted out, and is no failure when only they were left', async () => {
   const aiInbx = fakeAiInbx();
   optedOut = ['two@x.test'];
-  await sendCopies(aiInbx.driver, mail, null, termsFor);
+  await sendCopies(aiInbx.driver, mail, null, termsFor, null);
   expect(aiInbx.went).toEqual(everyone.filter((address) => address !== 'two@x.test'));
   optedOut = everyone;
-  await sendCopies(aiInbx.driver, { ...mail, skip: ['one@x.test'] }, null, termsFor);
+  await sendCopies(aiInbx.driver, { ...mail, skip: ['one@x.test'] }, null, termsFor, null);
   expect(aiInbx.calls).toHaveLength(4);
 });
 
@@ -153,7 +153,7 @@ it.each([
   const { driver, calls } = fakeAiInbx();
   const { id } = await driver.createDraft(draft);
   optedOut = everyone;
-  await sendCopies(driver, { ...mail, skip }, id!, termsFor);
+  await sendCopies(driver, { ...mail, skip }, id!, termsFor, null);
   expect(driver.hasDraft(id!)).toBe(false);
   expect(calls).toEqual([]);
 });
@@ -184,7 +184,7 @@ it('sends nothing and tries again when the business’s space can’t be opened'
 it('sends nothing from an address in another business’s space', async () => {
   const { driver, calls } = fakeAiInbx();
   space = 'spc_2';
-  await expect(sendCopies(driver, mail, null, termsFor)).rejects.toMatchObject({
+  await expect(sendCopies(driver, mail, null, termsFor, null)).rejects.toMatchObject({
     fate: { is: 'notSent' },
     refusal: { notSent: 'notThisMailbox' },
   });
@@ -243,7 +243,7 @@ it('never counts a copy whose key was used for another text', async () => {
   // The signature or postal address was changed between the two tries.
   const changed = { ...mail, message: '<p>Hello</p>' };
   host.send.mockImplementation((email, draftId, held) =>
-    sendCopies(aiInbx.driver, { ...changed, skip: email.skip }, draftId, termsFor, held),
+    sendCopies(aiInbx.driver, { ...changed, skip: email.skip }, draftId, termsFor, null, held),
   );
   await outbox.reschedule(id);
   expect(await outbox.status(id)).toMatchObject({ state: 'unconfirmed', reason: 'partlyUnclear' });
@@ -257,7 +257,7 @@ it('sends nothing more when it was cut off after the last copy', async () => {
   const aiInbx = fakeAiInbx();
   const { host, outbox, id } = await held(aiInbx);
   host.send.mockImplementationOnce(async (email, draftId, held) => {
-    await sendCopies(aiInbx.driver, email, draftId, termsFor, held);
+    await sendCopies(aiInbx.driver, email, draftId, termsFor, null, held);
     return new Promise(() => {});
   });
   void outbox.run();
@@ -269,9 +269,43 @@ it('sends nothing more when it was cut off after the last copy', async () => {
   expect((await restarted.status(id))?.state).toBe('sent');
 });
 
+it('starts no copy of an email its footer puts over the limit, on any try', async () => {
+  const aiInbx = fakeAiInbx();
+  const { host, outbox, hold } = outboxOf(mail);
+  const { footer } = (await termsFor(['one@x.test'])).get('one@x.test')!;
+  const text = Buffer.byteLength(mail.message + 'é' + footer);
+  /** An email of `size` bytes in all, with a quoted original and a file. */
+  const ofSize = (size: number): IOutgoingMessage => ({
+    ...mail,
+    originalMessage: 'é',
+    attachments: [
+      {
+        name: 'a.pdf',
+        type: 'application/pdf',
+        size: 0,
+        lastModified: 0,
+        base64: Buffer.alloc(size - text).toString('base64'),
+      },
+    ],
+  });
+  host.send.mockImplementation((email, draftId, held) =>
+    sendCopies(aiInbx.driver, email, draftId, termsFor, 0.01, held),
+  );
+  const over = await hold({ mail: ofSize(10_001), draftId: 'd1' });
+  const rest = await hold({ mail: { ...ofSize(10_001), skip: ['one@x.test'] } });
+  vi.advanceTimersByTime(5000);
+  await outbox.run();
+  for (const id of [over, rest])
+    expect(await outbox.status(id)).toMatchObject({ state: 'failed', reason: 'emailTooLarge' });
+  expect(aiInbx.calls).toEqual([]);
+  await sendCopies(aiInbx.driver, ofSize(10_001), null, termsFor, null);
+  await sendCopies(aiInbx.driver, ofSize(10_000), null, termsFor, 0.01);
+  expect(aiInbx.calls).toHaveLength(10);
+});
+
 it('starts no copy when they can’t all go', async () => {
   const full = fakeAiInbx({ sentToday: 6 });
-  await expect(sendCopies(full.driver, mail, null, termsFor)).rejects.toMatchObject({
+  await expect(sendCopies(full.driver, mail, null, termsFor, null)).rejects.toMatchObject({
     fate: { is: 'notSent', reason: 'dayLimit' },
   });
   const later = fakeAiInbx();
@@ -280,21 +314,27 @@ it('starts no copy when they can’t all go', async () => {
     cc: [{ email: 'me@cold.test' }],
     scheduledAt: '2026-12-24T09:00:00Z',
   };
-  await expect(sendCopies(later.driver, withSelf, null, termsFor)).rejects.toMatchObject({
+  await expect(sendCopies(later.driver, withSelf, null, termsFor, null)).rejects.toMatchObject({
     fate: { is: 'notSent' },
   });
   await expect(
-    sendCopies(later.driver, { ...mail, to: [], cc: [], bcc: [] }, null, termsFor),
+    sendCopies(later.driver, { ...mail, to: [], cc: [], bcc: [] }, null, termsFor, null),
   ).rejects.toThrow('No recipients');
   expect([...full.calls, ...later.calls]).toEqual([]);
 });
 
 it('leaves out who the provider won’t send to, and fails when that is everyone', async () => {
   const { driver, went } = fakeAiInbx({ suppressed: 'two@x.test' });
-  await sendCopies(driver, mail, null, termsFor);
+  await sendCopies(driver, mail, null, termsFor, null);
   expect(went).toEqual(everyone.filter((address) => address !== 'two@x.test'));
   await expect(
-    sendCopies(driver, { ...mail, to: [{ email: 'two@x.test' }], cc: [], bcc: [] }, null, termsFor),
+    sendCopies(
+      driver,
+      { ...mail, to: [{ email: 'two@x.test' }], cc: [], bcc: [] },
+      null,
+      termsFor,
+      null,
+    ),
   ).rejects.toMatchObject({ code: 'E_RECIPIENT_SUPPRESSED' });
 });
 
@@ -306,7 +346,7 @@ it('says who has theirs when a copy set for later fails', async () => {
   ] as const) {
     trouble.set('three@x.test', wrong);
     await expect(
-      sendCopies(driver, { ...mail, scheduledAt: '2026-12-24T09:00:00Z' }, null, termsFor),
+      sendCopies(driver, { ...mail, scheduledAt: '2026-12-24T09:00:00Z' }, null, termsFor, null),
     ).rejects.toMatchObject({
       fate: { is: 'partly', reached: ['one@x.test', 'two@x.test'], rest },
     });
@@ -317,8 +357,8 @@ it('keeps the draft until every copy went', async () => {
   const { driver, trouble } = fakeAiInbx();
   const { id } = await driver.createDraft(draft);
   trouble.set('three@x.test', 'refused');
-  await expect(sendCopies(driver, mail, id!, termsFor)).rejects.toThrow();
+  await expect(sendCopies(driver, mail, id!, termsFor, null)).rejects.toThrow();
   expect(driver.hasDraft(id!)).toBe(true);
-  await sendCopies(driver, { ...mail, skip: ['one@x.test', 'two@x.test'] }, id!, termsFor);
+  await sendCopies(driver, { ...mail, skip: ['one@x.test', 'two@x.test'] }, id!, termsFor, null);
   expect(driver.hasDraft(id!)).toBe(false);
 });

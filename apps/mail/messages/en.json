@@ -1831,6 +1831,7 @@
     "pacingRulesFull": "Every pace rule your sending plan allows is in use. Remove a rule, or ask for a larger plan.",
     "providerRefused": "The mail provider refused this",
     "outboxFull": "This mailbox already has {max} scheduled emails. Cancel one to add another.",
+    "emailTooLarge": "This email is too large to send from this mailbox. Remove an attachment or send a link to it.",
     "outboxTooLarge": "The emails waiting in this mailbox take up too much space. Cancel one to add another.",
     "emailWaiting": "This email is already waiting to be sent. Cancel it first to change it.",
     "emailInDrafts": "This email is in your drafts. Send it from there.",

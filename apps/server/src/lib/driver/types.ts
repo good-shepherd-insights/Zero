@@ -456,7 +456,8 @@ export interface MailTransport {
  * Why an email certainly did not go. `draftGone`: its draft was sent or deleted elsewhere;
  * `addressNotFound`: the mailbox no longer has the address it was to go out from;
  * `noPostalAddress`: marketing email needs one; `optedOut`: everyone it is for opted out;
- * `waitedTooLong`: its sending hours or limits left it no time to go.
+ * `waitedTooLong`: its sending hours or limits left it no time to go; `emailTooLarge`: its provider
+ * takes no email this large.
  */
 export type NotSentReason =
   | 'dayLimit'
@@ -467,7 +468,8 @@ export type NotSentReason =
   | 'addressNotFound'
   | 'noPostalAddress'
   | 'optedOut'
-  | 'waitedTooLong';
+  | 'waitedTooLong'
+  | 'emailTooLarge';
 
 /** What a failed send did with the email. */
 export type SendFate =

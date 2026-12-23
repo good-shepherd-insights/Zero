@@ -6,6 +6,7 @@ import {
   type SendingRuleInput,
 } from '../driver/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildOutgoingMime, crlf } from '../driver/outgoing-mime';
 import type { IOutgoingMessage } from '../../types';
 import { outboxConfig } from '../outbox-config';
 import { outboxOf } from '../testing/outbox';
@@ -83,11 +84,11 @@ const mailbox = (kind = outreach) => {
   const terms = async (people: string[]) =>
     new Map(people.map((address) => [address, { footer: '', headers: {} }]));
   host.send.mockImplementation(async (email, draftId, held) => {
-    await sendCopies(driver, email, draftId, terms, held, marketing.pass(held));
+    await sendCopies(driver, email, draftId, terms, null, held, marketing.pass(held));
   });
   /** Sends without holding it here first, as the assistants do. */
-  const direct = (email = mail) =>
-    sendCopies(driver, email, null, terms, undefined, marketing.pass());
+  const direct = (email = mail, largestMB: number | null = null) =>
+    sendCopies(driver, email, null, terms, largestMB, undefined, marketing.pass());
   const until = async (time: number) => {
     vi.setSystemTime(time);
     await outbox.run();
@@ -122,6 +123,35 @@ describe('what a mailbox offers', () => {
     expect(
       ConnectedMarketing.of({ providerId: 'aiinbx', mailType: null }, 'box', null!, null!),
     ).toBeNull();
+  });
+});
+
+describe('an email larger than its provider sends', () => {
+  it('uses no pace and is not counted', async () => {
+    const { marketing, went, direct } = mailbox();
+    await marketing.sending.saveRule(perHour(3));
+    await expect(direct(mail, 0)).rejects.toMatchObject({
+      fate: { is: 'notSent', reason: 'emailTooLarge' },
+    });
+    expect(business.asked).toBe(0);
+    await direct();
+    expect(went).toEqual(['one', 'two', 'three']);
+  });
+
+  it('is refused before Outlook would: files of the whole limit fit one 4 MB request', async () => {
+    const { largestEmailMB } = capabilitiesOf({ ...outreach, providerId: 'microsoft' })!;
+    const file = Buffer.alloc(largestEmailMB! * 1_000_000).toString('base64');
+    const { raw } = await buildOutgoingMime(
+      {
+        ...mail,
+        attachments: [
+          { name: 'a.pdf', type: 'application/pdf', size: 0, lastModified: 0, base64: file },
+        ],
+      },
+      { defaultFrom: 'me@x.test' },
+    );
+    // As `sendMime` posts it.
+    expect(Buffer.from(crlf(raw)).toString('base64').length).toBeLessThan(4_000_000);
   });
 });
 

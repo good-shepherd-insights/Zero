@@ -35,6 +35,8 @@ export const microsoft = {
     heldByBusiness: false,
     // Sending without a web request, from its stored login, is new and not yet tried for held mail.
     holds: [],
+    // A request may be 4 MB, and files in it are encoded twice (`sendMime`).
+    largestEmailMB: 2.2,
     tagsFolders: false,
     keepsProfile: true,
     profileUrl: 'https://outlook.office.com/mail/options',

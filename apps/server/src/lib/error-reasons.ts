@@ -30,6 +30,7 @@ const ERROR_REASONS = {
   providerRefused: 'BAD_REQUEST',
   outboxFull: 'FORBIDDEN',
   outboxTooLarge: 'FORBIDDEN',
+  emailTooLarge: 'PAYLOAD_TOO_LARGE',
   emailWaiting: 'CONFLICT',
   emailInDrafts: 'CONFLICT',
   draftGone: 'CONFLICT',

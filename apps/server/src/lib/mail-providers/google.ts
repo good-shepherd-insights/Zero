@@ -17,6 +17,9 @@ export const google = {
     reconnect: 'oauth',
     heldByBusiness: false,
     holds: ['undo', 'later'],
+    // shortcut: Google takes 25, but a Worker holds each copy several times over. Raise it once the
+    // memory one copy needs is measured.
+    largestEmailMB: 10,
     tagsFolders: true,
     keepsProfile: true,
     profileUrl: 'https://mail.google.com/mail/#settings/accounts',

@@ -1467,6 +1467,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
           mail,
           draftId,
           (people) => marketingTerms(this.name, people),
+          findMailProvider(providerId)?.capabilities.largestEmailMB ?? null,
           held,
           this.connectedMarketing?.pass(held),
         )

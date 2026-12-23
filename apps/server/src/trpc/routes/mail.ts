@@ -25,6 +25,8 @@ import { serializedFileSchema } from '../../lib/schemas';
 import type { DeleteAllSpamResponse } from '../../types';
 import { mailProvider } from '../../lib/mail-providers';
 import { ReasonError } from '../../lib/error-reasons';
+import { tooLarge } from '../../lib/outreach/copies';
+import { mailTypeOf } from '../../lib/mail-types';
 import { logError } from '../../lib/log-error';
 import { TRPCError } from '@trpc/server';
 import { env } from '../../env';
@@ -565,6 +567,13 @@ export const mailRouter = router({
           })),
         ];
       }
+
+      // While its writer is there; `sendCopies` checks again, with what each copy adds.
+      if (
+        mailTypeOf(sendFrom).unsubscribeLink &&
+        tooLarge(mail, mailProvider(sendFrom.providerId).capabilities.largestEmailMB)
+      )
+        throw new ReasonError('emailTooLarge');
 
       // A draft lives in the active mailbox; sending it from another one sends a copy.
       const home = sendFrom === ctx.activeConnection ? undefined : ctx.activeConnection.id;
