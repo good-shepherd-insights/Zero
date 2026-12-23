@@ -125,7 +125,7 @@ const respond = async (
     detail?: string;
     issues?: unknown;
   };
-  throw new MailSendError(
+  const error = new MailSendError(
     // Logged: problem details can name recipients.
     scrub(
       `AI Inbx ${init.method ?? 'GET'} ${path} failed (${response.status}): ${problem.detail ?? response.statusText}${problem.issues ? ` ${JSON.stringify(problem.issues)}` : ''}`,
@@ -138,6 +138,8 @@ const respond = async (
         ? NOT_SENT
         : undefined,
   );
+  error.status = response.status;
+  throw error;
 };
 
 /** A call to AI Inbx's API whose success carries a JSON body; a failure throws its problem. */
@@ -351,7 +353,7 @@ export const aiInbxAccountName = async (apiKey: string, linkedId: string) =>
 export const aiInbxUnlink = (apiKey: string, linkedId: string) =>
   respond(apiKey, `/mailboxes/${encodeURIComponent(linkedId)}`, { method: 'DELETE' }, fetch).catch(
     (error: unknown) => {
-      if (!(error instanceof MailSendError && / failed \(404\)/.test(error.message))) throw error;
+      if (!(error instanceof MailSendError && error.status === 404)) throw error;
     },
   );
 

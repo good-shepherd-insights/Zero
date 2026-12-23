@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MailSendError } from '../driver/types';
 
 const deliverMail = vi.fn(async () => ({ threadId: 't', created: true }));
 const findMailboxesByAddress = vi.fn();
@@ -83,6 +84,64 @@ describe('AI Inbx inbound webhook', () => {
     const sent = JSON.stringify({ id: 'evt_2', type: 'email.sent', data: {} });
     expect((await aiinbx.inbound!.webhook!(await signed(sent), ctx)).status).toBe(204);
     expect(deliverMail).not.toHaveBeenCalled();
+  });
+
+  const bounce = (data: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      id: 'evt_b1',
+      type: 'email.bounced',
+      created_at: '2026-12-23T10:00:00Z',
+      data: {
+        email_id: 'eml_9',
+        mailbox_id: null,
+        recipients: ['gone@far.test'],
+        permanent: true,
+        reason: '5.1.1',
+        message_id: 'sent-1@aiinbx.test',
+        ...data,
+      },
+    });
+  const text = (call: unknown[]) => new TextDecoder().decode(call[0] as Uint8Array);
+
+  it('files a bounce notice, without a reason line, in the outreach mailbox that sent it', async () => {
+    fetchAiInbxEmail.mockResolvedValue({ from: { address: 'Me@Cold.test' }, subject: 'Hello' });
+    findMailboxesByAddress.mockResolvedValue([{ connectionId: 'c1', address: 'me@cold.test' }]);
+    const response = await aiinbx.inbound!.webhook!(await signed(bounce()), ctx);
+    expect(response.status).toBe(204);
+    expect(fetchAiInbxEmail).toHaveBeenCalledWith('key', 'eml_9');
+    expect(findMailboxesByAddress).toHaveBeenCalledWith({}, ['me@cold.test'], aiinbx.id);
+    const notice = text(deliverMail.mock.calls[0]!);
+    expect(notice).toContain('Your email "Hello" couldn\'t be delivered to gone@far.test.');
+    expect(notice).toContain('In-Reply-To: <sent-1@aiinbx.test>');
+    expect(notice).not.toContain('The other mail server said');
+    // A retry of the same event is the same email, which filing keeps once.
+    await aiinbx.inbound!.webhook!(await signed(bounce()), ctx);
+    expect(text(deliverMail.mock.calls[1]!)).toBe(notice);
+  });
+
+  it('files nothing for a linked account, whose own provider tells it', async () => {
+    const response = await aiinbx.inbound!.webhook!(
+      await signed(bounce({ mailbox_id: 'mbx_1' })),
+      ctx,
+    );
+    expect(response.status).toBe(204);
+    expect(fetchAiInbxEmail).not.toHaveBeenCalled();
+    expect(deliverMail).not.toHaveBeenCalled();
+  });
+
+  it('acknowledges a bounce whose email is gone, and lets AI Inbx retry any other failure', async () => {
+    const failure = (status: number) =>
+      Object.assign(new MailSendError(`failed (${status})`, `E_HTTP_${status}`), { status });
+    fetchAiInbxEmail.mockRejectedValueOnce(failure(404));
+    expect((await aiinbx.inbound!.webhook!(await signed(bounce()), ctx)).status).toBe(204);
+    fetchAiInbxEmail.mockRejectedValueOnce(failure(502));
+    await expect(aiinbx.inbound!.webhook!(await signed(bounce()), ctx)).rejects.toThrow('502');
+    expect(deliverMail).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 to a bounce it cannot read', async () => {
+    const response = await aiinbx.inbound!.webhook!(await signed(bounce({ recipients: 'x' })), ctx);
+    expect(response.status).toBe(400);
   });
 
   it('answers 503 until its secrets are set', async () => {

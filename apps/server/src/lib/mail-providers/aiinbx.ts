@@ -20,10 +20,12 @@ import { hostedCapabilities, hostedMailboxHooks, reactivateHosted } from './host
 import { connectOrigin, domainList } from '../cloudflare-mail/domains';
 import { AIINBX_RESERVED, aiInbxDomainLive } from './aiinbx-domain';
 import { aiInbxMailRouter } from '../../trpc/routes/aiinbx-mail';
+import { bounceNotice } from '../cloudflare-mail/bounce-notice';
 import { verifyWebhookSignature } from '../webhook-signature';
 import { hostedRawPrefix } from '../driver/cloudflare';
 import { getZeroAgent, withDb } from '../server-utils';
 import { logOutreachFacts } from './aiinbx-facts';
+import { MailSendError } from '../driver/types';
 import type { MailProviderId } from './ids';
 import { linkEvent } from './aiinbx-links';
 import { parseJson } from '../parse-json';
@@ -59,6 +61,57 @@ declare module './types' {
 
 const aiInbxEvent = z.looseObject({ type: z.string(), data: z.unknown() });
 const receivedData = z.object({ email_id: z.string(), delivered_to: z.array(z.string()) });
+const bouncedEvent = z.object({
+  /** Stable across AI Inbx's retries: the notice's Message-ID, so a retry files nothing twice. */
+  id: z.string(),
+  created_at: z.string().optional(),
+  data: z.object({
+    email_id: z.string(),
+    mailbox_id: z.string().nullable(),
+    recipients: z.array(z.string()),
+    permanent: z.boolean(),
+    message_id: z.string(),
+  }),
+});
+
+/**
+ * `email.bounced`: the outreach mailbox that sent it gets the notice a business mailbox gets. It
+ * only tells: AI Inbx suppresses a dead address itself, and copyOptOuts brings that to our list. A
+ * linked Gmail or Outlook gets its own provider's bounce email, so nothing is filed for it.
+ */
+const bounced = async (apiKey: string, raw: unknown) => {
+  const event = bouncedEvent.safeParse(raw);
+  if (!event.success) return new Response('Bad event', { status: 400 });
+  const { id, created_at, data } = event.data;
+  if (data.mailbox_id) return new Response(null, { status: 204 });
+  const email = await fetchAiInbxEmail(apiKey, data.email_id).catch((error: unknown) => {
+    // Gone for good: a 5xx would only have AI Inbx retry it for a day.
+    if (error instanceof MailSendError && error.status === 404) return null;
+    throw error;
+  });
+  if (!email) {
+    console.warn('[aiinbx] bounced email is gone', { id });
+    return new Response(null, { status: 204 });
+  }
+  const sender = email.from.address.toLowerCase();
+  const mailboxes = await withDb((db) => findMailboxesByAddress(db, [sender], aiinbx.id));
+  // No reason line: AI Inbx gives a code (`5.1.1`), not the other server's words.
+  const notice = bounceNotice({
+    id,
+    messageId: data.message_id,
+    sender,
+    recipient: data.recipients.join(', '),
+    subject: email.subject,
+    type: data.permanent ? 'hard' : 'soft',
+    at: created_at,
+  });
+  await Promise.all(
+    mailboxes.map(async ({ connectionId }) =>
+      (await getZeroAgent(connectionId)).deliverMail(notice),
+    ),
+  );
+  return new Response(null, { status: 204 });
+};
 
 /**
  * POST /inbound/aiinbx: files each `email.received` in the mailboxes it was delivered to, and
@@ -81,6 +134,7 @@ const webhook = async (request: Request, ctx: { waitUntil(work: Promise<unknown>
   if (!event) return new Response('Bad event', { status: 400 });
   const handled = await linkEvent(env.AIINBX_API_KEY, event, (work) => ctx.waitUntil(work));
   if (handled) return handled;
+  if (event.type === 'email.bounced') return bounced(env.AIINBX_API_KEY, event);
   if (event.type !== 'email.received') return new Response(null, { status: 204 });
   const received = receivedData.safeParse(event.data);
   if (!received.success) return new Response('Bad event', { status: 400 });

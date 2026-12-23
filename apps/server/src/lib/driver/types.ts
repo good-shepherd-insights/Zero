@@ -505,6 +505,9 @@ export class MailSendError extends Error {
     super(message, options);
   }
 
+  /** The HTTP status the provider answered with, where the driver sets it. */
+  status?: number;
+
   /** What the app says about an email that reached nobody; null when somebody may have it. */
   get refusal(): SendRefusal | null {
     const { fate, message } = this;

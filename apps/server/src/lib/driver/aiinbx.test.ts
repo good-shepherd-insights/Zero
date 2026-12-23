@@ -116,7 +116,11 @@ describe('aiInbxTransport', () => {
       .send({ from: 'me@cold.test', recipients: ['lead@prospect.test'], raw: RAW })
       .catch((e) => e);
     expect(error).toBeInstanceOf(MailSendError);
-    expect(error).toMatchObject({ code: 'allowance_reached', fate: { is: 'notSent' } });
+    expect(error).toMatchObject({
+      code: 'allowance_reached',
+      fate: { is: 'notSent' },
+      status: 402,
+    });
     // A timeout may have sent it, so it isn't marked as refused.
     const timedOut = fakeFetch(() =>
       json({ code: 'timeout', issues: [{ to: 'lead@prospect.test' }] }, 408),
@@ -618,7 +622,7 @@ describe('aiInbxSending', () => {
     const business = { kind: 'limit', scope: 'to_domain', amount: 2, perSeconds: 86400 } as const;
     expect(await reasonOf(sending.saveRule(business, false))).toBe('ownersAndAdminsOnly');
     await sending.saveRule(business, true);
-    expect(calls.filter((c) => c.url.endsWith('/pacing-rules')).at(-1)?.body).toMatchObject({
+    expect(calls.findLast((c) => c.url.endsWith('/pacing-rules'))?.body).toMatchObject({
       match: [{ field: 'from', pattern: '*' }],
     });
   });
