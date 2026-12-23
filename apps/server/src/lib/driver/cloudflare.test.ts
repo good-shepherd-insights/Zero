@@ -195,6 +195,37 @@ describe('CloudflareMailManager', () => {
     expect(blobs.size).toBe(0);
   });
 
+  it('leaves mail that is delivered again where the person moved it', async () => {
+    const { driver } = setup();
+    const notice = bounceNotice({ id: 'ev1', sender: 'me@biz.test', at: '2026-12-14T10:00:00Z' });
+    const { threadId } = await driver.deliver(notice);
+    const listed = async (folder: string) =>
+      (await driver.list({ folder })).threads.map((thread) => thread.id);
+    expect(await driver.deliver(notice)).toEqual({ threadId, created: false });
+    expect(await listed('inbox')).toEqual([threadId]);
+    expect((await driver.get(threadId)).messages).toHaveLength(1);
+    for (const [folder, addLabels, removeLabels] of [
+      ['archive', [], ['INBOX']],
+      ['trash', ['TRASH'], []],
+    ] as [string, string[], string[]][]) {
+      await driver.modifyLabels([threadId], { addLabels, removeLabels });
+      expect(await driver.deliver(notice)).toEqual({ threadId, created: false });
+      expect([await listed('inbox'), await listed(folder)]).toEqual([[], [threadId]]);
+    }
+  });
+
+  it('files mail in the Inbox even when a draft has the same bytes', async () => {
+    const { driver, blobs } = setup();
+    const { id } = await driver.createDraft({
+      to: 'a@else.test',
+      subject: 'S',
+      message: 'x',
+    } as never);
+    const { threadId } = await driver.deliver([...blobs.values()][0]!);
+    expect((await driver.list({ folder: 'inbox' })).threads.map((t) => t.id)).toEqual([threadId]);
+    expect(driver.hasDraft(id!)).toBe(true);
+  });
+
   it('files a bounce notice once, beside the email that bounced for any of its recipients', async () => {
     const { driver } = setup();
     const { threadId } = await driver.create(

@@ -358,7 +358,10 @@ export class CloudflareMailManager implements MailManager {
         existing = this.store.message(key);
       }
     }
-    if (existing?.locations.some((location) => location.folder === folder))
+    // Mail given again stays where the person moved it. One's own Sent or Drafts copy is not it.
+    const own = [FOLDERS.SENT, FOLDERS.DRAFT];
+    const isHere = (at: string) => at === folder || (folder === FOLDERS.INBOX && !own.includes(at));
+    if (existing?.locations.some((location) => isHere(location.folder)))
       return { key, threadId: existing.threadId, created: false, category: existing.category };
     // Bytes first: an index row must never point at a missing message.
     if (!existing) await deps.blobs.put(this.rawKey(key), raw);
