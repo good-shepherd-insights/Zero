@@ -55,6 +55,7 @@ it('says when mail goes and what is left to send', () => {
   const [closed, left] = sendingNotes(usage({}), hours, true);
   expect(closed).toMatch(/^Outside your sending hours\. Send puts it in Waiting to send/);
   expect(left).toBe('60 sends left today');
+  expect(sendingNotes(usage({}), { ...hours, enabled: false }, true)).toEqual([left]);
   expect(sendingNotes(undefined, undefined, true)).toEqual([]);
   // The provider refuses it then.
   expect(sendingNotes(usage({ sentToday: 100 }), undefined, true)).toEqual(['No sends left today']);

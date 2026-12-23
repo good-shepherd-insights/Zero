@@ -45,7 +45,7 @@ export function SendingFolder() {
       </div>
     );
 
-  const hours = rules?.find((rule) => rule.kind === 'hours');
+  const hours = rules?.some((rule) => rule.kind === 'hours' && rule.enabled);
   const reason = (heldBy: NonNullable<typeof held.data>[number]['heldBy']) => {
     if (!heldBy) return null;
     if (heldBy.kind === 'day') return m['sending.reasonDay']();

@@ -44,7 +44,9 @@ export const sendingNotes = (
   const resumes = usage?.resumesAt ? new Date(usage.resumesAt) : null;
   // Read before a new day began: yesterday's count says nothing about today.
   const over = !!resumes && resumes <= now;
-  const opens = hours && nextOpening(hours.timezone, hours.windows, over ? now : (resumes ?? now));
+  const opens = hours?.enabled
+    ? nextOpening(hours.timezone, hours.windows, over ? now : (resumes ?? now))
+    : null;
   if (resumes && !over)
     return [m['sending.dayLimitQueue']({ time: when((opens ?? resumes).toISOString()) })];
   const left = usage && !over ? Math.max(0, usage.dailyLimit - usage.sentToday) : null;
