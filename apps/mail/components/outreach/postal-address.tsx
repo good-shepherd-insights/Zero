@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
 import type { Outputs } from '@zero/server/trpc';
+import { SectionFailed } from './section-failed';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { m } from '@/paraglide/messages';
@@ -19,8 +20,11 @@ import { act } from './act';
 /** Settings › Sending: the business's postal address, for a mailbox that sends marketing email. */
 export function PostalAddress() {
   const trpc = useTRPC();
-  const { data: postal } = useQuery(trpc.sending.postalAddress.queryOptions());
+  const query = useQuery(trpc.sending.postalAddress.queryOptions());
   const { data: settings } = useSettings();
+  if (query.isLoadingError)
+    return <SectionFailed title={m['sending.postalTitle']()} query={query} />;
+  const postal = query.data;
   if (!postal || !settings) return null;
   return (
     <PostalAddressForm

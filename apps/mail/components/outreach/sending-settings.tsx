@@ -23,13 +23,13 @@ import { Checkbox } from '@/components/ui/checkbox';
 import type { Window } from '@/lib/outreach/hours';
 import { displayTimezone } from '@/lib/timezones';
 import { formatPrice } from '@/lib/format-price';
+import { SectionFailed } from './section-failed';
 import { PostalAddress } from './postal-address';
 import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { SendingUsage } from './sending-usage';
 import { Input } from '@/components/ui/input';
 import { planName } from '@/lib/catalog-text';
-import { errorText } from '@/lib/error-text';
 import { brand } from '@zero/server/brand';
 import { m } from '@/paraglide/messages';
 import { cn } from '@/lib/utils';
@@ -60,7 +60,7 @@ export function SendingSettings() {
     trpc.mail.sendingStatus.queryOptions(undefined, { enabled: !!sending }),
   );
   const rules = useQuery(trpc.sending.rules.queryOptions(undefined, { enabled: editsRules }));
-  const { data: optOuts } = useQuery(
+  const optOuts = useQuery(
     trpc.sending.optOuts.queryOptions(undefined, { enabled: !!sending?.suppressions }),
   );
   const onSettled = () =>
@@ -78,6 +78,8 @@ export function SendingSettings() {
 
   const hours = rules.data?.find((rule) => rule.kind === 'hours');
   const limits = (rules.data ?? []).filter((rule) => rule.kind === 'limit');
+  // Rules that couldn't be read again may be old: saving hours over them could add a second set.
+  const locked = save.isPending || rules.isError;
 
   return (
     <SettingsCard
@@ -105,20 +107,30 @@ export function SendingSettings() {
         </SettingsGroup>
       )}
 
-      {rules.isError && <SettingsEmpty>{errorText(rules.error)}</SettingsEmpty>}
+      {rules.isError && (
+        <SectionFailed
+          title={[
+            sending.sendingHours && m['sending.hoursTitle'](),
+            sending.rateLimits && m['sending.paceTitle'](),
+          ]
+            .filter(Boolean)
+            .join(', ')}
+          query={rules}
+        />
+      )}
 
-      {sending.sendingHours && rules.isSuccess && (
+      {sending.sendingHours && rules.data && (
         <SendingHours
           key={hours?.id ?? 'new'}
           current={hours}
-          busy={save.isPending}
+          busy={locked}
           onSave={(rule) =>
             act(save.mutateAsync({ ...rule, id: hours?.id }), m['sending.hoursSaved']())
           }
         />
       )}
 
-      {sending.rateLimits && rules.isSuccess && (
+      {sending.rateLimits && rules.data && (
         <SettingsGroup>
           <SettingsRow
             title={m['sending.paceTitle']()}
@@ -135,7 +147,7 @@ export function SendingSettings() {
               <Button
                 variant="ghost"
                 className={ghostButton}
-                disabled={remove.isPending}
+                disabled={remove.isPending || rules.isError}
                 aria-label={m['sending.removeRule']({ rule: limitText(rule) })}
                 onClick={() =>
                   act(remove.mutateAsync({ id: rule.id }), m['sending.limitRemoved']())
@@ -147,7 +159,7 @@ export function SendingSettings() {
           ))}
           <AddLimit
             scopes={sending.rateLimits.scopes}
-            busy={save.isPending}
+            busy={locked}
             onAdd={(rule) =>
               act(save.mutateAsync({ kind: 'limit', ...rule }), m['sending.limitAdded']())
             }
@@ -155,7 +167,10 @@ export function SendingSettings() {
         </SettingsGroup>
       )}
 
-      {sending.suppressions && optOuts && <OptOuts list={optOuts} />}
+      {optOuts.isLoadingError && (
+        <SectionFailed title={m['sending.optOutsTitle']()} query={optOuts} />
+      )}
+      {sending.suppressions && optOuts.data && <OptOuts list={optOuts.data} />}
     </SettingsCard>
   );
 }
