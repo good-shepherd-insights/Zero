@@ -59,6 +59,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { LoadFailed } from '@/components/ui/load-failed';
 import { useTRPC } from '@/providers/query-provider';
 import { Textarea } from '@/components/ui/textarea';
 import { useMutation } from '@tanstack/react-query';
@@ -233,7 +234,8 @@ function SortableNote({
 }
 
 export function NotesPanel({ threadId }: NotesPanelProps) {
-  const { data: { notes } = { notes: [] }, refetch } = useThreadNotes(threadId);
+  const notesQuery = useThreadNotes(threadId);
+  const { data: { notes } = { notes: [] }, refetch } = notesQuery;
   const [isOpen, setIsOpen] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [newNoteContent, setNewNoteContent] = useState('');
@@ -574,7 +576,10 @@ export function NotesPanel({ threadId }: NotesPanelProps) {
             >
               <ScrollArea className="flex-1 overflow-y-auto">
                 <div className="p-3">
-                  {notes.length === 0 && !isAddingNewNote ? (
+                  {/* Not "No notes" while they load, nor when they couldn't be read; adding still works. */}
+                  {notesQuery.isPending && !isAddingNewNote ? null : notes.length === 0 &&
+                    !isAddingNewNote &&
+                    !notesQuery.isLoadingError ? (
                     <div className="flex flex-col items-center justify-center py-8 text-center">
                       <StickyNote className="text-muted-foreground mb-2 h-12 w-12 opacity-50" />
                       <p className="text-foreground dark:text-foreground/90 text-sm">
@@ -595,6 +600,11 @@ export function NotesPanel({ threadId }: NotesPanelProps) {
                     </div>
                   ) : (
                     <>
+                      {notesQuery.isLoadingError && (
+                        <div className="mb-3">
+                          <LoadFailed error={notesQuery.error} onRetry={refetch} />
+                        </div>
+                      )}
                       {searchQuery && filteredNotes.length === 0 ? (
                         <div className="flex flex-col items-center justify-center py-6 text-center">
                           <AlertCircle className="text-muted-foreground mb-2 h-10 w-10 opacity-50" />
