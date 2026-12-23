@@ -1403,7 +1403,10 @@
     "boundaryTitle": "Something went wrong!",
     "boundaryHint": "See the console for more information.",
     "refresh": "Refresh",
-    "logOutAndRefresh": "Log Out and Refresh"
+    "logOutAndRefresh": "Log Out and Refresh",
+    "newVersion": "This page needs a reload to get the latest version.",
+    "stillTrying": "This page is taking longer than usual to load. Still trying.",
+    "reload": "Reload"
   },
   "sending": {
     "title": "Sending",

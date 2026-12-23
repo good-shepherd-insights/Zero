@@ -87,6 +87,25 @@ export function Layout({ children }: PropsWithChildren) {
         <Links />
       </head>
       <body className="antialiased">
+        {/* reloadForNewBuild shows this, also before the app starts: hence a plain link, and
+            markup that may differ from what the app would render. */}
+        <div
+          id="reload-for-new-build"
+          hidden
+          suppressHydrationWarning
+          role="alert"
+          className="bg-background pointer-events-auto fixed inset-x-0 bottom-4 z-[100000] mx-auto flex w-fit max-w-[calc(100%-2rem)] items-center gap-3 rounded-lg border px-4 py-2 text-sm shadow-lg data-[trying]:bottom-auto data-[trying]:top-1/2 data-[trying]:-translate-y-1/2"
+        >
+          <span suppressHydrationWarning>{m['errorMessages.newVersion']()}</span>
+          <span hidden suppressHydrationWarning>
+            {m['errorMessages.stillTrying']()}
+          </span>
+          <Button asChild variant="outline" size="sm">
+            <a href="" className="shrink-0" suppressHydrationWarning>
+              {m['errorMessages.reload']()}
+            </a>
+          </Button>
+        </div>
         <ServerProviders connectionId={null}>
           <ClientProviders>{children}</ClientProviders>
           <DubAnalytics

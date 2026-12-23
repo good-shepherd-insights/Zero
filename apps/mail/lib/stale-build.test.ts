@@ -3,8 +3,34 @@ import { reloadForNewBuild } from './stale-build';
 
 let fields: object[];
 let text: string;
+let loaded: () => void;
+let bar: ReturnType<typeof newBar>;
 const reload = vi.fn();
-const newPage = () => vi.stubGlobal('window', { location: { reload } });
+const newPage = () => {
+  vi.stubGlobal('window', { location: { reload } });
+  bar = newBar();
+};
+// root.tsx's bar: one text for a page that shows something, one for a blank page.
+const newBar = () => {
+  const part = (words: string) => ({
+    words,
+    hidden: words === 'Still trying.',
+    toggleAttribute(_: string, on: boolean) {
+      this.hidden = on;
+    },
+  });
+  return {
+    hidden: true,
+    trying: false,
+    children: [part('Needs a reload.'), part('Still trying.')],
+    toggleAttribute(_: string, on: boolean) {
+      this.trying = on;
+    },
+    get innerText() {
+      return this.hidden ? '' : this.children.find((child) => !child.hidden)!.words;
+    },
+  };
+};
 // root.tsx inlines the function's source into the HTML, where no imports or closures exist.
 const inlined = new Function(`return (${reloadForNewBuild})()`);
 
@@ -20,9 +46,11 @@ beforeEach(() => {
   });
   vi.stubGlobal('document', {
     querySelectorAll: () => fields,
+    getElementById: () => bar,
+    addEventListener: (_: string, listener: () => void) => (loaded = listener),
     body: {
       get innerText() {
-        return text;
+        return `${bar.innerText}\n${text}`;
       },
     },
   });
@@ -114,4 +142,46 @@ test('typing that starts while a reload waits stops it, and a later failure trie
   expect(reloadForNewBuild()).toBe(true);
   vi.advanceTimersByTime(10_000);
   expect(reload).toHaveBeenCalledTimes(1);
+});
+
+test('the bar shows when a page with something on it stops reloading', () => {
+  sessionStorage.setItem('chunkReloads', JSON.stringify(Array(3).fill(Date.now())));
+  expect(inlined()).toBe(false);
+  expect(bar).toMatchObject({ hidden: false, trying: false, innerText: 'Needs a reload.' });
+});
+
+test('the bar shows when typing stops a reload that waits', () => {
+  sessionStorage.setItem('chunkReloads', JSON.stringify([Date.now()]));
+  inlined();
+  expect(bar.hidden).toBe(true);
+  fields = [{ textContent: 'Hi' }];
+  vi.advanceTimersByTime(5_000);
+  expect(bar).toMatchObject({ hidden: false, innerText: 'Needs a reload.' });
+});
+
+test('on a blank page the bar shows from the 4th try, and is not page text', () => {
+  text = '';
+  for (const wait of [0, 5_000, 10_000]) {
+    inlined();
+    expect(bar.hidden).toBe(true);
+    vi.advanceTimersByTime(wait);
+    newPage();
+  }
+  reload.mockClear();
+  expect(inlined()).toBe(true);
+  expect(bar).toMatchObject({ hidden: false, trying: true, innerText: 'Still trying.' });
+  vi.advanceTimersByTime(15_000);
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+test('a failure that comes before the bar is in the page shows it once it is', () => {
+  text = '';
+  sessionStorage.setItem('chunkReloads', JSON.stringify(Array(3).fill(Date.now())));
+  const later = bar;
+  bar = undefined!;
+  vi.stubGlobal('document', { ...document, body: null, getElementById: () => bar });
+  expect(inlined()).toBe(true);
+  bar = later;
+  loaded();
+  expect(bar).toMatchObject({ hidden: false, trying: true });
 });
