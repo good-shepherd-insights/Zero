@@ -23,6 +23,10 @@ export const rowDivider = 'divide-y divide-hairline ';
 /** Layout for a single setting row. Also usable on a <FormItem>. */
 export const rowClass = 'flex items-center gap-3 space-y-0 px-4 py-3';
 
+/** On a phone the buttons go on their own line, so the name and address keep the row's width. */
+export const phoneRow = cn(rowClass, 'max-md:flex-wrap');
+export const rowActions = 'flex shrink-0 items-center max-md:w-full max-md:pl-11';
+
 /** Row title / description typography (works on FormLabel / FormDescription). */
 export const rowTitle = 'text-sm font-medium leading-snug';
 export const rowDescription =

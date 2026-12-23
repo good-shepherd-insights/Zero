@@ -1,12 +1,15 @@
 import {
   SettingsGroup,
-  SettingsRow,
   ghostButton,
+  phoneRow,
+  rowActions,
   rowDescription,
+  rowTitle,
 } from '@/components/settings/settings-ui';
 import { Initials } from '@/components/settings/people';
 import { Button } from '@/components/ui/button';
 import { m } from '@/paraglide/messages';
+import { cn } from '@/lib/utils';
 import { day } from './team-ui';
 
 type Held = {
@@ -35,29 +38,31 @@ export function HeldMailboxes({
       </h2>
       <SettingsGroup>
         {held.map((mailbox) => (
-          <SettingsRow
-            key={mailbox.connectionId}
-            icon={<Initials name={mailbox.name || mailbox.address} />}
-            title={<span className="block truncate">{mailbox.address}</span>}
-            description={
-              mailbox.released
-                ? m['pages.settings.team.heldReleased']()
-                : m['pages.settings.team.heldRemoved']({
-                    name: mailbox.name || mailbox.address,
-                    date: day(mailbox.since),
-                  })
-            }
-          >
-            <Button
-              variant="ghost"
-              className={ghostButton}
-              onClick={() => (mailbox.released ? onInvite(mailbox.address) : onRelease(mailbox))}
-            >
-              {mailbox.released
-                ? m['pages.settings.team.invite']()
-                : m['pages.settings.team.releaseAddress']()}
-            </Button>
-          </SettingsRow>
+          <div key={mailbox.connectionId} className={phoneRow}>
+            <Initials name={mailbox.name || mailbox.address} />
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className={cn(rowTitle, 'truncate')}>{mailbox.address}</div>
+              <p className={rowDescription}>
+                {mailbox.released
+                  ? m['pages.settings.team.heldReleased']()
+                  : m['pages.settings.team.heldRemoved']({
+                      name: mailbox.name || mailbox.address,
+                      date: day(mailbox.since),
+                    })}
+              </p>
+            </div>
+            <div className={rowActions}>
+              <Button
+                variant="ghost"
+                className={ghostButton}
+                onClick={() => (mailbox.released ? onInvite(mailbox.address) : onRelease(mailbox))}
+              >
+                {mailbox.released
+                  ? m['pages.settings.team.invite']()
+                  : m['pages.settings.team.releaseAddress']()}
+              </Button>
+            </div>
+          </div>
         ))}
       </SettingsGroup>
       <p className={rowDescription}>{m['pages.settings.team.heldNote']()}</p>

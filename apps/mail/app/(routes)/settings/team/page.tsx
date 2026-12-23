@@ -1,6 +1,8 @@
 import {
   SettingsGroup,
   ghostButton,
+  phoneRow,
+  rowActions,
   rowClass,
   rowDescription,
   rowTitle,
@@ -32,10 +34,6 @@ import { Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
 import { toast } from 'sonner';
-
-// On a phone the buttons go on their own line, so the name and address keep the row's width.
-const phoneRow = cn(rowClass, 'max-md:flex-wrap');
-const actions = 'flex shrink-0 items-center max-md:w-full max-md:pl-11';
 
 export default function TeamPage() {
   const trpc = useTRPC();
@@ -138,7 +136,7 @@ export default function TeamPage() {
               </div>
               <p className={cn(rowDescription, 'truncate')}>{person.email}</p>
             </div>
-            <div className={cn(actions, 'gap-3', person.role === 'owner' && 'max-md:hidden')}>
+            <div className={cn(rowActions, 'gap-3', person.role === 'owner' && 'max-md:hidden')}>
               {isOwner && person.role !== 'owner' ? (
                 <Select
                   value={person.role}
@@ -228,7 +226,7 @@ export default function TeamPage() {
                     </p>
                   </div>
                   {isAdmin && (
-                    <div className={cn(actions, 'gap-1')}>
+                    <div className={cn(rowActions, 'gap-1')}>
                       {sendTo && (isOwner || pending.role !== 'admin') && (
                         <Button
                           variant="ghost"
