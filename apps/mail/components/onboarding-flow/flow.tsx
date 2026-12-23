@@ -52,7 +52,7 @@ export type OnboardingStep = {
 export function OnboardingFlow() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const { data: session, isPending: sessionPending } = useSession();
+  const { data: session, isPending: sessionPending, error: sessionError } = useSession();
   const settingsQuery = useSettings();
   const configQuery = useQuery(trpc.onboarding.config.queryOptions());
   const mailTypesQuery = useQuery(trpc.mailTypes.list.queryOptions());
@@ -68,8 +68,10 @@ export function OnboardingFlow() {
 
   // Switched off: new accounts go where upstream sends them.
   if (config && !config.enabled) return <Navigate to={ADD_MAILBOX_PATH} replace />;
-  // Signed out (an expired login): sign in again, never a Try again that can't work.
-  if (!sessionPending && !session) return <Navigate to="/login" replace />;
+  // Signed out (an expired login): sign in again, never a Try again that can't work. A session
+  // read that failed for another reason (offline) is not signed out.
+  const signedOut = !sessionPending && !session && (!sessionError || sessionError.status === 401);
+  if (signedOut) return <Navigate to="/login" replace />;
   if (failed)
     return (
       <div className="p-6">
