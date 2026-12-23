@@ -1,5 +1,6 @@
 import { type inferRouterInputs, type inferRouterOutputs } from '@trpc/server';
 import { cookiePreferencesRouter } from './routes/cookies';
+import { unsubscribeRouter } from './routes/unsubscribe';
 import { connectionsRouter } from './routes/connections';
 import { onboardingRouter } from './routes/onboarding';
 import { categoriesRouter } from './routes/categories';
@@ -48,6 +49,7 @@ export const appRouter = router({
   user: userRouter,
   templates: templatesRouter,
   team: teamRouter,
+  unsubscribe: unsubscribeRouter,
 });
 
 export type AppRouter = typeof appRouter;

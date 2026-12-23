@@ -1,0 +1,139 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import type { HonoContext } from '../ctx';
+import * as schema from '../db/schema';
+import type { DB } from '../db';
+import { Hono } from 'hono';
+
+const pg = new PGlite();
+const db = drizzle(pg, { schema }) as unknown as DB;
+await pg.exec(`CREATE TABLE mail0_organization (id text PRIMARY KEY, name text NOT NULL);
+  CREATE TABLE mail0_outreach_opt_out (organization_id text NOT NULL, address text NOT NULL, reason text NOT NULL, created_at timestamp NOT NULL, PRIMARY KEY (organization_id, address));
+  INSERT INTO mail0_organization VALUES ('acme', 'Example Comfort'), ('other', 'Example Roofing');`);
+afterAll(() => pg.close());
+
+const key = (version: number) => `${version}:${btoa(String(version).repeat(32))}`;
+const limit = vi.fn();
+const { env } = vi.hoisted(() => ({
+  env: { VITE_PUBLIC_APP_URL: 'https://app.test' } as Record<string, string>,
+}));
+vi.mock('../env', () => ({ env }));
+vi.mock('../lib/rate-limit-store', async (original) => ({
+  ...(await original<object>()),
+  limitWithin: limit,
+}));
+vi.mock('../lib/server-utils', () => ({
+  withDb: (run: (db: DB) => unknown) => run(db),
+  getActiveConnection: vi.fn(),
+}));
+
+const { unsubscribeRouter: page } = await import('../trpc/routes/unsubscribe');
+const { sealUnsubscriber } = await import('../lib/outreach/link');
+const { unsubscribeRouter } = await import('./unsubscribe');
+const app = new Hono<HonoContext>().route('/unsubscribe', unsubscribeRouter);
+
+const caller = page.createCaller({
+  c: { req: { header: () => '198.51.100.1' }, res: { headers: new Headers() }, var: {} },
+} as never);
+const ann = { organizationId: 'acme', address: 'Ann <Ann@Example.com>' };
+const optOuts = async () =>
+  (await pg.query('SELECT organization_id, address, reason FROM mail0_outreach_opt_out')).rows;
+const stored = [{ organization_id: 'acme', address: 'ann@example.com', reason: 'unsubscribe' }];
+const post = (token: string, body = 'List-Unsubscribe=One-Click') =>
+  app.request(`/unsubscribe/${token}`, {
+    method: 'POST',
+    body,
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'CF-Connecting-IP': '198.51.100.1',
+    },
+  });
+
+beforeEach(async () => {
+  env.CREDENTIALS_ENCRYPTION_KEYS = key(1);
+  limit.mockReset().mockResolvedValue({ success: true, limit: 1, remaining: 1, reset: 0 });
+  await pg.exec('DELETE FROM mail0_outreach_opt_out');
+});
+
+describe('the unsubscribe page', () => {
+  it('names the business when opened and opts nobody out', async () => {
+    const token = await sealUnsubscriber(ann);
+    expect(await caller.business({ token })).toBe('Example Comfort');
+    expect(await optOuts()).toEqual([]);
+  });
+
+  it('keeps the bare address in lower case, for that business only, and once', async () => {
+    const token = await sealUnsubscriber(ann);
+    const first = await caller.confirm({ token });
+    expect(await caller.confirm({ token })).toEqual(first);
+    expect(await optOuts()).toEqual(stored);
+  });
+
+  it('has nothing readable in its link', async () => {
+    const token = await sealUnsubscriber(ann);
+    expect(token).toMatch(/^[\w-]+$/);
+    expect(atob(token.replace(/-/g, '+').replace(/_/g, '/')).toLowerCase()).not.toMatch(/ann|acme/);
+  });
+
+  it('opens a link made before a new key was added', async () => {
+    const token = await sealUnsubscriber(ann);
+    env.CREDENTIALS_ENCRYPTION_KEYS = `${key(2)},${key(1)}`;
+    await caller.confirm({ token });
+    expect(await optOuts()).toEqual(stored);
+  });
+
+  it('gives every link that does not work the same answer', async () => {
+    const token = await sealUnsubscriber(ann);
+    const swapped = token.slice(0, -8) + (token.at(-8) === 'A' ? 'B' : 'A') + token.slice(-7);
+    const gone = await sealUnsubscriber({ ...ann, organizationId: 'deleted' });
+    for (const broken of [swapped, token.slice(0, 40), 'x', '%%%', '', gone]) {
+      const refusal = { reason: 'unsubscribeLinkBroken', params: undefined, detail: undefined };
+      await expect(caller.business({ token: broken })).rejects.toMatchObject(refusal);
+      await expect(caller.confirm({ token: broken })).rejects.toMatchObject(refusal);
+    }
+    env.CREDENTIALS_ENCRYPTION_KEYS = key(2);
+    await expect(caller.confirm({ token })).rejects.toThrow('unsubscribeLinkBroken');
+    expect(await optOuts()).toEqual([]);
+  });
+
+  it('does not call a link broken when the keys are missing', async () => {
+    const token = await sealUnsubscriber(ann);
+    env.CREDENTIALS_ENCRYPTION_KEYS = '';
+    await expect(caller.confirm({ token })).rejects.toThrow('CREDENTIALS_ENCRYPTION_KEYS');
+  });
+
+  it('refuses over the limit, but not when the limit cannot be checked', async () => {
+    const token = await sealUnsubscriber(ann);
+    limit.mockResolvedValueOnce({ success: false, limit: 1, remaining: 0, reset: 0 });
+    await expect(caller.confirm({ token })).rejects.toThrow('rateLimited');
+    expect(await optOuts()).toEqual([]);
+    limit.mockRejectedValue(new Error('down'));
+    await caller.confirm({ token });
+    expect(await optOuts()).toEqual(stored);
+  });
+});
+
+describe('the address in the List-Unsubscribe header', () => {
+  it('opts out on a one-click post, without a redirect', async () => {
+    const response = await post(await sealUnsubscriber(ann));
+    expect(response.status).toBe(200);
+    expect(await optOuts()).toEqual(stored);
+  });
+
+  it('sends someone who opens it to the page, and opts nobody out', async () => {
+    const token = await sealUnsubscriber(ann);
+    const response = await app.request(`/unsubscribe/${token}`);
+    expect(response.headers.get('Location')).toBe(`https://app.test/unsubscribe/${token}`);
+    expect(await optOuts()).toEqual([]);
+  });
+
+  it('refuses any other post, a broken link and one over the limit', async () => {
+    const token = await sealUnsubscriber(ann);
+    expect((await post(token, 'x=1')).status).toBe(400);
+    expect((await post('x')).status).toBe(404);
+    limit.mockResolvedValueOnce({ success: false, limit: 1, remaining: 0, reset: 0 });
+    expect((await post(token)).status).toBe(429);
+    expect(await optOuts()).toEqual([]);
+  });
+});

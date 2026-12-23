@@ -92,6 +92,7 @@ const ERROR_REASONS = {
   memoryFull: 'FORBIDDEN',
   memoryFactByUser: 'FORBIDDEN',
   websiteUnreadable: 'BAD_REQUEST',
+  unsubscribeLinkBroken: 'NOT_FOUND',
 } as const satisfies Record<string, Code>;
 
 export type ErrorReason = keyof typeof ERROR_REASONS;

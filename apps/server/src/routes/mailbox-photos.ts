@@ -1,11 +1,10 @@
-import { errorShapeOf, isReasonError, ReasonError } from '../lib/error-reasons';
 import { readPhoto, removePhoto, storePhoto } from '../lib/mailbox-profile';
 import { durableObjectStore, limitWithin } from '../lib/rate-limit-store';
 import { findMailProvider, photoProviders } from '../lib/mail-providers';
 import { RATE_LIMIT_TIMEOUT_MS, RATE_LIMITS } from '../lib/rate-limits';
-import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import { getHTTPStatusCodeFromError } from '@trpc/server/http';
 import { getZeroDB, withFreshDb } from '../lib/server-utils';
+import { refusalAsJson } from '../lib/refusal-response';
+import { ReasonError } from '../lib/error-reasons';
 import { createMiddleware } from 'hono/factory';
 import { colleaguePhotos } from '../lib/teams';
 import { connection } from '../db/schema';
@@ -33,14 +32,7 @@ const mayChange = createMiddleware<HonoContext, '/:connectionId'>(async (c, next
 
 /** A mailbox's photo: changed by its holder, seen by them and the business it belongs to. */
 export const mailboxPhotosRouter = new Hono<HonoContext>()
-  .onError((error, c) => {
-    // Refusals read as they do from tRPC; anything else is the app's to log and answer.
-    if (!isReasonError(error)) throw error;
-    return c.json(
-      errorShapeOf(error, error.message),
-      getHTTPStatusCodeFromError(error) as ContentfulStatusCode,
-    );
-  })
+  .onError(refusalAsJson)
   /** The body is the photo's bytes. */
   .post('/:connectionId', mayChange, async (c) =>
     c.json({

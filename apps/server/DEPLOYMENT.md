@@ -61,7 +61,8 @@ Confirm these resources in the intended Cloudflare account:
   `.env.example`), before anyone links Gmail, Outlook or IMAP: without it linking fails. Keep a
   copy in the secret store; losing it disconnects every linked mailbox. Dev has its own;
   staging and production have none yet. To rotate, add a higher version and keep the old ones:
-  nothing re-encrypts what they sealed, so removing one disconnects every mailbox still on it.
+  nothing re-encrypts what they sealed, so removing one disconnects every mailbox still on it and
+  breaks the unsubscribe links in marketing email already sent.
 - `RESEND_API_KEY`: deleting an account is confirmed by email. Without it the link is only
   written to the worker's log, so no one can finish deleting their account.
 

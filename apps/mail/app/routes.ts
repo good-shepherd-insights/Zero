@@ -19,6 +19,7 @@ export default [
   route('/sign-up', '(auth)/login/page.tsx', { id: 'sign-up' }),
   route('/login/reconnect', '(auth)/reconnect/page.tsx'),
   route('/invite/:id', '(auth)/invite/page.tsx'),
+  route('/unsubscribe/:token', '(auth)/unsubscribe/page.tsx'),
 
   layout('(routes)/layout.tsx', [
     route('/developer', '(routes)/developer/page.tsx'),

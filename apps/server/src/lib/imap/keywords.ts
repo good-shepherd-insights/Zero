@@ -9,7 +9,7 @@
  * creates are `Zero_<slug>`; the human-readable name lives in the mailbox's keyword
  * registry (ImapIndexStore).
  */
-import { fromBase64Url, toBase64Url } from './folders';
+import { fromBase64Url, toBase64Url } from '../base64url';
 
 export const KEYWORD_LABEL_PREFIX = 'K_';
 export const APP_KEYWORD_PREFIX = 'Zero_';

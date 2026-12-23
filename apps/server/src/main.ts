@@ -19,6 +19,7 @@ import { getZeroClient, getZeroDB, getZeroAgent } from './lib/server-utils';
 import { sweepDeliveryEvents } from './lib/cloudflare-mail/mailboxes';
 import { authorizeAgentRequest } from './lib/agent-socket-auth';
 import { eq, and, desc, asc, inArray } from 'drizzle-orm';
+import { unsubscribeRouter } from './routes/unsubscribe';
 import { handleAuthRequest } from './lib/auth-recovery';
 import { tellUnusedAddOns } from './lib/usage/add-ons';
 import { withServerTiming } from './lib/server-timing';
@@ -542,6 +543,7 @@ const api = new Hono<HonoContext>()
   .route('/mailbox-photos', mailboxPhotosRouter)
   .route('/imap-oauth', imapOAuthApi)
   .route('/public', publicRouter)
+  .route('/public/unsubscribe', unsubscribeRouter)
   .on(['GET', 'POST', 'OPTIONS'], '/auth/*', (c) => {
     return handleAuthRequest(c.req.raw, c.var.auth.handler, () => c.var.authRecoveryURL);
   })

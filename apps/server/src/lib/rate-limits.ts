@@ -26,6 +26,10 @@ export const RATE_LIMITS = {
     // Far above one client's cap, so no single client can use it up for everyone.
     global: { tokens: 600, window: '1m' },
   },
+  // An unsubscribe that can't be checked still goes through. High per caller: a mail app's servers
+  // send many people's one-click requests from few addresses.
+  // No limit across everyone: one caller must not use up another's opt-out.
+  unsubscribe: { tokens: 300, window: '1m' },
   'mailbox-name': { tokens: 30, window: '10m' },
   'mailbox-addresses': { tokens: 30, window: '10m' },
   'mailbox-photos': { tokens: 120, window: '1m' },

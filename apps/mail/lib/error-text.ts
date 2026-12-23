@@ -93,6 +93,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   memoryFull: m['errors.memoryFull'],
   memoryFactByUser: m['errors.memoryFactByUser'],
   websiteUnreadable: m['errors.websiteUnreadable'],
+  unsubscribeLinkBroken: m['errors.unsubscribeLinkBroken'],
   memoryAppOnly: m['errors.memoryAppOnly'],
 };
 

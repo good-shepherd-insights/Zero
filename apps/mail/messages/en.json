@@ -1774,6 +1774,14 @@
       "hasLogin": "You already have a login. Join, then sign in with your existing password."
     }
   },
+  "unsubscribe": {
+    "title": "Stop marketing email from {business}?",
+    "description": "You won’t get their newsletters and offers any more. They can still email you about work you’ve booked with them.",
+    "submit": "Unsubscribe",
+    "done": "You’re unsubscribed",
+    "doneDescription": "{business} won’t send you marketing email any more. You can close this page.",
+    "failed": "We couldn’t confirm that. Please press Unsubscribe again."
+  },
   "errors": {
     "unexpected": "Something went wrong",
     "rateLimited": "Too many requests. Please try again later.",
@@ -1860,7 +1868,8 @@
     "memoryAppOnly": "Outside AI apps can't use mail memory",
     "memoryFull": "This mailbox can remember at most {max} facts. Forget one first",
     "memoryFactByUser": "The mailbox's owner wrote this fact, so only they can change it",
-    "websiteUnreadable": "We couldn’t open that website"
+    "websiteUnreadable": "We couldn’t open that website",
+    "unsubscribeLinkBroken": "This unsubscribe link doesn’t work. Open it again from the email."
   },
   "layout": {
     "resizeHint": "Drag to resize, double-click to reset",

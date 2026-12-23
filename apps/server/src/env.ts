@@ -72,6 +72,8 @@ export type ZeroEnv = ProviderEnv &
     /**
      * Comma-separated `version:base64Key` pairs of 32-byte AES-256-GCM keys for IMAP/SMTP
      * credentials, e.g. `2:...,1:...`. The highest version encrypts; any listed version decrypts.
+     * Rotate by adding a version, never by replacing one: the unsubscribe links in emails already
+     * sent open only with the key that made them.
      */
     CREDENTIALS_ENCRYPTION_KEYS?: string;
     /** `'true'` enables adding IMAP/SMTP connections. */
