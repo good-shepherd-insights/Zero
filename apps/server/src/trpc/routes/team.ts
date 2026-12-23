@@ -17,7 +17,7 @@ import {
 import {
   findLogin,
   grantRole,
-  loginFor,
+  makeLogin,
   LoginTaken,
   PasswordRequired,
   setRole,
@@ -572,20 +572,34 @@ export const teamRouter = router({
       const email = invite.sendTo;
       if (!email) throw gone;
       const orgId = await withDb((db) => zitadelOrgOf(db, business.id));
-      const login = await loginFor(zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
+      const zitadel = zitadelConfig(env);
+      const person = {
         id: invite.id,
         orgId,
         username: invite.email,
         email,
         name: input.name,
         password: input.password,
-      }).catch((error: unknown) => {
-        if (error instanceof LoginTaken) throw new ReasonError('inviteAddressRegistered');
-        if (error instanceof PasswordRequired) throw new ReasonError('passwordRequired');
-        throw error instanceof ZitadelRejected
-          ? new ReasonError('passwordRejected', { detail: error.message })
-          : error;
-      });
+      };
+      // Someone with their login (a retry, or invited back) keeps it, its password included.
+      const found = await findLogin(zitadel, env.ZITADEL_SERVICE_TOKEN, person);
+      // A new login's account takes this email: refused before Zitadel makes anything.
+      if (
+        !found &&
+        (await withFreshDb((db) =>
+          db.query.user.findFirst({ columns: { id: true }, where: eq(user.email, email) }),
+        ))
+      )
+        throw new ReasonError('inviteEmailHasAccount');
+      const login =
+        found ??
+        (await makeLogin(zitadel, env.ZITADEL_SERVICE_TOKEN, person).catch((error: unknown) => {
+          if (error instanceof LoginTaken) throw new ReasonError('inviteAddressRegistered');
+          if (error instanceof PasswordRequired) throw new ReasonError('passwordRequired');
+          throw error instanceof ZitadelRejected
+            ? new ReasonError('passwordRejected', { detail: error.message })
+            : error;
+        }));
       // The 0mail account the Zitadel login signs in to, and whether it is in the business already.
       const linked = await withFreshDb(async (db) => {
         const [found] = await db
@@ -610,6 +624,7 @@ export const teamRouter = router({
         const auth = await ctx.c.var.auth.$context;
         const made = await auth.internalAdapter
           .createUser({ email, name: input.name, emailVerified: true }, { method: 'admin' })
+          // Last guard: two joins at the same moment.
           .catch(() => {
             throw new ReasonError('inviteAddressRegistered');
           });

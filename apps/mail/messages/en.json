@@ -1840,6 +1840,7 @@
     "inviteFromOwnAddress": "Invites are sent from your own address on {domain}",
     "inviteGone": "This invite has expired or was canceled",
     "inviteAddressRegistered": "Someone else registered this address. Ask whoever invited you to look into it.",
+    "inviteEmailHasAccount": "The email this invite went to already has a {brand} account. Ask for a new invite sent to a different email.",
     "passwordRejected": "Choose a different password",
     "passwordRequired": "Choose a password to join.",
     "notInBusiness": "This mailbox isn't part of a business",

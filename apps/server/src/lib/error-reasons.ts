@@ -82,6 +82,7 @@ const ERROR_REASONS = {
   inviteFromOwnAddress: 'PRECONDITION_FAILED',
   inviteGone: 'NOT_FOUND',
   inviteAddressRegistered: 'CONFLICT',
+  inviteEmailHasAccount: 'CONFLICT',
   passwordRejected: 'BAD_REQUEST',
   passwordRequired: 'BAD_REQUEST',
   notInBusiness: 'FORBIDDEN',

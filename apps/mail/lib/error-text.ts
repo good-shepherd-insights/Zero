@@ -1,5 +1,6 @@
 import type { AppRouter, ErrorReason, ParamsOf } from '@zero/server/trpc';
 import { isTRPCClientError } from '@trpc/client';
+import { brand } from '@zero/server/brand';
 import { m } from '../paraglide/messages';
 
 /** Each server reason's text; a reason missing here, or with the wrong values, fails typecheck. */
@@ -82,6 +83,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   inviteFromOwnAddress: m['errors.inviteFromOwnAddress'],
   inviteGone: m['errors.inviteGone'],
   inviteAddressRegistered: m['errors.inviteAddressRegistered'],
+  inviteEmailHasAccount: () => m['errors.inviteEmailHasAccount']({ brand: brand.name }),
   passwordRejected: m['errors.passwordRejected'],
   passwordRequired: m['errors.passwordRequired'],
   notInBusiness: m['errors.notInBusiness'],

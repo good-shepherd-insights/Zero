@@ -173,6 +173,13 @@ describe('team.accept', () => {
     human: { email: { email: 'new@home.test', isVerified: true, ...email } },
   });
   const taken = () => Response.json({ code: 'already_exists' }, { status: 409 });
+  /** Moves the account the earlier tests made off the invite's email while `run` runs. */
+  const noAccountOnEmail = async (run: () => Promise<void>) => {
+    await pg.exec("UPDATE mail0_user SET email = 'made@else.test' WHERE id = 'made'");
+    await run().finally(() =>
+      pg.exec("UPDATE mail0_user SET email = 'new@home.test' WHERE id = 'made'"),
+    );
+  };
   /** Zitadel holding these logins, where the invited username is taken. */
   const zitadelWith =
     (...result: unknown[]) =>
@@ -184,11 +191,13 @@ describe('team.accept', () => {
           : Response.json({});
 
   it("refuses a password Zitadel rejects, with Zitadel's reason, before anything is made", async () => {
-    answer = () =>
-      Response.json(
-        { code: 'invalid_argument', message: 'Password must contain a symbol' },
-        { status: 400 },
-      );
+    answer = (url, body) =>
+      url.endsWith('/CreateUser')
+        ? Response.json(
+            { code: 'invalid_argument', message: 'Password must contain a symbol' },
+            { status: 400 },
+          )
+        : managed(url, body);
     await expect(accept('weak')).rejects.toMatchObject({
       reason: 'passwordRejected',
       detail: 'Password must contain a symbol',
@@ -322,12 +331,30 @@ describe('team.accept', () => {
     ['its email is unverified', [login('other', { isVerified: false })]],
     ['its username is another', [login('other', {}, 'else@acme.test')]],
     ['it is deactivated', [login('other', {}, undefined, 'USER_STATE_INACTIVE')]],
-  ])('refuses an address already taken when %s, and gives no one a role', async (_why, found) => {
+  ])('refuses an address already taken when %s, and gives no one a role', (_why, found) =>
+    noAccountOnEmail(async () => {
+      await reopen();
+      answer = zitadelWith(...found);
+      await expect(accept()).rejects.toMatchObject({ reason: 'inviteAddressRegistered' });
+      expect(called()).toEqual(['ListUsers', 'CreateUser']);
+      expect(openMailbox).not.toHaveBeenCalled();
+    }),
+  );
+
+  it('refuses an invite sent to an email that already has a Mail account, before Zitadel makes anything', async () => {
     await reopen();
-    answer = zitadelWith(...found);
-    await expect(accept()).rejects.toMatchObject({ reason: 'inviteAddressRegistered' });
-    expect(called()).toEqual(['ListUsers', 'CreateUser']);
+    // An account of their own has the invite's email; no login in Zitadel matches.
+    await pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
+      VALUES ('theirs', 'Theirs', 'new@home.test', true, now(), now()) ON CONFLICT DO NOTHING`);
+    const refused = await accept().catch((error: unknown) => error);
+    // Nothing made in Zitadel: only the lookup.
+    expect(called()).toEqual(['ListUsers']);
+    expect(refused).toMatchObject({ reason: 'inviteEmailHasAccount' });
+    // Without a password too: told at once, not asked to choose one first.
+    await expect(joinWithLogin()).rejects.toMatchObject({ reason: 'inviteEmailHasAccount' });
+    expect(internalAdapter.createUser).not.toHaveBeenCalled();
     expect(openMailbox).not.toHaveBeenCalled();
+    await pg.exec("DELETE FROM mail0_user WHERE id = 'theirs'");
   });
 
   it('lets someone with their login join without a password, and changes nothing on the login', async () => {
@@ -341,30 +368,32 @@ describe('team.accept', () => {
     expect(zitadelCalls[1]?.body).toMatchObject({ userId: 'old-login', roleKeys: ['admin'] });
   });
 
-  it('makes nothing without a password for someone with no login', async () => {
-    await reopen();
-    answer = zitadelWith();
-    expect(await invitation()).toMatchObject({ open: true, hasLogin: false });
-    zitadelCalls.length = 0;
-    await expect(joinWithLogin()).rejects.toMatchObject({ reason: 'passwordRequired' });
-    expect(called()).toEqual(['ListUsers']);
-    expect(internalAdapter.createUser).not.toHaveBeenCalled();
-    expect(openMailbox).not.toHaveBeenCalled();
-    const [invite] = (
-      await pg.query<{ status: string }>("SELECT status FROM mail0_invitation WHERE id = 'inv'")
-    ).rows;
-    expect(invite?.status).toBe('pending');
-  });
+  it('makes nothing without a password for someone with no login', () =>
+    noAccountOnEmail(async () => {
+      await reopen();
+      answer = zitadelWith();
+      expect(await invitation()).toMatchObject({ open: true, hasLogin: false });
+      zitadelCalls.length = 0;
+      await expect(joinWithLogin()).rejects.toMatchObject({ reason: 'passwordRequired' });
+      expect(called()).toEqual(['ListUsers']);
+      expect(internalAdapter.createUser).not.toHaveBeenCalled();
+      expect(openMailbox).not.toHaveBeenCalled();
+      const [invite] = (
+        await pg.query<{ status: string }>("SELECT status FROM mail0_invitation WHERE id = 'inv'")
+      ).rows;
+      expect(invite?.status).toBe('pending');
+    }));
 
-  it('asks for a password when the login went between the page and Join', async () => {
-    await reopen();
-    answer = zitadelWith(login('old-login'));
-    expect(await invitation()).toMatchObject({ hasLogin: true });
-    answer = zitadelWith();
-    await expect(joinWithLogin()).rejects.toMatchObject({ reason: 'passwordRequired' });
-    expect(called()).not.toContain('CreateUser');
-    expect(openMailbox).not.toHaveBeenCalled();
-  });
+  it('asks for a password when the login went between the page and Join', () =>
+    noAccountOnEmail(async () => {
+      await reopen();
+      answer = zitadelWith(login('old-login'));
+      expect(await invitation()).toMatchObject({ hasLogin: true });
+      answer = zitadelWith();
+      await expect(joinWithLogin()).rejects.toMatchObject({ reason: 'passwordRequired' });
+      expect(called()).not.toContain('CreateUser');
+      expect(openMailbox).not.toHaveBeenCalled();
+    }));
 
   it("fails the page, and doesn't guess, when the login lookup fails", async () => {
     await reopen();
@@ -381,14 +410,15 @@ describe('team.accept', () => {
     expect(zitadelCalls).toEqual([]);
   });
 
-  it("doesn't blame the password for a refusal that isn't about it", async () => {
-    await reopen();
-    answer = (url) =>
-      url.endsWith('/CreateUser')
-        ? Response.json({ code: 'failed_precondition', message: 'no' }, { status: 400 })
-        : Response.json({});
-    await expect(accept()).rejects.toThrow('returned 400: no');
-  });
+  it("doesn't blame the password for a refusal that isn't about it", () =>
+    noAccountOnEmail(async () => {
+      await reopen();
+      answer = (url) =>
+        url.endsWith('/CreateUser')
+          ? Response.json({ code: 'failed_precondition', message: 'no' }, { status: 400 })
+          : Response.json({});
+      await expect(accept()).rejects.toThrow('returned 400: no');
+    }));
 });
 
 describe('team.remove', () => {

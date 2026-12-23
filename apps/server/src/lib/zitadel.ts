@@ -486,11 +486,8 @@ export async function findLogin(
   return theirs?.userId;
 }
 
-/**
- * Invites: the invitee's Zitadel login (findLogin), made with `password` if it isn't there. Nothing on
- * one that is changes, its password included; with no password, none is made.
- */
-export async function loginFor(
+/** Invites: makes the invitee's Zitadel login with `password`, once findLogin found none. */
+export async function makeLogin(
   config: Config,
   serviceToken: string,
   person: {
@@ -502,8 +499,6 @@ export async function loginFor(
     password?: string;
   },
 ) {
-  const found = await findLogin(config, serviceToken, person);
-  if (found) return found;
   if (!person.password) throw new PasswordRequired();
   const call = serviceCall(config, serviceToken);
   // Zitadel needs both names; the invite asks for one.
