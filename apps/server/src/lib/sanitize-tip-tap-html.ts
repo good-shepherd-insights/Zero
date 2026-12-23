@@ -1,4 +1,6 @@
+import { signatureBodySchema } from './schemas';
 import { Html } from '@react-email/components';
+import { ReasonError } from './error-reasons';
 import { render } from '@react-email/render';
 import sanitizeHtml from 'sanitize-html';
 import { SIGNED } from './signed-part';
@@ -34,6 +36,16 @@ export const cleanMailHtml = (html: string) =>
     allowedSchemes: ['http', 'https', 'mailto', 'tel'],
     allowedSchemesByTag: { img: ['http', 'https', 'cid', 'data'] },
   });
+
+/** As a signature arrives: cleaning removes markup, but writes & as &amp;. */
+const MAX_RAW_SIGNATURE = 400_000;
+
+/** A signature as it is stored; refuses one that is too large, before cleaning it or after. */
+export const cleanSignature = (raw: string) => {
+  const html = raw.length > MAX_RAW_SIGNATURE ? raw : cleanMailHtml(raw);
+  if (!signatureBodySchema.safeParse(html).success) throw new ReasonError('signaturesTooLarge');
+  return html;
+};
 
 interface InlineImage {
   cid: string;

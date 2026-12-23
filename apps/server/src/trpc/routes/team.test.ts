@@ -154,10 +154,11 @@ describe('the organization signature', () => {
       organizationId: 'biz',
       html: '<p style="margin:0;color:red">Acme</p><script>alert(1)</script>',
     });
-    // Measured once cleaned: each & is written as &amp;
-    await expect(
-      as('ann').setSignature({ organizationId: 'biz', html: '&'.repeat(60_000) }),
-    ).rejects.toMatchObject({ reason: 'signaturesTooLarge' });
+    // Measured once cleaned, when each & is written as &amp;; the other is refused uncleaned.
+    for (const html of ['&'.repeat(60_000), `<script>${'x'.repeat(400_000)}</script>`])
+      await expect(as('ann').setSignature({ organizationId: 'biz', html })).rejects.toMatchObject({
+        reason: 'signaturesTooLarge',
+      });
     expect(await saved()).toEqual(['<p style="margin:0">Acme</p>', null]);
   });
 

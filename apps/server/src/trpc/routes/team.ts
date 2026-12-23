@@ -36,16 +36,16 @@ import {
   user,
 } from '../../db/schema';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
-import { localPartSchema, rawSignatureSchema, signatureBodySchema } from '../../lib/schemas';
 import { getZeroAgent, getZeroDB, withDb, withFreshDb } from '../../lib/server-utils';
 import { isExtraAddress } from '../../lib/cloudflare-mail/extra-addresses';
 import { findMailProvider, mailProviders } from '../../lib/mail-providers';
 import { dropChatArchive, handOverMailboxes } from '../../lib/teams/leave';
-import { cleanMailHtml } from '../../lib/sanitize-tip-tap-html';
+import { cleanSignature } from '../../lib/sanitize-tip-tap-html';
 import { moveWithoutChats } from '../../lib/chat-attachments';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { profilesPassed } from '../../lib/mailbox-profile';
 import { ReasonError } from '../../lib/error-reasons';
+import { localPartSchema } from '../../lib/schemas';
 import { and, eq, inArray, lt } from 'drizzle-orm';
 import { logError } from '../../lib/log-error';
 import { poolReport } from '../../lib/usage';
@@ -244,10 +244,9 @@ export const teamRouter = router({
 
   /** Sets the signature under all mail from the organization's mailboxes; an empty one is none. */
   setSignature: privateProcedure
-    .input(z.object({ organizationId: z.string(), html: rawSignatureSchema }))
+    .input(z.object({ organizationId: z.string(), html: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const html = cleanMailHtml(input.html);
-      if (!signatureBodySchema.safeParse(html).success) throw new ReasonError('signaturesTooLarge');
+      const html = cleanSignature(input.html);
       const blank = !html.includes('<img') && !html.replace(/<[^>]*>|&nbsp;/g, '').trim();
       await withFreshDb(async (db) => {
         const { id } = await findAdminBusiness(db, input.organizationId, ctx.sessionUser.id);

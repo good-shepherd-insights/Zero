@@ -80,10 +80,9 @@ describe('saving signatures', () => {
 
     saveUserSettings.mockClear();
     const tooLarge = { reason: 'signaturesTooLarge' };
-    // 60,000 characters, 300,000 once each & is written as &amp;
-    await expect(save({ signatures: [signature('a', '&'.repeat(60_000))] })).rejects.toMatchObject(
-      tooLarge,
-    );
+    // 60,000 characters, 300,000 once each & is written as &amp;; the other is refused uncleaned.
+    for (const html of ['&'.repeat(60_000), `<script>${'x'.repeat(400_000)}</script>`])
+      await expect(save({ signatures: [signature('a', html)] })).rejects.toMatchObject(tooLarge);
     const many = ['a', 'b', 'c'].map((id) => signature(id, 'x'.repeat(190_000)));
     await expect(save({ signatures: many })).rejects.toMatchObject(tooLarge);
     expect(saveUserSettings).not.toHaveBeenCalled();

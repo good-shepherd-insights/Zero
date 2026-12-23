@@ -2,13 +2,12 @@ import {
   defaultUserSettings,
   readUserSettings,
   MAX_SIGNATURES,
-  rawSignatureSchema,
   signatureSchema,
   signaturesSchema,
   userSettingsPatchSchema,
 } from '../../lib/schemas';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
-import { cleanMailHtml } from '../../lib/sanitize-tip-tap-html';
+import { cleanSignature } from '../../lib/sanitize-tip-tap-html';
 import { saveUserSettings } from '../../lib/user-settings';
 import { ReasonError } from '../../lib/error-reasons';
 import { withFreshDb } from '../../lib/server-utils';
@@ -16,10 +15,10 @@ import { userSettings } from '../../db/schema';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 
-// Signatures are measured after they are cleaned, which can make them longer.
+// Signatures are measured by cleanSignature.
 const saveSchema = userSettingsPatchSchema.extend({
   signatures: z
-    .array(signatureSchema.extend({ html: rawSignatureSchema }))
+    .array(signatureSchema.extend({ html: z.string() }))
     .max(MAX_SIGNATURES)
     .optional(),
 });
@@ -43,7 +42,7 @@ export const settingsRouter = router({
   }),
 
   save: privateProcedure.input(saveSchema).mutation(async ({ ctx, input }) => {
-    for (const signature of input.signatures ?? []) signature.html = cleanMailHtml(signature.html);
+    for (const signature of input.signatures ?? []) signature.html = cleanSignature(signature.html);
     // Settings that do not fit their schema can't be read back.
     if (input.signatures && !signaturesSchema.safeParse(input.signatures).success)
       throw new ReasonError('signaturesTooLarge');

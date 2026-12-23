@@ -219,9 +219,6 @@ export const themeSchema = z.object({
 // people need more or larger ones.
 export const signatureBodySchema = z.string().max(200_000);
 
-/** As it arrives, before it is cleaned: cleaning removes markup, but writes & as &amp;. */
-export const rawSignatureSchema = z.string().max(400_000);
-
 export const signatureSchema = z.object({
   id: signatureIdSchema,
   name: z.string().trim().min(1).max(60),
