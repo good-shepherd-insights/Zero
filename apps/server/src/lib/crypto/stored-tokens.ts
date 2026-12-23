@@ -38,6 +38,7 @@ const sealCopy = (data: string) => symmetricEncrypt({ key: env.BETTER_AUTH_SECRE
 /**
  * Saves the refresh token a provider gave in place of `old`: in the mailbox, unless it was given
  * another login since, and in Better Auth's copy, by which `endLogin` finds it. Both or neither.
+ * Returns the refresh token the mailbox has now.
  */
 export const replaceLogin = (
   db: DB,
@@ -51,7 +52,8 @@ export const replaceLogin = (
       .from(connection)
       .where(eq(connection.id, mailbox.id))
       .for('update');
-    if (row?.token && (await openToken(row.token, mailbox)) === old)
+    const stored = row?.token && (await openToken(row.token, mailbox));
+    if (stored === old)
       await tx
         .update(connection)
         .set({ refreshToken: await sealToken(next, mailbox), updatedAt: new Date() })
@@ -66,6 +68,8 @@ export const replaceLogin = (
           .update(account)
           .set({ refreshToken: await sealCopy(next) })
           .where(eq(account.id, copy.id));
+    // Given another login since, it keeps that one; a mailbox gone has none to keep.
+    return stored && stored !== old ? stored : next;
   });
 
 /** What providers without OAuth tokens store in their place. */

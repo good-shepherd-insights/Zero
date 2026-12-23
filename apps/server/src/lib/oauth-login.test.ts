@@ -88,10 +88,10 @@ describe('the login behind a mailbox', () => {
       const row = (await mailboxes()).find((m) => m.id === one.id)!;
       return openToken(row.refreshToken!, row);
     };
-    await replaceLogin(db, one, 'r1', 'r1b');
+    expect(await replaceLogin(db, one, 'r1', 'r1b')).toBe('r1b');
     expect(await token()).toBe('r1b');
     await login('ann', 'one@gmail.test', 'reconnected');
-    await replaceLogin(db, one, 'r1b', 'r1c');
+    expect(await replaceLogin(db, one, 'r1b', 'r1c')).toBe('reconnected');
     expect(await token()).toBe('reconnected');
     // Its copy followed each time, so removing the mailbox finds and removes it.
     await login('ann', 'one@gmail.test', 'r1c');

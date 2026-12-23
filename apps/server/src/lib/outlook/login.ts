@@ -3,8 +3,11 @@ import type { ManagerConfig } from '../driver/types';
 import { env } from '../../env';
 
 export interface OutlookSettings {
-  /** Microsoft replaces a refresh token when it is used: saves the new one, or throws. */
-  onReplaced(old: string, next: string): Promise<void>;
+  /**
+   * Microsoft replaces a refresh token when it is used: saves the new one, or throws. Returns the
+   * one the mailbox now has, which another login of it may have saved first.
+   */
+  onReplaced(old: string, next: string): Promise<string>;
 }
 
 /** Renewed this long before it ends, so no request leaves with a token about to end. */
@@ -31,10 +34,10 @@ export const outlookLogin = (
       fetcher,
       scopes,
     );
-    if (next.refreshToken && next.refreshToken !== old) {
-      await settings?.onReplaced(old, next.refreshToken);
-      auth.refreshToken = next.refreshToken;
-    }
+    if (next.refreshToken && next.refreshToken !== old)
+      auth.refreshToken = settings
+        ? await settings.onReplaced(old, next.refreshToken)
+        : next.refreshToken;
     return (current = next);
   };
   return async () => {
