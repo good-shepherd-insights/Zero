@@ -154,18 +154,24 @@ export type HostedMailboxHooks = Pick<
 /** Refuses a send from a mailbox that is suspended, or whose record is gone (fails closed). */
 export const assertSendable = (status: MailboxStatus | null) => {
   if (status === null)
-    throw new MailSendError('This mailbox no longer exists', 'E_MAILBOX_MISSING', NOT_SENT);
+    throw new MailSendError('This mailbox no longer exists', 'E_MAILBOX_MISSING', NOT_SENT, [], {
+      reason: 'mailboxNotFound',
+    });
   if (status === 'pending')
     throw new MailSendError(
       'This mailbox sends once its domain is live',
       'E_MAILBOX_PENDING',
       NOT_SENT,
+      [],
+      { reason: 'domainNotLive' },
     );
   if (status !== 'active')
     throw new MailSendError(
       'Sending is suspended for this mailbox',
       'E_MAILBOX_SUSPENDED',
       NOT_SENT,
+      [],
+      { reason: 'sendingPaused' },
     );
 };
 
@@ -800,6 +806,8 @@ export class CloudflareMailManager implements MailManager {
         'Scheduled mail can only go to outside addresses',
         'E_VALIDATION_ERROR',
         NOT_SENT,
+        [],
+        { reason: 'scheduleOutsideOnly' },
       );
   }
 

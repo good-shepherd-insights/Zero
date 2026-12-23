@@ -57,6 +57,8 @@ describe('what a failed send did with the email', () => {
     const error = await judged(Promise.reject(status(400)), gmailFate).catch((e) => e);
     expect(error).toBeInstanceOf(MailSendError);
     expect(error).toMatchObject({ message: 'no', code: '400', fate: { is: 'notSent' } });
+    // Its words are for the log unless the driver says otherwise.
+    expect(error.refusal).toEqual({ notSent: 'providerRefused' });
   });
 });
 

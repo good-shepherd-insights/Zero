@@ -5,6 +5,7 @@
  */
 import { decodeEncodedWords, normalizeMessageId, stableId } from '../imap/imap-store';
 import { createMimeMessage } from 'mimetext';
+import { oneLine } from '../one-line';
 
 export interface Bounce {
   /** What it is known by: the same for the same event. */
@@ -22,9 +23,6 @@ export interface Bounce {
   /** When it bounced (ISO 8601). */
   at?: string;
 }
-
-const oneLine = (text = '', max: number) =>
-  [...text.replace(/[\p{C}\s]+/gu, ' ').trim()].slice(0, max).join('');
 
 export const bounceNotice = (bounce: Bounce): Uint8Array => {
   const { id, messageId, sender, type, at } = bounce;

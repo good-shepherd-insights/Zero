@@ -75,6 +75,7 @@ import { type MailCategory } from '../imap/categorize';
 import type { CreateDraftData } from '../schemas';
 import { translateSearch } from '../imap/search';
 import { toSequenceSet } from '../imap/parser';
+import { oneLine } from '../one-line';
 import { judged } from './send-fate';
 
 export interface BlobCache {
@@ -139,6 +140,12 @@ export const smtpFate = (error: unknown): SendFate => {
   if (error instanceof SmtpError) return error.permanent ? NOT_SENT : TRY_AGAIN;
   return { is: 'maybeSent' };
 };
+
+/** What the person's own mail server answered, which tells them what to do. */
+const smtpReply = (error: unknown) =>
+  error instanceof SmtpError
+    ? oneLine(`${error.reply.code} ${error.reply.lines.join(' ')}`, 300)
+    : undefined;
 
 export class ImapMailManager implements MailManager {
   private client: ImapClient | null = null;
@@ -777,7 +784,7 @@ export class ImapMailManager implements MailManager {
         'SMTP_CONNECT',
         error instanceof SmtpError && error.permanent ? NOT_SENT : TRY_AGAIN,
         [],
-        { cause: error },
+        { cause: error, detail: smtpReply(error) },
       );
     });
     try {
@@ -803,6 +810,7 @@ export class ImapMailManager implements MailManager {
     return judged(
       this.withErrorHandler('create', () => this.sendRaw(data), { data }),
       smtpFate,
+      smtpReply,
     );
   }
 
@@ -820,6 +828,7 @@ export class ImapMailManager implements MailManager {
         { id, data },
       ),
       smtpFate,
+      smtpReply,
     );
   }
 

@@ -13,8 +13,15 @@ export const notStarted =
     });
   };
 
-/** Makes a failed `send` a MailSendError, its fate judged by the driver from the provider's error. */
-export const judged = <T>(send: Promise<T>, judge: (error: unknown) => SendFate): Promise<T> =>
+/**
+ * Makes a failed `send` a MailSendError, its fate judged by the driver from the provider's error.
+ * `said`: what of that error people are shown; without it, nothing.
+ */
+export const judged = <T>(
+  send: Promise<T>,
+  judge: (error: unknown) => SendFate,
+  said?: (error: unknown) => string | undefined,
+): Promise<T> =>
   send.catch((thrown: unknown) => {
     const error = unwrapGmailError(thrown);
     if (error instanceof MailSendError) throw thrown;
@@ -24,7 +31,7 @@ export const judged = <T>(send: Promise<T>, judge: (error: unknown) => SendFate)
       String(code ?? 'UNKNOWN_ERROR'),
       judge(error),
       [],
-      { cause: thrown },
+      { cause: thrown, detail: said?.(error) },
     );
   });
 

@@ -528,6 +528,20 @@ describe('CloudflareMailManager', () => {
     expect(kept).toContain('\r\nBcc: <colleague@biz.test>,\r\n <hidden@else.test>\r\n');
   });
 
+  it('says why a mailbox may not send', () => {
+    const reasonOf = (status: MailboxStatus | null) => {
+      try {
+        assertSendable(status);
+      } catch (error) {
+        return (error as MailSendError).refusal?.notSent;
+      }
+    };
+    expect(reasonOf('active')).toBeUndefined();
+    expect(reasonOf('pending')).toBe('domainNotLive');
+    expect(reasonOf('suspended')).toBe('sendingPaused');
+    expect(reasonOf(null)).toBe('mailboxNotFound');
+  });
+
   it('refuses a send for later to self or hosted mailboxes, which would get it now', async () => {
     const { driver, sent, local } = setup();
     for (const email of ['colleague@biz.test', 'me@biz.test'])
@@ -538,7 +552,7 @@ describe('CloudflareMailManager', () => {
             scheduledAt: '2030-01-01T09:00:00Z',
           }),
         ),
-      ).rejects.toThrow('Scheduled mail can only go to outside addresses');
+      ).rejects.toMatchObject({ originalError: { refusal: { notSent: 'scheduleOutsideOnly' } } });
     expect(local).toEqual([]);
     expect(sent).toEqual([]);
     await driver.create(

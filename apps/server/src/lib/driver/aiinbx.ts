@@ -139,6 +139,8 @@ const respond = async (
       : REFUSED_STATUSES.has(response.status)
         ? NOT_SENT
         : undefined,
+    [],
+    problem.code === 'sending_paused' ? { reason: 'sendingPaused' } : {},
   );
   error.status = response.status;
   throw error;

@@ -495,14 +495,16 @@ export type SendFate =
   | { is: 'maybeSent' };
 
 /**
- * A mailbox's answer for an email that reached nobody: why, and the provider's own text. A value,
- * because an error loses its reason on the way to another Worker.
+ * A mailbox's answer for an email that reached nobody: why, and what the other side said where the
+ * driver means it for people. A value, because an error loses its reason on the way to another Worker.
  */
 export type SendRefusal = {
   notSent:
     | Exclude<NotSentReason, 'reconnect' | 'refused'>
     | 'connectionExpired'
+    | 'domainNotLive'
     | 'heldEmailNotFound'
+    | 'mailboxNotFound'
     | 'notThisMailbox'
     | 'outboxTooLarge'
     | 'ownersAndAdminsOnly'
@@ -510,6 +512,8 @@ export type SendRefusal = {
     | 'providerRefused'
     | 'rateLimited'
     | 'ruleUnsupported'
+    | 'scheduleOutsideOnly'
+    | 'sendingPaused'
     | 'signaturesUnavailable'
     | 'signingFailed'
     | 'unexpected';
@@ -531,8 +535,11 @@ export class MailSendError extends Error {
     public fate: SendFate = { is: 'maybeSent' },
     /** Message-IDs the provider gave the recipients it did reach. */
     public messageIds: string[] = [],
-    /** `reason`: what the app says about it, when `fate` alone doesn't tell. */
-    private options: ErrorOptions & { reason?: SendRefusal['notSent'] } = {},
+    /**
+     * `reason`: what the app says about it, when `fate` alone doesn't tell. `detail`: words shown
+     * after a plain refusal; `message` itself is only logged.
+     */
+    private options: ErrorOptions & { reason?: SendRefusal['notSent']; detail?: string } = {},
   ) {
     super(message, options);
   }
@@ -542,14 +549,14 @@ export class MailSendError extends Error {
 
   /** What the app says about an email that reached nobody; null when somebody may have it. */
   get refusal(): SendRefusal | null {
-    const { fate, message } = this;
+    const { fate } = this;
     if (fate.is !== 'notSent' && fate.is !== 'retryAt') return null;
-    const { reason } = this.options;
+    const { reason, detail } = this.options;
     if (reason) return { notSent: reason };
     if (fate.is === 'retryAt') return { notSent: 'rateLimited' };
     if (fate.reason === 'reconnect') return { notSent: 'connectionExpired' };
     if (fate.reason && fate.reason !== 'refused') return { notSent: fate.reason };
-    return { notSent: 'providerRefused', detail: message };
+    return { notSent: 'providerRefused', detail };
   }
 }
 

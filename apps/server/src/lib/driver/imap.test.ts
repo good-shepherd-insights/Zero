@@ -5,11 +5,11 @@ import type { SocketFactory } from '../mail-transport/socket';
 import { CredentialCipher } from '../crypto/credentials';
 import { unwrapGmailError } from '../gmail-quota-error';
 import type { LabelStorage } from '../mail-label-store';
+import { NOT_SENT, type MailSendError } from './types';
 import { describe, expect, it, vi } from 'vitest';
 import reads from '../imap/indexed-mail.json';
 import { ImapClient } from '../imap/client';
 import { DatabaseSync } from 'node:sqlite';
-import { NOT_SENT } from './types';
 
 const KEY = `1:${btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))}`;
 
@@ -35,7 +35,8 @@ const storage = (): LabelStorage => {
   };
 };
 
-const smtpServer = () => {
+/** `refuse`: its answer to every recipient. */
+const smtpServer = (refuse?: string) => {
   const messages: { from: string; to: string[]; data: string }[] = [];
   let current: { from: string; to: string[]; data: string } | null = null;
   let inData = false;
@@ -58,6 +59,7 @@ const smtpServer = () => {
       return '250 ok\r\n';
     }
     if (line.startsWith('RCPT TO:')) {
+      if (refuse) return refuse;
       current!.to.push(/<(.*)>/.exec(line)![1]!);
       return '250 ok\r\n';
     }
@@ -71,13 +73,13 @@ const smtpServer = () => {
   return { server, messages };
 };
 
-const setup = async () => {
+const setup = async (refuse?: string) => {
   const imap = new MemoryImapServer();
   imap.addFolder('Sent', '\\Sent');
   imap.addFolder('Drafts', '\\Drafts');
   imap.addFolder('Trash', '\\Trash');
   imap.addFolder('Junk', '\\Junk');
-  const smtp = smtpServer();
+  const smtp = smtpServer(refuse);
   const socketFactory: SocketFactory = (options) =>
     options.port === 587 ? smtp.server.factory(options) : imap.factory(options);
   const cipher = new CredentialCipher(KEY);
@@ -377,6 +379,26 @@ describe('ImapMailManager', () => {
     }
     log.mockRestore();
     expect(smtp.messages).toHaveLength(1);
+    await driver.dispose();
+  });
+
+  it("shows only the mail server's own reply, on one line and cut short", async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { driver } = await setup(`550-5.1.1 No such\tuser\r\n550 ${'long '.repeat(100)}\r\n`);
+    const failed = await driver
+      .create({
+        to: [{ email: 'a@x.test' }],
+        subject: 's',
+        message: 'm',
+        attachments: [],
+        headers: {},
+      })
+      .catch((error: unknown) => error);
+    const { notSent, detail } = (failed as MailSendError).refusal!;
+    expect(notSent).toBe('providerRefused');
+    expect(detail).toMatch(/^550 5\.1\.1 No such user long /);
+    expect(detail).toHaveLength(300);
+    log.mockRestore();
     await driver.dispose();
   });
 

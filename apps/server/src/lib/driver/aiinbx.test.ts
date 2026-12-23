@@ -650,6 +650,13 @@ describe('aiInbxSending', () => {
       fakeFetch(() => json({ code: 'something_new', detail: 'raw words' }, status)).fetcher;
     expect(await reasonOf(open(answering(422)).rules())).toBe('providerRefused');
     expect(await reasonOf(open(answering(429)).rules())).toBe('rateLimited');
+    const paused = fakeFetch(() => json({ code: 'sending_paused', detail: 'raw words' }, 403));
+    expect(await reasonOf(open(paused.fetcher).rules())).toBe('sendingPaused');
+    const words = await open(answering(422))
+      .rules()
+      .catch((error: MailSendError) => error);
+    expect((words as MailSendError).message).toContain('raw words');
+    expect((words as MailSendError).refusal).toEqual({ notSent: 'providerRefused' });
     expect(outreachRefusal(new TypeError('fetch failed'))).toBeNull();
     // A server error may come after the mail went: never shown as a refusal.
     const failed = await open(answering(500))

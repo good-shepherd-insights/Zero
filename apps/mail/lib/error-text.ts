@@ -43,6 +43,8 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   partlyUnclear: () => m['outbox.partlyUnclear'](),
   scheduleOutOfRange: m['errors.scheduleOutOfRange'],
   scheduleInPast: m['errors.scheduleInPast'],
+  scheduleOutsideOnly: m['errors.scheduleOutsideOnly'],
+  sendingPaused: m['pausedSending.title'],
   forwardAttachmentsMissing: m['errors.forwardAttachmentsMissing'],
   signaturesUnavailable: m['errors.signaturesUnavailable'],
   signingFailed: m['errors.signingFailed'],

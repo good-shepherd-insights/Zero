@@ -252,6 +252,7 @@ export const orRefusal = <T>(
       return { partly: sure ? 'partly' : 'partlyUnclear', reached, draftId };
     }
     if (!refusal) throw thrown;
+    logError('refused send', error, undefined, { level: 'warn' });
     return refusal;
   });
 

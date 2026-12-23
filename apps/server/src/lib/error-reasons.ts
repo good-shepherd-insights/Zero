@@ -45,6 +45,8 @@ const ERROR_REASONS = {
   partlyUnclear: 'CONFLICT',
   scheduleOutOfRange: 'BAD_REQUEST',
   scheduleInPast: 'BAD_REQUEST',
+  scheduleOutsideOnly: 'BAD_REQUEST',
+  sendingPaused: 'FORBIDDEN',
   forwardAttachmentsMissing: 'PRECONDITION_FAILED',
   signaturesUnavailable: 'SERVICE_UNAVAILABLE',
   signingFailed: 'INTERNAL_SERVER_ERROR',
@@ -131,7 +133,7 @@ type Options = { code?: Code; detail?: string; cause?: unknown };
 
 /**
  * A refusal the client explains, with the values its text shows (required for a reason that has
- * them). `detail` is another system's own text (a provider's refusal), shown untranslated after
+ * them). `detail` is another system's own text (a mail server's reply), shown untranslated after
  * it; `code` overrides the reason's when that system's status decides it.
  */
 export class ReasonError<R extends ErrorReason = ErrorReason> extends TRPCError {

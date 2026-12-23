@@ -213,7 +213,7 @@ it('lets only the send that claimed a draft delete it', async () => {
   expect(driver.sendDraft).not.toHaveBeenCalled();
 });
 
-const refused = (fate: SendFate, reason?: 'signingFailed') =>
+const refused = (fate: SendFate, reason?: 'signingFailed' | 'sendingPaused') =>
   new MailSendError('Said no', 'E_X', fate, [], { reason });
 
 it('answers why a send reached nobody, and throws an unclear one', async () => {
@@ -227,14 +227,21 @@ it('answers why a send reached nobody, and throws an unclear one', async () => {
     [refused({ is: 'notSent', reason: 'monthLimit' }), { notSent: 'monthLimit' }],
     [refused({ is: 'notSent', reason: 'draftGone' }), { notSent: 'draftGone' }],
     [refused({ is: 'notSent', reason: 'reconnect' }), { notSent: 'connectionExpired' }],
-    [refused(NOT_SENT), { notSent: 'providerRefused', detail: 'Said no' }],
+    // Its own words, 'Said no', are for the log.
+    [refused(NOT_SENT), { notSent: 'providerRefused' }],
     [refused(NOT_SENT, 'signingFailed'), { notSent: 'signingFailed' }],
+    [refused(NOT_SENT, 'sendingPaused'), { notSent: 'sendingPaused' }],
     [refused(TRY_AGAIN), { notSent: 'rateLimited' }],
   ] as const)
     for (const thrown of [error, Object.assign(new Error('x'), { originalError: error })]) {
       create.mockRejectedValueOnce(thrown);
       expect(await box.create(mail)).toEqual(answer);
     }
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  create.mockRejectedValueOnce(new MailSendError('550 no bo@x.test here', 'E_X', NOT_SENT));
+  expect(await box.create(mail)).toEqual({ notSent: 'providerRefused' });
+  expect(warn.mock.calls.at(-1)?.[1]).toMatchObject({ message: '550 no [email] here' });
+  warn.mockRestore();
   const offline = new Error('offline');
   create.mockRejectedValueOnce(offline);
   await expect(box.create(mail)).rejects.toBe(offline);

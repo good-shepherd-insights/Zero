@@ -1847,6 +1847,7 @@
     "alreadySent": "Too late: the email was already sent",
     "scheduleOutOfRange": "Pick a time in the next {days} days",
     "scheduleInPast": "That time has passed. Pick a later one.",
+    "scheduleOutsideOnly": "Scheduled mail can only go to outside addresses",
     "forwardAttachmentsMissing": "Some attachments of the original message could not be loaded",
     "signaturesUnavailable": "Your signatures could not be loaded, so the email was not sent. Try again.",
     "signingFailed": "Your signatures could not be added, so the email was not sent. Check them in Settings.",
