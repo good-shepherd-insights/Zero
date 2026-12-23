@@ -106,6 +106,35 @@ describe('provider draft safety', () => {
     );
   });
 
+  it('saves a draft that has no recipient or subject yet, at Gmail and Outlook', async () => {
+    const unfinished = {
+      id: null,
+      threadId: null,
+      fromEmail: null,
+      to: '',
+      subject: '',
+      message: '<p>Hi</p>',
+      attachments: [
+        { name: 'a.txt', type: 'text/plain', size: 1, lastModified: 0, base64: 'YQ==' },
+      ],
+    };
+    state.gmailCreate.mockResolvedValueOnce({ data: { id: 'gmail' } });
+    expect(await new GoogleMailManager(config).createDraft(unfinished)).toMatchObject({
+      id: 'gmail',
+    });
+    const { raw } = state.gmailCreate.mock.calls[0]![0].requestBody.message;
+    const mime = Buffer.from(raw, 'base64url').toString();
+    expect(mime).not.toMatch(/^To:/m);
+    expect(mime).toContain('a.txt');
+
+    state.graphPost.mockResolvedValue({ id: 'outlook' });
+    state.graphGet.mockResolvedValue({ value: [] });
+    expect(await new OutlookMailManager(config).createDraft(unfinished)).toMatchObject({
+      id: 'outlook',
+    });
+    expect(state.graphPost.mock.calls[0]![1]).toMatchObject({ toRecipients: [], subject: '' });
+  });
+
   it('fails closed when a fresh original Gmail attachment cannot be retrieved', async () => {
     state.gmailMessage.mockResolvedValueOnce({
       data: {

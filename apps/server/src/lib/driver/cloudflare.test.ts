@@ -299,6 +299,19 @@ describe('CloudflareMailManager', () => {
     expect(sent.at(-1)!.from).toBe('me@biz.test');
   });
 
+  it('keeps a draft that has no recipient or subject yet', async () => {
+    const { driver } = setup();
+    const { id } = await driver.createDraft({
+      to: '',
+      subject: '',
+      message: '<p>v1</p>',
+      attachments: [{ name: 'a.txt', type: 'text/plain', base64: 'YQ==' }],
+    } as never);
+    const draft = await driver.getDraft(id!);
+    expect(draft).toMatchObject({ to: [], subject: '', attachments: [{ filename: 'a.txt' }] });
+    expect(draft.content).toContain('v1');
+  });
+
   it('answers a thread from the address its last message was sent to', async () => {
     const { driver, sent } = setup({
       limit: 10,

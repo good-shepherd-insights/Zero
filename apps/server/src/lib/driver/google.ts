@@ -890,7 +890,7 @@ export class GoogleMailManager implements MailManager {
           return { addr: recipient };
         });
 
-        msg.setTo(to);
+        if (data.to) msg.setTo(to);
         if (data.cc)
           msg.setCc(data.cc?.split(', ').map((recipient: string) => ({ addr: recipient })));
         if (data.bcc)

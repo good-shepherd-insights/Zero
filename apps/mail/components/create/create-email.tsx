@@ -6,12 +6,12 @@ import { m } from '@/paraglide/messages';
 
 import { EmailComposer, type Written } from './email-composer';
 import { useTRPC } from '@/providers/query-provider';
+import { useEffect, useRef, useState } from 'react';
 import { useSettings } from '@/hooks/use-settings';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from '@/lib/auth-client';
 import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
-import { useEffect, useState } from 'react';
 
 import { useSendEmail } from '@/hooks/use-send-email';
 import type { Attachment } from '@/types';
@@ -88,8 +88,8 @@ export function CreateEmail({
   const trpc = useTRPC();
   const send = useSendEmail();
   const [isComposeOpen, setIsComposeOpen] = useQueryState('isComposeOpen');
-  const [, setThreadId] = useQueryState('threadId');
   const [, setActiveReplyId] = useQueryState('activeReplyId');
+  const [, setTo] = useQueryState('to');
   const { data: activeConnection } = useActiveConnection();
   const { data: connections } = useConnections();
   // From this mailbox's contacts: the address may come from a link, which could claim any name.
@@ -180,12 +180,14 @@ export function CreateEmail({
   // Cast draft to our extended type that includes CC and BCC
   const typedDraft = draft as unknown as DraftType;
 
-  const handleDialogClose = (open: boolean) => {
-    setIsComposeOpen(open ? 'true' : null);
-    if (!open) {
-      setDraftId(null);
-    }
+  const close = () => {
+    setTo(null);
+    setActiveReplyId(null);
+    setIsComposeOpen(null);
+    setDraftId(null);
   };
+  // The composer's own close, once it is there: it saves first, and asks if it can't.
+  const closeRef = useRef<() => unknown>(close);
 
   const base64ToFile = (base64: string, filename: string, mimeType: string): File | null => {
     try {
@@ -208,7 +210,7 @@ export function CreateEmail({
 
   return (
     <>
-      <Dialog open={!!isComposeOpen} onOpenChange={handleDialogClose}>
+      <Dialog open={!!isComposeOpen} onOpenChange={() => void closeRef.current()}>
         <div className="flex min-h-screen flex-col items-center justify-center gap-1">
           <div className="flex w-[750px] justify-start max-md:hidden">
             <DialogClose asChild className="flex">
@@ -252,12 +254,8 @@ export function CreateEmail({
                 (typedDraft?.bcc?.map((e: string) => e.replace(/[<>]/g, '')) ||
                   processInitialEmails(initialBcc))
               }
-              onClose={() => {
-                setThreadId(null);
-                setActiveReplyId(null);
-                setIsComposeOpen(null);
-                setDraftId(null);
-              }}
+              onClose={close}
+              closeRef={closeRef}
               initialAttachments={restored?.attachments ?? files}
               initialFromEmail={restored ? restored.fromEmail : typedDraft?.fromEmail}
               initialSignatureId={restored ? restored.signatureId : typedDraft?.signatureId}

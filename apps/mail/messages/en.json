@@ -744,7 +744,7 @@
       "generate": "Generate",
       "leave": {
         "title": "Close without saving?",
-        "text": "This message hasn't been saved as a draft (a draft needs a recipient, a subject and some text). If you close it now, what you wrote will be lost.",
+        "text": "This message couldn't be saved as a draft. If you close it now, what you wrote will be lost.",
         "keep": "Keep writing",
         "confirm": "Close and lose it"
       },

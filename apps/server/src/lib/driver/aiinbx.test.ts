@@ -331,6 +331,17 @@ describe('AiInbxMailManager', () => {
     );
     expect(reply.threadId).toBe((sent as { threadId?: string }).threadId);
     expect((await driver.get(reply.threadId)).messages).toHaveLength(2);
+
+    // A draft may have no recipient or subject yet.
+    const { id } = await driver.createDraft({
+      id: null,
+      threadId: null,
+      fromEmail: null,
+      to: '',
+      subject: '',
+      message: '<p>v1</p>',
+    });
+    expect(await driver.getDraft(id!)).toMatchObject({ to: [], subject: '' });
   });
 
   it('refuses to start without AI Inbx settings', () => {

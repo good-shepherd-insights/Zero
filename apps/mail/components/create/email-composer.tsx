@@ -55,6 +55,7 @@ import { useAiEnabled } from '@/hooks/use-ai-enabled';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
 
+import { worthADraft } from '@/lib/draft-content';
 import { cn, formatFileSize } from '@/lib/utils';
 import { useThread } from '@/hooks/use-threads';
 import { tabMailbox } from '@/lib/tab-mailbox';
@@ -156,6 +157,8 @@ interface EmailComposerProps {
   /** What is written here was first saved, as this draft. */
   onDraftCreated?: (id: string) => void;
   onClose?: () => void;
+  /** Set to what closes it safely, for a close button outside of it. */
+  closeRef?: { current: () => unknown };
   /** The mailbox of its conversation is gone, with any draft: what was written so far. */
   onThreadGone?: (written: Written) => void;
   className?: string;
@@ -214,6 +217,7 @@ export function EmailComposer({
   onSendEmail,
   onDraftCreated,
   onClose,
+  closeRef,
   onThreadGone,
   className,
   autofocus = false,
@@ -312,6 +316,8 @@ export function EmailComposer({
   const handleCloseRef = useRef<() => Promise<unknown>>(async () => {});
   const mountedRef = useRef(true);
   const discardedRef = useRef(false);
+  /** Closing also saves text it opened with, which nobody touched and no draft has. */
+  const closingRef = useRef(false);
   const handOverRef = useRef<() => boolean>(() => false);
   const openedIn = useRef(tabMailbox());
   const sendingRef = useRef(false);
@@ -549,14 +555,15 @@ export function EmailComposer({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [editor]);
 
-  // Escape closes the composer (keeping the draft) - but only when focus is inside it, so it
-  // doesn't hijack Escape for the rest of the app.
+  const inReply = !!replyContext;
+  // Escape closes the composer (keeping the draft) - but a reply only when focus is inside it, so
+  // it doesn't hijack Escape for the rest of the app.
   useEffect(() => {
     if (!editor) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (!rootRef.current?.contains(document.activeElement)) return;
+      if (inReply && !rootRef.current?.contains(document.activeElement)) return;
       // Let open popovers/menus/dialogs handle their own Escape (but a dialog that merely
       // contains this composer, like the compose modal, doesn't count).
       if (document.querySelector('[role="menu"], [role="listbox"]')) return;
@@ -571,7 +578,7 @@ export function EmailComposer({
 
     document.addEventListener('keydown', handleKeyDown, true); // Use capture phase
     return () => document.removeEventListener('keydown', handleKeyDown, true);
-  }, [editor]);
+  }, [editor, inReply]);
 
   const proceedWithSend = async (scheduledAt?: string) => {
     if (isLoading || sendingRef.current) return;
@@ -715,28 +722,26 @@ export function EmailComposer({
     // Serialize saves so a send never races an in-flight autosave (which used to make
     // Cmd+Enter silently do nothing, or create a second draft).
     if (savingRef.current) await savingRef.current.catch(() => null);
-    if (!hasUnsavedChangesRef.current) return draftIdRef.current;
+    if (!hasUnsavedChangesRef.current && (!closingRef.current || draftIdRef.current))
+      return draftIdRef.current;
     if (aiGeneratedMessage || aiIsLoading || isGeneratingSubject) return draftIdRef.current;
 
     const values = getValues();
     const messageText = editor.getText();
     const html = editor.getHTML();
 
-    // Don't create a new draft for content that is exactly what we were seeded with.
-    if (
-      !initialUnsaved &&
-      !draftIdRef.current &&
-      initialMessage.trim() &&
-      html === initialMessage.trim()
-    ) {
-      return null;
-    }
-    if (!values.to.length || !values.subject.length || !messageText.trim().length) {
-      return draftIdRef.current;
-    }
-
     hasUnsavedChangesRef.current = false;
     setHasUnsavedChanges(false);
+
+    // Don't create a new draft for content that is exactly what we were seeded with.
+    const seeded = html === initialMessage.trim() ? messageText : '';
+    if (
+      !closingRef.current &&
+      !initialUnsaved &&
+      !draftIdRef.current &&
+      !worthADraft({ ...values, text: messageText }, { ...startedWith.current, text: seeded })
+    )
+      return null;
 
     const write = async (): Promise<string | null> => {
       setIsSavingDraft(true);
@@ -839,8 +844,6 @@ export function EmailComposer({
     draftThreading,
   ]);
 
-  const flushDraft = saveDraft;
-
   const handleGenerateSubject = async () => {
     try {
       setIsGeneratingSubject(true);
@@ -863,18 +866,11 @@ export function EmailComposer({
   };
 
   /** Text, a file, or recipients or a subject that differ from what it opened with. */
-  const hasContent = () => {
-    const now = getValues();
-    const then = startedWith.current;
-    return (
-      !!editor?.getText()?.trim() ||
-      !!now.attachments?.length ||
-      now.subject !== then.subject ||
-      (['to', 'cc', 'bcc'] as const).some(
-        (field) => `${now[field] ?? ''}` !== `${then[field] ?? ''}`,
-      )
+  const hasContent = () =>
+    worthADraft(
+      { ...getValues(), text: editor?.getText() ?? '' },
+      { ...startedWith.current, text: '' },
     );
-  };
 
   /** A reply closes when its mailbox is gone, and would take its text and any draft with it. */
   const handOver = () => {
@@ -885,16 +881,18 @@ export function EmailComposer({
     return true;
   };
 
-  // Closing keeps the work: save the draft and go. Only ask when we couldn't save anything
-  // (e.g. no recipient yet), because then closing really would lose the text.
+  // Closing keeps the work: save the draft and go. Only ask when it couldn't be saved, because
+  // then closing really would lose the text.
   /** False when it stayed open to ask first. */
   const handleClose = async () => {
-    if (!hasContent()) {
+    // One on its way goes on without this, and offers to open again if it fails.
+    if (sendingRef.current || !hasContent()) {
       onClose?.();
       return true;
     }
-    const id = await flushDraft();
-    // Still unsaved when a field a draft needs was emptied, or the save failed.
+    closingRef.current = true;
+    const id = await saveDraft();
+    closingRef.current = false;
     if (id && !hasUnsavedChangesRef.current) {
       toast(m['common.composer.draftSaved']());
       onClose?.();
@@ -951,6 +949,7 @@ export function EmailComposer({
     handleSendRef.current = handleSend;
     saveDraftRef.current = saveDraft;
     handleCloseRef.current = handleClose;
+    if (closeRef) closeRef.current = handleClose;
     handOverRef.current = handOver;
     openedIn.current ??= tabMailbox(); // none until the server has said
   });

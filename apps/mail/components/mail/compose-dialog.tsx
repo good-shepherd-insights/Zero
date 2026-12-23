@@ -33,7 +33,11 @@ export function ComposeDialog() {
         setMode(null);
       }}
     >
-      <DialogContent className="bg-canvas dark:bg-surface h-screen w-screen max-w-none border-none p-0 shadow-none">
+      <DialogContent
+        // The composer closes itself on Escape: it saves first, and asks if it can't.
+        onEscapeKeyDown={(event) => event.preventDefault()}
+        className="bg-canvas dark:bg-surface h-screen w-screen max-w-none border-none p-0 shadow-none"
+      >
         <DialogTitle className="sr-only">
           {m['common.commandPalette.commands.newEmail']()}
         </DialogTitle>

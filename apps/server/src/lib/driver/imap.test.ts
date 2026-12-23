@@ -306,6 +306,12 @@ describe('ImapMailManager', () => {
 
     await driver.deleteDraft(created.id!);
     expect(imap.folders.get('Drafts')!.messages).toHaveLength(0);
+
+    // Nothing but text yet.
+    const { id } = await driver.createDraft({ ...base, to: '', subject: '' });
+    const unfinished = await driver.getDraft(id!);
+    expect(unfinished).toMatchObject({ to: [], subject: '' });
+    expect(unfinished.content).toContain('v1');
     await driver.dispose();
   });
 
