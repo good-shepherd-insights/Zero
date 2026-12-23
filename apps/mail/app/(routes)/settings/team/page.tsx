@@ -68,13 +68,14 @@ export default function TeamPage() {
     work
       .then(() => {
         toast.success(done);
-        void refetch();
         return true;
       })
       .catch((error: unknown) => {
         toast.error(errorText(error));
         return false;
-      });
+      })
+      // A refusal can still change the team (an invite saved, its email refused): read it again either way.
+      .finally(() => void refetch());
   const send = (input: Invite) =>
     run(
       invite({ organizationId: team.id, domain: team.domain, ...input }),
