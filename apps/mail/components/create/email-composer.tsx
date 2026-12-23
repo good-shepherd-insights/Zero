@@ -557,11 +557,14 @@ export function EmailComposer({
   }, [editor, autofocus]);
 
   /** Text, a file, or recipients or a subject that differ from what it opened with. */
-  const hasContent = () =>
-    worthADraft(
-      { ...getValues(), text: editor?.getText() ?? '' },
-      { ...startedWith.current, text: '' },
-    );
+  const hasContent = useCallback(
+    () =>
+      worthADraft(
+        { ...getValues(), text: editor?.getText() ?? '' },
+        { ...startedWith.current, text: '' },
+      ),
+    [editor, getValues],
+  );
 
   // Prevent browser navigation/refresh when there's unsaved content
   useEffect(() => {
@@ -576,7 +579,7 @@ export function EmailComposer({
 
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [editor, hasUnsavedChangesRef]);
+  }, [editor, hasContent, hasUnsavedChangesRef]);
 
   const inReply = !!replyContext;
   // Escape closes the composer (keeping the draft) - but a reply only when focus is inside it, so
