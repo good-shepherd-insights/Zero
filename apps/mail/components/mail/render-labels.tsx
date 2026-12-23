@@ -1,32 +1,22 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
-import { listQuery, useSearchValue } from '@/hooks/use-search-value';
-import { useParams } from 'react-router';
+import { useActiveConnection } from '@/hooks/use-connections';
+import useSearchLabels from '@/hooks/use-labels-search';
+import { labelChipClick } from '@/lib/label-chip';
+import { useNavigate } from 'react-router';
 import type { MouseEvent } from 'react';
 import type { Label } from '@/types';
 import { cn } from '@/lib/utils';
 
 export const RenderLabels = ({ count = 1, labels }: { count?: number; labels: Label[] }) => {
-  const [searchValue, setSearchValue] = useSearchValue();
-  const { folder } = useParams<{ folder: string }>();
+  const { labels: filtered, setLabels } = useSearchLabels();
+  const { data: activeAccount } = useActiveConnection();
+  const navigate = useNavigate();
   const handleFilterByLabel = (label: Label) => (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
-    // Builds on the search this folder uses, and stays tied to the folder that search was.
-    const existingValue = listQuery(searchValue, folder);
-    const scope = existingValue ? searchValue.folder : '';
-    if (existingValue.includes(`label:${label.name}`)) {
-      setSearchValue({
-        value: existingValue.replace(`label:${label.name}`, ''),
-        highlight: '',
-        folder: scope,
-      });
-      return;
-    }
-    const newValue = existingValue ? `${existingValue} label:${label.name}` : `label:${label.name}`;
-    setSearchValue({
-      value: newValue,
-      highlight: '',
-      folder: scope,
-    });
+    const open = activeAccount?.capabilities?.labels.open ?? 'filter';
+    const click = labelChipClick(label, open, filtered);
+    if ('open' in click) navigate(click.open);
+    else setLabels(click.labels);
   };
 
   if (!labels.length) return null;
@@ -42,7 +32,7 @@ export const RenderLabels = ({ count = 1, labels }: { count?: number; labels: La
           onClick={handleFilterByLabel(label)}
           className={cn(
             'bg-ai-subtle text-ai inline-block overflow-hidden truncate rounded px-1.5 py-0.5 text-xs font-medium',
-            searchValue.value.includes(`label:${label.name}`) && 'border-hairline',
+            filtered.includes(label.id) && 'border-hairline',
           )}
           style={{
             background: label.color?.backgroundColor,
@@ -66,7 +56,7 @@ export const RenderLabels = ({ count = 1, labels }: { count?: number; labels: La
                 onClick={handleFilterByLabel(label)}
                 className={cn(
                   'bg-ai-subtle text-ai inline-block overflow-hidden truncate rounded px-1.5 py-0.5 text-xs font-medium',
-                  searchValue.value.includes(`label:${label.name}`) && 'border-hairline',
+                  filtered.includes(label.id) && 'border-hairline',
                 )}
                 style={{
                   backgroundColor: label.color?.backgroundColor,

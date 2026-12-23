@@ -375,7 +375,7 @@ function ThreadContextMenuItems({
   };
 
   const handleOpenInNewTab = () => {
-    window.open(`/mail/${folder}?threadId=${threadId}`, '_blank');
+    window.open(`/mail/${encodeURIComponent(currentFolder)}?threadId=${threadId}`, '_blank');
   };
 
   const primaryActions: EmailAction[] = [

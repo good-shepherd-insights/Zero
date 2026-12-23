@@ -1,12 +1,13 @@
 import { LabelSidebarContextMenu } from '../context/label-sidebar-context';
 import { LabelSharedBadge } from '../ai-sharing';
 
-import type { Label, Label as LabelType } from '@/types';
 import { useSidebar } from '../context/sidebar-context';
 import useSearchLabels from '@/hooks/use-labels-search';
 import { Folder } from '../magicui/file-tree';
 import { useNavigate } from 'react-router';
+import type { Label } from '@/types';
 
+import { labelChipClick } from '@/lib/label-chip';
 import { useCallback } from 'react';
 
 export const RecursiveFolder = ({
@@ -24,17 +25,6 @@ export const RecursiveFolder = ({
   const navigate = useNavigate();
   const { setOpenMobile, isMobile } = useSidebar();
 
-  const handleFilterByLabel = useCallback(
-    (labelToFilter: LabelType) => {
-      if (labels?.includes(labelToFilter.id)) {
-        setLabels(labels.filter((l) => l !== labelToFilter.id));
-      } else {
-        setLabels([...(labels ?? []), labelToFilter.id]);
-      }
-    },
-    [labels, setLabels],
-  );
-
   const handleFolderClick = useCallback(
     (id: string) => {
       if (!activeAccount) return;
@@ -43,19 +33,19 @@ export const RecursiveFolder = ({
         return;
       }
 
-      const labelToUse = label;
-
-      if (activeAccount.capabilities?.labels.open === 'route') {
-        navigate(`/mail/${id}`);
-      } else {
-        handleFilterByLabel(labelToUse);
-      }
+      const click = labelChipClick(
+        label,
+        activeAccount.capabilities?.labels.open ?? 'filter',
+        labels,
+      );
+      if ('open' in click) navigate(click.open);
+      else setLabels(click.labels);
 
       if (isMobile) {
         setOpenMobile(false);
       }
     },
-    [navigate, handleFilterByLabel, activeAccount, label, isMobile, setOpenMobile],
+    [navigate, labels, setLabels, activeAccount, label, isMobile, setOpenMobile],
   );
 
   const hasChildren = label.labels && label.labels.length > 0;
