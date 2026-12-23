@@ -223,9 +223,11 @@ export interface IOutgoingMessage {
   scheduledAt?: string;
   /**
    * The person's signature for this email: its id, null for none, or their pick for the mailbox
-   * when left out. false is for mail the app writes itself, which gets no signature at all.
+   * when left out.
    */
-  signatureId?: string | null | false;
+  signatureId?: string | null;
+  /** The app wrote it, not a person: it goes out as it is. Set by the server only. */
+  writtenByApp?: true;
   /** The message before lib/sign-mail signed it, for a draft that has to be put back. */
   unsigned?: string;
 }

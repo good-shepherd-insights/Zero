@@ -604,7 +604,7 @@ export const mailRouter = router({
         message: 'Please unsubscribe this address from this mailing list.',
         attachments: [],
         headers: {},
-        signatureId: false,
+        writtenByApp: true,
       });
       notHeld(sent);
     }),

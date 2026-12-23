@@ -207,7 +207,7 @@ export const asDraft = (mail: IOutgoingMessage, id: string | null = null): Creat
     references: header('references'),
     replyToMessageId: mail.replyToMessageId,
     isForward: mail.isForward,
-    signatureId: mail.signatureId === false ? undefined : mail.signatureId,
+    signatureId: mail.signatureId,
   };
 };
 

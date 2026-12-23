@@ -34,7 +34,7 @@ const sign = async (
   connectionId: string,
   { signatureId, ...mail }: IOutgoingMessage,
 ): Promise<IOutgoingMessage> => {
-  if (signatureId === false) return mail;
+  if (mail.writtenByApp) return mail;
   // Fresh: a signature saved, or a mailbox moved, a moment ago counts.
   const [[row], [organization]] = await withFreshDb((db) =>
     Promise.all([

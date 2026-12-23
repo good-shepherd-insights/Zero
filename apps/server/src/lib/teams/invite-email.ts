@@ -28,6 +28,6 @@ export const inviteEmail = (invite: {
     ].join(''),
     attachments: [],
     headers: {},
-    signatureId: false,
+    writtenByApp: true,
   };
 };

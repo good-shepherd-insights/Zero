@@ -61,12 +61,13 @@ describe('sending', () => {
     const fromEmail = 'extra@us.test';
     await unsubscribe({ emailAddress: 'leave+a=b@list.test', subject: ' ', fromEmail });
     expect(agent.create).toHaveBeenCalledWith(
-      expect.objectContaining({ subject: 'Unsubscribe Request', signatureId: false, fromEmail }),
+      expect.objectContaining({ subject: 'Unsubscribe Request', writtenByApp: true, fromEmail }),
     );
-    await expect(send({ ...mail, signatureId: false as never })).rejects.toThrow();
     for (const emailAddress of ['a@b.test, c@d.test', 'Al <a@b.test>', 'a@b.test\nBcc: c@d.test'])
       await expect(unsubscribe({ emailAddress, subject: '' })).rejects.toThrow();
     expect(agent.create).toHaveBeenCalledTimes(1);
+    await send({ ...mail, writtenByApp: true } as typeof mail);
+    expect(agent.create.mock.lastCall![0]).not.toHaveProperty('writtenByApp');
   });
 });
 
