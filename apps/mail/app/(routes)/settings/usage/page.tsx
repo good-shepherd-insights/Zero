@@ -49,7 +49,7 @@ const byMailbox = (report: Report): Row[] =>
     key: s.mailboxId,
     title: s.email ? (
       <>
-        {s.name || s.email}
+        <span className="truncate">{s.name || s.email}</span>
         {s.mine && <RoleTag>{m['pages.settings.usage.you']()}</RoleTag>}
       </>
     ) : (
@@ -332,10 +332,18 @@ function DailyChart({
       </div>
       <figcaption
         aria-hidden="true"
-        className="text-muted-foreground mt-1.5 flex justify-between text-[11px]"
+        className="text-muted-foreground relative mt-1.5 flex justify-between text-[11px]"
       >
         <span>{shortDate(cal.first)}</span>
-        <span>{m['pages.settings.usage.today']()}</span>
+        {/* Under today's bar; left out near the ends, where it would run into a date. */}
+        {cal.today / cal.length > 0.18 && cal.today / cal.length < 0.82 && (
+          <span
+            className="absolute -translate-x-1/2"
+            style={{ left: `${((cal.today - 0.5) / cal.length) * 100}%` }}
+          >
+            {m['pages.settings.usage.today']()}
+          </span>
+        )}
         <span>{shortDate(cal.last)}</span>
       </figcaption>
     </figure>
@@ -363,16 +371,16 @@ function SenderTable({
   const num = 'px-4 py-2.5 text-right tabular-nums';
   return (
     <div className={cn(surface, 'overflow-x-auto')}>
-      <table className="w-full min-w-[480px] text-[13px]" aria-label={label}>
+      <table className="w-full min-w-[480px] table-fixed text-[13px]" aria-label={label}>
         <thead className="text-muted-foreground text-xs">
           <tr className="dark:border-hairline border-b">
             <th scope="col" className="w-[52%] px-4 py-2 text-left font-normal">
               {heading}
             </th>
-            <th scope="col" className="w-[12%] px-4 py-2 text-right font-normal">
+            <th scope="col" className="w-20 px-4 py-2 text-right font-normal">
               {m['pages.settings.usage.today']()}
             </th>
-            <th scope="col" className="w-[14%] px-4 py-2 text-right font-normal">
+            <th scope="col" className="w-24 px-4 py-2 text-right font-normal">
               {month}
             </th>
             <th scope="col" className="w-[22%] px-4 py-2">
