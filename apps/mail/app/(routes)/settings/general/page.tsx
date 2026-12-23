@@ -198,6 +198,7 @@ export default function GeneralPage() {
     form.setValue('defaultEmailAlias', primaryAlias.email);
   }, [aliases, data?.settings, form]);
 
+  const notSaved = () => toast.error(m['common.settings.failedToSave']());
   async function onSubmit(values: z.infer<typeof generalSchema>) {
     setIsSaving(true);
     try {
@@ -205,7 +206,7 @@ export default function GeneralPage() {
       toast.success(m['common.settings.saved']());
     } catch (error) {
       console.error(error);
-      toast.error(m['common.settings.failedToSave']());
+      notSaved();
     } finally {
       setIsSaving(false);
     }
@@ -222,7 +223,11 @@ export default function GeneralPage() {
       }
     >
       <Form {...form}>
-        <form id="general-form" onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+        <form
+          id="general-form"
+          onSubmit={form.handleSubmit(onSubmit, notSaved)}
+          className="space-y-5"
+        >
           <SettingsGroup>
             <FormField
               control={form.control}
