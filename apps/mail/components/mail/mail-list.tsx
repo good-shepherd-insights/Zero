@@ -536,7 +536,7 @@ const Thread = memo(
             )}
           </div>
 
-          <div className="flex w-full justify-between">
+          <div className="flex w-full min-w-0 justify-between">
             {/* min-w-0 down the sender's chain, so it gives way and the time never gets cut. */}
             <div className="w-full min-w-0">
               <div className="flex w-full flex-row items-center justify-between">
