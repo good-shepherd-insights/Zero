@@ -1,11 +1,11 @@
 import { useActiveConnection, useConnections } from '@/hooks/use-connections';
+import type { AppRouter, ParamsOf } from '@zero/server/trpc';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { useHeldSends } from '@/hooks/use-held-sends';
 import type { inferRouterInputs } from '@trpc/server';
 import { useTRPC } from '@/providers/query-provider';
 import { useMutation } from '@tanstack/react-query';
 import { useSettings } from '@/hooks/use-settings';
-import type { AppRouter } from '@zero/server/trpc';
 import { isTRPCClientError } from '@trpc/client';
 import { tabMailbox } from '@/lib/tab-mailbox';
 import { sendWithUndo } from '@/lib/undo-send';
@@ -31,12 +31,18 @@ export const sendErrorText = (error: unknown) => {
     : errorText(error, m['common.composer.sendFailed']());
 };
 
+/** Who has an email that reached only some, and the draft that holds it for the others. */
+const partlySent = (error: unknown) => {
+  const params = isTRPCClientError<AppRouter>(error) ? error.data?.params : undefined;
+  return params && 'reached' in params ? (params as ParamsOf<'partly'>) : undefined;
+};
+
 interface Composer {
   /**
    * Opens it again as it was written, in the draft it is kept as. `moved`: the tab shows another
-   * mailbox by now, which has neither that draft nor the conversation.
+   * mailbox by now, which has neither that draft nor the conversation. `reached` have it already.
    */
-  reopen: (draftId: string | null | undefined, moved: boolean) => void;
+  reopen: (draftId: string | null | undefined, moved: boolean, reached: string[]) => void;
   onSent: () => void;
   isOpen: () => boolean;
 }
@@ -92,21 +98,28 @@ export function useSendEmail() {
       answers: !!email.replyToMessageId,
     };
     // Undo can come while the composer is still sweeping away: opened then, it would close again.
-    const reopen = async (draftId?: string | null) => {
+    const reopen = async (draftId?: string | null, reached: string[] = []) => {
       for (let i = 0; i < 40 && isOpen(); i++) await new Promise((done) => setTimeout(done, 50));
-      await reopenOnPage(from, (moved) => composer.reopen(draftId, moved));
+      await reopenOnPage(from, (moved) => composer.reopen(draftId, moved, reached));
     };
     const mailbox =
       connections?.connections.find((each) => each.id === email.connectionId) ?? active;
     const later = !!email.scheduledAt;
-    if (!mailbox?.capabilities?.holds.includes(later ? 'later' : 'undo'))
+    if (!mailbox?.capabilities?.holds.includes(later ? 'later' : 'undo')) {
+      let partly: ReturnType<typeof partlySent>;
       return sendWithUndo({
-        send: () => mutateAsync(email),
-        reopen: () => void reopen(),
+        send: () =>
+          mutateAsync(email).catch((error: unknown) => {
+            partly = partlySent(error);
+            if (partly) refresh();
+            throw error;
+          }),
+        reopen: () => void reopen(partly?.draftId ?? undefined, partly?.reached),
         onSent,
         sentText: email.scheduledAt && goesOut(email.scheduledAt),
         undoSeconds: settings?.settings.undoSeconds ?? outbox.defaultUndoSeconds,
       });
+    }
 
     // The same email sent again, after an answer that never came, is one press of Send, even if
     // it was saved as a draft meanwhile.

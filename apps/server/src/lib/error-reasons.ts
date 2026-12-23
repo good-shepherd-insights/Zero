@@ -37,6 +37,8 @@ const ERROR_REASONS = {
   dayLimit: 'FORBIDDEN',
   monthLimit: 'FORBIDDEN',
   alreadySent: 'CONFLICT',
+  partly: 'CONFLICT',
+  partlyUnclear: 'CONFLICT',
   scheduleOutOfRange: 'BAD_REQUEST',
   scheduleInPast: 'BAD_REQUEST',
   forwardAttachmentsMissing: 'PRECONDITION_FAILED',
@@ -99,6 +101,9 @@ export type ErrorReason = keyof typeof ERROR_REASONS;
 
 /** The values a reason's text shows, by reason; a reason not listed shows none. */
 type ReasonParams = {
+  /** For opening it again: who has it, and the draft that holds it for the others. */
+  partly: { reached: string[]; draftId: string | null };
+  partlyUnclear: { reached: string[]; draftId: string | null };
   scheduleOutOfRange: { days: number };
   outboxFull: { max: number };
   photoRefused: { max: number };

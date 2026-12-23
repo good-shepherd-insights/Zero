@@ -177,6 +177,16 @@ it('reaches mail waiting in any mailbox of the person, also a disconnected one',
     expect(options).toEqual({ initializeAuth: false });
 });
 
+it('says who has an email the provider was to send later, when it took only some of them', async () => {
+  providerId = 'aiinbx';
+  const params = { reached: ['bo@x.test'], draftId: 'd1' };
+  boxes.active.sendDraft.mockResolvedValueOnce({ partly: 'partly', ...params });
+  const scheduledAt = new Date(Date.now() + 3_600_000).toISOString();
+  await expect(send({ scheduledAt })).rejects.toMatchObject({ reason: 'partly', params });
+  expect(boxes.active.outbox).not.toHaveBeenCalled();
+  expect(learnWritingStyle).not.toHaveBeenCalled();
+});
+
 describe('sending a draft from another mailbox', () => {
   const sendId = '5f0c1f0e-6a4b-4d53-9d0c-0d6a1c2b3e4f';
 
@@ -230,6 +240,26 @@ describe('sending a draft from another mailbox', () => {
     const [[, , token], released] = boxes.active.outbox.mock.calls;
     expect(released).toEqual(['releaseDraft', 'd1', token]);
     expect(boxes.active.deleteDraft).not.toHaveBeenCalled();
+  });
+
+  it('swaps the draft for the one that holds what is left, once some people have the email', async () => {
+    const reached = ['bo@x.test'];
+    boxes.other.create.mockResolvedValueOnce({ partly: 'partly', reached, draftId: 'd2' });
+    await expect(send({ connectionId: 'other', undo: false })).rejects.toMatchObject({
+      reason: 'partly',
+      params: { reached, draftId: 'd2' },
+    });
+    expect(boxes.other.create).toHaveBeenCalledWith(expect.anything(), 'active');
+    const [[, , token]] = boxes.active.outbox.mock.calls;
+    expect(boxes.active.deleteDraft).toHaveBeenCalledExactlyOnceWith('d1', token);
+    expect(boxes.active.outbox).toHaveBeenCalledOnce();
+    // Nothing holds what is left: the draft stays, and is free again.
+    boxes.other.create.mockResolvedValueOnce({ partly: 'partlyUnclear', reached, draftId: null });
+    await expect(send({ connectionId: 'other', undo: false })).rejects.toMatchObject({
+      reason: 'partlyUnclear',
+    });
+    expect(boxes.active.outbox).toHaveBeenLastCalledWith('releaseDraft', 'd1', expect.anything());
+    expect(boxes.active.deleteDraft).toHaveBeenCalledOnce();
   });
 
   it('keeps the draft claimed when the answer was lost: the email may have gone', async () => {

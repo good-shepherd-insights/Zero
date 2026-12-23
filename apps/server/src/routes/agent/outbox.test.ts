@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SendFate } from '../../lib/driver/types';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -110,7 +110,10 @@ const mailbox = () => {
 };
 
 beforeEach(() => vi.useFakeTimers({ now: Date.UTC(2026, 11, 22, 12) }));
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
 
 it('holds an email for the undo time the person chose, then sends it from its draft', async () => {
   const { box, driver, files, background } = mailbox();
@@ -190,13 +193,14 @@ it('lets only the send that claimed a draft delete it', async () => {
   expect(driver.sendDraft).not.toHaveBeenCalled();
 });
 
+const refused = (fate: SendFate, reason?: 'signingFailed') =>
+  new MailSendError('Said no', 'E_X', fate, [], { reason });
+
 it('answers why a send reached nobody, and throws an unclear one', async () => {
   const { box } = mailbox();
   const create = vi.fn(async (): Promise<unknown> => ({ id: 'm1' }));
   Object.assign(box, { driver: { create } });
   expect(await box.create(mail)).toEqual({ id: 'm1' });
-  const refused = (fate: SendFate, reason?: 'signingFailed') =>
-    new MailSendError('Said no', 'E_X', fate, [], { reason });
   // Drivers may wrap it.
   for (const [error, answer] of [
     [refused({ is: 'notSent', reason: 'dayLimit' }), { notSent: 'dayLimit' }],
@@ -211,11 +215,59 @@ it('answers why a send reached nobody, and throws an unclear one', async () => {
       create.mockRejectedValueOnce(thrown);
       expect(await box.create(mail)).toEqual(answer);
     }
-  const partly = refused({ is: 'partly', reached: ['bo@x.test'], rest: 'notSent' });
-  for (const error of [partly, new Error('offline')]) {
-    create.mockRejectedValueOnce(error);
-    await expect(box.create(mail)).rejects.toBe(error);
-  }
+  const offline = new Error('offline');
+  create.mockRejectedValueOnce(offline);
+  await expect(box.create(mail)).rejects.toBe(offline);
+});
+
+describe('an email sent without waiting that reached only some', () => {
+  const email = { ...mail, to: [{ email: 'Bo@x.test' }, { email: 'cy@x.test' }] };
+  const partly = (rest: 'notSent' | 'maybeSent') =>
+    refused({ is: 'partly', reached: ['Bo@x.test'], rest });
+  const reached = ['bo@x.test'];
+
+  it('is left as a draft for the others, over its own if it has one', async () => {
+    const { box, driver } = mailbox();
+    const create = vi.fn().mockRejectedValueOnce(partly('notSent'));
+    Object.assign(driver, { create });
+    expect(await box.create(email)).toEqual({ partly: 'partly', reached, draftId: 'new' });
+    driver.sendDraft.mockRejectedValueOnce(partly('notSent'));
+    expect(await box.sendDraft('d1', email)).toEqual({ partly: 'partly', reached, draftId: 'd1' });
+    expect(driver.createDraft.mock.calls).toEqual([
+      [expect.objectContaining({ id: null, to: 'cy@x.test' })],
+      [expect.objectContaining({ id: 'd1', to: 'cy@x.test' })],
+    ]);
+    // It can be sent again: that draft was not taken for one that went.
+    expect(await box.sendDraft('d1', email)).toEqual({ threadId: 't1' });
+  });
+
+  it('says so when the others may have it', async () => {
+    const { box, driver } = mailbox();
+    Object.assign(driver, { create: vi.fn().mockRejectedValueOnce(partly('maybeSent')) });
+    expect(await box.create(email)).toEqual({ partly: 'partlyUnclear', reached, draftId: 'new' });
+  });
+
+  it('still says who has it when no draft can be saved', async () => {
+    const { box, driver } = mailbox();
+    driver.createDraft.mockRejectedValue(new Error('offline'));
+    driver.sendDraft.mockRejectedValueOnce(partly('notSent'));
+    expect(await box.sendDraft('d1', email)).toEqual({
+      partly: 'partlyUnclear',
+      reached,
+      draftId: null,
+    });
+  });
+
+  it('goes back to the mailbox it was written in', async () => {
+    const { box, driver } = mailbox();
+    Object.assign(driver, { create: vi.fn().mockRejectedValueOnce(partly('notSent')) });
+    expect(await box.create(email, 'home')).toEqual({ partly: 'partly', reached, draftId: 'd9' });
+    expect(getZeroAgent).toHaveBeenLastCalledWith('home');
+    expect(otherBox.createDraft).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: null, to: 'cy@x.test' }),
+    );
+    expect(driver.createDraft).not.toHaveBeenCalled();
+  });
 });
 
 it('keeps or frees the draft in the other mailbox, without signing in there', async () => {

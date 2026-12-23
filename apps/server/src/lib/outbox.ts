@@ -175,20 +175,55 @@ type HoldRefusal =
 const DRAFT_HELD = { refused: 'emailWaiting' } as const;
 const DRAFT_GONE = { refused: 'draftGone' } as const;
 type DraftRefusal = typeof DRAFT_HELD | typeof DRAFT_GONE;
+/**
+ * A mailbox's answer for an email only some people got: who, in lower case, and the draft that
+ * holds it for the others, null when that could not be saved.
+ */
+type PartlySent = {
+  partly: 'partly' | 'partlyUnclear';
+  reached: string[];
+  draftId: string | null;
+};
 /** Throws such an answer, or a `SendRefusal`, as the refusal it is; passes any other on. */
 export const notHeld = <T>(answer: T) => {
-  const { refused, notSent, detail } = Object(answer) as Partial<DraftRefusal & SendRefusal>;
+  const {
+    refused,
+    notSent,
+    detail,
+    partly,
+    reached = [],
+    draftId = null,
+  } = Object(answer) as Partial<DraftRefusal & SendRefusal & PartlySent>;
   if (refused === DRAFT_HELD.refused || refused === DRAFT_GONE.refused)
     throw new ReasonError(refused);
   if (notSent) throw new ReasonError(notSent, { detail });
-  return answer as Exclude<T, DraftRefusal | SendRefusal>;
+  if (partly) throw new ReasonError(partly, { params: { reached, draftId } });
+  return answer as Exclude<T, DraftRefusal | SendRefusal | PartlySent>;
 };
 
-/** A send's answer, or why it reached nobody; throws when somebody may have the email. */
-export const orRefusal = <T>(send: Promise<T>): Promise<T | SendRefusal> =>
-  send.catch((thrown: unknown) => {
+/**
+ * A send's answer, or why it reached nobody or only some: then `keepRest` saves the email as a draft
+ * for the others and gives its id. Throws when nobody can say who has it.
+ */
+export const orRefusal = <T>(
+  send: Promise<T>,
+  keepRest: (reached: string[]) => Promise<string | null>,
+): Promise<T | SendRefusal | PartlySent> =>
+  send.catch(async (thrown: unknown) => {
     const error = unwrapGmailError(thrown);
-    const refusal = error instanceof MailSendError && error.refusal;
+    if (!(error instanceof MailSendError)) throw thrown;
+    const { fate, refusal } = error;
+    if (fate.is === 'partly') {
+      logError('partly sent', error, undefined, { level: 'warn' });
+      const reached = fate.reached.map((address) => addressOf(address).toLowerCase());
+      const draftId = await keepRest(reached).catch((failed: unknown) => {
+        logError('partly sent draft', failed);
+        return null;
+      });
+      // Without that draft, one it was sent from still names everyone.
+      const sure = draftId && fate.rest === 'notSent';
+      return { partly: sure ? 'partly' : 'partlyUnclear', reached, draftId };
+    }
     if (!refusal) throw thrown;
     return refusal;
   });
@@ -772,6 +807,14 @@ export class Outbox {
     } finally {
       this.going.delete(id);
     }
+  }
+
+  /**
+   * Leaves an email that went out without waiting here as a draft for those it didn't reach: over
+   * its own draft, or a new one, in mailbox `home` if given.
+   */
+  keepRest(mail: IOutgoingMessage, skip: string[], draftId: string | null, home?: string) {
+    return this.host.saveDraft(asDraft({ ...mail, skip }, draftId), home);
   }
 
   /**

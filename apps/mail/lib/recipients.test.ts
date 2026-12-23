@@ -1,5 +1,5 @@
+import { leaveOut, onConfirm } from './recipients';
 import { describe, expect, it } from 'vitest';
-import { onConfirm } from './recipients';
 
 describe('Enter or Tab in To', () => {
   const none = { waiting: false, suggested: false, chosen: false };
@@ -19,4 +19,18 @@ describe('Enter or Tab in To', () => {
     expect(onConfirm({ ...none, typed, suggested: true })).toBe('add');
     expect(onConfirm({ typed, waiting: false, suggested: true, chosen: true })).toBe('pick');
   });
+});
+
+it('opens an email again without those who have it', () => {
+  const email = {
+    to: ['Ann@x.test', 'Bo <bo@x.test>'],
+    cc: ['Cy <CY@x.test>', 'di@x.test'],
+    subject: 'Hi',
+  };
+  expect(leaveOut(email, ['ann@x.test', 'cy@x.test'])).toEqual({
+    to: ['Bo <bo@x.test>'],
+    cc: ['di@x.test'],
+    subject: 'Hi',
+  });
+  expect(leaveOut(email, [])).toEqual(email);
 });

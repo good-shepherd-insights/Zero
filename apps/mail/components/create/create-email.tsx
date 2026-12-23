@@ -12,6 +12,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useSession } from '@/lib/auth-client';
 import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
+import { leaveOut } from '@/lib/recipients';
 
 import { useSendEmail } from '@/hooks/use-send-email';
 import type { Attachment } from '@/types';
@@ -174,7 +175,8 @@ export function CreateEmail({
     };
 
     await send(payload, {
-      reopen: (reopenedId = data.draftId, moved) => reopen(data, reopenedId, moved),
+      reopen: (reopenedId = data.draftId, moved, reached) =>
+        reopen(leaveOut(data, reached), reopenedId, moved),
       isOpen: data.isOpen,
       onSent: () => trackSent(data),
     });

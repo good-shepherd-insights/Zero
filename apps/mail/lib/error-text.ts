@@ -35,6 +35,8 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   dayLimit: m['errors.dayLimit'],
   monthLimit: m['errors.monthLimit'],
   alreadySent: m['errors.alreadySent'],
+  partly: () => m['outbox.partly'](),
+  partlyUnclear: () => m['outbox.partlyUnclear'](),
   scheduleOutOfRange: m['errors.scheduleOutOfRange'],
   scheduleInPast: m['errors.scheduleInPast'],
   forwardAttachmentsMissing: m['errors.forwardAttachmentsMissing'],

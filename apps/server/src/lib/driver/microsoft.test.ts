@@ -686,7 +686,9 @@ describe('mail sent from Outlook', () => {
 
     it('says it was not sent when it has nobody in To', async () => {
       const mail = { ...outgoing, to: [], bcc: outgoing.to, headers: optOut };
-      expect(await orRefusal(driver.create(mail))).toMatchObject({ notSent: 'providerRefused' });
+      expect(await orRefusal(driver.create(mail), async () => null)).toMatchObject({
+        notSent: 'providerRefused',
+      });
       expect(asked(/sendMail/)).toBe(0);
     });
 

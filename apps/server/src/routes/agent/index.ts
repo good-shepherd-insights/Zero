@@ -1421,11 +1421,17 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   async sendDraft(id: string, data: IOutgoingMessage) {
-    return orRefusal(this.outboxStore.sendDraft(id, () => this.sendNow(data, id)));
+    return orRefusal(
+      this.outboxStore.sendDraft(id, () => this.sendNow(data, id)),
+      (reached) => this.outboxStore.keepRest(data, reached, id),
+    );
   }
 
-  async create(data: IOutgoingMessage) {
-    return orRefusal(this.sendNow(data, null));
+  /** `home`: the mailbox it was written in, when that is another one; what is left of it goes there. */
+  async create(data: IOutgoingMessage, home?: string) {
+    return orRefusal(this.sendNow(data, null), (reached) =>
+      this.outboxStore.keepRest(data, reached, null, home),
+    );
   }
 
   /** Hands an email to the provider, from its draft when it has one. */

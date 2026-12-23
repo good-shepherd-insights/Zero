@@ -559,10 +559,11 @@ export const mailRouter = router({
       }
 
       // A draft lives in the active mailbox; sending it from another one sends a copy.
-      const ownDraft = sendFrom === ctx.activeConnection ? draftId : undefined;
+      const home = sendFrom === ctx.activeConnection ? undefined : ctx.activeConnection.id;
+      const ownDraft = home ? undefined : draftId;
       const deliver = async (source?: DraftSource) => {
         if (holds) return holdMail(agent, mail, { draftId: ownDraft, source, sendId });
-        notHeld(await (ownDraft ? agent.sendDraft(ownDraft, mail) : agent.create(mail)));
+        notHeld(await (ownDraft ? agent.sendDraft(ownDraft, mail) : agent.create(mail, home)));
         return null;
       };
       // Only a held email can be asked for again: any other try is a send of its own.

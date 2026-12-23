@@ -183,6 +183,21 @@ it('leaves out who the provider won’t send to, and fails when that is everyone
   ).rejects.toMatchObject({ code: 'E_RECIPIENT_SUPPRESSED' });
 });
 
+it('says who has theirs when a copy set for later fails', async () => {
+  const { driver, trouble } = fakeAiInbx();
+  for (const [wrong, rest] of [
+    ['refused', 'notSent'],
+    ['answerLost', 'maybeSent'],
+  ] as const) {
+    trouble.set('three@x.test', wrong);
+    await expect(
+      sendCopies(driver, { ...mail, scheduledAt: '2026-12-24T09:00:00Z' }, null),
+    ).rejects.toMatchObject({
+      fate: { is: 'partly', reached: ['one@x.test', 'two@x.test'], rest },
+    });
+  }
+});
+
 it('keeps the draft until every copy went', async () => {
   const { driver, trouble } = fakeAiInbx();
   const { id } = await driver.createDraft({

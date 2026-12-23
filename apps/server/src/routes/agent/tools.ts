@@ -8,6 +8,7 @@ import { logAiCall, modelFor } from '../../lib/ai-models';
 import { mailProvider } from '../../lib/mail-providers';
 import { webSearchTool } from 'agents/websearch/ai-sdk';
 import { recallContext } from '../../lib/memory/recall';
+import { isReasonError } from '../../lib/error-reasons';
 import { userSettingsSchema } from '../../lib/schemas';
 import { logError, scrub } from '../../lib/log-error';
 import { webSearchOn } from '../../lib/ai-settings';
@@ -272,6 +273,16 @@ const sendEmail = (connectionId: string) =>
         return { success: true };
       } catch (error) {
         logError('sendEmail tool', error);
+        if (isReasonError(error) && error.params && 'reached' in error.params) {
+          const { reached, draftId } = error.params;
+          throw new Error(
+            `Only some people got it. Never send it again to ${reached.join(', ')}.` +
+              (draftId ? ` Draft ${draftId} holds it for the others.` : '') +
+              (error.reason === 'partlyUnclear'
+                ? ' Some of the others may have it too: ask the person before you send it to them.'
+                : ''),
+          );
+        }
         throw new Error(
           'Failed to send email: ' + scrub(error instanceof Error ? error.message : String(error)),
         );

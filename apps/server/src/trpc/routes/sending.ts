@@ -12,13 +12,13 @@ import { notHeld, type Canceled, type DraftSource, type HeldEmail } from '../../
 import { activeConnectionProcedure, activeDriverProcedure, router } from '../trpc';
 import { getZeroAgent, getZeroDB, withFreshDb } from '../../lib/server-utils';
 import type { OutreachAnswer, ScheduledSend } from '../../lib/driver/types';
+import { isReasonError, ReasonError } from '../../lib/error-reasons';
 import { copyOptOuts } from '../../lib/outreach/copy-opt-outs';
 import { sendingBusiness } from '../../lib/outreach/business';
 import { findMailProvider } from '../../lib/mail-providers';
 import { optOutsOf } from '../../lib/outreach/opt-outs';
 import { outboxConfig } from '../../lib/outbox-config';
 import { member, organization } from '../../db/schema';
-import { ReasonError } from '../../lib/error-reasons';
 import type { IOutgoingMessage } from '../../types';
 import { mailTypeOf } from '../../lib/mail-types';
 import { logError } from '../../lib/log-error';
@@ -122,7 +122,8 @@ export const holdMail = async (
 /**
  * Sends an email from `agent`, written as a draft in the person's mailbox `home`. The draft is
  * claimed there first, so it goes out once, and deleted once the email is on its way. One that
- * reached nobody frees the draft; when that isn't known the claim stays until it runs out.
+ * reached nobody frees the draft; when that isn't known the claim stays until it runs out. One that
+ * reached only some left a new draft for the others, which replaces this one.
  */
 export const sendFromElsewhere = async (
   agent: Mailbox,
@@ -133,23 +134,26 @@ export const sendFromElsewhere = async (
   const source = { ...home, send: sendId ?? crypto.randomUUID() };
   const { draftId } = source;
   const mailbox = await getZeroAgent(source.mailboxId);
+  const dropDraft = () =>
+    mailbox
+      .deleteDraft(draftId, source.send)
+      .catch((error: unknown) =>
+        logError('sent draft cleanup', error, undefined, { level: 'warn' }),
+      );
   let held = sendId ? await agent.outbox('asked', sendId) : null;
   if (!held) {
     notHeld(await mailbox.outbox('claimDraft', draftId, source.send));
     held = await send(source).catch(async (error: unknown) => {
-      // A reason is a refusal: nobody got it. If letting go fails too, the claim runs out.
-      if (error instanceof ReasonError)
+      if (isReasonError(error) && error.params && 'draftId' in error.params && error.params.draftId)
+        await dropDraft();
+      // Any other reason frees it. If letting go fails too, the claim runs out.
+      else if (error instanceof ReasonError)
         await mailbox.outbox('releaseDraft', draftId, source.send).catch(() => {});
       throw error;
     });
   }
   // One undone meanwhile freed its draft itself.
-  if (held?.state !== 'failed' && held?.state !== 'drafting')
-    await mailbox
-      .deleteDraft(draftId, source.send)
-      .catch((error: unknown) =>
-        logError('sent draft cleanup', error, undefined, { level: 'warn' }),
-      );
+  if (held?.state !== 'failed' && held?.state !== 'drafting') await dropDraft();
   return held;
 };
 

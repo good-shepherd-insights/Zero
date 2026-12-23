@@ -70,7 +70,8 @@ describe('a tab whose mailbox is not the one opened last', () => {
       fromEmail: 'shop@x.test',
     });
     expect(asked).toEqual([
-      ['shop', 'create', expect.objectContaining({ fromEmail: 'shop@x.test' })],
+      // No other mailbox to put what is left of it in: it was written in this one.
+      ['shop', 'create', expect.objectContaining({ fromEmail: 'shop@x.test' }), undefined],
     ]);
   });
 

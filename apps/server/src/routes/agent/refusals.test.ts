@@ -79,3 +79,24 @@ it('tells the assistant that a label was not deleted, and why', async () => {
     ...refused,
   });
 });
+
+it('tells the assistant who has an email that reached only some, and which draft is for the others', async () => {
+  const answer = vi.fn();
+  getZeroAgent.mockResolvedValue({ create: answer });
+  const send = async (partly: string, draftId: string | null) => {
+    answer.mockResolvedValueOnce({ partly, reached: ['bo@x.test'], draftId });
+    return (await tools(scope, { serverRag: true }))[Tools.SendEmail]!.execute!(
+      { to: [{ email: 'Bo@x.test' }, { email: 'cy@x.test' }], subject: 'Hi', message: 'x' },
+      run,
+    );
+  };
+  const reached = 'Only some people got it. Never send it again to bo@x.test.';
+  const draft = ' Draft d2 holds it for the others.';
+  const ask = ' Some of the others may have it too: ask the person before you send it to them.';
+  for (const [partly, draftId, text] of [
+    ['partly', 'd2', reached + draft],
+    ['partlyUnclear', 'd2', reached + draft + ask],
+    ['partlyUnclear', null, reached + ask],
+  ] as const)
+    await expect(send(partly, draftId)).rejects.toThrow(new Error(text));
+});

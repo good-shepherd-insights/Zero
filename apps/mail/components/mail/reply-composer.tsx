@@ -30,6 +30,7 @@ import { useSession } from '@/lib/auth-client';
 import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
 import type { ParsedMessage } from '@/types';
+import { leaveOut } from '@/lib/recipients';
 import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
 import posthog from 'posthog-js';
@@ -444,8 +445,8 @@ function ReplyComposerBody({
     };
 
     await send(payload, {
-      reopen: (reopenedId = data.draftId, moved) =>
-        reopen({ ...data, fromEmail: fromAddress }, reopenedId, moved),
+      reopen: (reopenedId = data.draftId, moved, reached) =>
+        reopen({ ...leaveOut(data, reached), fromEmail: fromAddress }, reopenedId, moved),
       isOpen: data.isOpen,
       onSent: () => {
         posthog.capture('Reply Email Sent', { mode: sendMode });
