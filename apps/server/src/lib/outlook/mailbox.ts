@@ -5,9 +5,9 @@
  *
  * A folder is a label that moves mail. A tag is an Outlook category.
  */
+import { FIELDS, isMissing, LASTING_IDS, OutlookSync, type GraphFailure, type Page } from './sync';
 import { indexedThreads, isCacheable, ReadPause, readThread } from '../imap/indexed-mail';
 import { attachmentPayload, attachmentPayloads, parseRawMessage } from '../imap/message';
-import { FIELDS, LASTING_IDS, OutlookSync, type GraphFailure, type Page } from './sync';
 import { keywordForName, keywordFromLabelId, keywordLabelId } from '../imap/keywords';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import { ResponseType, type Client } from '@microsoft/microsoft-graph-client';
@@ -140,15 +140,21 @@ export class OutlookMailbox {
     if (failed) throw failure(failed);
   }
 
-  /** Deleted in Outlook a moment ago, or was it the folder it should go to? Asks for each. */
+  /**
+   * After a 404: deleted in Outlook a moment ago, or was it the folder it should go to? Asks for
+   * each, and for the inbox: a mailbox that was just moved answers as if every message were gone.
+   */
   private async dropDeleted(uids: number[]) {
-    const answers = await this.batch(
-      uids.map((uid) => ({
+    if (!uids.length) return new Set<number>();
+    const [inbox, ...answers] = await this.batch([
+      { method: 'GET', url: '/me/mailFolders/inbox?$select=id' },
+      ...uids.map((uid) => ({
         method: 'GET',
         url: `/me/messages/${this.sync.idOf(uid)}?$select=id`,
       })),
-    );
-    const gone = uids.filter((_, index) => answers[index]!.status === 404);
+    ]);
+    const there = inbox!.status < 300;
+    const gone = uids.filter((_, index) => there && isMissing(failure(answers[index]!)));
     for (const uid of gone) this.sync.deleted(uid);
     return new Set(gone);
   }
@@ -181,7 +187,10 @@ export class OutlookMailbox {
         raws.set(key, raw);
         if (!draft && isCacheable(raw)) await this.raws.put(uid, raw).catch(() => {});
       } catch (error) {
-        if ((error as GraphFailure).statusCode === 404) return this.sync.deleted(uid);
+        if ((error as GraphFailure).statusCode === 404) {
+          const gone = await this.dropDeleted([uid]).catch(() => undefined);
+          if (gone?.has(uid)) return;
+        }
         this.sync.pauseIfBusy(error);
         this.reads.start();
         throw error;
@@ -474,10 +483,11 @@ export class OutlookMailbox {
           url: `/me/messages/${this.sync.idOf(uid)}?$select=categories`,
         })),
       );
+      const gone = await this.dropDeleted(waiting.filter((_, i) => read[i]!.status === 404));
       const writes: { uid: number; categories: string[]; version: string }[] = [];
       waiting.forEach((uid, index) => {
+        if (gone.has(uid)) return;
         const answer = read[index]!;
-        if (answer.status === 404) return this.sync.deleted(uid);
         const version = answer.body?.['@odata.etag'];
         if (answer.status >= 300 || !version) throw failure(answer);
         const now = answer.body?.categories ?? [];
@@ -494,12 +504,15 @@ export class OutlookMailbox {
           body: { categories },
         })),
       );
+      const lost = await this.dropDeleted(
+        writes.filter((_, i) => written[i]!.status === 404).map(({ uid }) => uid),
+      );
       waiting = [];
       let failed: Answer | undefined;
       writes.forEach(({ uid, categories }, index) => {
         const answer = written[index]!;
         if (answer.status < 300) this.sync.changed(uid, { categories });
-        else if (answer.status === 404) this.sync.deleted(uid);
+        else if (lost.has(uid)) return;
         else if (answer.status === 412 && tries < config.tries) waiting.push(uid);
         else failed = answer;
       });

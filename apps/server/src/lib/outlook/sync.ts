@@ -52,6 +52,9 @@ interface Folder {
 
 const isExpired = ({ statusCode, code }: GraphFailure) =>
   statusCode === 410 || /^(syncState|resync)/i.test(code ?? '');
+/** Any other 404 is about the whole mailbox: no licence, or not in Microsoft 365. */
+export const isMissing = ({ statusCode, code }: GraphFailure) =>
+  statusCode === 404 && (code === 'ErrorItemNotFound' || code === 'ErrorFolderNotFound');
 const isBusy = ({ statusCode }: GraphFailure) =>
   statusCode === 429 || statusCode === 503 || statusCode === 504;
 
@@ -128,11 +131,13 @@ export class OutlookSync {
           // Without a status it is the login or the network; those and a refusal end the pass.
           if (!(Number(failure.statusCode) > 0) || failure.statusCode === 401 || isBusy(failure))
             throw error;
-          // One broken folder must not stop the others. One just deleted is forgotten soon.
-          if (failure.statusCode === 404) continue;
-          down ||= Number(failure.statusCode) >= 500;
+          // One broken folder must not stop the others. Mail may have moved into it, so none is gone.
+          const broken = failure.statusCode === 404 || Number(failure.statusCode) >= 500;
+          down ||= broken;
+          // One just deleted is forgotten soon.
+          if (isMissing(failure)) continue;
           // A refusal of the person's own folder lasts, so it is no reason to call the mailbox broken.
-          if (Number(failure.statusCode) < 500 && !this.store.folder(folder.path)?.system) {
+          if (!broken && !this.store.folder(folder.path)?.system) {
             this.refused.add(folder.path);
             const { statusCode: status, code } = failure;
             console.warn('[Outlook] a folder was refused', { status, code });
@@ -196,7 +201,7 @@ export class OutlookSync {
       ({ id }) => id,
       (error: GraphFailure) => {
         // Not every mailbox has an archive or a log folder.
-        if (error.statusCode === 404) return undefined;
+        if (isMissing(error)) return undefined;
         throw error;
       },
     );
@@ -211,8 +216,10 @@ export class OutlookSync {
   async refreshFolders() {
     this.refused.clear();
     const system = new Map<string | undefined, SystemFolderLabel>();
+    const before = new Map(this.store.folders().map(({ path, system }) => [system, path]));
+    // One found before stays what it was: a new label would drop its mail and import it again.
     for (const label of SYSTEM_FOLDER_LABELS)
-      system.set(await this.folderId(WELL_KNOWN[label]), label);
+      system.set((await this.folderId(WELL_KNOWN[label])) ?? before.get(label), label);
     const skipped = new Set<string | undefined>();
     for (const name of SKIPPED) skipped.add(await this.folderId(name));
 

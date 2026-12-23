@@ -186,6 +186,45 @@ describe('an Outlook mailbox', () => {
     await expect(refused.run()).rejects.toThrow('invalid_grant');
   });
 
+  it.each(['MailboxNotEnabledForRESTAPI', 'ErrorItemNotFound'])(
+    'drops nothing while a folder answers 404 (%s)',
+    async (code) => {
+      graph.change('IN', mail('a'));
+      graph.change('KENT', mail('k'));
+      const sync = open();
+      await settle(sync);
+      // Moved to a folder whose feed can't be read.
+      graph.change('IN', { id: 'a', '@removed': { reason: 'deleted' } });
+      graph.change('KENT', mail('a'));
+      for (let pass = 0; pass < 3; pass++) {
+        graph.fail.push({ match: /^\/KENT\/messages/, status: 404, code });
+        const run = sync.run();
+        if (code === 'ErrorItemNotFound') await run;
+        else await expect(run).rejects.toMatchObject({ statusCode: 404 });
+        expect(index().map((line) => line[0])).toEqual(['a', 'k']);
+      }
+      await settle(sync);
+      expect(index()).toEqual(['a: KENT UNREAD', 'k: KENT UNREAD']);
+    },
+  );
+
+  it('keeps the mail of a system folder that Graph does not find for a moment', async () => {
+    graph.change('SENT', mail('old', 1));
+    const sync = open();
+    await settle(sync);
+    graph.mail.SENT = [];
+    graph.fail.push({
+      match: /sentitems/,
+      status: 404,
+      code: 'ErrorItemNotFound',
+    });
+    await sync.refreshFolders();
+    expect(graph.fail).toEqual([]);
+    expect(index()).toEqual(['old: SENT']);
+    graph.fail.push({ match: /sentitems/, status: 404, code: 'MailboxNotEnabledForRESTAPI' });
+    await expect(sync.refreshFolders()).rejects.toMatchObject({ statusCode: 404 });
+  });
+
   it('reports a system folder that is refused, and keeps the others up to date', async () => {
     graph.change('IN', mail('a'));
     graph.change('KENT', mail('k'));

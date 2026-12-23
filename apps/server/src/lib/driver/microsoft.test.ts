@@ -154,6 +154,47 @@ describe('mail in Outlook', () => {
     expect(await listed('inbox')).toEqual(['a']);
   });
 
+  it.each([
+    // No licence; and moved, when Graph names no mailbox but the inbox can't be found either.
+    ['MailboxNotEnabledForRESTAPI', 200],
+    ['ErrorItemNotFound', 404],
+  ])(
+    'stays when a 404 is about the mailbox (%s), and goes when it is gone',
+    async (code, inbox) => {
+      graph.change('IN', mail('a', 1, { categories: ['Work'] }));
+      await sync();
+      const id = await threadOf('a');
+      const work = (await driver.getUserLabels()).find(({ name }) => name === 'Work')!;
+      kept.clear();
+      const actions = [
+        [/messages\/a\/\$value/, () => driver.get(id)],
+        [
+          /messages\/a\/move/,
+          () => driver.modifyLabels([id], { addLabels: ['TRASH'], removeLabels: [] }),
+        ],
+        [
+          /messages\/a\?\$select=categories/,
+          () => driver.modifyLabels([id], { addLabels: [], removeLabels: [work.id] }),
+        ],
+        [
+          /PATCH .*messages\/a$/,
+          () => driver.modifyLabels([id], { addLabels: [], removeLabels: [work.id] }),
+        ],
+      ] as const;
+      for (const [match, act] of actions) {
+        graph.fail.push({ match, status: 404, code });
+        graph.fail.push({ match: /messages\/a\?\$select=id/, status: 404, code });
+        if (inbox === 404) graph.fail.push({ match: /GET .*inbox/, status: 404, code });
+        await expect(act()).rejects.toThrow();
+        expect(graph.fail).toEqual([]);
+        expect((await driver.list({ folder: 'inbox' })).threads).toHaveLength(1);
+      }
+      graph.change('IN', { id: 'a', '@removed': { reason: 'deleted' } });
+      await driver.get(id).catch(() => {});
+      expect((await driver.list({ folder: 'inbox' })).threads).toEqual([]);
+    },
+  );
+
   it('can be read without the copies, and is asked for again only after a while', async () => {
     const broken = new Error('R2 is down');
     vi.spyOn(raws, 'get').mockRejectedValue(broken);

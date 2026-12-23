@@ -134,7 +134,9 @@ export class FakeGraph {
       const headers = new Headers(request.headers);
       this.asked.push({ path: `${request.method} ${request.url}`, prefer: headers.get('prefer') });
       const refusal = this.refusal();
-      const answer = refusal ?? this.message(request.method, request.url, headers, request.body);
+      const folder = request.url.startsWith('/me/mailFolders/') && { status: 200, body: {} };
+      const answer =
+        refusal || folder || this.message(request.method, request.url, headers, request.body);
       return { id: request.id, ...answer };
     });
     return Response.json({ responses: responses.reverse() });
