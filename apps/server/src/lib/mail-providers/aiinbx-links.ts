@@ -83,6 +83,8 @@ const connectedSchema = z.object({
 const claimsSchema = z.object({ userId: z.string(), payerId: z.string() });
 /** How long a started link may finish in: past the day AI Inbx retries a webhook for. */
 export const LINK_HOURS = 48;
+/** How long an email may wait for its newly linked account's mailbox to open (AI Inbx retries). */
+const FIRST_MAIL_WAIT_MS = 10 * 60_000;
 
 /**
  * Where `userId` signs in to the account they are linking. Who asked travels signed: AI Inbx's
@@ -343,7 +345,7 @@ const received = async (
   if (!mailbox) {
     // The first mail can arrive before its account's mailbox opens: AI Inbx retries, so wait a
     // while for it. Later on, the account was removed here.
-    const waiting = Date.now() - event.created_at.getTime() < 10 * 60_000;
+    const waiting = Date.now() - event.created_at.getTime() < FIRST_MAIL_WAIT_MS;
     return new Response(null, { status: waiting ? 503 : 204 });
   }
   const email = await fetchAiInbxEmail(apiKey, emailId);

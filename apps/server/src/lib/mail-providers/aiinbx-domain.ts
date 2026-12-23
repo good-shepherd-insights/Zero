@@ -6,7 +6,6 @@
  */
 import {
   mailDomainOf,
-  localPartOf,
   type ConnectLive,
   type ConnectRun,
 } from '../cloudflare-mail/connect-webhook';
@@ -16,6 +15,7 @@ import { MailboxTakenError } from '../cloudflare-mail/mailboxes';
 import { aiInbxApi, aiInbxSpace } from '../driver/aiinbx';
 import { attachDomain, memberBusiness } from '../teams';
 import { hostedMailbox, user } from '../../db/schema';
+import { localPartOf } from '../schemas';
 import { logError } from '../log-error';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';

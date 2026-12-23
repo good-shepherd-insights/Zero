@@ -71,8 +71,7 @@ export const mailDomainOf = (session: ConnectLive) => {
 /**
  * Email Routing (catch-all to this worker; on a `subdomain`, rules per address instead), Email
  * Sending, and the domain's bounce and complaint events to the sending-events queue (events.ts)
- * for a customer zone. Each step checks first, so
- * a retry after a partial run finishes the rest.
+ * for a customer zone. Each step checks first, so a retry after a partial run finishes the rest.
  */
 export const enableHostedMail = async (
   env: ZeroEnv,
@@ -369,5 +368,3 @@ export const cloudflareDomainLive = async (
   }
   return new Response(null, { status: 204 });
 };
-
-export { localPartOf } from '../schemas';

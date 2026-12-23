@@ -421,15 +421,15 @@ export class ManualDomainSetup implements DomainSetupProvider {
   }
 }
 
+/** A record as connect takes it: name relative to the domain ("@" is the domain). */
+export type ConnectRecord = { type: string; name: string; content: string; priority?: number };
+
 /**
  * The mail records Cloudflare adds when we turn on mail for a domain (connect-webhook.ts), relative
  * to it ("@" is the domain itself). Sent to connect as `reserved`: it holds a domain whose own MX,
  * SPF or DMARC would clash, before the nameserver switch, and never adds these itself. MX
  * priorities are left out: Email Routing picks its own per zone.
  */
-/** A record as connect takes it: name relative to the domain ("@" is the domain). */
-export type ConnectRecord = { type: string; name: string; content: string; priority?: number };
-
 export const RESERVED_RECORDS: ConnectRecord[] = [
   ...MAIL_RECORDS.map(({ type, name, value }) => ({ type, name, content: value })),
   // The DMARC Email Sending added in our live zones (2026-12-15); not documented as fixed. If it

@@ -1,12 +1,8 @@
-import {
-  cloudflareDomainLive,
-  connectWebhook,
-  enableHostedMail,
-  localPartOf,
-} from './connect-webhook';
 import { activatePendingMailbox, openMailbox, removePendingMailboxes } from './open-mailbox';
+import { cloudflareDomainLive, connectWebhook, enableHostedMail } from './connect-webhook';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { localPartOf } from '../schemas';
 import type { ZeroEnv } from '../../env';
 import { pendingOn } from './mailboxes';
 import { attachDomain } from '../teams';
