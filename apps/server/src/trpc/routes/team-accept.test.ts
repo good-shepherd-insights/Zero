@@ -771,6 +771,18 @@ describe('deleting an account in a business', async () => {
     expect((await pg.query("SELECT 1 FROM mail0_user WHERE id = 'cy'")).rows).toEqual([]);
   });
 
+  it('deletes the last person of a business without billing, asking it nothing', async () => {
+    // This env has no BILLING binding: a billing call would throw and refuse the delete.
+    await pg.exec(`INSERT INTO mail0_organization (id, name, slug, created_at) VALUES ('alone', 'Alone', 'alone', now());
+      INSERT INTO mail0_zitadel_organization (zitadel_org_id, organization_id) VALUES ('zalone', 'alone');
+      INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
+        VALUES ('kai', 'Kai', 'kai@home.test', true, now(), now());
+      INSERT INTO mail0_member (id, organization_id, user_id, role, created_at)
+        VALUES ('m-kai', 'alone', 'kai', 'owner', now());`);
+    await leaveAndDelete('kai');
+    expect((await pg.query("SELECT 1 FROM mail0_user WHERE id = 'kai'")).rows).toEqual([]);
+  });
+
   it("releases a business's domains with its last person, and not before", async () => {
     const setups = async () =>
       (

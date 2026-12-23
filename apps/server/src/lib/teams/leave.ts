@@ -22,6 +22,7 @@ import { findMailProvider, mailProviders } from '../mail-providers';
 import { removeMailboxesAndPlans } from '../remove-mailbox-plans';
 import { withDb, withFreshDb } from '../server-utils';
 import { profilesPassed } from '../mailbox-profile';
+import { basePlansToEnd } from '../usage/add-ons';
 import { ReasonError } from '../error-reasons';
 import { logError } from '../log-error';
 import type { DB } from '../../db';
@@ -343,6 +344,7 @@ export const dropChatArchive = (userId: string) =>
 export const assertCanLeave = async (userId: string) => {
   for (const provider of mailProviders) await provider.assertCanLeave?.(userId);
   await withFreshDb(async (db) => {
+    await basePlansToEnd(db, userId);
     for (const { organizationId } of await sharedBusinesses(db, userId))
       await assertRoleVisible(db, zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
         userId,

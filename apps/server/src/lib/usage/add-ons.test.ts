@@ -564,6 +564,25 @@ describe('deleting an account', () => {
     expect(canceled()).toBe(true);
   });
 
+  it('ends the base plan with the last person in the business, refusing while it cannot', async () => {
+    company.plans = [held('mail-pro')];
+    await pg.exec("DELETE FROM mail0_member WHERE user_id = 'bo'");
+    await signIn('ann', 'owner', '-1h');
+    await expect(leaveAndDelete('ann')).rejects.toMatchObject({ reason: 'planStillRenews' });
+    expect(await people()).toBe(2);
+    await signIn('ann', 'owner');
+    await leaveAndDelete('ann');
+    expect(await people()).toBe(1);
+    expect(canceled('mail-pro')).toBe(true);
+  });
+
+  it('keeps the base plan for whoever stays in the business', async () => {
+    company.plans = [held('mail-pro')];
+    await leaveAndDelete('ann');
+    expect(await people()).toBe(1);
+    expect(canceled('mail-pro')).toBe(false);
+  });
+
   it('never keeps a member, whose owner can still cancel', async () => {
     await link('one', 'bo');
     company.down = true;

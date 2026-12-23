@@ -22,7 +22,7 @@ import {
   user,
   zitadelOrganization,
 } from '../../db/schema';
-import { and, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import type { MailProviderId } from '../mail-providers/ids';
 import { accountPlaces, planCatalog } from './plans';
 import { personOf, type Person } from '../zitadel';
@@ -131,7 +131,7 @@ const stop = async (
   try {
     return await provider.cancel(db, holderOf(payerId), planId, person);
   } catch (error) {
-    logError('add-on cancel', error, undefined, { id: payerId });
+    logError('plan cancel', error, undefined, { id: payerId });
   }
   // The cancel may have gone through though its answer was lost.
   try {
@@ -218,6 +218,67 @@ const coveredAnyway = async (
 };
 
 /**
+ * The businesses `userId` owns with no other member matching `others`, and the `plans` each holds
+ * that renew, which `person` cancels as nobody else could. `asks` skips a business billing needn't be
+ * asked about. Refuses if they can't cancel, or if billing doesn't say.
+ */
+const plansToEnd = async (
+  db: DB,
+  {
+    userId,
+    plans,
+    others,
+    asks,
+  }: {
+    userId: string;
+    plans: string[];
+    others?: SQL;
+    asks?: (payerId: string) => Promise<boolean>;
+  },
+  provider: BillingProvider,
+) => {
+  const owned = await db
+    .select({ payerId: member.organizationId })
+    .from(member)
+    .where(and(eq(member.userId, userId), eq(member.role, 'owner')));
+  const kept = await db
+    .select({ payerId: member.organizationId })
+    .from(member)
+    .where(
+      and(
+        inArray(
+          member.organizationId,
+          owned.map(({ payerId }) => payerId),
+        ),
+        ne(member.userId, userId),
+        others,
+      ),
+    );
+  const alone = owned.filter(({ payerId }) => !kept.some((other) => other.payerId === payerId));
+  if (!alone.length) return [];
+  const person = await personOf(db, userId);
+  const ends: { payerId: string; person: Person | null; renewing: string[] }[] = [];
+  for (const { payerId } of alone) {
+    if (asks && !(await asks(payerId))) continue;
+    let renewing: string[];
+    let can: boolean;
+    try {
+      const holder = holderOf(payerId);
+      renewing = (await provider.held(db, holder))
+        .filter(({ id, renews }) => plans.includes(id) && renews !== false)
+        .map(({ id }) => id);
+      if (!renewing.length) continue;
+      can = await provider.canCancel(db, holder, person);
+    } catch (cause) {
+      throw new ReasonError('billingDown', { cause });
+    }
+    if (!can) throw new ReasonError('planStillRenews');
+    ends.push({ payerId, person, renewing });
+  }
+  return ends;
+};
+
+/**
  * What `userId` must cancel before deleting their account, as nobody else in the business could: an
  * add-on for `providerId` that renews, whatever is linked. Refuses if they can't, or if billing
  * doesn't say. Billing is asked only while the accounts are `offered`, or the business has one or an
@@ -229,48 +290,47 @@ export const addOnsToEnd = async (
   provider = billing,
 ) => {
   if (!provider) return [];
-  const owned = await db
-    .select({ payerId: member.organizationId })
-    .from(member)
-    .where(and(eq(member.userId, userId), eq(member.role, 'owner')));
-  const others = await db
-    .select({ payerId: member.organizationId })
-    .from(member)
-    .where(
-      and(
-        inArray(
-          member.organizationId,
-          owned.map(({ payerId }) => payerId),
-        ),
-        ne(member.userId, userId),
-        eq(member.role, 'owner'),
-      ),
-    );
-  const alone = owned.filter(({ payerId }) => !others.some((other) => other.payerId === payerId));
-  if (!alone.length) return [];
-  const person = await personOf(db, userId);
   const addOns = addOnsFor(providerId);
-  const ends: (Paid & { person: Person | null; last: true })[] = [];
-  for (const { payerId } of alone) {
-    if (
-      !offered &&
-      !(await linkedAccounts(db, payerId, providerId)).held &&
-      !(await db.$count(addOnState, stateOf(payerId, addOns)))
-    )
-      continue;
-    let can: boolean;
-    try {
-      const holder = holderOf(payerId);
-      const held = await provider.held(db, holder);
-      if (!held.some(({ id, renews }) => addOns.includes(id) && renews !== false)) continue;
-      can = await provider.canCancel(db, holder, person);
-    } catch (cause) {
-      throw new ReasonError('billingDown', { cause });
-    }
-    if (!can) throw new ReasonError('planStillRenews');
-    ends.push({ payerId, providerId, person, last: true });
-  }
-  return ends;
+  const ends = await plansToEnd(
+    db,
+    {
+      userId,
+      plans: addOns,
+      others: eq(member.role, 'owner'),
+      asks: async (payerId) =>
+        offered ||
+        !!(await linkedAccounts(db, payerId, providerId)).held ||
+        !!(await db.$count(addOnState, stateOf(payerId, addOns))),
+    },
+    provider,
+  );
+  return ends.map(({ payerId, person }) => ({ payerId, providerId, person, last: true as const }));
+};
+
+/** The priced plans a business holds for itself, not for one provider's accounts. */
+const basePlans = () =>
+  Object.entries(planCatalog.plans()).flatMap(([id, plan]) =>
+    plan.price.amount && !plan.addOnFor ? [id] : [],
+  );
+
+/**
+ * The base plans that must stop with `userId`'s account: those of businesses they own that nobody
+ * else is in. Refuses as addOnsToEnd does. endBasePlans cancels them once the account is gone.
+ */
+export const basePlansToEnd = (db: DB, userId: string, provider = billing) =>
+  provider ? plansToEnd(db, { userId, plans: basePlans() }, provider) : Promise.resolve([]);
+
+/** Stops the plans basePlansToEnd found renewing; false when one goes on renewing. */
+export const endBasePlans = async (
+  db: DB,
+  ends: Awaited<ReturnType<typeof basePlansToEnd>>,
+  provider = billing,
+) => {
+  let ended = true;
+  for (const { payerId, person, renewing } of ends)
+    for (const planId of renewing)
+      ended = (await stop(provider!, db, payerId, planId, person)) && ended;
+  return ended;
 };
 
 /**
