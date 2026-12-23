@@ -1097,6 +1097,7 @@ export function EmailComposer({
   return (
     <div
       ref={rootRef}
+      data-composer
       className={cn(
         'bg-canvas dark:bg-raised flex max-h-[500px] w-full max-w-[750px] flex-col overflow-hidden rounded-2xl shadow-sm',
         className,

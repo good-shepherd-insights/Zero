@@ -1,6 +1,6 @@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { lazy, Suspense, useRef } from 'react';
 import { m } from '@/paraglide/messages';
-import { lazy, Suspense } from 'react';
 import { useQueryState } from 'nuqs';
 
 // The composer (tiptap editor + extensions) is large; keep it out of the initial
@@ -21,6 +21,7 @@ export function ComposeDialog() {
   const [to, setTo] = useQueryState('to');
   const [, setActiveReplyId] = useQueryState('activeReplyId');
   const [, setMode] = useQueryState('mode');
+  const content = useRef<HTMLDivElement>(null);
 
   return (
     <Dialog
@@ -34,8 +35,12 @@ export function ComposeDialog() {
       }}
     >
       <DialogContent
-        // The composer closes itself on Escape: it saves first, and asks if it can't.
-        onEscapeKeyDown={(event) => event.preventDefault()}
+        ref={content}
+        // The composer closes itself on Escape: it saves first, and asks if it can't. Until it is
+        // there, such as while a draft loads, the dialog closes as usual.
+        onEscapeKeyDown={(event) => {
+          if (content.current?.querySelector('[data-composer]')) event.preventDefault();
+        }}
         className="bg-canvas dark:bg-surface h-screen w-screen max-w-none border-none p-0 shadow-none"
       >
         <DialogTitle className="sr-only">
