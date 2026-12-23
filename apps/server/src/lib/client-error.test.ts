@@ -21,6 +21,16 @@ describe('clientErrorsOf', () => {
     ]);
   });
 
+  it('hides the secret in a link page address, also from an older app build', () => {
+    const [error] = clientErrorsOf(
+      line({
+        exception: { values: [{ value: 'boom' }] },
+        request: { url: 'https://app.0mail.com/invite/QwErTyUiOpAsDfGhJkLzXcVbNmQwErTy' },
+      }),
+    );
+    expect(error?.path).toBe('/invite/:value');
+  });
+
   it('drops what is not the expected shape without throwing', () => {
     expect(
       clientErrorsOf(

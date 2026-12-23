@@ -1,7 +1,9 @@
+import { privateAddress } from './private-address';
+
 /** What a client crash report may put in our logs (before logError scrubs it). */
 interface ClientError {
   message: string;
-  /** The page's path only: its query can hold search text. */
+  /** The page's path only, with any value in it hidden (lib/private-address). */
   path?: string;
   release?: string;
 }
@@ -16,7 +18,7 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '');
 const pathOf = (url: unknown) => {
   if (typeof url !== 'string') return undefined;
   try {
-    return new URL(url).pathname;
+    return privateAddress(new URL(url).pathname);
   } catch {
     return undefined;
   }
