@@ -6,6 +6,7 @@ import { PencilCompose, Sparkles } from '../icons/icons';
 import { useTRPC } from '@/providers/query-provider';
 import { DRAFT_STALE_MS } from '@/hooks/use-drafts';
 import { Button } from '@/components/ui/button';
+import { undoToast } from '@/lib/undo-toast';
 import { cn, formatDate } from '@/lib/utils';
 import type { ParsedMessage } from '@/types';
 import { brand } from '@zero/server/brand';
@@ -303,7 +304,7 @@ function discardWithUndo({
     emitDiscards();
   };
 
-  const timer = setTimeout(async () => {
+  const send = async () => {
     try {
       await deleteDraft({ id: draftId });
       await Promise.all(
@@ -317,22 +318,13 @@ function discardWithUndo({
     }
     // Keep it hidden until the refetched thread no longer has it, then forget it.
     restore();
-  }, UNDO_DISCARD_MS);
+  };
 
-  toast(
+  undoToast(
     isSuggestion
       ? m['common.draftCard.suggestionDismissed']()
       : m['common.composer.draftDiscarded'](),
-    {
-      duration: UNDO_DISCARD_MS,
-      action: {
-        label: m['contacts.undo'](),
-        onClick: () => {
-          clearTimeout(timer);
-          restore();
-        },
-      },
-    },
+    { send, undo: restore, duration: UNDO_DISCARD_MS },
   );
 }
 

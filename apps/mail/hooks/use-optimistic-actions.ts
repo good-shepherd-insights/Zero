@@ -8,6 +8,7 @@ import type { ThreadDestination } from '@/lib/thread-actions';
 import { useTRPC } from '@/providers/query-provider';
 import { useMail } from '@/components/mail/use-mail';
 import { moveThreadsTo } from '@/lib/thread-actions';
+import { undoToast } from '@/lib/undo-toast';
 import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
 import { useCallback } from 'react';
@@ -129,10 +130,8 @@ export function useOptimisticActions() {
         ? m['common.actions.bulkCount']({ message: toastMessage, count: itemCount })
         : toastMessage;
 
-    let started = false;
     async function doAction() {
-      if (started || !optimisticActionsManager.pendingActions.has(pendingActionId)) return;
-      started = true;
+      if (!optimisticActionsManager.pendingActions.has(pendingActionId)) return;
       try {
         await execute();
         const typeActions = optimisticActionsManager.pendingActionsByType.get(type);
@@ -180,19 +179,11 @@ export function useOptimisticActions() {
     }
 
     if (toastMessage.trim().length) {
-      toast(bulkActionMessage, {
-        onAutoClose: () => {
-          doAction();
-        },
-        onDismiss: () => {
-          doAction();
-        },
-        action: {
-          label: m['contacts.undo'](),
-          onClick: () => {
-            undo();
-            optimisticActionsManager.settleAction(pendingActionId);
-          },
+      undoToast(bulkActionMessage, {
+        send: doAction,
+        undo: () => {
+          undo();
+          optimisticActionsManager.settleAction(pendingActionId);
         },
         duration: 5000,
       });

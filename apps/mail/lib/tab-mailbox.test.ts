@@ -1,5 +1,8 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { createTRPCClient, httpBatchLink } from '@trpc/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AppRouter } from '@zero/server/trpc';
+import superjson from 'superjson';
 
 const store = new Map<string, string>();
 vi.stubGlobal('sessionStorage', {
@@ -176,4 +179,79 @@ it('keeps no mailbox for whoever signs in next', async () => {
   await settle();
   expect(tab.mailboxHeader()).toEqual({});
   expect(times('connections.getDefault')).toBe(1);
+});
+
+/** The app's own way of asking, on a server that notes which mailbox each request names. */
+const server = () => {
+  const requests: string[] = [];
+  const fetch = async (url: unknown, options?: { headers?: unknown }) => {
+    const { 'X-Mailbox-Id': mailbox } = options!.headers as Record<string, string>;
+    requests.push(`${String(url).match(/trpc\/([\w.]+)/)![1]} in ${mailbox}`);
+    await new Promise((done) => setTimeout(done, 20));
+    return Response.json([{ result: { data: superjson.serialize({}) } }]);
+  };
+  const link = httpBatchLink({
+    transformer: superjson,
+    url: 'http://server/api/trpc',
+    methodOverride: 'POST',
+    maxItems: 1,
+    headers: tab.mailboxHeader,
+    fetch,
+  });
+  return { requests, api: createTRPCClient<AppRouter>({ links: [link] }) };
+};
+const archive = { threadId: ['t0'], addLabels: [], removeLabels: ['INBOX'] };
+
+it('a switch sends what waits for its Undo time first, in the mailbox it belongs to, once', async () => {
+  const show = await load({ 'connections.getDefault': () => ({ id: 'shop' }) });
+  show('connections.getDefault');
+  await settle();
+  const { requests, api } = server();
+  const drop = vi.fn();
+  const wait = () => {
+    const send = async () => done() && (await api.mail.modifyLabels.mutate(archive));
+    const done = tab.untilSwitch({ send, drop: () => done() && drop() });
+    return { send, done };
+  };
+  const sent = wait();
+  const undone = wait();
+  expect(undone.done()).toBe(true);
+  tab.untilSwitch({ send: () => Promise.reject(new Error('offline')), drop: () => {} });
+  let late: ReturnType<typeof wait>;
+  await client
+    .getMutationCache()
+    .build(client, {
+      mutationKey: key('connections.setDefault'),
+      mutationFn: (input: { connectionId: string }) => {
+        late = wait();
+        return api.connections.setDefault.mutate(input);
+      },
+    })
+    .execute({ connectionId: 'home' });
+  // Taken while the switch was on its way: its mailbox is no longer shown when its time comes.
+  expect(drop).toHaveBeenCalledOnce();
+  await sent.send();
+  await undone.send();
+  await late!.send();
+  await api.mail.modifyLabels.mutate(archive);
+  expect(requests).toEqual([
+    'mail.modifyLabels in shop',
+    'connections.setDefault in shop',
+    'mail.modifyLabels in home',
+  ]);
+});
+
+it('what waits is dropped when its mailbox is gone', async () => {
+  let id = 'shop';
+  const show = await load({ 'connections.getDefault': () => ({ id }) });
+  show('connections.getDefault');
+  await settle();
+  const send = vi.fn(async () => {});
+  const drop = vi.fn();
+  tab.untilSwitch({ send, drop });
+  id = 'home';
+  await client.invalidateQueries({ queryKey: key('connections.getDefault') });
+  await settle();
+  expect(tab.tabMailbox()).toBe('home');
+  expect([send.mock.calls.length, drop.mock.calls.length]).toEqual([0, 1]);
 });
