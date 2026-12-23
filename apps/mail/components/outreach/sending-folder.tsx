@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { SidebarToggle } from '@/components/ui/sidebar-toggle';
 import { limitText, when } from '@/lib/outreach/rules';
 import { useSendingCapabilities } from './sending-nav';
 import { useTRPC } from '@/providers/query-provider';
@@ -25,7 +26,12 @@ export function SendingFolder() {
   const sendNow = useMutation(trpc.sending.sendNow.mutationOptions({ onSettled: refresh }));
 
   if (!sending?.queue)
-    return <p className="text-muted-foreground p-6 text-sm">{m['sending.noQueue']()}</p>;
+    return (
+      <div className="p-4 text-sm">
+        <SidebarToggle className="md:hidden" />
+        <p className="text-muted-foreground p-2">{m['sending.noQueue']()}</p>
+      </div>
+    );
 
   const hours = rules?.find((rule) => rule.kind === 'hours');
   const reason = (heldBy: { kind: 'hours' | 'limit'; ruleId: string } | null) => {
@@ -52,10 +58,13 @@ export function SendingFolder() {
   return (
     <div className="flex h-full flex-col text-sm">
       <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
-        <h1 className="font-medium">
-          {m['sending.waiting']()}{' '}
-          <span className="text-muted-foreground">{rows.length || ''}</span>
-        </h1>
+        <div className="flex items-center gap-2">
+          <SidebarToggle className="md:hidden" />
+          <h1 className="font-medium">
+            {m['sending.waiting']()}{' '}
+            <span className="text-muted-foreground">{rows.length || ''}</span>
+          </h1>
+        </div>
         {rows.length > 0 && (
           <Button
             size="xs"
