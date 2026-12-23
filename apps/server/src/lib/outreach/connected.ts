@@ -126,7 +126,14 @@ export class ConnectedMarketing {
 
   async usage(): Promise<SendingStatus | null> {
     const usage = await (await this.pool())?.usage();
-    return usage ? { active: true, ...usage } : null;
+    if (!usage) return null;
+    const waiting =
+      this.waits && usage.sentToday >= usage.dailyLimit && usage.sentThisMonth < usage.monthlyLimit;
+    return {
+      active: true,
+      ...usage,
+      ...(waiting && { resumesAt: new Date(nextDay(new Date())).toISOString() }),
+    };
   }
 
   /**

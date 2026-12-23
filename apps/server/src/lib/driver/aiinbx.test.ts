@@ -5,9 +5,9 @@ import {
   aiInbxTransport,
   type AiInbxEmail,
 } from './aiinbx';
+import { MailSendError, outreachRefusal, type SentNow } from './types';
 import { aiInbxMailbox, fakeFetch, json } from '../testing/aiinbx';
 import { sqliteStorage } from '../testing/sqlite-storage';
-import { MailSendError, outreachRefusal } from './types';
 import { parseRawMessage } from '../imap/message';
 import { describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
@@ -495,10 +495,55 @@ describe('aiInbxSending', () => {
 
   it('releases only its own held mail', async () => {
     const { fetcher, calls } = outreachApi();
-    expect(await open(fetcher).sendNow(['eml_a', 'eml_b'])).toEqual(['eml_a']);
+    expect(await open(fetcher).sendNow(['eml_a', 'eml_b'])).toEqual([
+      { id: 'eml_a', is: 'sent' },
+      { id: 'eml_b', is: 'notSent', reason: 'heldEmailNotFound' },
+    ]);
     expect(calls.find((c) => c.url.endsWith('/pacing-queue/release'))?.body).toEqual({
       email_ids: ['eml_a'],
     });
+  });
+
+  it.each<[string, boolean, SentNow]>([
+    ['is gone', false, { id: 'eml_b', is: 'notSent', reason: 'heldEmailNotFound' }],
+    [
+      "may still wait, when the list can't be read again",
+      true,
+      { id: 'eml_b', is: 'waiting', at: null },
+    ],
+  ])('says which held mail went, which still waits and which %s', async (_, unread, second) => {
+    const queue = ['eml_a', 'eml_b', 'eml_c'];
+    const { fetcher, calls } = fakeFetch((url) => {
+      if (url.includes('/pacing-queue?'))
+        return unread && queue.length === 1
+          ? json({}, 500)
+          : json({
+              data: queue.map((id) => ({
+                email_id: id,
+                from: 'me@cold.test',
+                to: ['x@p.test'],
+                subject: id,
+                queued_at: 't',
+              })),
+              total: queue.length,
+              sampled: queue.length,
+            });
+      if (!url.endsWith('/pacing-queue/release'))
+        return json({ data: [{ space_id: 'spc_1', id: 'spc_1' }] });
+      queue.splice(0, 2);
+      return json({ data: ['eml_a'] });
+    });
+    const sending = open(fetcher);
+    expect(await sending.sendNow(['eml_z'])).toEqual([
+      { id: 'eml_z', is: 'notSent', reason: 'heldEmailNotFound' },
+    ]);
+    expect(calls.some(({ url }) => url.endsWith('/release'))).toBe(false);
+    expect(await sending.sendNow(['eml_a', 'eml_b', 'eml_c'])).toEqual([
+      { id: 'eml_a', is: 'sent' },
+      second,
+      { id: 'eml_c', is: 'waiting', at: null },
+    ]);
+    expect(calls.filter(({ url }) => url.includes('/pacing-queue?'))).toHaveLength(3);
   });
 
   it("refuses another mailbox's email and another space's rule", async () => {

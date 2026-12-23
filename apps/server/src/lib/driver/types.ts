@@ -333,6 +333,8 @@ export interface SendingStatus extends SendUsage {
   pending?: boolean;
   /** Sending is suspended; the delivery problems, in how many days, that do that. */
   paused?: { problems: number; days: number };
+  /** Today's limit is reached and mail waits for it: when it can go again (ISO time). */
+  resumesAt?: string;
 }
 
 /** A send held back by sending hours or a pace limit: the Waiting to send folder. */
@@ -348,6 +350,14 @@ export interface HeldSend {
   /** Some people have it already: `to` is who doesn't. */
   partly?: boolean;
 }
+
+/** What became of a held send the person sent now. */
+export type SentNow = { id: string } & (
+  | { is: 'sent' }
+  /** Until `at`; null when that is not known. */
+  | { is: 'waiting'; at: string | null }
+  | { is: 'notSent'; reason: OutboxReason | 'heldEmailNotFound' | null }
+);
 
 /** A send set for a later time: the Scheduled folder. */
 export interface ScheduledSend {
@@ -415,8 +425,8 @@ export interface AttachmentText {
  */
 export interface OutreachSending {
   held(): Promise<HeldSend[]>;
-  /** Sends held mail now; returns the ids that went. */
-  sendNow(ids: string[]): Promise<string[]>;
+  /** Sends held mail now; says what became of each. */
+  sendNow(ids: string[]): Promise<SentNow[]>;
   scheduled(): Promise<ScheduledSend[]>;
   reschedule(id: string, at: string): Promise<void>;
   cancel(id: string): Promise<void>;

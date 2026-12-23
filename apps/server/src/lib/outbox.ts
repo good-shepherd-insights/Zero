@@ -15,6 +15,7 @@ import {
   type ScheduledSend,
   type SendFate,
   type SendRefusal,
+  type SentNow,
 } from './driver/types';
 import { unwrapGmailError } from './gmail-quota-error';
 import type { LabelStorage } from './mail-label-store';
@@ -674,13 +675,28 @@ export class Outbox {
     });
   }
 
-  /** Sends waiting mail now, past its hours and pace; the ids that went. */
-  async sendWaiting(ids: string[]) {
+  /** Sends waiting mail now, past its hours and pace; what became of each. */
+  async sendWaiting(ids: string[]): Promise<SentNow[]> {
     if (!(await this.owner())) throw noOwner();
     for (const { id } of this.rows(WAITING))
       if (ids.includes(id)) this.set(id, { released: 1, due_at: Date.now() });
     await this.run();
-    return ids.filter((id) => this.row(id)?.state === 'sent');
+    const rows = new Map(
+      this.rows('id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)).map((row) => [
+        row.id,
+        row,
+      ]),
+    );
+    return ids.map((id): SentNow => {
+      const row = rows.get(id);
+      if (!row) return { id, is: 'notSent', reason: 'heldEmailNotFound' };
+      if (row.state === 'sent') return { id, is: 'sent' };
+      if (row.state === 'failed' || row.state === 'unconfirmed')
+        return { id, is: 'notSent', reason: row.reason };
+      // Another run may be sending it this moment.
+      const at = row.state === 'held' ? new Date(row.due_at).toISOString() : null;
+      return { id, is: 'waiting', at };
+    });
   }
 
   /** The email an earlier try of the same press of Send left here, if any. */
@@ -912,12 +928,13 @@ export class Outbox {
 
   /**
    * Sends just pressed, to offer Undo again after the app reopens, and every email left for the
-   * person to settle: a mailbox without a Scheduled folder shows those nowhere else.
+   * person to settle: a mailbox without a Scheduled folder shows those nowhere else. One that has
+   * waited for its hours or a limit has no Undo any more, also while it goes.
    */
   async recent(): Promise<(OutboxStatus & { id: string; subject: string })[]> {
     if (!(await this.owner())) return [];
     return this.rows(
-      `(later = 0 AND state IN ('held', 'sending') AND NOT ${WAITING}) OR state = 'unconfirmed'
+      `(later = 0 AND state IN ('held', 'sending') AND waits_from IS NULL) OR state = 'unconfirmed'
         OR (state = 'failed' AND (later = 1 OR reason <> 'canceled'))`,
     ).map((row) => ({
       id: row.id,

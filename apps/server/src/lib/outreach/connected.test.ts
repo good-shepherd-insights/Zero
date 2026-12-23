@@ -22,7 +22,14 @@ vi.mock('../server-utils', () => ({
     run({ query: { connection: { findFirst: async () => ({ id: 'box' }) } } }),
 }));
 /** What the business's connected mailboxes sent today, and what they may. */
-const business = { sent: 0, daily: 100, over: 'day' as 'day' | 'month', refunds: 0, asked: 0 };
+const business = {
+  sent: 0,
+  daily: 100,
+  month: 0,
+  over: 'day' as 'day' | 'month',
+  refunds: 0,
+  asked: 0,
+};
 vi.mock('../usage', async (original) => ({
   ...(await original<object>()),
   postgresSendPool: () => ({
@@ -36,7 +43,12 @@ vi.mock('../usage', async (original) => ({
       business.sent--;
       business.refunds++;
     },
-    usage: async () => ({ sentToday: business.sent, dailyLimit: business.daily }),
+    usage: async () => ({
+      sentToday: business.sent,
+      dailyLimit: business.daily,
+      sentThisMonth: business.month,
+      monthlyLimit: 1000,
+    }),
   }),
 }));
 const { capabilitiesOf, ConnectedMarketing } = await import('./connected');
@@ -98,7 +110,7 @@ const mailbox = (kind = outreach) => {
 
 beforeEach(() => {
   vi.useFakeTimers({ now: noon, toFake: ['Date'] });
-  Object.assign(business, { sent: 0, daily: 100, over: 'day', refunds: 0, asked: 0 });
+  Object.assign(business, { sent: 0, daily: 100, month: 0, over: 'day', refunds: 0, asked: 0 });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -283,9 +295,11 @@ describe('sending waiting mail now', () => {
     await until(evening + 5000);
     expect(went).toEqual([]);
     business.daily = 2;
-    expect(await marketing.sending.sendNow([id])).toEqual([]);
-    expect(went).toEqual(['one', 'two']);
     const midnight = Date.UTC(2026, 11, 23);
+    expect(await marketing.sending.sendNow([id])).toEqual([
+      { id, is: 'waiting', at: new Date(midnight).toISOString() },
+    ]);
+    expect(went).toEqual(['one', 'two']);
     expect(await marketing.sending.held()).toMatchObject([
       { estimatedSendAt: new Date(midnight).toISOString(), heldBy: { kind: 'day' } },
     ]);
@@ -294,6 +308,57 @@ describe('sending waiting mail now', () => {
     await until(midnight);
     expect(went).toEqual(['one', 'two', 'three']);
     expect(await outbox.status(id)).toMatchObject({ state: 'sent' });
+  });
+});
+
+describe('what became of waiting mail', () => {
+  it('is said of each email sent now, with why one did not go', async () => {
+    const { hold, marketing, trouble, until } = mailbox();
+    await marketing.sending.saveRule(perHour(1));
+    // One place an hour: the first waits for two people, the others for all three.
+    const [some, none, all] = [await hold(), await hold(), await hold()];
+    await until(noon + 5000);
+    trouble.set('two@x.test', NOT_SENT);
+    trouble.set('one@x.test', NOT_SENT);
+    expect(await marketing.sending.sendNow([all, some, none, 'gone'])).toEqual([
+      { id: all, is: 'sent' },
+      { id: some, is: 'notSent', reason: 'partly' },
+      { id: none, is: 'notSent', reason: 'refused' },
+      { id: 'gone', is: 'notSent', reason: 'heldEmailNotFound' },
+    ]);
+  });
+
+  it('is told when the app opens, but not while it waits or goes', async () => {
+    const { host, outbox, hold, marketing, until } = mailbox();
+    await marketing.sending.saveRule(perHour(1));
+    const id = await hold();
+    await until(noon + 5000);
+    let seen: unknown;
+    const send = host.send.getMockImplementation()!;
+    host.send.mockImplementationOnce(async (...args) => {
+      seen = await outbox.recent();
+      return send(...args);
+    });
+    business.daily = 1;
+    business.over = 'month';
+    await marketing.sending.sendNow([id]);
+    expect(seen).toEqual([]);
+    expect(await outbox.recent()).toMatchObject([{ id, state: 'unconfirmed', reason: 'partly' }]);
+  });
+});
+
+describe('when mail can go again', () => {
+  it('is said only at the limit of the day, where mail waits, and not once the month is over', async () => {
+    const midnight = new Date(Date.UTC(2026, 11, 23)).toISOString();
+    const { marketing } = mailbox();
+    Object.assign(business, { sent: 99 });
+    expect(await marketing.usage()).not.toHaveProperty('resumesAt');
+    business.sent = 100;
+    expect(await marketing.usage()).toMatchObject({ resumesAt: midnight });
+    const outlook = mailbox({ ...outreach, providerId: 'microsoft' });
+    expect(await outlook.marketing.usage()).not.toHaveProperty('resumesAt');
+    business.month = 1000;
+    expect(await marketing.usage()).not.toHaveProperty('resumesAt');
   });
 });
 

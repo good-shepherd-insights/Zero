@@ -15,6 +15,7 @@ import {
   type MailTransport,
   type AttachmentText,
   type HeldSend,
+  type SentNow,
   type ManagerConfig,
   type OptOut,
   type OutreachSending,
@@ -757,12 +758,21 @@ export const aiInbxSending = (
     },
 
     async sendNow(ids) {
-      const held = new Set((await sending.held()).map((item) => item.id));
-      const mine = ids.filter((id) => held.has(id));
-      if (!mine.length) return [];
-      const { data } = await post<{ data: string[] }>('/pacing-queue/release', { email_ids: mine });
-      for (const id of data) storage.exec('DELETE FROM aiinbx_held WHERE email_id = ?', id);
-      return data;
+      const held = await sending.held();
+      const mine = ids.filter((id) => held.some((item) => item.id === id));
+      const { data: went } = mine.length
+        ? await post<{ data: string[] }>('/pacing-queue/release', { email_ids: mine })
+        : { data: [] };
+      for (const id of went) storage.exec('DELETE FROM aiinbx_held WHERE email_id = ?', id);
+      // Unread, those it did not release count as still held: some went, so this may not fail.
+      const left = went.length < mine.length ? await sending.held().catch(() => held) : [];
+      return ids.map((id): SentNow => {
+        if (went.includes(id)) return { id, is: 'sent' };
+        const still = left.find((item) => item.id === id);
+        return still
+          ? { id, is: 'waiting', at: still.estimatedSendAt }
+          : { id, is: 'notSent', reason: 'heldEmailNotFound' };
+      });
     },
 
     async scheduled() {
