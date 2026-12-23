@@ -236,6 +236,12 @@ export class FakeGraph {
       const next = what === 'list' ? began : all.length;
       return Response.json({ value, '@odata.deltaLink': link('deltatoken', `feed:${next}`) });
     }
+    if (!folder && init?.method === 'POST') {
+      const { displayName } = body as { displayName: string };
+      const made = { id: `NEW-${displayName}`, displayName };
+      this.children['']!.push(made);
+      return Response.json(made, { status: 201 });
+    }
     if (folder && !kind)
       return this.known[folder]
         ? Response.json({ id: this.known[folder] })

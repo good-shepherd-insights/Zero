@@ -192,6 +192,16 @@ describe('mail in Outlook', () => {
   });
 });
 
+it('makes a folder in Outlook, which is listed and opens', async () => {
+  await sync();
+  await driver.createLabel({ name: 'Quotes' });
+  const quotes = (await driver.getUserLabels()).find(({ name }) => name === 'Quotes')!;
+  expect(await listed(quotes.id)).toEqual([]);
+  graph.change('NEW-Quotes', mail('a'));
+  await sync();
+  expect(await listed(quotes.id)).toEqual(['a']);
+});
+
 describe('a tag on Outlook mail', () => {
   const tag = async (name: string) => {
     await driver.createLabel({ name }, { kind: 'tag' });
