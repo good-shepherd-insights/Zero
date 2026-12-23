@@ -7,12 +7,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../ui/dialog';
-import { Building2, Mail, Megaphone, UserPlus, X } from 'lucide-react';
+import { Building2, Loader2, Mail, Megaphone, UserPlus, X } from 'lucide-react';
 import { CloudflareMailboxForm } from './cloudflare-mailbox-form';
 import { IMAP_PRESETS, type ImapPreset } from './imap-presets';
 import { OutreachMailboxForm } from './outreach-mailbox-form';
 import { emailProviders, INBOX_PATH } from '@/lib/constants';
 import { MailTypeStep } from '../mail-type/mail-type-step';
+import { LoadFailed } from '@/components/ui/load-failed';
 import { useTRPC } from '@/providers/query-provider';
 import { iconTile, rowList } from '@/lib/row-styles';
 import { LinkedAccountForm } from './linked-account';
@@ -41,7 +42,13 @@ export const AddConnectionDialog = ({
 }) => {
   const pathname = useLocation().pathname;
   const trpc = useTRPC();
-  const { data: providers } = useQuery(trpc.connections.providers.queryOptions());
+  const {
+    data: providers,
+    isPending: providersPending,
+    isLoadingError,
+    error,
+    refetch,
+  } = useQuery(trpc.connections.providers.queryOptions());
   type Connect = NonNullable<typeof providers>[number]['connect'];
   const offers = (connect: Connect) => !!providers?.some((offered) => offered.connect === connect);
   const imapEnabled = offers('server-settings');
@@ -160,6 +167,10 @@ export const AddConnectionDialog = ({
             }}
             onDone={() => handleOpenChange(false)}
           />
+        ) : isLoadingError ? (
+          <LoadFailed error={error} onRetry={refetch} />
+        ) : providersPending ? (
+          <Loader2 className="text-muted-foreground mx-auto size-5 animate-spin" />
         ) : (
           // One row per way in, each from the server's provider list; nothing shows that isn't offered.
           <div className="mt-2 flex flex-col gap-2">

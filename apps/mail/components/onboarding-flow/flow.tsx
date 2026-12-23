@@ -121,8 +121,12 @@ export function OnboardingFlow() {
     );
     const at = after.findIndex((s) => s.id === step.id);
     const target = after[at + direction] ?? step;
-    await saveSettings({ ...extra, onboarding: { ...state, step: target.id } });
-    window.scrollTo(0, 0);
+    // A failed save was shown by saveSettings, and the step stays where it is.
+    const saved = await saveSettings({ ...extra, onboarding: { ...state, step: target.id } }).then(
+      () => true,
+      () => false,
+    );
+    if (saved) window.scrollTo(0, 0);
   };
 
   const Step = step.Component;

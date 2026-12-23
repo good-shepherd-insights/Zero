@@ -51,7 +51,7 @@ export function ChatHistoryButton({
           <div className="flex justify-center py-6">
             <BrandLogo alt="" className="text-neutral-subtle size-3.5 animate-spin" />
           </div>
-        ) : list.isError ? (
+        ) : list.isLoadingError ? (
           <p className="text-copy text-neutral-subtle px-2.5 py-4">
             {m['common.chatHistory.loadFailed']()}
           </p>
