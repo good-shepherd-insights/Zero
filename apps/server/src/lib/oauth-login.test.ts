@@ -61,7 +61,7 @@ describe('the login behind a mailbox', () => {
     await pg.exec(`DROP TABLE IF EXISTS mail0_connection, mail0_account;
       CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, name text, picture text,
         access_token text, refresh_token text, scope text, provider_id text NOT NULL, expires_at timestamp, created_at timestamp, updated_at timestamp,
-        UNIQUE (user_id, email));
+        mail_type text, UNIQUE (user_id, email));
       CREATE TABLE mail0_account (id text PRIMARY KEY, account_id text, provider_id text, user_id text, access_token text, refresh_token text, id_token text,
         access_token_expires_at timestamp, refresh_token_expires_at timestamp, scope text, password text, created_at timestamp, updated_at timestamp);`);
     await copy('z', 'ann', 'sign-in');

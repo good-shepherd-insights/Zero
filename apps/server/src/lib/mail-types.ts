@@ -17,6 +17,8 @@ const mailTypeSchema = z.object({
   /** Its plan's id in the plan catalog. */
   plan: z.string(),
   provider: z.enum(MAIL_PROVIDER_IDS),
+  /** Other providers whose mailboxes send this kind unless told otherwise. */
+  alsoUsualFor: z.array(z.enum(MAIL_PROVIDER_IDS)).default([]),
   /** The card's icon, by name. */
   icon: z.enum(['mail', 'megaphone']),
   /** An unsubscribe link is added to every send. */
@@ -40,3 +42,19 @@ export const MAIL_TYPES = z
  * their type. Reordering mail-types.json changes it.
  */
 export const DEFAULT_MAIL_TYPE = MAIL_TYPES[0]!;
+
+/**
+ * The kind of mail a mailbox sends: the one chosen for it, else its provider's usual one. Throws on
+ * a chosen type the list no longer has, so marketing mail never goes out as business mail.
+ */
+export const mailTypeOf = (mailbox: { providerId: string; mailType: string | null }) => {
+  if (mailbox.mailType === null)
+    return (
+      MAIL_TYPES.find(({ provider, alsoUsualFor }) =>
+        [provider, ...alsoUsualFor].some((id) => id === mailbox.providerId),
+      ) ?? DEFAULT_MAIL_TYPE
+    );
+  const chosen = MAIL_TYPES.find(({ id }) => id === mailbox.mailType);
+  if (!chosen) throw new Error(`Mail type not in the list: ${mailbox.mailType}`);
+  return chosen;
+};

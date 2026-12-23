@@ -12,6 +12,7 @@
     "delivery": 3,
     "plan": "outreach",
     "provider": "aiinbx",
+    "alsoUsualFor": ["aiinbxLinked"],
     "icon": "megaphone",
     "unsubscribeLink": true
   }

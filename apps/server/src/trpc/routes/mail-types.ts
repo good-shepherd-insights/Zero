@@ -11,12 +11,14 @@ import { env } from '../../env';
 
 export const mailTypesRouter = router({
   list: privateProcedure.query(() =>
-    MAIL_TYPES.map(({ provider, plan: { id, price, daily, monthly }, ...type }) => {
-      return {
-        ...type,
-        step: signupStep(mailProvider(provider), env),
-        plan: { id, price, daily, monthly },
-      };
-    }),
+    MAIL_TYPES.map(
+      ({ provider, alsoUsualFor: _, plan: { id, price, daily, monthly }, ...type }) => {
+        return {
+          ...type,
+          step: signupStep(mailProvider(provider), env),
+          plan: { id, price, daily, monthly },
+        };
+      },
+    ),
   ),
 });

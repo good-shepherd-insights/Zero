@@ -11,6 +11,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { defaultUserSettings } from '../lib/schemas';
+import type { OptOut } from '../lib/driver/types';
 import { sql } from 'drizzle-orm';
 
 export const createTable = pgTableCreator((name) => `mail0_${name}`);
@@ -138,6 +139,8 @@ export const connection = createTable(
     scope: text('scope').notNull().default(''),
     // Any id in lib/mail-providers; the registry rejects ids it does not know.
     providerId: text('provider_id').notNull(),
+    /** The kind of mail it sends (lib/mail-types); null is its provider's usual one. */
+    mailType: text('mail_type'),
     expiresAt: timestamp('expires_at').notNull().defaultNow(),
     createdAt: timestamp('created_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),
@@ -298,8 +301,28 @@ export const organization = createTable('organization', {
   metadata: text('metadata'),
   /** Put under every email from the organization's mailboxes, as HTML; null until one is written. */
   signature: text('signature'),
+  /** Put at the end of every marketing email from the organization; none goes out without it. */
+  postalAddress: text('postal_address'),
   createdAt: timestamp('created_at').notNull(),
 });
+
+/**
+ * People who no longer want marketing email from a business. No marketing mailbox of the business
+ * may write to them, whichever provider sends it.
+ */
+export const outreachOptOut = createTable(
+  'outreach_opt_out',
+  {
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    /** The bare address, in lower case. */
+    address: text('address').notNull(),
+    reason: text('reason').$type<OptOut['reason']>().notNull(),
+    createdAt: timestamp('created_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.address] })],
+);
 
 /** The business a Zitadel organization signs in to (lib/zitadel.ts), written at its owner's first sign-in. */
 export const zitadelOrganization = createTable('zitadel_organization', {

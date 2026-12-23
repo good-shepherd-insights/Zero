@@ -53,7 +53,7 @@ describe('a login Google refuses', () => {
     const owner = { userId: 'ann', email: 'ann@gmail.test' };
     await pg.exec(`DROP TABLE IF EXISTS mail0_connection;
       CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, name text, picture text,
-        access_token text, refresh_token text, scope text, provider_id text NOT NULL, expires_at timestamp, created_at timestamp, updated_at timestamp);
+        access_token text, refresh_token text, scope text, provider_id text NOT NULL, expires_at timestamp, created_at timestamp, updated_at timestamp, mail_type text);
       INSERT INTO mail0_connection (id, user_id, email, provider_id, access_token, refresh_token) VALUES
         ('gmail', 'ann', 'ann@gmail.test', 'google', 'x', '${await sealToken('r1', owner)}'),
         ('outlook-1', 'ann', 'ann@one.test', 'microsoft', 'x', 'm1'),

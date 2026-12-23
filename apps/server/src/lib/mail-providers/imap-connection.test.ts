@@ -78,7 +78,7 @@ describe('connecting an IMAP mailbox', () => {
       CREATE TABLE mail0_connection (id text PRIMARY KEY, user_id text NOT NULL, email text NOT NULL, name text, picture text,
         access_token text, refresh_token text, scope text NOT NULL DEFAULT '', provider_id text NOT NULL,
         expires_at timestamp NOT NULL DEFAULT now(), created_at timestamp NOT NULL, updated_at timestamp NOT NULL,
-        UNIQUE (user_id, email));
+        mail_type text, UNIQUE (user_id, email));
       CREATE TABLE mail0_connection_imap (connection_id text PRIMARY KEY REFERENCES mail0_connection(id) ON DELETE CASCADE,
         imap_host text NOT NULL, imap_port integer NOT NULL, imap_security text NOT NULL, imap_username text NOT NULL,
         smtp_host text NOT NULL, smtp_port integer NOT NULL, smtp_security text NOT NULL, smtp_username text NOT NULL,
