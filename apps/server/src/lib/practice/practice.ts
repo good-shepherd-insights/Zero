@@ -34,11 +34,18 @@ export const practiceConfig = z
 /** A practice email written for this business; the config's copy is used where there is none. */
 type Letter = { from: string; subject: string; body: string };
 
+/** Each practice message's Message-ID, in order. Fixed, so a retried open knows what is filed. */
+export const practiceIds = (mailbox: { connectionId: string; address: string }) =>
+  practiceConfig.messages.map(
+    ({ id }) => `<practice.${id}.${mailbox.connectionId}@${mailbox.address.split('@')[1]}>`,
+  );
+
 export const practiceMessages = (
   mailbox: { connectionId: string; address: string; business?: string },
   letters: Letter[] = [],
-) =>
-  practiceConfig.messages.map((message, i) => {
+) => {
+  const ids = practiceIds(mailbox);
+  return practiceConfig.messages.map((message, i) => {
     const { from, subject, body } = letters[i] ?? {
       ...message,
       body: message.body.replaceAll('{business}', mailbox.business || 'you'),
@@ -47,14 +54,11 @@ export const practiceMessages = (
     mime.setSender({ name: from, addr: mailbox.address });
     mime.setTo(mailbox.address);
     mime.setSubject(subject);
-    // Fixed id: filing twice (a retried open) keeps one copy.
-    mime.setHeader(
-      'Message-ID',
-      `<practice.${message.id}.${mailbox.connectionId}@${mailbox.address.split('@')[1]}>`,
-    );
+    mime.setHeader('Message-ID', ids[i]!);
     mime.addMessage({ contentType: 'text/plain', data: body });
     return new TextEncoder().encode(mime.asRaw());
   });
+};
 
 /** What the owner confirmed about their business at sign-up; practice letters are written from it. */
 export type BusinessFacts = { name?: string; about?: string; address?: string };

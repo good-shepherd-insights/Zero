@@ -10,12 +10,18 @@ import {
   type LinkedAccount,
   type MailboxStatus,
 } from './mailboxes';
-import { practiceConfig, practiceMessages, type BusinessFacts } from '../practice/practice';
+import {
+  practiceConfig,
+  practiceIds,
+  practiceMessages,
+  type BusinessFacts,
+} from '../practice/practice';
 import { connection, hostedMailbox, user } from '../../db/schema';
 import type { MailProviderId } from '../mail-providers/ids';
 import { domainSetup, isReservedAddress } from './domains';
 import { getZeroAgent, getZeroDB } from '../server-utils';
 import { welcomeConfig, welcomeMessage } from './welcome';
+import { normalizeMessageId } from '../imap/imap-store';
 import { removeMailboxes } from '../remove-mailbox';
 import { writeLetters } from '../practice/write';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -124,8 +130,15 @@ export const openPendingMailbox = async (
       );
     return row;
   });
-  // Already opened (a retried finish): sign-up carries on with it.
-  if (mine) return mine;
+  // Already opened (a retried finish): sign-up carries on with it, and files what practice mail
+  // the first try couldn't.
+  if (mine) {
+    const practice = { userId: input.userId, facts: business ?? {} };
+    const work = welcomeMailbox(env, mine.id, mine.address, input.name, false, practice);
+    if (input.later) input.later(work);
+    else await work;
+    return mine;
+  }
   return openHostedMailbox(withDb, env, {
     ...mailbox,
     providerId: 'cloudflare',
@@ -199,11 +212,26 @@ const welcomeMailbox = async (
       const agent = await getZeroAgent(id);
       await agent.createLabel({ name: practiceConfig.label }, { kind: 'tag' });
       const label = (await agent.getUserLabels()).find((l) => l.name === practiceConfig.label);
+      // A retried open files only what is missing: a rewritten letter is other mail to `deliver`,
+      // so one the owner archived or binned would come back as a second copy.
+      const tagged = label
+        ? (await agent.listThreads({ folder: '', labelIds: [label.id] })).threads
+        : [];
+      const threads = await Promise.all(tagged.map((thread) => agent.getThread(thread.id)));
+      const filed = threads.flatMap(({ messages }) =>
+        messages.map((message) => normalizeMessageId(message.messageId)),
+      );
+      const missing = practiceIds({ connectionId: id, address }).map(
+        (messageId) => !filed.includes(normalizeMessageId(messageId)),
+      );
+      if (!missing.includes(true)) return;
       // Its mailbox is on no business yet (the domain still connects): the scope has no org.
       const scope = { orgId: null, connectionId: id, userId: practice.userId };
       const letters = await writeLetters(scope, practice.facts);
       const business = practice.facts.name;
-      const raws = practiceMessages({ connectionId: id, address, business }, letters);
+      const raws = practiceMessages({ connectionId: id, address, business }, letters).filter(
+        (_, i) => missing[i],
+      );
       // Tagged on arrival: a later modifyLabels with a keyword label never reaches the DO's index.
       await Promise.all(raws.map((raw) => agent.deliverMail(raw, label ? [label.id] : [])));
     } catch (error) {
