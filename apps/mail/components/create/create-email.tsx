@@ -167,7 +167,8 @@ export function CreateEmail({
 
     await send(payload, {
       reopen: (reopenedId = data.draftId, moved) => {
-        restoreStash = data;
+        // Its own From, chosen or not: another mailbox would fill in one of its own.
+        restoreStash = { ...data, fromEmail };
         void setDraftId(moved ? null : (reopenedId ?? null));
         void setIsComposeOpen('true');
       },

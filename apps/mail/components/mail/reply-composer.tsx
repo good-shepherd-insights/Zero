@@ -405,7 +405,7 @@ function ReplyComposerBody({
       subject: data.subject,
       message: data.message,
       attachments: data.attachments,
-      fromEmail: data.fromEmail,
+      fromEmail: fromAddress,
       draftId: data.draftId,
       signatureId: data.signatureId,
       removedForwardKeys,
