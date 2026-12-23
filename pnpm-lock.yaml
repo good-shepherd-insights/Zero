@@ -486,6 +486,9 @@ importers:
       eslint:
         specifier: 9.27.0
         version: 9.27.0(jiti@2.4.2)
+      happy-dom:
+        specifier: 12.10.3
+        version: 12.10.3
       jiti:
         specifier: 2.4.2
         version: 2.4.2

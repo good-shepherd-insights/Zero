@@ -93,6 +93,7 @@ import { RecipientField } from './recipient-field';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { emailProviders } from '@/lib/constants';
 import { isTRPCClientError } from '@trpc/client';
+import { useAutosave } from './use-autosave';
 import { SendLater } from './send-later';
 
 type ThreadContent = {
@@ -258,7 +259,6 @@ export function EmailComposer({
   const [isLoading, setIsLoading] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(initialUnsaved);
   const [messageLength, setMessageLength] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toInputRef = useRef<HTMLInputElement>(null);
@@ -314,11 +314,16 @@ export function EmailComposer({
   useEffect(() => {
     if (draftId) draftIdRef.current = draftId;
   }, [draftId]);
-  const hasUnsavedChangesRef = useRef(initialUnsaved);
-  useEffect(() => {
-    hasUnsavedChangesRef.current = hasUnsavedChanges;
-  }, [hasUnsavedChanges]);
   const savingRef = useRef<Promise<string | null> | null>(null);
+  // Not while sending: a save that ends after its send would leave a draft, or an error, of an
+  // email that went.
+  const { hasUnsavedChanges, hasUnsavedChangesRef, setHasUnsavedChanges } = useAutosave(
+    () => {
+      if (!savingRef.current) void saveDraft();
+    },
+    initialUnsaved,
+    isSending,
+  );
   const handleCloseRef = useRef<() => Promise<unknown>>(async () => {});
   const mountedRef = useRef(true);
   const discardedRef = useRef(false);
@@ -394,7 +399,7 @@ export function EmailComposer({
         }
       }
     },
-    [setValue],
+    [setValue, setHasUnsavedChanges],
   );
 
   const attachmentKeywords = [
@@ -434,7 +439,7 @@ export function EmailComposer({
     startedWith.current = { ...startedWith.current, to, cc, subject };
     setShowCc(prefill.cc.length > 0);
     setHasUnsavedChanges(true);
-  }, [prefill, setValue]);
+  }, [prefill, setValue, setHasUnsavedChanges]);
 
   // keep fromEmail in sync when settings or aliases load afterwards, unless the caller or the user
   // chose one the mailbox still has.
@@ -567,7 +572,7 @@ export function EmailComposer({
 
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [editor]);
+  }, [editor, hasUnsavedChangesRef]);
 
   const inReply = !!replyContext;
   // Escape closes the composer (keeping the draft) - but a reply only when focus is inside it, so
@@ -620,7 +625,6 @@ export function EmailComposer({
       // Only an autosave already running is awaited, so it can't leave a draft behind.
       if (savingRef.current) await savingRef.current.catch(() => null);
       const savedDraftId = draftIdRef.current;
-      hasUnsavedChangesRef.current = false;
 
       await onSendEmail({
         to: values.to,
@@ -636,7 +640,6 @@ export function EmailComposer({
         isOpen: () => mountedRef.current,
       });
       if (!mountedRef.current) return;
-      hasUnsavedChangesRef.current = false; // a save that failed meanwhile sets it again
       setHasUnsavedChanges(false);
 
       // The box sweeps down toward the toast (bottom centre) before it closes.
@@ -656,7 +659,7 @@ export function EmailComposer({
     } catch (error) {
       console.error('Error sending email:', error);
       if (!mountedRef.current) return;
-      hasUnsavedChangesRef.current = true;
+      setHasUnsavedChanges(true);
       setSendError(sendErrorText(error));
     } finally {
       sendingRef.current = false;
@@ -745,7 +748,6 @@ export function EmailComposer({
     const messageText = editor.getText();
     const html = editor.getHTML();
 
-    hasUnsavedChangesRef.current = false;
     setHasUnsavedChanges(false);
 
     // Don't create a new draft for content that is exactly what we were seeded with.
@@ -830,8 +832,7 @@ export function EmailComposer({
         if (mountedRef.current && !sendingRef.current && !discardedRef.current)
           saveErrorRef.current ??= toast.error(m['common.composer.saveDraftFailed']());
         // Keep it dirty so the next autosave retries instead of silently dropping changes.
-        hasUnsavedChangesRef.current = true;
-        if (mountedRef.current) setHasUnsavedChanges(true);
+        setHasUnsavedChanges(true);
         return draftIdRef.current;
       } finally {
         if (mountedRef.current) setIsSavingDraft(false);
@@ -856,6 +857,8 @@ export function EmailComposer({
     queryClient,
     trpc,
     draftThreading,
+    hasUnsavedChangesRef,
+    setHasUnsavedChanges,
   ]);
 
   const handleGenerateSubject = async () => {
@@ -932,7 +935,7 @@ export function EmailComposer({
 
   const confirmLeave = () => {
     setShowLeaveConfirmation(false);
-    hasUnsavedChangesRef.current = false;
+    setHasUnsavedChanges(false);
     discardedRef.current = true;
     onClose?.();
   };
@@ -944,7 +947,6 @@ export function EmailComposer({
   const discardDraft = async () => {
     setShowDiscardConfirmation(false);
     discardedRef.current = true;
-    hasUnsavedChangesRef.current = false;
     setHasUnsavedChanges(false);
     if (savingRef.current) await savingRef.current.catch(() => null);
     const id = draftIdRef.current;
@@ -990,17 +992,6 @@ export function EmailComposer({
       void leaveRef.current();
     };
   }, []);
-
-  useEffect(() => {
-    // A save that ends after its send would leave a draft, or an error, of an email that went.
-    if (!hasUnsavedChanges || isSending) return;
-
-    const autoSaveTimer = setTimeout(() => {
-      void saveDraft();
-    }, 3000);
-
-    return () => clearTimeout(autoSaveTimer);
-  }, [hasUnsavedChanges, isSending, saveDraft]);
 
   // Only attach files pasted into this composer (it used to grab pastes anywhere on the page).
   // Images pasted into the editor itself are inlined by the editor, so leave those alone.

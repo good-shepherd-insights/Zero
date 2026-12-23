@@ -144,6 +144,7 @@
     "@zero/tsconfig": "workspace:*",
     "drizzle-kit": "catalog:",
     "eslint": "9.27.0",
+    "happy-dom": "12.10.3",
     "jiti": "2.4.2",
     "remeda": "2.21.3",
     "tailwind-scrollbar": "4.0.2",
