@@ -19,6 +19,7 @@ import {
   type MailManager,
   type MailTransport,
   type SendFate,
+  type SendingStatus,
   type ManagerConfig,
   type ParsedDraft,
   type ThreadBrief,
@@ -92,6 +93,8 @@ export interface HostedMailboxSettings {
   displayName?: string | null;
   /** The mailbox's status now (null: no record), read each time, never cached. */
   readStatus: () => Promise<MailboxStatus | null>;
+  /** What a suspended mailbox's `sendingStatus` says suspends one. */
+  pauseRule: () => SendingStatus['paused'];
   /** The addresses it has beside `address`, read each time, never cached. */
   extraAddresses?: () => Promise<ExtraAddress[]>;
   /** Where this mailbox's sends are counted and capped (lib/usage). */
@@ -129,6 +132,7 @@ export interface SearchBackfillLimits {
 export type HostedMailboxHooks = Pick<
   HostedMailboxSettings,
   | 'readStatus'
+  | 'pauseRule'
   | 'extraAddresses'
   | 'local'
   | 'sendPool'
@@ -754,7 +758,12 @@ export class CloudflareMailManager implements MailManager {
       this.settings.readStatus(),
       this.settings.sendPool.usage(),
     ]);
-    return { active: status === 'active', pending: status === 'pending', ...usage };
+    return {
+      active: status === 'active',
+      pending: status === 'pending',
+      paused: status === 'suspended' ? this.settings.pauseRule() : undefined,
+      ...usage,
+    };
   }
 
   /** Counts `recipients` against the mailbox's pool; throws when a limit would be passed. */

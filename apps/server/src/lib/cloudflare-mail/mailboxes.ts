@@ -18,6 +18,12 @@ export const suspendAfterProblems = () => envInt(env.HOSTED_SUSPEND_AFTER_PROBLE
 export const deliveryEventRetentionDays = () =>
   envInt(env.HOSTED_DELIVERY_EVENT_RETENTION_DAYS, 14);
 
+/** What pauses a mailbox's sending: this many problems within this many days. */
+export const pauseRule = () => ({
+  problems: suspendAfterProblems(),
+  days: deliveryEventRetentionDays(),
+});
+
 export type MailboxStatus = (typeof hostedMailbox.$inferSelect)['status'];
 
 /** Each mailbox status and the statuses it may move to; nothing else is a legal transition. */
@@ -206,7 +212,8 @@ export const mailboxStatus = async (db: Pick<DB, 'select'>, connectionId: string
   const [row] = await db
     .select({ status: hostedMailbox.status })
     .from(hostedMailbox)
-    .where(eq(hostedMailbox.connectionId, connectionId))
+    // Uncached: whether it can send is asked again right after that changed.
+    .where(and(eq(hostedMailbox.connectionId, connectionId), uncached))
     .for('share');
   return row?.status ?? null;
 };

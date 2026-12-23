@@ -303,6 +303,7 @@ describe('AiInbxMailManager', () => {
               monthlyLimit: 100,
             }),
           },
+          pauseRule: () => undefined,
           searchBackfill: { batch: 25, intervalMs: 0, attempts: 3 },
           apiKey: 'key',
           spaceKey: 'org_1',

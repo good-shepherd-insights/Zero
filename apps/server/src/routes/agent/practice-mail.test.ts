@@ -97,6 +97,7 @@ const mailbox = () => {
         connectionId: 'box',
         address: 'me@biz.test',
         displayName: 'Me',
+        pauseRule: () => undefined,
         searchBackfill: { batch: 25, intervalMs: 0, attempts: 3 },
       },
     } as never,

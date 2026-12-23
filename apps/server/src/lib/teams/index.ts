@@ -8,6 +8,7 @@
 import {
   connection,
   handover,
+  hostedMailbox,
   member,
   organization as organizationTable,
   organizationDomain,
@@ -16,6 +17,7 @@ import {
 import {
   and,
   eq,
+  exists,
   inArray,
   isNotNull,
   isNull,
@@ -330,6 +332,30 @@ export const businessMailboxes = <T extends { email: string; providerId: string 
       domains.includes(c.email.toLowerCase().split('@')[1] ?? '') &&
       !!provider(c.providerId)?.capabilities.heldByBusiness,
   );
+
+/** The business's mailboxes whose sending is suspended, from `providerIds` (`businessProviders`). */
+export const pausedMailboxes = (
+  db: Pick<DB, 'select'>,
+  organizationId: string,
+  providerIds: MailProviderId[],
+) =>
+  db
+    .select({ connectionId: connection.id, userId: connection.userId })
+    .from(hostedMailbox)
+    .innerJoin(connection, eq(connection.id, hostedMailbox.connectionId))
+    .where(
+      and(
+        eq(hostedMailbox.status, 'suspended'),
+        inArray(connection.providerId, providerIds),
+        exists(
+          memberBusiness(db, {
+            userId: connection.userId,
+            email: connection.email,
+            organizationId,
+          }),
+        ),
+      ),
+    );
 
 /** The domains `organizationId` owns. */
 export const businessDomains = async (db: Pick<DB, 'select'>, organizationId: string) =>

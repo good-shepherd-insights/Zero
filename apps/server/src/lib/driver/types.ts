@@ -326,6 +326,8 @@ export interface SendingStatus extends SendUsage {
   active: boolean;
   /** Opened before its domain is live: nothing sends or arrives yet. */
   pending?: boolean;
+  /** Sending is suspended; the delivery problems, in how many days, that do that. */
+  paused?: { problems: number; days: number };
 }
 
 /** A send held back by sending hours or a pace limit: the Waiting to send folder. */

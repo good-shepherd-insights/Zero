@@ -110,6 +110,7 @@ const setup = (
         address: 'me@biz.test',
         displayName: 'Me',
         readStatus: async () => mailbox.status,
+        pauseRule: () => ({ problems: 3, days: 7 }),
         extraAddresses: options.extraAddresses,
         // Refuses as the hosted pool's guard does (mail-providers/cloudflare.ts).
         sendPool: guarded(
@@ -285,13 +286,23 @@ describe('CloudflareMailManager', () => {
     const { driver, sent, mailbox } = setup();
     mailbox.status = 'suspended';
     await expect(driver.create(outgoing())).rejects.toThrow(/Sending is suspended/);
-    await expect(driver.sendingStatus()).resolves.toMatchObject({ active: false });
+    await expect(driver.sendingStatus()).resolves.toMatchObject({
+      active: false,
+      paused: { problems: 3, days: 7 },
+    });
     mailbox.status = 'pending';
     await expect(driver.create(outgoing())).rejects.toThrow(/sends once its domain is live/);
-    await expect(driver.sendingStatus()).resolves.toMatchObject({ active: false, pending: true });
+    await expect(driver.sendingStatus()).resolves.toMatchObject({
+      active: false,
+      pending: true,
+      paused: undefined,
+    });
     mailbox.status = 'active';
     await driver.create(outgoing());
-    await expect(driver.sendingStatus()).resolves.toMatchObject({ active: true });
+    await expect(driver.sendingStatus()).resolves.toMatchObject({
+      active: true,
+      paused: undefined,
+    });
     // A mailbox whose record is gone sends nothing.
     mailbox.status = null;
     await expect(driver.create(outgoing())).rejects.toThrow(/no longer exists/);

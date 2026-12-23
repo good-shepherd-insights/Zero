@@ -3,17 +3,18 @@
  * provider hosting mailboxes here shares: Cloudflare Email Routing and AI Inbx today.
  */
 import {
+  findMailboxesByAddress,
+  mailboxStatus,
+  pauseRule,
+  reactivateMailbox,
+} from '../cloudflare-mail/mailboxes';
+import {
   poolMailboxes,
   postgresSendPool,
   recordSent,
   type PoolId,
   type PoolMailbox,
 } from '../usage';
-import {
-  findMailboxesByAddress,
-  mailboxStatus,
-  reactivateMailbox,
-} from '../cloudflare-mail/mailboxes';
 import { getZeroAgent, getZeroSocketAgent, withDb, withFreshDb } from '../server-utils';
 import { assertSendable, type HostedMailboxHooks } from '../driver/cloudflare';
 import { extraAddresses } from '../cloudflare-mail/extra-addresses';
@@ -92,6 +93,7 @@ const hostedAmong = async (recipients: string[]) => {
  */
 export const hostedMailboxHooks = (conn: PoolMailbox): HostedMailboxHooks => ({
   readStatus: () => withDb((db) => mailboxStatus(db, conn.id)),
+  pauseRule,
   // Uncached: a deleted address stops sending at once.
   extraAddresses: () => withFreshDb((db) => extraAddresses(db, conn.id)),
   automatedSenders: env.CLOUDFLARE_MAIL_WELCOME_FROM

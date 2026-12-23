@@ -66,6 +66,15 @@ describe('team.reactivateMailbox', () => {
     await vi.waitFor(() => expect(told).toEqual(['bo-box']));
   });
 
+  it('lets an admin reactivate their own, so a business with one admin is never stuck', async () => {
+    await pg.exec("UPDATE mail0_connection SET user_id = 'ann' WHERE id = 'bo-box'");
+    try {
+      expect(await as('ann').reactivateMailbox({ connectionId: 'bo-box' })).toBe(true);
+    } finally {
+      await pg.exec("UPDATE mail0_connection SET user_id = 'bo' WHERE id = 'bo-box'");
+    }
+  });
+
   it("refuses an admin of another business: only the mailbox's own business counts", async () => {
     // dee owns `other` (else.test); bo's mailbox is on acme.test, held by `biz`.
     await expect(as('dee').reactivateMailbox({ connectionId: 'bo-box' })).rejects.toMatchObject({
@@ -99,6 +108,62 @@ describe('team.reactivateMailbox', () => {
     expect(await as('ann').reactivateMailbox({ connectionId: 'bo-box' })).toBe(false);
     expect(told).toEqual([]);
     expect(await status()).toEqual({ status: 'active', problems: 2 });
+  });
+});
+
+describe('team.get, paused mailboxes', () => {
+  // Here only: a removal below counts on this table missing.
+  beforeAll(() =>
+    pg.exec(
+      'CREATE TABLE mail0_handover (connection_id text PRIMARY KEY, organization_id text, removed_user_id text, created_at timestamp NOT NULL DEFAULT now())',
+    ),
+  );
+  afterAll(() => pg.exec('DROP TABLE mail0_handover'));
+
+  // The business as Better Auth answers it.
+  const get = async (id: string) => {
+    vi.mocked(findOpenConnection).mockResolvedValue({ email: 'x@acme.test' } as never);
+    const { rows } = await pg.query<{ userId: string }>(
+      `SELECT id, role, user_id AS "userId" FROM mail0_member WHERE organization_id = 'biz'`,
+    );
+    const members = rows.map((row) => ({ ...row, user: { name: row.userId, email: '' } }));
+    const getFullOrganization = async () => ({ id: 'biz', name: 'b', members, invitations: [] });
+    const team = await teamRouter
+      .createCaller({
+        sessionUser: { id },
+        c: { var: { auth: { api: { getFullOrganization } } }, req: { raw: {} } },
+      } as never)
+      .get();
+    return {
+      paused: team?.paused,
+      by: team?.members.flatMap((m) => m.pausedMailboxes.map((box) => [m.name, box])),
+    };
+  };
+
+  it('tells the owner and admins whose mailbox is paused, and by what rule', async () => {
+    const seen = { paused: { problems: 5, days: 14 }, by: [['bo', 'bo-box']] };
+    expect(await get('oz')).toEqual(seen);
+    expect(await get('ann')).toEqual(seen);
+    await pg.exec("UPDATE mail0_hosted_mailbox SET status = 'active'");
+    expect(await get('ann')).toEqual({ paused: undefined, by: [] });
+  });
+
+  it('tells no one else, the holder included', async () => {
+    for (const id of ['bo', 'cy', 'bea'])
+      expect(await get(id)).toEqual({ paused: undefined, by: [] });
+  });
+
+  it("leaves out another business's paused mailbox, also one its own member holds", async () => {
+    await pg.exec(`INSERT INTO mail0_member (id, organization_id, user_id, role) VALUES ('8', 'other', 'bo', 'member');
+      INSERT INTO mail0_connection (id, user_id, email, provider_id) VALUES ('dee-box', 'dee', 'dee@else.test', 'cloudflare'), ('bo-else', 'bo', 'bo@else.test', 'cloudflare');
+      INSERT INTO mail0_hosted_mailbox (address, connection_id, domain, status) VALUES ('dee@else.test', 'dee-box', 'else.test', 'suspended'), ('bo@else.test', 'bo-else', 'else.test', 'suspended');`);
+    try {
+      expect((await get('ann')).by).toEqual([['bo', 'bo-box']]);
+    } finally {
+      await pg.exec(`DELETE FROM mail0_member WHERE id = '8';
+        DELETE FROM mail0_connection WHERE id IN ('dee-box', 'bo-else');
+        DELETE FROM mail0_hosted_mailbox WHERE connection_id IN ('dee-box', 'bo-else');`);
+    }
   });
 });
 

@@ -13,6 +13,7 @@ import {
   MANAGERS,
   memberBusiness,
   organizationSignatures,
+  pausedMailboxes,
   takeOverMailbox,
 } from '../../lib/teams';
 import {
@@ -38,10 +39,11 @@ import {
 } from '../../db/schema';
 import { createRateLimiterMiddleware, privateProcedure, publicProcedure, router } from '../trpc';
 import { findOpenConnection, getZeroAgent, withDb, withFreshDb } from '../../lib/server-utils';
+import { businessProviders, findMailProvider, mailProviders } from '../../lib/mail-providers';
 import { isExtraAddress } from '../../lib/cloudflare-mail/extra-addresses';
-import { findMailProvider, mailProviders } from '../../lib/mail-providers';
 import { dropChatArchive, handOverMailboxes } from '../../lib/teams/leave';
 import { cleanSignature } from '../../lib/sanitize-tip-tap-html';
+import { pauseRule } from '../../lib/cloudflare-mail/mailboxes';
 import { moveWithoutChats } from '../../lib/chat-attachments';
 import { inviteEmail } from '../../lib/teams/invite-email';
 import { profilesPassed } from '../../lib/mailbox-profile';
@@ -196,6 +198,10 @@ export const teamRouter = router({
             ),
         )
       : [];
+    // Only those who can turn sending back on see whose is paused. Uncached: they just did.
+    const paused = MANAGERS.includes(myRole)
+      ? await withFreshDb((db) => pausedMailboxes(db, business.id, businessProviders))
+      : [];
     return {
       id: business.id,
       name: business.name,
@@ -206,7 +212,10 @@ export const teamRouter = router({
         role: m.role,
         name: m.user.name,
         email: m.user.email,
+        pausedMailboxes: paused.filter((p) => p.userId === m.userId).map((p) => p.connectionId),
       })),
+      /** What paused them; absent when nobody is, or the caller can't turn sending back on. */
+      paused: paused.length ? pauseRule() : undefined,
       invites: pending.map((i) => ({ ...i, ...ours.find((o) => o.id === i.id) })),
       // Removed members' mailboxes; `released` once their address can be invited again.
       handedOver:
