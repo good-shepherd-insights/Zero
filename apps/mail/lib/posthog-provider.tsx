@@ -32,7 +32,8 @@ export const hideAddresses = (event: CaptureResult | null) => {
 };
 
 /** Off whatever the PostHog project says: recordings would hold people's email and secret links,
- * and these carry addresses nested deeper than hideAddresses looks. */
+ * and these carry addresses nested deeper than hideAddresses looks. A click keeps no text or
+ * attributes (a row's sender, subject, a title of addresses); its href is still hidden above. */
 export const posthogOptions = {
   api_host: import.meta.env.VITE_PUBLIC_POSTHOG_HOST,
   capture_pageview: true,
@@ -41,6 +42,8 @@ export const posthogOptions = {
   capture_performance: false,
   capture_heatmaps: false,
   capture_exceptions: false,
+  mask_all_text: true,
+  mask_all_element_attributes: true,
 };
 
 export function PostHogProvider({ children }: { children: React.ReactNode }) {

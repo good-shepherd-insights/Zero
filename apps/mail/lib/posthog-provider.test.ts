@@ -26,13 +26,15 @@ describe('hideAddresses', () => {
     );
   });
 
-  it('starts PostHog with recordings and the nested-address captures off', () => {
+  it('starts PostHog with recordings, nested-address captures and click text off', () => {
     expect(posthogOptions).toMatchObject({
       before_send: hideAddresses,
       disable_session_recording: true,
       capture_performance: false,
       capture_heatmaps: false,
       capture_exceptions: false,
+      mask_all_text: true,
+      mask_all_element_attributes: true,
     });
   });
 });
