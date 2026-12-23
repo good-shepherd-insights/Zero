@@ -40,6 +40,7 @@ const Sidebar = React.forwardRef<
     ref,
   ) => {
     const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+    const opener = React.useRef<Element>(null);
 
     if (collapsible === 'none') {
       return (
@@ -72,7 +73,13 @@ const Sidebar = React.forwardRef<
             // Else its first button has the focus, and shows its tooltip over the name.
             onOpenAutoFocus={(event) => {
               event.preventDefault();
+              opener.current = document.activeElement;
               if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
+            }}
+            // The dialog has no trigger to give the focus back to. What the menu opened may have it.
+            onCloseAutoFocus={() => {
+              if (document.activeElement === document.body && opener.current instanceof HTMLElement)
+                opener.current.focus();
             }}
           >
             <SheetTitle className="sr-only">{m['layout.navigationMenu']()}</SheetTitle>
