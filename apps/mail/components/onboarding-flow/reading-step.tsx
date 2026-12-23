@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { LoadFailed } from '@/components/ui/load-failed';
 import { signupButton, rowList } from '@/lib/row-styles';
 import { useTRPC } from '@/providers/query-provider';
 import { useEffect, useRef, useState } from 'react';
@@ -20,7 +21,8 @@ export function ReadingStep({ state, nav, next }: StepProps) {
   const website = state.domain!;
   const { mutateAsync: readLook } = useMutation(trpc.onboarding.look.mutationOptions());
   const { mutateAsync: readFacts } = useMutation(trpc.onboarding.learn.mutationOptions());
-  const { data: mail } = useQuery(trpc.onboarding.mailCheck.queryOptions({ domain: website }));
+  const mailCheck = useQuery(trpc.onboarding.mailCheck.queryOptions({ domain: website }));
+  const mail = mailCheck.data;
   const [look, setLook] = useState<Outcome<typeof readLook>>();
   const [learn, setLearn] = useState<Outcome<typeof readFacts>>();
   const [pending, setPending] = useState(false);
@@ -43,7 +45,8 @@ export function ReadingStep({ state, nav, next }: StepProps) {
   const read = learn?.data;
   const fact = (field: string) => read?.facts.find((found) => found.field === field)?.value;
   const failed = !!(look?.failed || learn?.failed);
-  const rows: [string, React.ReactNode, boolean][] = [
+  // A row's mark: ticked, still reading, or 'failed' (its error and Try again stand in for both).
+  const rows: [string, React.ReactNode, boolean | 'failed'][] = [
     [m['signup.reading.home'](), null, !!home],
     [
       m['signup.reading.business'](),
@@ -71,11 +74,15 @@ export function ReadingStep({ state, nav, next }: StepProps) {
     ],
     [
       m['signup.reading.mail'](),
-      mail &&
+      mailCheck.isLoadingError ? (
+        <LoadFailed error={mailCheck.error} onRetry={mailCheck.refetch} />
+      ) : (
+        mail &&
         (mail.provider
           ? m['signup.reading.hasMail']({ host: mail.provider })
-          : m['signup.reading.noMail']()),
-      !!mail,
+          : m['signup.reading.noMail']())
+      ),
+      mailCheck.isLoadingError ? 'failed' : !!mail,
     ],
   ];
 
@@ -104,7 +111,7 @@ export function ReadingStep({ state, nav, next }: StepProps) {
         <div className={rowList} role="status">
           {rows.map(([label, value, done]) => (
             <div key={label} className="flex items-center gap-3 px-4 py-3">
-              {done ? (
+              {done === 'failed' ? null : done ? (
                 <span
                   aria-hidden="true"
                   className="bg-highlight text-highlight-foreground flex size-[18px] items-center justify-center rounded-full"
