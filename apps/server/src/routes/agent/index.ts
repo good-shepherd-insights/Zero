@@ -102,6 +102,7 @@ import { drainFacts, rememberThreadNow } from '../../lib/memory/facts';
 import { compileLabelMatcher } from '../../lib/mail-search-overlay';
 import { aiErrorReason, startMailboxAi } from '../../lib/ai-access';
 import { scheduleMailContinuation } from '../../lib/mail-schedule';
+import { ConnectedMarketing } from '../../lib/outreach/connected';
 import { assistantSystem } from '../../lib/ai/context/assistant';
 import { MailHistoryStore } from '../../lib/mail-history-store';
 import { MailCleanupStore } from '../../lib/mail-cleanup-store';
@@ -1424,15 +1425,20 @@ export class ZeroDriver extends Agent<ZeroEnv> {
 
   async sendDraft(id: string, data: IOutgoingMessage) {
     return orRefusal(
-      this.outboxStore.sendDraft(id, () => this.sendNow(data, id)),
+      this.outboxStore
+        .sendDraft(id, () => this.sendNow(data, id))
+        .catch((error: unknown) => this.outboxStore.waitFor(error, data, id)),
       (reached) => this.outboxStore.keepRest(data, reached, id),
     );
   }
 
   /** `home`: the mailbox it was written in, when that is another one; what is left of it goes there. */
   async create(data: IOutgoingMessage, home?: string) {
-    return orRefusal(this.sendNow(data, null), (reached) =>
-      this.outboxStore.keepRest(data, reached, null, home),
+    return orRefusal(
+      this.sendNow(data, null).catch((error: unknown) =>
+        this.outboxStore.waitFor(error, data, null),
+      ),
+      (reached) => this.outboxStore.keepRest(data, reached, null, home),
     );
   }
 
@@ -1456,7 +1462,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       notStarted('Could not tell the mail type')(error);
     }
     const result: { id?: string | null; threadId?: string | null } | void = await (oneEach
-      ? sendCopies(this.driver, mail, draftId, (people) => marketingTerms(this.name, people), held)
+      ? sendCopies(
+          this.driver,
+          mail,
+          draftId,
+          (people) => marketingTerms(this.name, people),
+          held,
+          this.connectedMarketing?.pass(held),
+        )
       : draftId
         ? this.driver.sendDraft(draftId, mail)
         : this.driver.create(mail));
@@ -1472,6 +1485,17 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       logError('after send', error, undefined, { level: 'warn' });
     }
     return result;
+  }
+
+  /** Null unless the mailbox sends marketing email that is paced and limited here. */
+  private get connectedMarketing() {
+    const { providerId, mailType, name, mailboxStorage } = this;
+    return ConnectedMarketing.of(
+      { providerId, mailType },
+      name,
+      mailboxStorage,
+      () => this.outboxStore,
+    );
   }
 
   /** Mail waiting to go: an undo's few seconds, or a time the person picked (lib/outbox). */
@@ -1549,7 +1573,11 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         });
         return saved.id ?? null;
       },
-      usage: () => this.sendingStatus(),
+      usage: async () => {
+        const usage = await this.sendingStatus();
+        // Past the day's limit it waits, so only the month refuses it.
+        return usage && this.connectedMarketing?.waits ? { ...usage, dailyLimit: Infinity } : usage;
+      },
       sent: (mail) => this.ctx.waitUntil(this.learnFromSent(mail)),
       wake: async (time) => {
         // The alarm can wait behind other work of the mailbox; an undo's few seconds can't.
@@ -2917,7 +2945,9 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   async sendingStatus() {
-    return (await this.driver?.sendingStatus?.()) ?? null;
+    return (
+      (await this.driver?.sendingStatus?.()) ?? (await this.connectedMarketing?.usage()) ?? null
+    );
   }
 
   async folderState(folder: string) {
@@ -2930,10 +2960,12 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     ...args: Parameters<OutreachSending[K]>
   ): Promise<OutreachAnswer<Awaited<ReturnType<OutreachSending[K]>>>> {
     if (!this.driver) await this.setupAuth();
-    const sending: OutreachMethods | undefined = this.driver?.sending;
-    if (!sending) throw new Error('This mailbox has no outreach sending');
+    const sending: Partial<OutreachMethods> | undefined =
+      this.driver?.sending ?? this.connectedMarketing?.sending;
+    const call = sending?.[method];
+    if (!call) throw new Error(`This mailbox has no outreach ${method}`);
     try {
-      return { done: await sending[method](...args) };
+      return { done: await call.apply(sending, args) };
     } catch (error) {
       const refused = outreachRefusal(error);
       if (!refused) throw error;

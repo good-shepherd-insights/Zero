@@ -36,6 +36,7 @@ const TEXT: { [R in ErrorReason]: (params: ParamsOf<R>) => string } = {
   monthLimit: m['errors.monthLimit'],
   noPostalAddress: m['errors.noPostalAddress'],
   optedOut: m['errors.optedOut'],
+  waitedTooLong: () => m['outbox.notSent']({ reason: m['outbox.reasonWaitedTooLong']() }),
   alreadySent: m['errors.alreadySent'],
   partly: () => m['outbox.partly'](),
   partlyUnclear: () => m['outbox.partlyUnclear'](),

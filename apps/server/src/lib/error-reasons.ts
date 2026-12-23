@@ -38,6 +38,7 @@ const ERROR_REASONS = {
   monthLimit: 'FORBIDDEN',
   noPostalAddress: 'PRECONDITION_FAILED',
   optedOut: 'FORBIDDEN',
+  waitedTooLong: 'FORBIDDEN',
   alreadySent: 'CONFLICT',
   partly: 'CONFLICT',
   partlyUnclear: 'CONFLICT',

@@ -571,8 +571,10 @@ export const mailRouter = router({
       const ownDraft = home ? undefined : draftId;
       const deliver = async (source?: DraftSource) => {
         if (holds) return holdMail(agent, mail, { draftId: ownDraft, source, sendId });
-        notHeld(await (ownDraft ? agent.sendDraft(ownDraft, mail) : agent.create(mail, home)));
-        return null;
+        const sent = notHeld(
+          await (ownDraft ? agent.sendDraft(ownDraft, mail) : agent.create(mail, home)),
+        );
+        return sent && 'waiting' in sent ? sent.waiting : null;
       };
       // Only a held email can be asked for again: any other try is a send of its own.
       const held =

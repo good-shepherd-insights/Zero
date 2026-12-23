@@ -21,12 +21,18 @@ class FakeAgent {
   async cancelSchedule(id: string) {
     this.schedules = this.schedules.filter((schedule) => schedule.id !== id);
   }
+  /** As the Agents SDK's, which ends in deleting all of the storage. */
+  async destroy() {
+    (this.ctx as { storage: { deleteAll(): void } }).storage.deleteAll();
+  }
 }
 const row = {
   mailbox: { id: 'box', userId: 'ann', name: 'Ann', accessToken: 'a', refreshToken: 'r' },
   settings: { undoSeconds: 10 },
 };
 const learnWritingStyle = vi.fn();
+let removed = false;
+vi.mock('../../lib/wipe-mailbox', () => ({ wipeMailbox: async () => ({}) }));
 vi.mock('cloudflare:workers', () => ({ RpcTarget: class {}, env: {} }));
 vi.mock('agents', () => ({ Agent: FakeAgent }));
 vi.mock('@cloudflare/ai-chat', () => ({ AIChatAgent: FakeAgent }));
@@ -44,7 +50,10 @@ vi.mock('../../lib/sign-mail', () => ({
 vi.mock('../../services/writing-style-service', () => ({ learnWritingStyle }));
 const query = { from: () => query, leftJoin: () => query, where: async () => [row] };
 const run = (work: (db: unknown) => unknown) =>
-  work({ select: () => query, query: { connection: { findFirst: async () => row.mailbox } } });
+  work({
+    select: () => query,
+    query: { connection: { findFirst: async () => (removed ? undefined : row.mailbox) } },
+  });
 const otherBox = { outbox: vi.fn(), createDraft: vi.fn(async () => ({ id: 'd9' })) };
 const getZeroAgent = vi.fn(async (_id: string, _options: object) => otherBox);
 vi.mock('../../lib/server-utils', () => ({
@@ -86,6 +95,15 @@ const mailbox = () => {
         get: async (key: string) => kept.get(key),
         put: async (key: string, value: unknown) => kept.set(key, value),
         delete: async (key: string) => kept.delete(key),
+        deleteAll: () => {
+          for (const { type, name } of db
+            .prepare(
+              "SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'table') AND name NOT LIKE 'sqlite_%' ORDER BY type DESC",
+            )
+            .all())
+            db.exec(`DROP ${type} IF EXISTS "${name}"`);
+          kept.clear();
+        },
       },
       waitUntil: (work: Promise<unknown>) => background.push(work),
     } as never,
@@ -106,13 +124,15 @@ const mailbox = () => {
     listDrafts: async () => ({ threads: [{ id: 'd1' }, { id: 'd2' }] }),
   };
   Object.assign(box, { driver });
-  return { box, driver, files, background };
+  return { box, driver, files, background, db };
 };
 
 beforeEach(() => vi.useFakeTimers({ now: Date.UTC(2026, 11, 22, 12) }));
 afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
+  removed = false;
+  row.mailbox.userId = 'ann';
 });
 
 it('holds an email for the undo time the person chose, then sends it from its draft', async () => {
@@ -304,4 +324,51 @@ it('writes an undone email back into the mailbox it came from', async () => {
   expect(otherBox.createDraft).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ id: null, to: 'bo@x.test', threadId: null }),
   );
+});
+
+describe('the hours, pace and send records of a marketing mailbox', () => {
+  const marketing = async () => {
+    const all = mailbox();
+    Object.assign(all.box, { providerId: 'google', mailType: 'outreach' });
+    await all.box.outreach(
+      'saveRule',
+      {
+        kind: 'limit',
+        scope: 'from_address',
+        amount: 20,
+        perSeconds: 3600,
+      },
+      true,
+    );
+    all.db.exec("INSERT INTO mail_sent_copy VALUES ('1', 1, 'bo@x.test', 'x.test')");
+    return all;
+  };
+  const kept = (db: DatabaseSync) =>
+    db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE name IN ('mail_sending_rule', 'mail_sent_copy')",
+      )
+      .all();
+
+  it('go with the mailbox once it is removed, not when its removal failed', async () => {
+    const { box, db } = await marketing();
+    await box.wipeRemoved({ prefixes: [] });
+    expect(kept(db)).toHaveLength(2);
+    removed = true;
+    await box.wipeRemoved({ prefixes: [] });
+    expect(kept(db)).toEqual([]);
+  });
+
+  it('stay when the mailbox passes to someone else, whose mail it now paces', async () => {
+    const { box, db } = await marketing();
+    const held = await box.outbox('hold', { mail });
+    if ('refused' in held) throw new Error(held.refused);
+    db.exec('UPDATE mail_outbox SET held_by = \'{"kind":"day"}\', waits_from = due_at');
+    expect(await box.outreach('held')).toMatchObject({ done: [{ id: held.id }] });
+    row.mailbox.userId = 'cy';
+    // What its old holder left waiting never goes by itself.
+    expect(await box.outreach('held')).toEqual({ done: [] });
+    expect(await box.outreach('rules')).toMatchObject({ done: [{ kind: 'limit', amount: 20 }] });
+    expect(db.prepare('SELECT address FROM mail_sent_copy').all()).toHaveLength(1);
+  });
 });

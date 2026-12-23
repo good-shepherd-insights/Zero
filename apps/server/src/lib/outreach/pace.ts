@@ -124,11 +124,12 @@ export class Pace {
   /**
    * Counts a copy to `to` and returns its count's id, or when it may go instead. Checks and
    * counts without waiting for anything, so two sends can't take the last place together.
+   * `released` counts it whatever the rules say.
    */
-  take(to: string, now = Date.now()): { id: string } | Opening {
+  take(to: string, now = Date.now(), released = false): { id: string } | Opening {
     const address = optOutAddress(to);
     const opening = this.opening(address, now);
-    if (opening.at > now) return opening;
+    if (opening.at > now && !released) return opening;
     const id = crypto.randomUUID();
     this.storage.exec(
       'DELETE FROM mail_sent_copy WHERE at <= ?',

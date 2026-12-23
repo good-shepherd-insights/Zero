@@ -32,7 +32,14 @@ const mailboxOf = (driver: object, providerId = 'google', mailType: string | nul
     driver: { value: driver },
     providerId: { value: providerId },
     mailType: { value: mailType },
-    outboxStore: { value: { sendDraft: (_: string, send: () => unknown) => send() } },
+    outboxStore: {
+      value: {
+        sendDraft: (_: string, send: () => unknown) => send(),
+        waitFor: async (error: unknown) => {
+          throw error;
+        },
+      },
+    },
     ctx: { value: { storage: { get: async () => null, delete: async () => true } } },
     invalidateDrafts: { value: () => {} },
     invalidateSearches: { value: () => {} },

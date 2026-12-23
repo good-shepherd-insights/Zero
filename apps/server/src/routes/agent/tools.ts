@@ -264,11 +264,15 @@ const sendEmail = (connectionId: string) =>
         const driver = await getZeroAgent(connectionId);
         const { draftId, ...mail } = data;
 
-        if (draftId) {
-          notHeld(await driver.sendDraft(draftId, { ...mail, attachments: [], headers: {} }));
-        } else {
-          notHeld(await driver.create({ ...mail, attachments: [], headers: {} }));
-        }
+        const email = { ...mail, attachments: [], headers: {} };
+        const sent = notHeld(
+          await (draftId ? driver.sendDraft(draftId, email) : driver.create(email)),
+        );
+        if (sent && 'waiting' in sent)
+          return {
+            waitingUntil: sent.waiting.dueAt,
+            note: 'Not sent yet, at least not to everyone: its sending hours or limits hold it. Say it is waiting until then, never that it was sent, and do not send it again.',
+          };
 
         return { success: true };
       } catch (error) {

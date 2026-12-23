@@ -14,6 +14,7 @@ const REASONS: Record<Exclude<Reason, 'partly' | 'partlyUnclear' | 'canceled'>, 
   addressNotFound: m['outbox.reasonAddressGone'],
   noPostalAddress: m['outbox.reasonNoPostalAddress'],
   optedOut: m['outbox.reasonOptedOut'],
+  waitedTooLong: m['outbox.reasonWaitedTooLong'],
   unavailable: m['outbox.reasonUnavailable'],
   mailMissing: m['outbox.reasonMailMissing'],
 };

@@ -99,4 +99,12 @@ it('tells the assistant who has an email that reached only some, and which draft
     ['partlyUnclear', null, reached + ask],
   ] as const)
     await expect(send(partly, draftId)).rejects.toThrow(new Error(text));
+  answer.mockResolvedValueOnce({ waiting: { dueAt: '2026-12-24T14:00:00.000Z' } });
+  const held = await (
+    await tools(scope, { serverRag: true })
+  )[Tools.SendEmail]!.execute!({ to: [{ email: 'bo@x.test' }], subject: 'Hi', message: 'x' }, run);
+  expect(held).toEqual({
+    waitingUntil: '2026-12-24T14:00:00.000Z',
+    note: expect.stringContaining('never that it was sent'),
+  });
 });

@@ -341,10 +341,12 @@ export interface HeldSend {
   to: string[];
   subject: string;
   queuedAt: string;
-  /** What holds it, as the send reported; null when that was not recorded. */
-  heldBy: { kind: 'hours' | 'limit'; ruleId: string } | null;
+  /** What holds it (`day`: today's limit); null when that was not recorded. */
+  heldBy: { kind: 'hours' | 'limit'; ruleId: string } | { kind: 'day' } | null;
   /** The provider's projection from the current queue, not a promise. */
   estimatedSendAt: string | null;
+  /** Some people have it already: `to` is who doesn't. */
+  partly?: boolean;
 }
 
 /** A send set for a later time: the Scheduled folder. */
@@ -453,7 +455,8 @@ export interface MailTransport {
 /**
  * Why an email certainly did not go. `draftGone`: its draft was sent or deleted elsewhere;
  * `addressNotFound`: the mailbox no longer has the address it was to go out from;
- * `noPostalAddress`: marketing email needs one; `optedOut`: everyone it is for opted out.
+ * `noPostalAddress`: marketing email needs one; `optedOut`: everyone it is for opted out;
+ * `waitedTooLong`: its sending hours or limits left it no time to go.
  */
 export type NotSentReason =
   | 'dayLimit'
@@ -463,7 +466,8 @@ export type NotSentReason =
   | 'draftGone'
   | 'addressNotFound'
   | 'noPostalAddress'
-  | 'optedOut';
+  | 'optedOut'
+  | 'waitedTooLong';
 
 /** What a failed send did with the email. */
 export type SendFate =
@@ -471,6 +475,8 @@ export type SendFate =
   | { is: 'notSent'; reason?: NotSentReason }
   /** Nobody got it; it can be tried again, no sooner than `at` (epoch ms). */
   | { is: 'retryAt'; at: number }
+  /** `reached` have it; the others get it from `at` on (epoch ms), when its rules let it go. */
+  | { is: 'waiting'; at: number; heldBy: HeldSend['heldBy']; reached: string[] }
   /** Some recipients got it; `rest` is what became of the others. */
   | { is: 'partly'; reached: string[]; rest: 'notSent' | 'maybeSent' }
   /** The answer was lost: any of them may have it. */
@@ -485,6 +491,7 @@ export type SendRefusal = {
     | Exclude<NotSentReason, 'reconnect' | 'refused'>
     | 'connectionExpired'
     | 'notThisMailbox'
+    | 'outboxTooLarge'
     | 'ownersAndAdminsOnly'
     | 'pacingRulesFull'
     | 'providerRefused'

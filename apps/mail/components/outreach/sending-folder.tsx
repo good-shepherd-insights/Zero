@@ -34,8 +34,9 @@ export function SendingFolder() {
     );
 
   const hours = rules?.find((rule) => rule.kind === 'hours');
-  const reason = (heldBy: { kind: 'hours' | 'limit'; ruleId: string } | null) => {
+  const reason = (heldBy: NonNullable<typeof held.data>[number]['heldBy']) => {
     if (!heldBy) return null;
+    if (heldBy.kind === 'day') return m['sending.reasonDay']();
     if (heldBy.kind === 'hours') return m['sending.reasonHours']();
     const rule = rules?.find((r) => r.id === heldBy.ruleId);
     return rule?.kind === 'limit'

@@ -8,8 +8,12 @@
  */
 import {
   MailSendError,
+  NOT_SENT,
+  TRY_AGAIN,
+  type HeldSend,
   type NotSentReason,
   type ScheduledSend,
+  type SendFate,
   type SendRefusal,
 } from './driver/types';
 import { unwrapGmailError } from './gmail-quota-error';
@@ -46,12 +50,12 @@ export interface HeldEmail {
   id: string;
   dueAt: string;
   state: OutboxState;
+  /** Its sending hours or a limit hold it until `dueAt`: it is in Waiting to send. */
+  waiting: boolean;
 }
 
-interface OutboxStatus {
-  state: OutboxState;
+interface OutboxStatus extends Omit<HeldEmail, 'id'> {
   reason: OutboxReason | null;
-  dueAt: string;
   /** Where a sent email was filed, when the provider says. */
   threadId: string | null;
   /** The draft an email that wasn't sent is kept as. */
@@ -100,6 +104,12 @@ interface Row {
   draft_message: string | null;
   thread_id: string | null;
   attempts: number;
+  /** What makes it wait for its turn (HeldSend's `heldBy`, as JSON); null when nothing does. */
+  held_by: string | null;
+  /** When it began to wait. */
+  waits_from: number | null;
+  /** 1 once the person sent it now, past its sending hours and pace. */
+  released: number | null;
 }
 
 /** A draft of another mailbox, claimed there (`claimDraft`) under `send`. */
@@ -109,12 +119,22 @@ export interface DraftSource {
   send: string;
 }
 
+/** What one run of the outbox learned, for the emails after it. */
+export interface SendRun {
+  /** The limit its business reached, until `until` (epoch ms). */
+  over?: { limit: 'day' | 'month'; until: number };
+}
+
 /** One try of sending an email from here. */
 export interface SendTry {
   /** The email's id: the same on every try. */
   id: string;
   /** Told of a person once their own copy went. */
   reached(address: string): void;
+  /** The person sent it now, past its sending hours and pace. */
+  released: boolean;
+  /** The same for every email of one run. */
+  run: SendRun;
   /** Told, before the first copy, who gets none because they opted out. */
   leftOut(addresses: string[]): void;
 }
@@ -285,6 +305,8 @@ const seconds = (time: number) => Math.ceil(time / 1000) * 1000;
 const OWNS_DRAFT = "draft_id IS NOT NULL AND state <> 'sent' AND (later = 1 OR state <> 'failed')";
 /** Rows with nothing left to do: the email went, is in Drafts, or was dismissed. */
 const SETTLED = "(state = 'sent' OR (state = 'failed' AND later = 0))";
+/** Rows waiting for their sending hours or a limit: in Waiting to send, not Scheduled. */
+const WAITING = "(state = 'held' AND held_by IS NOT NULL)";
 const keepMs = outboxConfig.keepSettledHours * 3_600_000;
 const claimMs = outboxConfig.claimMinutes * 60_000;
 /** A claim that doesn't run out: the draft's email is on its way, or went. */
@@ -312,9 +334,17 @@ export class Outbox {
       attempts INTEGER NOT NULL DEFAULT 0
     )`);
     const columns = [...host.storage.exec('PRAGMA table_info(mail_outbox)')].map((c) => c.name);
-    for (const column of ['source_mailbox', 'source_send', 'draft_mailbox', 'left_out'])
+    for (const [column, type] of [
+      ['source_mailbox', 'TEXT'],
+      ['source_send', 'TEXT'],
+      ['draft_mailbox', 'TEXT'],
+      ['left_out', 'TEXT'],
+      ['held_by', 'TEXT'],
+      ['waits_from', 'INTEGER'],
+      ['released', 'INTEGER'],
+    ] as const)
       if (!columns.includes(column))
-        host.storage.exec(`ALTER TABLE mail_outbox ADD COLUMN ${column} TEXT`);
+        host.storage.exec(`ALTER TABLE mail_outbox ADD COLUMN ${column} ${type}`);
     host.storage.exec(
       `CREATE UNIQUE INDEX IF NOT EXISTS mail_outbox_draft ON mail_outbox (draft_id) WHERE ${OWNS_DRAFT}`,
     );
@@ -348,6 +378,14 @@ export class Outbox {
       `UPDATE mail_outbox SET ${columns.map((column) => `${column} = ?`).join(', ')} WHERE id = ?`,
       ...(Object.values(changes) as (string | number | null)[]),
       id,
+    );
+  }
+
+  private insert(row: Partial<Row>) {
+    const columns = Object.keys(row);
+    this.host.storage.exec(
+      `INSERT INTO mail_outbox (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+      ...(Object.values(row) as (string | number | null)[]),
     );
   }
 
@@ -486,11 +524,10 @@ export class Outbox {
     const before = this.pressed(sendId);
     if (before) return before;
     const { scheduledAt: _, ...email } = mail;
-    const to = [email.to, email.cc, email.bcc].flatMap((list) => list ?? []);
     if (at === undefined) {
       // Said now, not after the undo time. The send itself still decides, and counts.
       const usage = await this.host.usage().catch(() => null);
-      const refused = usage && overLimit(usage, to.length);
+      const refused = usage && overLimit(usage, everyoneOf(email).length);
       if (refused) return { refused };
     }
     const draftSeen = draftId ? await this.host.hasDraft(draftId).catch(() => null) : null;
@@ -519,33 +556,131 @@ export class Outbox {
         draftId,
       );
     const due = seconds(at ?? Date.now() + owner.undoSeconds * 1000);
-    this.host.storage.exec(
-      `INSERT INTO mail_outbox
-         (id, user_id, later, state, due_at, recipients, subject, size, draft_id, draft_seen,
-          source, source_mailbox, source_send, send_id, draft_message)
-       VALUES (?, ?, ?, 'held', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    this.insert({
       id,
-      owner.userId,
-      at === undefined ? 0 : 1,
-      due,
-      JSON.stringify(to.map(({ email }) => email)),
-      email.subject,
-      stored.length,
-      draftId,
-      draftSeen ? 1 : 0,
-      source?.draftId ?? draftId,
-      source?.mailboxId ?? null,
-      source?.send ?? null,
-      sendId,
-      draftMessage,
-    );
+      user_id: owner.userId,
+      later: at === undefined ? 0 : 1,
+      state: 'held',
+      due_at: due,
+      recipients: recipientsOf(email),
+      subject: email.subject,
+      size: stored.length,
+      draft_id: draftId,
+      draft_seen: draftSeen ? 1 : 0,
+      source: source?.draftId ?? draftId,
+      source_mailbox: source?.mailboxId ?? null,
+      source_send: source?.send ?? null,
+      send_id: sendId,
+      draft_message: draftMessage,
+    });
     try {
       await this.wake();
     } catch (error) {
       await this.remove(id);
       throw error;
     }
-    return { id, dueAt: new Date(due).toISOString(), state: 'held' };
+    return heldOf(this.row(id)!);
+  }
+
+  /**
+   * Keeps an email that was sent without waiting here once `thrown` says the rest of it must wait;
+   * throws any other error on. `draftId`: its draft in this mailbox.
+   */
+  async waitFor(
+    thrown: unknown,
+    mail: IOutgoingMessage,
+    draftId: string | null,
+  ): Promise<{ waiting: HeldEmail }> {
+    const fate = fateOf(thrown);
+    if (fate.is !== 'waiting') throw thrown;
+    const { reached } = fate;
+    const failed = (
+      message: string,
+      code: string,
+      otherwise: SendFate,
+      options?: ConstructorParameters<typeof MailSendError>[4],
+    ) =>
+      new MailSendError(
+        message,
+        code,
+        reached.length ? { is: 'partly', reached, rest: 'notSent' } : otherwise,
+        [],
+        options,
+      );
+    if (tooLong(Date.now(), fate.at))
+      throw failed('It would wait too long', 'E_WAITED_TOO_LONG', {
+        is: 'notSent',
+        reason: 'waitedTooLong',
+      });
+    const id = crypto.randomUUID();
+    let noRoom = false;
+    // Nothing else sends the draft while its email is stored.
+    if (draftId) this.setClaim(draftId, id, Date.now() + claimMs);
+    try {
+      const owner = await this.host.owner();
+      if (!owner) throw noOwner();
+      const stored = JSON.stringify(mail);
+      await this.host.mail.put(id, stored);
+      // From here to the insert there is no await, so two can't both take the last place.
+      noRoom = !!this.noRoom('waiting', stored.length);
+      if (noRoom) throw new Error('Too much mail is waiting');
+      this.insert({
+        id,
+        user_id: owner.userId,
+        later: 0,
+        state: 'held',
+        due_at: seconds(fate.at),
+        recipients: recipientsOf(mail),
+        reached: JSON.stringify(reached),
+        subject: mail.subject,
+        size: stored.length,
+        draft_id: draftId,
+        source: draftId,
+        held_by: JSON.stringify(fate.heldBy),
+        waits_from: Date.now(),
+      });
+      await this.wake();
+      return { waiting: heldOf(this.row(id)!) };
+    } catch (error) {
+      await this.remove(id);
+      throw noRoom
+        ? failed('Too much mail is waiting', 'E_OUTBOX_FULL', NOT_SENT, {
+            reason: 'outboxTooLarge',
+          })
+        : failed('The email could not be kept waiting', 'E_NOT_STARTED', TRY_AGAIN, {
+            cause: error,
+          });
+    } finally {
+      if (draftId) this.releaseDraft(draftId, id);
+    }
+  }
+
+  /** The Waiting to send folder: mail its sending hours or a limit hold back. */
+  async waiting(): Promise<HeldSend[]> {
+    if (!(await this.owner())) return [];
+    return this.rows(WAITING).map((row) => {
+      const reached = JSON.parse(row.reached) as string[];
+      return {
+        id: row.id,
+        to: (JSON.parse(row.recipients) as string[]).filter(
+          (email) => !reached.includes(addressOf(email).toLowerCase()),
+        ),
+        subject: row.subject,
+        queuedAt: new Date(row.waits_from!).toISOString(),
+        heldBy: JSON.parse(row.held_by!) as HeldSend['heldBy'],
+        estimatedSendAt: new Date(row.due_at).toISOString(),
+        partly: reached.length > 0,
+      };
+    });
+  }
+
+  /** Sends waiting mail now, past its hours and pace; the ids that went. */
+  async sendWaiting(ids: string[]) {
+    if (!(await this.owner())) throw noOwner();
+    for (const { id } of this.rows(WAITING))
+      if (ids.includes(id)) this.set(id, { released: 1, due_at: Date.now() });
+    await this.run();
+    return ids.filter((id) => this.row(id)?.state === 'sent');
   }
 
   /** The email an earlier try of the same press of Send left here, if any. */
@@ -556,7 +691,7 @@ export class Outbox {
   /** The email of an earlier try of the same press of Send, whose answer was lost, as it is now. */
   private pressed(sendId: string | null): HeldEmail | undefined {
     const [row] = sendId ? this.rows('send_id = ?', sendId) : [];
-    return row && { id: row.id, dueAt: new Date(row.due_at).toISOString(), state: row.state };
+    return row && heldOf(row);
   }
 
   private refusal(
@@ -576,13 +711,23 @@ export class Outbox {
       if (same.length) return 'emailWaiting';
     }
     const refused = draftId && this.sendRefusal(draftId);
-    if (refused) return refused.refused;
-    const waiting = this.rows(`NOT ${SETTLED}`);
-    if (later && this.scheduledFull()) return 'full';
-    if (!later && waiting.filter((row) => !row.later).length >= outboxConfig.maxUndo)
+    return refused ? refused.refused : this.noRoom(later ? 'later' : 'undo', size);
+  }
+
+  /** Why the mailbox can't keep one more email of `size`; null when it can. */
+  private noRoom(as: 'undo' | 'later' | 'waiting', size: number) {
+    if (as === 'later' && this.scheduledFull()) return 'full';
+    const open = this.rows(`NOT ${SETTLED}`);
+    const waiting = open.filter(isWaiting);
+    if (
+      as === 'undo' &&
+      open.filter((row) => !row.later && !isWaiting(row)).length >= outboxConfig.maxUndo
+    )
       return 'tooMany';
-    const total = waiting.reduce((sum, row) => sum + row.size, size);
-    return total > outboxConfig.maxHeldMB * 1024 * 1024 ? 'tooLarge' : null;
+    const total = open.reduce((sum, row) => sum + row.size, size);
+    return waiting.length >= outboxConfig.maxWaiting || total > outboxConfig.maxHeldMB * 1024 * 1024
+      ? 'tooLarge'
+      : null;
   }
 
   private scheduledFull() {
@@ -591,9 +736,10 @@ export class Outbox {
 
   /** Sends all that is due. Safe to call at any time, and twice at once. */
   async run() {
+    const run: SendRun = {};
     try {
       for (const { id } of this.rows("state = 'held' AND due_at <= ?", Date.now()))
-        await this.deliver(id);
+        await this.deliver(id, run);
       await this.cleanup();
     } finally {
       await this.wake();
@@ -615,7 +761,7 @@ export class Outbox {
     }
   }
 
-  private async deliver(id: string) {
+  private async deliver(id: string, run: SendRun) {
     let row = this.row(id);
     if (row?.state !== 'held') return;
     let mail: IOutgoingMessage | null;
@@ -648,6 +794,8 @@ export class Outbox {
     try {
       const sent = await this.host.send(unreached(mail, row), row.draft_id, {
         id,
+        released: !!row.released,
+        run,
         reached: (address) => this.keepReached(id, [address]),
         leftOut: (addresses) => this.set(id, { left_out: JSON.stringify(addresses) }),
       });
@@ -657,6 +805,19 @@ export class Outbox {
       const fate = fateOf(error);
       if (fate.is === 'notSent') return this.notSent(row, fate.reason ?? 'refused');
       if (fate.is === 'retryAt') return this.retry(row, fate.at);
+      if (fate.is === 'waiting') {
+        const since = row.waits_from ?? Date.now();
+        if (tooLong(since, fate.at))
+          return row.unclear ? this.unconfirmed(row, false) : this.toDrafts(row, 'waitedTooLong');
+        return this.set(id, {
+          state: 'held',
+          held_by: JSON.stringify(fate.heldBy),
+          waits_from: since,
+          // Nothing went wrong, so its tries begin again.
+          attempts: 0,
+          due_at: seconds(fate.at),
+        });
+      }
       return fate.is === 'partly'
         ? this.unconfirmed(row, fate.rest === 'maybeSent', fate.reached)
         : this.unconfirmed(row, true);
@@ -720,11 +881,16 @@ export class Outbox {
         later: 1,
       });
     if (row.later) return this.set(row.id, { state: 'failed', reason });
+    return this.toDrafts(row, reason);
+  }
+
+  /** Puts an email back in Drafts, for those who don't have it yet. */
+  private async toDrafts(row: Row, reason: OutboxReason) {
     this.stop({ ...row, state: 'held' }, reason);
     const draftId = await this.toDraft(row.id);
     if (!draftId) return;
     // From now on the draft is the email; the row only says why.
-    this.set(row.id, { state: 'failed', draft_id: draftId });
+    this.set(row.id, { state: 'failed', later: 0, draft_id: draftId });
     await this.forget(row.id);
     await this.freeSource(row.id);
   }
@@ -733,7 +899,7 @@ export class Outbox {
   async scheduled(): Promise<ScheduledSend[]> {
     if (!(await this.owner())) return [];
     return this.rows(
-      "(later = 1 AND state NOT IN ('sent', 'drafting')) OR state = 'unconfirmed'",
+      `(later = 1 AND state NOT IN ('sent', 'drafting') AND NOT ${WAITING}) OR state = 'unconfirmed'`,
     ).map((row) => ({
       id: row.id,
       to: JSON.parse(row.recipients) as string[],
@@ -751,7 +917,7 @@ export class Outbox {
   async recent(): Promise<(OutboxStatus & { id: string; subject: string })[]> {
     if (!(await this.owner())) return [];
     return this.rows(
-      `(later = 0 AND state IN ('held', 'sending')) OR state = 'unconfirmed'
+      `(later = 0 AND state IN ('held', 'sending') AND NOT ${WAITING}) OR state = 'unconfirmed'
         OR (state = 'failed' AND (later = 1 OR reason <> 'canceled'))`,
     ).map((row) => ({
       id: row.id,
@@ -936,6 +1102,9 @@ export class Outbox {
       state: 'held',
       reason: null,
       attempts: 0,
+      held_by: null,
+      waits_from: null,
+      released: null,
       ...(at === undefined ? { due_at: Date.now() } : { later: 1, due_at: seconds(at) }),
     });
     await (at === undefined ? this.run() : this.wake());
@@ -969,12 +1138,29 @@ const unreached = (mail: IOutgoingMessage, { reached }: Row): IOutgoingMessage =
 
 const isSettled = (row: Row) => row.state === 'sent' || (row.state === 'failed' && !row.later);
 
-const statusOf = (row: Row): OutboxStatus => ({
-  state: row.state,
-  reason: row.reason,
+const isWaiting = (row: Row) => row.state === 'held' && row.held_by !== null;
+
+/** Whether waiting from `since` until `at` is longer than an email may. */
+const tooLong = (since: number, at: number) => at - since > outboxConfig.maxWaitDays * 86_400_000;
+
+const everyoneOf = ({ to, cc = [], bcc = [] }: IOutgoingMessage) => [...to, ...cc, ...bcc];
+const recipientsOf = (mail: IOutgoingMessage) =>
+  JSON.stringify(everyoneOf(mail).map(({ email }) => email));
+
+const heldOf = (row: Row): HeldEmail => ({
+  id: row.id,
   dueAt: new Date(row.due_at).toISOString(),
+  state: row.state,
+  waiting: isWaiting(row),
+});
+
+const statusOf = (row: Row): OutboxStatus => ({
+  dueAt: new Date(row.due_at).toISOString(),
+  state: row.state,
+  waiting: isWaiting(row),
+  reason: row.reason,
   threadId: row.thread_id,
   draftId: row.draft_id,
-  inScheduled: !!row.later || row.state === 'unconfirmed',
+  inScheduled: (!!row.later && !isWaiting(row)) || row.state === 'unconfirmed',
   leftOut: JSON.parse(row.left_out ?? '[]') as string[],
 });

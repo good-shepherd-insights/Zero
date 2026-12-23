@@ -2,6 +2,7 @@ import { MailSendError, NOT_SENT, type MailManager } from '../driver/types';
 import type { IOutgoingMessage, Sender } from '../../types';
 import { fateOf, notStarted } from '../driver/send-fate';
 import { addressOf } from '../driver/outgoing-mime';
+import type { CopyPass } from './connected';
 import { createHash } from 'node:crypto';
 import type { SendTry } from '../outbox';
 import type { CopyTerms } from './terms';
@@ -20,7 +21,9 @@ const peopleOf = ({ to, cc = [], bcc = [], skip = [] }: IOutgoingMessage) => {
 /**
  * Sends an email as one copy per person, addressed to them alone, with what `termsFor` says each
  * must carry; who has no terms gets none. `held` hears of each copy before the next one starts, so
- * whatever stops it, a later try leaves out who has theirs. It hears of who gets none too.
+ * whatever stops it, a later try leaves out who has theirs. It hears of who gets none too. `pass`
+ * lets each copy go, or says until when the rest must wait: an email has one time, so one person's
+ * limit holds everyone after them too.
  */
 export const sendCopies = async (
   driver: MailManager,
@@ -28,6 +31,7 @@ export const sendCopies = async (
   draftId: string | null,
   termsFor: (people: string[]) => Promise<Map<string, CopyTerms>>,
   held?: SendTry,
+  pass?: CopyPass,
 ) => {
   const people = peopleOf(mail);
   // It went: a draft left behind must not report a failed send.
@@ -63,7 +67,9 @@ export const sendCopies = async (
   let first: Awaited<ReturnType<MailManager['create']>> | undefined;
   let suppressed: unknown;
   for (const [address, { footer, headers }] of terms) {
+    let giveBack: Awaited<ReturnType<CopyPass>> | undefined;
     try {
+      giveBack = await pass?.(address);
       const sent = await driver.create({
         ...email,
         to: [people.get(address)!],
@@ -76,6 +82,9 @@ export const sendCopies = async (
       first ??= sent;
     } catch (error) {
       const fate = fateOf(error);
+      if (fate.is !== 'maybeSent') await giveBack?.();
+      if (fate.is === 'waiting')
+        throw new MailSendError(Object(error).message, 'E_WAITING', { ...fate, reached });
       // The provider won't send to this person; the others still get theirs.
       if (fate.is === 'notSent' && Object(error).code === 'E_RECIPIENT_SUPPRESSED') {
         suppressed = error;

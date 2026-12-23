@@ -261,6 +261,18 @@ describe('sending a draft from another mailbox', () => {
     expect(boxes.active.deleteDraft).not.toHaveBeenCalled();
   });
 
+  it('says it waits, not that it went, when its hours or a limit hold it', async () => {
+    const waiting = { id: 'held-2', dueAt: 'later', state: 'held', waiting: true };
+    for (const connectionId of ['other', undefined]) {
+      const box = connectionId ? boxes.other.create : boxes.active.sendDraft;
+      box.mockResolvedValueOnce({ waiting });
+      expect((await send({ connectionId, undo: false })).held).toEqual(waiting);
+    }
+    // Only what was sent from another mailbox leaves its draft behind there.
+    expect(boxes.active.deleteDraft).toHaveBeenCalledOnce();
+    expect(learnWritingStyle).not.toHaveBeenCalled();
+  });
+
   it('lets go of the draft when the email reached nobody, and says why', async () => {
     boxes.other.create.mockResolvedValueOnce({ notSent: 'dayLimit' });
     await expect(send({ connectionId: 'other', undo: false })).rejects.toMatchObject({

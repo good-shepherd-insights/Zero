@@ -9,9 +9,13 @@ export const outboxConfig = z
     undoSeconds: z.array(count).min(1),
     defaultUndoSeconds: count,
     maxDaysAhead: count,
+    /** How long an email may wait for its sending hours and limits before it goes back to Drafts. */
+    maxWaitDays: count,
     /** Emails one mailbox may have waiting for a later time, and in their undo time. */
     maxScheduled: count,
     maxUndo: count,
+    /** Emails that may wait for their sending hours or a limit; past it no new one is taken. */
+    maxWaiting: count,
     /** All the mail one mailbox may have waiting, together. */
     maxHeldMB: count,
     /** The wait between tries, and how many, for an email whose send could not start. */

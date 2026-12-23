@@ -17,6 +17,7 @@ import { removeMailboxesAndPlans } from '../../lib/remove-mailbox-plans';
 import { saveProfile, senderName } from '../../lib/mailbox-profile';
 import { isConnectionActive } from '../../lib/connection-status';
 import { mailboxesKeptByBusiness } from '../../lib/teams/leave';
+import { capabilitiesOf } from '../../lib/outreach/connected';
 import { ReasonError } from '../../lib/error-reasons';
 import { colleaguePhotos } from '../../lib/teams';
 import { endLogin } from '../../lib/oauth-login';
@@ -53,7 +54,7 @@ export const connectionsRouter = router({
             picture: connection.picture,
             createdAt: connection.createdAt,
             providerId: connection.providerId,
-            capabilities: findMailProvider(connection.providerId)?.capabilities ?? null,
+            capabilities: capabilitiesOf(connection),
             deletable: !kept.includes(connection.id),
           };
         }),
@@ -124,7 +125,7 @@ export const connectionsRouter = router({
       picture: connection.picture,
       createdAt: connection.createdAt,
       providerId: connection.providerId,
-      capabilities: findMailProvider(connection.providerId)?.capabilities ?? null,
+      capabilities: capabilitiesOf(connection),
     };
   }),
 });

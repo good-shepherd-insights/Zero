@@ -661,7 +661,8 @@ it('goes back to the mailbox it was written in, and nowhere else', async () => {
 
 it('adds what it needs to the outbox of a mailbox that already had one', async () => {
   const { host, hold, outbox } = setup();
-  for (const column of ['source_mailbox', 'source_send', 'draft_mailbox', 'left_out'])
+  const added = ['source_mailbox', 'source_send', 'draft_mailbox', 'left_out'];
+  for (const column of [...added, 'held_by', 'waits_from', 'released'])
     host.storage.exec(`ALTER TABLE mail_outbox DROP COLUMN ${column}`);
   const updated = new Outbox(host);
   const held = await updated.hold({ mail, source: elsewhere() });

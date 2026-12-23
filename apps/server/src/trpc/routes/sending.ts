@@ -16,6 +16,7 @@ import type { OutreachAnswer, ScheduledSend } from '../../lib/driver/types';
 import { isReasonError, ReasonError } from '../../lib/error-reasons';
 import { LONGEST_PERIOD_SECONDS } from '../../lib/outreach/pace';
 import { copyOptOuts } from '../../lib/outreach/copy-opt-outs';
+import { capabilitiesOf } from '../../lib/outreach/connected';
 import { sendingBusiness } from '../../lib/outreach/business';
 import { findMailProvider } from '../../lib/mail-providers';
 import { outboxConfig } from '../../lib/outbox-config';
@@ -69,7 +70,7 @@ const ruleSchema = z.discriminatedUnion('kind', [
 /** A procedure for mailboxes whose provider declares `need`; others get FORBIDDEN. */
 const capable = (need: (sending: SendingCapabilities) => unknown) =>
   activeDriverProcedure.use(async ({ ctx, next }) => {
-    const sending = findMailProvider(ctx.activeConnection.providerId)?.capabilities.sending;
+    const sending = capabilitiesOf(ctx.activeConnection)?.sending;
     if (!sending || !need(sending)) throw new ReasonError('mailboxLacksFeature');
     return next({ ctx: { sending } });
   });
