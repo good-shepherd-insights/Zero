@@ -350,9 +350,8 @@ export const invitation = createTable(
     status: text('status').notNull(),
     expiresAt: timestamp('expires_at').notNull(),
     createdAt: timestamp('created_at').notNull().defaultNow(),
-    inviterId: text('inviter_id')
-      .notNull()
-      .references(() => user.id, { onDelete: 'cascade' }),
+    /** Null once the sender's account is gone: the invite stays open. */
+    inviterId: text('inviter_id').references(() => user.id, { onDelete: 'set null' }),
     /** Not Better Auth's: where the invite is emailed (the new address can't receive yet). */
     sendTo: text('send_to'),
     /** Not Better Auth's: the invitee's name as the admin typed it. */

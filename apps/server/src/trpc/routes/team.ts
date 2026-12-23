@@ -111,7 +111,8 @@ const findInvite = (id: string) =>
       .select({ invite: invitation, business: organization, inviter: user.name })
       .from(invitation)
       .innerJoin(organization, eq(organization.id, invitation.organizationId))
-      .innerJoin(user, eq(user.id, invitation.inviterId))
+      // An invite outlives its sender's account.
+      .leftJoin(user, eq(user.id, invitation.inviterId))
       .where(eq(invitation.id, id));
     if (!row) return undefined;
     const domain = row.invite.email.split('@')[1] ?? '';
@@ -535,7 +536,8 @@ export const teamRouter = router({
         address: row.invite.email,
         name: row.invite.name,
         business: row.business.name,
-        inviter: row.inviter,
+        // The business stands in for a sender whose account is gone.
+        inviter: row.inviter ?? row.business.name,
         open: row.open,
         hasLogin,
       };

@@ -945,6 +945,19 @@ describe('deleting an account in a business', async () => {
     );
     expect(changes.slice(2)).toEqual([{ id: 'g-z-olo' }, { id: 'g-z-olo' }, { id: 'g-z-olo' }]);
   });
+
+  it('keeps an invite open when whoever sent it deletes their account, naming the business', async () => {
+    await pg.exec(`INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
+        VALUES ('uma', 'Uma', 'uma@home.test', true, now(), now());
+      INSERT INTO mail0_invitation (id, organization_id, email, role, status, expires_at, inviter_id, send_to)
+        VALUES ('inv-uma', 'biz', 'kim@acme.test', 'member', 'pending', now() + interval '1 day', 'uma', 'kim@home.test');
+      DELETE FROM mail0_user WHERE id = 'uma';`);
+    expect(await caller().invitation({ id: 'inv-uma' })).toMatchObject({
+      address: 'kim@acme.test',
+      inviter: 'acme.test',
+      open: true,
+    });
+  });
 });
 
 describe('team.accept of a held mailbox', () => {
