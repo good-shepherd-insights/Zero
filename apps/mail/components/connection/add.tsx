@@ -19,7 +19,7 @@ import { LinkedAccountForm } from './linked-account';
 import { useQuery } from '@tanstack/react-query';
 import { formatPrice } from '@/lib/format-price';
 import { ImapConnectionForm } from './imap-form';
-import { authClient } from '@/lib/auth-client';
+import { linkAccount } from './link-account';
 import { useLocation } from 'react-router';
 import { m } from '@/paraglide/messages';
 import { ICloud } from '../icons/icons';
@@ -186,10 +186,7 @@ export const AddConnectionDialog = ({
                   name: provider.name,
                   hint: provider.hint,
                   onClick: () =>
-                    authClient.linkSocial({
-                      provider: provider.providerId,
-                      callbackURL: `${window.location.origin}${pathname}`,
-                    }),
+                    void linkAccount(provider.providerId, `${window.location.origin}${pathname}`),
                 })),
                 ...(imapEnabled
                   ? [

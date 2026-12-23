@@ -25,12 +25,12 @@ export function LegalPage({ document }: { document: keyof typeof legal.documents
   return (
     <div className="bg-background relative flex min-h-screen w-full flex-col overflow-auto">
       <div className="absolute right-4 top-6 md:left-8 md:right-auto md:top-8">
-        <a href="/">
-          <Button variant="ghost" size="sm" className="text-muted-foreground gap-2">
+        <Button asChild variant="ghost" size="sm" className="text-muted-foreground gap-2">
+          <a href="/">
             <ArrowLeft className="h-4 w-4" />
             {m['common.actions.back']()}
-          </Button>
-        </a>
+          </a>
+        </Button>
       </div>
 
       <div className="container mx-auto max-w-4xl px-4 py-16">

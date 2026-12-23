@@ -1,8 +1,7 @@
-import { iconTile, rowList } from '@/lib/row-styles';
-import { signupButton } from '@/lib/row-styles';
+import { linkAccount } from '@/components/connection/link-account';
+import { iconTile, rowList, signupButton } from '@/lib/row-styles';
 import { emailProviders } from '@/lib/constants';
 import { Button } from '@/components/ui/button';
-import { authClient } from '@/lib/auth-client';
 import { m } from '@/paraglide/messages';
 import type { StepProps } from './flow';
 import { Shell } from './shell';
@@ -39,10 +38,7 @@ export function AccountsStep({ state, oauthProviders, nav, next }: StepProps) {
               className="h-8 rounded-lg px-3 text-[13px]"
               // Back here after the sign-in page; the flow resumes on this step.
               onClick={() =>
-                authClient.linkSocial({
-                  provider: provider.providerId,
-                  callbackURL: `${window.location.origin}/onboarding`,
-                })
+                void linkAccount(provider.providerId, `${window.location.origin}/onboarding`)
               }
             >
               {m['signup.accounts.connect']()}
