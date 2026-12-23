@@ -145,6 +145,26 @@ describe('a login Google refuses', () => {
       expect(asked).toEqual([]);
     });
 
+    it.each(['signs in again', 'was signed out'])(
+      'no longer waits for Microsoft once the person %s',
+      async (how) => {
+        const mailbox = open();
+        token = () => Response.json({ access_token: 'a' });
+        const refuse = (status: number, code: string) => () =>
+          Response.json({ error: { code } }, { status, headers: { 'Retry-After': '600' } });
+        graph = refuse(429, 'TooManyRequests');
+        await mailbox.syncMailbox();
+        expect(mailbox.syncPauseMs).toBeGreaterThan(500_000);
+        // What the app does first when a mailbox is connected again.
+        if (how === 'signs in again') await mailbox.dispose();
+        else {
+          graph = refuse(401, 'InvalidAuthenticationToken');
+          await expect(mailbox.getUserInfo()).rejects.toThrow();
+        }
+        expect(mailbox.syncPauseMs).toBeUndefined();
+      },
+    );
+
     it('marks nothing when the mailbox was given a new login meanwhile', async () => {
       const outlook = new FakeGraph();
       outlook.change('IN', mail('a'));

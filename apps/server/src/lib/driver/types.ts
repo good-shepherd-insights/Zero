@@ -188,6 +188,8 @@ export interface MailManager {
   syncMailbox?(options?: {
     refreshFolders?: boolean;
   }): Promise<{ complete: boolean; fetched: number }>;
+  /** How long syncMailbox still does nothing, because the provider asked for no more calls. */
+  readonly syncPauseMs?: number;
   /** Threads changed by syncMailbox (or local mutations) that the mailbox must re-import. */
   pendingThreadChanges?(limit: number): string[];
   acknowledgeThreadChanges?(threadIds: string[]): void;

@@ -2042,7 +2042,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       // Even a failed pass may have indexed some new mail before it stopped.
       const remaining = await this.importImapWork(driver);
       if (this.imapSyncRequested) await this.scheduleImapSyncSoon(200);
-      else if (!complete || remaining) await this.scheduleImapSyncSoon(remaining ? 500 : 3000);
+      else if (!complete || remaining)
+        await this.scheduleImapSyncSoon(remaining ? 500 : driver.syncPauseMs);
       await this.publishSyncProgress();
       // The minute poll also (re)starts push for users active through the REST API.
       await this.ensureImapIdle();

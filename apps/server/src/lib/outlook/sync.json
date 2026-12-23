@@ -4,5 +4,7 @@
   "pageSize": 100,
   "pagesPerPass": 10,
   "foldersEvery": 15,
-  "stuckMinutes": 60
+  "stuckMinutes": 60,
+  "pauseSeconds": 60,
+  "longestPauseSeconds": 3600
 }

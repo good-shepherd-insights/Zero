@@ -113,7 +113,11 @@ describe('an Outlook mailbox', () => {
     graph.change('IN', ...ids.map((id) => mail(id)));
     // Each pass is a new worker, and one is refused in the middle.
     graph.fail.push({ match: /skiptoken=list:13/, status: 503 });
-    for (let i = 0; i < 9; i++) await open().run();
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] });
+    for (let i = 0; i < 9; i++) {
+      await open().run();
+      vi.setSystemTime(Date.now() + config.pauseSeconds * 1000);
+    }
     expect(index()).toEqual(ids.map((id) => `${id}: INBOX UNREAD`).sort());
     const pages = graph.asked.filter(({ path }) => /\/IN\/messages.*(filter|skiptoken)/.test(path));
     // Every page once, and the refused one again.
@@ -184,6 +188,36 @@ describe('an Outlook mailbox', () => {
       throw new Error('invalid_grant');
     });
     await expect(refused.run()).rejects.toThrow('invalid_grant');
+  });
+
+  it('keeps the wait Graph asked for when it is unloaded, and forgets it once it is over', async () => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] });
+    const saved = () => db.prepare('SELECT until FROM outlook_pause').all();
+    graph.fail.push({ match: /IN\/messages/, status: 429, retryAfter: '120' });
+    await open().run();
+    const asked = graph.asked.length;
+    const sync = open();
+    expect(await sync.run()).toEqual({ complete: false, fetched: 0 });
+    expect(graph.asked).toHaveLength(asked);
+    expect(sync.pauseMs).toBe(120_000);
+    vi.setSystemTime(Date.now() + 120_000);
+    expect(sync.pauseMs).toBeUndefined();
+    expect(saved()).toHaveLength(1);
+    await sync.run();
+    expect(graph.asked.length).toBeGreaterThan(asked);
+    expect(saved()).toEqual([]);
+  });
+
+  it.each([
+    ['no wait', undefined, config.pauseSeconds],
+    ['a wait that is no number', 'soon', config.pauseSeconds],
+    ['an absurd wait', '99999999', config.longestPauseSeconds],
+  ])('bounds the wait when Graph names %s', async (_, retryAfter, seconds) => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] });
+    graph.fail.push({ match: /IN\/messages/, status: 429, retryAfter });
+    const sync = open();
+    await sync.run();
+    expect(sync.pauseMs).toBe(seconds * 1000);
   });
 
   it.each(['MailboxNotEnabledForRESTAPI', 'ErrorItemNotFound'])(

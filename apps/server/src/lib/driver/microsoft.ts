@@ -100,6 +100,15 @@ export class OutlookMailManager implements MailManager {
     }
   }
 
+  get syncPauseMs() {
+    return this.opened?.sync.pauseMs;
+  }
+
+  /** The mailbox is opened anew, perhaps with another login: the old one's pause is over. */
+  async dispose() {
+    this.opened?.sync.endPause();
+  }
+
   pendingThreadChanges(limit: number) {
     // They can't be read now, and asking again at once would not help.
     if (this.login !== 'fine' || this.mailbox.readsPaused) return [];
@@ -117,6 +126,8 @@ export class OutlookMailManager implements MailManager {
   private async loginRefused() {
     const marked = await markNeedsReconnect('microsoft', this.config.auth);
     this.login = marked ? 'marked' : 'refused';
+    // By the time the person signs in again this driver may be unloaded.
+    await this.dispose();
     return marked;
   }
 

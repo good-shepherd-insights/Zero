@@ -74,8 +74,6 @@ const filedAs = (message: Message) =>
 const labelIdOf = (path: string) => `F_${stableId('', path).toUpperCase()}`;
 
 export class OutlookSync {
-  /** Graph asked for no more calls until then (epoch ms). */
-  private pausedUntil = 0;
   /** The person's own folders that Graph won't list; asked again when the folders are. */
   private refused = new Set<string>();
 
@@ -103,6 +101,9 @@ export class OutlookSync {
       'CREATE TABLE IF NOT EXISTS outlook_passes (id INTEGER PRIMARY KEY, done INTEGER NOT NULL)',
     );
     storage.exec('INSERT OR IGNORE INTO outlook_passes VALUES (1, 0)');
+    storage.exec(
+      'CREATE TABLE IF NOT EXISTS outlook_pause (id INTEGER PRIMARY KEY, until INTEGER NOT NULL)',
+    );
     // Left the folder, or not in its new listing so far. Dropped after a pass in which no folder
     // was down, so a message that only moved is found in its new folder first. `looked`: found
     // nowhere, and the folders were read again since.
@@ -120,6 +121,7 @@ export class OutlookSync {
   async run(): Promise<{ complete: boolean; fetched: number }> {
     const result = { complete: false, fetched: 0 };
     if (this.paused) return result;
+    this.endPause();
     try {
       const [passes] = this.rows<{ done: number }>('SELECT done FROM outlook_passes');
       if (passes!.done % config.foldersEvery === 0) {
@@ -173,17 +175,30 @@ export class OutlookSync {
     }
   }
 
+  /** How much longer Graph wants no calls, if it does. */
+  get pauseMs() {
+    const [pause] = this.rows<{ until: number }>('SELECT until FROM outlook_pause');
+    const left = pause ? pause.until - Date.now() : 0;
+    return left > 0 ? left : undefined;
+  }
+
   get paused() {
-    return Date.now() < this.pausedUntil;
+    return this.pauseMs !== undefined;
   }
 
   /** Whether Graph is too busy; then nothing is asked for as long as it wants. */
   pauseIfBusy(error: unknown) {
     const failure = Object(error) as GraphFailure;
     if (!isBusy(failure)) return false;
-    const seconds = Number(failure.headers?.get('retry-after'));
-    this.pausedUntil = Date.now() + (seconds > 0 ? seconds * 1000 : 60_000);
+    const asked = Number(failure.headers?.get('retry-after'));
+    const seconds = asked > 0 ? Math.min(asked, config.longestPauseSeconds) : config.pauseSeconds;
+    const until = Date.now() + Math.ceil(seconds * 1000);
+    this.storage.exec('INSERT OR REPLACE INTO outlook_pause VALUES (1, ?)', until);
     return true;
+  }
+
+  endPause() {
+    this.storage.exec('DELETE FROM outlook_pause');
   }
 
   private get<T>(path: string): Promise<T> {
