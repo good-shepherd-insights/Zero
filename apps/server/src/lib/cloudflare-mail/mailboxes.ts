@@ -151,7 +151,10 @@ export const findMailboxesByAddress = (db: DB, addresses: string[], providerId?:
 };
 
 /** The mailbox that sent as `address`, also one it deleted since. */
-export const findMailboxByAddress = async (db: DB, address: string) => {
+export const findMailboxByAddress = async (
+  db: DB,
+  address: string,
+): Promise<{ connectionId: string } | undefined> => {
   const sender = address.toLowerCase();
   const main = await db.query.hostedMailbox.findFirst({
     columns: { connectionId: true },

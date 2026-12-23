@@ -21,7 +21,7 @@ const shouldGenerateDraft = async (
   const subject = latestMessage.subject?.toLowerCase() || '';
   const decodedBody = latestMessage.decodedBody?.toLowerCase() || '';
 
-  const automatedEmailRegex = /(no-?reply|donotreply|do-not-reply)/;
+  const automatedEmailRegex = /(no-?reply|donotreply|do-not-reply|^mailer-daemon@)/;
   const automatedSubjectRegex = /(newsletter|unsubscribe|notification)/;
   const automatedBodyRegex = /(do not reply|this is an automated)/;
 

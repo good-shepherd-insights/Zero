@@ -106,6 +106,7 @@ describe('a mailbox with several addresses', () => {
         foundConnection as never,
       );
     expect(await drafts('sales@biz.test')).toBe(false);
+    expect(await drafts('mailer-daemon@biz.test')).toBe(false);
     expect(await drafts('friend@else.test')).toBe(true);
     getEmailAliases.mockRejectedValue(new Error('down'));
     vi.spyOn(console, 'warn').mockImplementation(() => {});

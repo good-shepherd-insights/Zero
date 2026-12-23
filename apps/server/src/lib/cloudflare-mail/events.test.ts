@@ -1,6 +1,6 @@
 import { handleSendingEvent, problemCode, sendingEventSchema } from './events';
 import { findMailboxByAddress, recordDeliveryProblem } from './mailboxes';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../env', () => ({ env: {} }));
 vi.mock('./mailboxes', () => ({
@@ -31,24 +31,69 @@ describe('sendingEventSchema', () => {
       payload: { sender: 'a@b.test', bounce: { type: 'hard' } },
     };
     expect(sendingEventSchema.safeParse(bounce).success).toBe(true);
+    // What is only shown may be missing or odd: the event still counts.
+    const odd = {
+      ...bounce,
+      payload: { ...bounce.payload, subject: null, recipient: 7 },
+      metadata: 0,
+    };
+    expect(sendingEventSchema.parse(odd).payload.bounce).toEqual({ type: 'hard' });
     expect(sendingEventSchema.safeParse({ type: 'x' }).success).toBe(false);
     expect(sendingEventSchema.safeParse('not json').success).toBe(false);
   });
 });
 
 describe('handleSendingEvent', () => {
-  it("counts a problem against the sender's mailbox with the event's id", async () => {
-    vi.spyOn(console, 'log').mockImplementation(() => {});
-    const db = {} as never;
-    await handleSendingEvent(
+  const db = {} as never;
+  const deliver = vi.fn(async (_connectionId: string, _raw: Uint8Array) => {});
+  const handle = (type: string, bounce?: string, sender = 'Me <me@biz.test>') =>
+    handleSendingEvent(
       db,
       {
-        ...event('bounced', 'hard'),
-        payload: { sender: 'Me <me@biz.test>', eventId: 'ev1', bounce: { type: 'hard' } },
+        type: `cf.email.sending.message.${type}`,
+        payload: {
+          sender,
+          eventId: 'ev1',
+          recipient: 'gone@else.test',
+          ...(bounce && { bounce: { type: bounce } }),
+        },
       },
-      () => {},
+      { deliver, onSuspended: () => {} },
     );
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  it("counts a hard bounce with the event's id and tells the sender's mailbox", async () => {
+    await handle('bounced', 'hard');
     expect(findMailboxByAddress).toHaveBeenCalledWith(db, 'me@biz.test');
     expect(recordDeliveryProblem).toHaveBeenCalledWith(db, 'c1', 'E_HARD_BOUNCE', 'ev1');
+    expect(deliver).toHaveBeenCalledExactlyOnceWith('c1', expect.any(Uint8Array));
+  });
+
+  it('tells of a soft bounce that ran out of tries, without counting it', async () => {
+    await handle('bounced', 'soft');
+    expect(recordDeliveryProblem).not.toHaveBeenCalled();
+    expect(deliver).toHaveBeenCalledOnce();
+  });
+
+  it('counts a complaint without a notice: that email arrived', async () => {
+    await handle('complained');
+    expect(recordDeliveryProblem).toHaveBeenCalledOnce();
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it('does nothing about mail still being tried, or from no mailbox here', async () => {
+    await handle('deferred', 'soft');
+    vi.mocked(findMailboxByAddress).mockResolvedValueOnce(undefined);
+    await handle('bounced', 'hard', 'noreply@login.test');
+    expect(recordDeliveryProblem).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it('fails when the notice is not filed, so the queue tries again', async () => {
+    deliver.mockRejectedValueOnce(new Error('storage down'));
+    await expect(handle('bounced', 'hard')).rejects.toThrow('storage down');
   });
 });

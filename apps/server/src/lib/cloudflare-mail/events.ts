@@ -1,11 +1,16 @@
 /**
  * Email Sending events (Cloudflare Event Subscriptions -> Queue): bounces and complaints
- * count against the sending mailbox, which recordDeliveryProblem suspends at the threshold.
+ * count against the sending mailbox, which recordDeliveryProblem suspends at the threshold. Its
+ * inbox is told of every email that couldn't be delivered.
  */
 import { findMailboxByAddress, recordDeliveryProblem } from './mailboxes';
 import { addressOf } from '../driver/outgoing-mime';
+import { bounceNotice } from './bounce-notice';
 import type { DB } from '../../db';
 import { z } from 'zod';
+
+// Only shown in the notice: one that is missing or odd must not lose the event.
+const shown = z.string().optional().catch(undefined);
 
 /** The fields of an event this reads; a queue message that doesn't match is not one. */
 export const sendingEventSchema = z.object({
@@ -14,8 +19,12 @@ export const sendingEventSchema = z.object({
     /** Cloudflare's id for the event; a redelivery carries the same one. */
     eventId: z.string().optional(),
     sender: z.string().optional(),
-    bounce: z.object({ type: z.string().optional() }).optional(),
+    messageId: shown,
+    recipient: shown,
+    subject: shown,
+    bounce: z.object({ type: z.string().optional(), reason: shown }).optional(),
   }),
+  metadata: z.object({ eventTimestamp: shown }).optional().catch(undefined),
 });
 type SendingEvent = z.infer<typeof sendingEventSchema>;
 
@@ -39,22 +48,33 @@ export const problemCode = (event: SendingEvent) => {
   return problems.get(event.type.slice(EVENT_PREFIX.length))?.(event) ?? null;
 };
 
-/** `onSuspended` hears of a mailbox this event suspended. */
 export const handleSendingEvent = async (
   db: DB,
   event: SendingEvent,
-  onSuspended: (connectionId: string) => void,
+  hooks: {
+    /** Files mail in a mailbox, once however often it is given the same. */
+    deliver: (connectionId: string, raw: Uint8Array) => Promise<unknown>;
+    /** Hears of a mailbox this event suspended. */
+    onSuspended: (connectionId: string) => void;
+  },
 ) => {
   const code = problemCode(event);
-  if (!code || !event.payload.sender) return;
-  const mailbox = await findMailboxByAddress(db, addressOf(event.payload.sender));
+  const undelivered = event.type === `${EVENT_PREFIX}message.bounced`;
+  const { sender: from, eventId, bounce, ...sent } = event.payload;
+  if (!(code || undelivered) || !from) return;
+  const sender = addressOf(from);
+  const mailbox = await findMailboxByAddress(db, sender);
   if (!mailbox) return;
-  if (await recordDeliveryProblem(db, mailbox.connectionId, code, event.payload.eventId))
-    onSuspended(mailbox.connectionId);
-  // A redelivery logs again; its eventId shows it is the same event.
-  console.log('[cloudflare-mail] delivery problem', {
-    connectionId: mailbox.connectionId,
-    code,
-    eventId: event.payload.eventId,
-  });
+  const { connectionId } = mailbox;
+  if (code) {
+    if (await recordDeliveryProblem(db, connectionId, code, eventId))
+      hooks.onSuspended(connectionId);
+    // A redelivery logs again; its eventId shows it is the same event.
+    console.log('[cloudflare-mail] delivery problem', { connectionId, code, eventId });
+  }
+  if (undelivered)
+    await hooks.deliver(
+      connectionId,
+      bounceNotice({ ...sent, ...bounce, eventId, sender, at: event.metadata?.eventTimestamp }),
+    );
 };

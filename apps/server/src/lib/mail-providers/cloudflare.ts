@@ -9,11 +9,11 @@ import { cloudflareDomainLive, connectWebhook } from '../cloudflare-mail/connect
 import { handleSendingEvent, sendingEventSchema } from '../cloudflare-mail/events';
 import { CloudflareMailManager, hostedRawPrefix } from '../driver/cloudflare';
 import { cloudflareMailRouter } from '../../trpc/routes/cloudflare-mail';
+import { getZeroAgent, withDb, withFreshDb } from '../server-utils';
 import { hostedSettingsFor } from '../cloudflare-mail/mailboxes';
 import { handleInboundEmail } from '../cloudflare-mail/inbound';
 import { openMailbox } from '../cloudflare-mail/open-mailbox';
 import { tokenAuth, type MailProvider } from './types';
-import { withDb, withFreshDb } from '../server-utils';
 import { logError } from '../log-error';
 import { env } from '../../env';
 
@@ -43,8 +43,11 @@ const sendingEvents = async (batch: MessageBatch<unknown>) => {
         continue;
       }
       try {
-        // Its open clients refresh their send status, as on a usage change.
-        await handleSendingEvent(db, event.data, (id) => tellPool(`mailbox:${id}`));
+        await handleSendingEvent(db, event.data, {
+          deliver: async (id, raw) => (await getZeroAgent(id)).deliverMail(raw),
+          // Its open clients refresh their send status, as on a usage change.
+          onSuspended: (id) => tellPool(`mailbox:${id}`),
+        });
       } catch (error) {
         logError('sending-events', error);
         msg.retry();

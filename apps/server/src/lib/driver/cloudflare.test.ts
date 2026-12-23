@@ -2,6 +2,7 @@ import { assertSendable, CloudflareMailManager, type SearchBackfillLimits } from
 import type { ExtraAddress } from '../cloudflare-mail/extra-addresses';
 import { MailSendError, NOT_SENT, type MailTransport } from './types';
 import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
+import { bounceNotice } from '../cloudflare-mail/bounce-notice';
 import type { LabelStorage } from '../mail-label-store';
 import type { IOutgoingMessage } from '../../types';
 import { describe, expect, it, vi } from 'vitest';
@@ -192,6 +193,26 @@ describe('CloudflareMailManager', () => {
 
     await driver.delete(first.threadId);
     expect(blobs.size).toBe(0);
+  });
+
+  it('files a bounce notice once, beside the email that bounced for any of its recipients', async () => {
+    const { driver } = setup();
+    const { threadId } = await driver.create(
+      outgoing({ subject: 'Quote', to: [{ email: 'a@else.test' }, { email: 'b@else.test' }] }),
+    );
+    const notice = (messageId: string, eventId: string) =>
+      driver.deliver(
+        bounceNotice({ eventId, messageId, sender: 'me@biz.test', recipient: 'x@else.test' }),
+      );
+    // Each recipient's copy had its own id.
+    expect((await notice('cf1-0@biz.test', 'ev1')).threadId).toBe(threadId);
+    expect((await notice('cf1-1@biz.test', 'ev2')).threadId).toBe(threadId);
+    expect(await notice('cf1-1@biz.test', 'ev2')).toEqual({ threadId, created: false });
+    expect((await driver.get(threadId!)).messages).toHaveLength(3);
+    // An id that matches nothing here: still told, on its own.
+    const other = await notice('unknown@biz.test', 'ev3');
+    expect(other.created).toBe(true);
+    expect(other.threadId).not.toBe(threadId);
   });
 
   it('sends a threaded reply, files it in Sent, and enforces the daily cap', async () => {
