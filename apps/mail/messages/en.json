@@ -1968,7 +1968,8 @@
       "drop": "Drop to attach",
       "tooMany": "You can attach up to {count} files.",
       "tooLarge": "\"{name}\" is larger than {size} MB.",
-      "uploadFailed": "Couldn't upload \"{name}\"."
+      "uploadFailed": "Couldn't upload \"{name}\".",
+      "unsupported": "\"{name}\" isn't a supported file type."
     },
     "queue": {
       "collapse": "Collapse",

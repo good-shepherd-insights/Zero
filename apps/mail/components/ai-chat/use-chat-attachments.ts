@@ -1,5 +1,6 @@
 import { useActiveConnection } from '@/hooks/use-connections';
 import { useCallback, useMemo, useState } from 'react';
+import { uploadErrorText } from '@/lib/upload-error';
 import type { ChatAttachment } from './chat-parts';
 import { m } from '@/paraglide/messages';
 import { toast } from 'sonner';
@@ -57,6 +58,7 @@ export function useChatAttachments() {
         const body = new FormData();
         body.set('connectionId', String(connectionId));
         body.set('file', file);
+        let status: number | undefined;
         try {
           const res = await fetch(
             `${import.meta.env.VITE_PUBLIC_BACKEND_URL}/api/chat-attachments`,
@@ -66,14 +68,12 @@ export function useChatAttachments() {
               credentials: 'include',
             },
           );
+          status = res.status;
           const json = (await res.json().catch(() => ({}))) as {
             url?: string;
             contentType?: string;
-            error?: string;
           };
-          if (res.status === 429) throw new Error(m['errors.rateLimited']());
-          if (!res.ok || !json.url)
-            throw new Error(json.error ?? m['chat.attachments.uploadFailed']({ name: file.name }));
+          if (!res.ok || !json.url) throw new Error('upload refused');
           setItems((current) =>
             current.map((item) =>
               item.localId === localId
@@ -86,13 +86,9 @@ export function useChatAttachments() {
                 : item,
             ),
           );
-        } catch (error) {
+        } catch {
           setItems((current) => current.filter((item) => item.localId !== localId));
-          toast.error(
-            error instanceof Error
-              ? error.message
-              : m['chat.attachments.uploadFailed']({ name: file.name }),
-          );
+          toast.error(uploadErrorText(status, file.name, MAX_BYTES));
         }
       }
     },
