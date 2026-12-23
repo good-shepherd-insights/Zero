@@ -1,4 +1,4 @@
-import { canRemove, firstName, splitAddress } from './team';
+import { canRemove, firstName, managers, splitAddress } from './team';
 import { describe, expect, it } from 'vitest';
 
 const derek = { role: 'member', email: 'derek@bayside.co' };
@@ -17,6 +17,13 @@ describe('canRemove', () => {
   });
   it('not as a member', () => {
     expect(canRemove('member', derek, 'me@bayside.co')).toBe(false);
+  });
+});
+
+describe('managers', () => {
+  it('names the owner first, then the admins, and nobody else', () => {
+    const people = ['member', 'admin', 'billing', 'owner'].map((role) => ({ role }));
+    expect(managers(people).map(({ role }) => role)).toEqual(['owner', 'admin']);
   });
 });
 

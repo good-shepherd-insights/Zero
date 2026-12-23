@@ -12,6 +12,7 @@ import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { planName } from '@/lib/catalog-text';
 import { m } from '@/paraglide/messages';
+import { isManager } from '@/lib/team';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
 
@@ -92,7 +93,7 @@ export default function UsagePage() {
   const trpc = useTRPC();
   const teamQuery = useQuery(trpc.team.get.queryOptions());
   const team = teamQuery.data;
-  const isAdmin = team?.myRole === 'owner' || team?.myRole === 'admin';
+  const isAdmin = isManager(team?.myRole);
   const usage = useQuery({
     ...trpc.team.usage.queryOptions({ organizationId: team?.id ?? '' }),
     enabled: !!team && isAdmin,

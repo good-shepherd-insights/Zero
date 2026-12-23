@@ -1623,6 +1623,23 @@
     "hideList": "Hide list",
     "optOutEntry": "{reason} · {date}"
   },
+  "pausedSending": {
+    "title": "Sending is paused.",
+    "why": "{problems} of your emails in the last {days} days couldn’t be delivered or were marked as spam. New mail still arrives.",
+    "askAdmin": "Check the addresses you send to, then ask an admin to turn it back on: {names}.",
+    "checkFirst": "Check the addresses you send to before you turn it back on.",
+    "member": [
+      {
+        "declarations": ["input problems", "input days", "local problemsPlural = problems: plural"],
+        "selectors": ["problemsPlural"],
+        "match": {
+          "problemsPlural=one": "Sending is paused. {problems} email in the last {days} days couldn’t be delivered or was marked as spam.",
+          "problemsPlural=other": "Sending is paused. {problems} emails in the last {days} days couldn’t be delivered or were marked as spam."
+        }
+      }
+    ],
+    "turnOn": "Turn sending back on"
+  },
   "mailHome": {
     "showSummary": "Show the summary",
     "quiet": "Quiet this screen",

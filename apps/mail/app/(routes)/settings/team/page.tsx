@@ -15,10 +15,11 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { SettingsCard } from '@/components/settings/settings-card';
+import { TurnSendingOn } from '@/components/mail/paused-sending';
 import { Initials, RoleTag } from '@/components/settings/people';
+import { canRemove, isManager, splitAddress } from '@/lib/team';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
-import { canRemove, splitAddress } from '@/lib/team';
 import { day, isRole, type Invite } from './team-ui';
 import { HeldMailboxes } from './held-mailboxes';
 import { Button } from '@/components/ui/button';
@@ -63,7 +64,7 @@ export default function TeamPage() {
     );
 
   const isOwner = team.myRole === 'owner';
-  const isAdmin = isOwner || team.myRole === 'admin';
+  const isAdmin = isManager(team.myRole);
   const run = (work: Promise<unknown>, done: string) =>
     work
       .then(() => {
@@ -125,7 +126,7 @@ export default function TeamPage() {
       />
       <SettingsGroup>
         {team.members.map((person) => (
-          <div key={person.id} className={phoneRow}>
+          <div key={person.id} className={cn(rowClass, 'flex-wrap')}>
             <Initials name={person.name || person.email} />
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className={cn(rowTitle, 'flex items-center gap-2')}>
@@ -184,6 +185,14 @@ export default function TeamPage() {
                 </Button>
               )}
             </div>
+            {team.paused && person.pausedMailboxes.length > 0 && (
+              <div className="-mt-0.5 flex w-full gap-3 pl-11 max-md:flex-col max-md:items-start md:items-center">
+                <p className="text-warning flex-1 text-[13px] leading-[18px]">
+                  {m['pausedSending.member'](team.paused)}
+                </p>
+                <TurnSendingOn connectionIds={person.pausedMailboxes} />
+              </div>
+            )}
           </div>
         ))}
       </SettingsGroup>
