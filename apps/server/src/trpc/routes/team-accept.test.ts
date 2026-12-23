@@ -859,6 +859,92 @@ describe('deleting an account in a business', async () => {
       (await pg.query("SELECT 1 FROM mail0_organization WHERE id = 'solo'")).rows,
     ).toHaveLength(1);
   });
+
+  it('makes whoever takes over an owner who leaves the owner, in Zitadel too, or deletes nothing', async () => {
+    // Olo owns three businesses: one with a mailbox of theirs to hand over, one without, and one
+    // with another owner, Sam, who can't take Olo's mailbox there, as he has its address.
+    await pg.exec(`INSERT INTO mail0_organization (id, name, slug, created_at)
+        VALUES ('own', 'Own', 'own', now()), ('own2', 'Own2', 'own2', now()), ('own3', 'Own3', 'own3', now());
+      INSERT INTO mail0_organization_domain (domain, organization_id, mail_provider)
+        VALUES ('own.test', 'own', 'cloudflare'), ('own3.test', 'own3', 'cloudflare');
+      INSERT INTO mail0_zitadel_organization (zitadel_org_id, organization_id)
+        VALUES ('zown', 'own'), ('zown2', 'own2'), ('zown3', 'own3');
+      INSERT INTO mail0_user (id, name, email, email_verified, created_at, updated_at)
+        VALUES ('olo', 'Olo', 'olo@home.test', true, now(), now()),
+          ('pat', 'Pat', 'pat@home.test', true, now(), now()),
+          ('rae', 'Rae', 'rae@home.test', true, now(), now()),
+          ('sam', 'Sam', 'sam@home.test', true, now(), now()),
+          ('tia', 'Tia', 'tia@home.test', true, now(), now());
+      INSERT INTO mail0_member (id, organization_id, user_id, role, created_at)
+        VALUES ('m-olo', 'own', 'olo', 'owner', now()), ('m-pat', 'own', 'pat', 'admin', now()),
+          ('m-olo2', 'own2', 'olo', 'owner', now()), ('m-rae', 'own2', 'rae', 'admin', now()),
+          ('m-olo3', 'own3', 'olo', 'owner', now()), ('m-sam', 'own3', 'sam', 'owner', now()),
+          ('m-tia', 'own3', 'tia', 'admin', now());
+      INSERT INTO mail0_account (id, account_id, provider_id, user_id, created_at, updated_at)
+        VALUES ('acc-olo', 'z-olo', 'zitadel', 'olo', now(), now()),
+          ('acc-pat', 'z-pat', 'zitadel', 'pat', now(), now()),
+          ('acc-rae', 'z-rae', 'zitadel', 'rae', now(), now()),
+          ('acc-sam', 'z-sam', 'zitadel', 'sam', now(), now()),
+          ('acc-tia', 'z-tia', 'zitadel', 'tia', now(), now());
+      ${box('olo-box', 'olo', 'olo@own.test')} ${box('olo-box3', 'olo', 'olo@own3.test')}
+      ${box('sam-imap', 'sam', 'olo@own3.test', 'imap')}`);
+    const roles = async () =>
+      (
+        await pg.query<{ organization_id: string; user_id: string; role: string }>(
+          "SELECT organization_id, user_id, role FROM mail0_member WHERE organization_id LIKE 'own%' ORDER BY organization_id, user_id",
+        )
+      ).rows.map((row) => [row.organization_id, row.user_id, row.role]);
+    // Each login holds one grant, named after it.
+    const granted: typeof answer = (url, body) =>
+      url.endsWith('/ListAuthorizations')
+        ? Response.json({
+            authorizations: [
+              {
+                id: `g-${(body as { filters: [{ inUserIds: { ids: [string] } }] }).filters[0].inUserIds.ids[0]}`,
+              },
+            ],
+          })
+        : managed(url, body);
+    answer = (url, body) =>
+      url.endsWith('/UpdateAuthorization')
+        ? Response.json({}, { status: 503 })
+        : granted(url, body);
+    await expect(leaveAndDelete('olo')).rejects.toThrow('503');
+    expect(await roles()).toEqual([
+      ['own', 'olo', 'owner'],
+      ['own', 'pat', 'admin'],
+      ['own2', 'olo', 'owner'],
+      ['own2', 'rae', 'admin'],
+      ['own3', 'olo', 'owner'],
+      ['own3', 'sam', 'owner'],
+      ['own3', 'tia', 'admin'],
+    ]);
+    // The mailboxes moved first; the account and its roles stay until a retry finishes.
+    expect(await boxes()).toMatchObject({ 'olo-box': 'pat', 'olo-box3': 'tia' });
+    expect((await pg.query("SELECT 1 FROM mail0_user WHERE id = 'olo'")).rows).toHaveLength(1);
+    answer = granted;
+    zitadelCalls.length = 0;
+    await leaveAndDelete('olo');
+    // Where Sam still owns it, Tia takes the mailbox and stays an admin.
+    expect(await roles()).toEqual([
+      ['own', 'pat', 'owner'],
+      ['own2', 'rae', 'owner'],
+      ['own3', 'sam', 'owner'],
+      ['own3', 'tia', 'admin'],
+    ]);
+    expect(await boxes()).toMatchObject({ 'olo-box': 'pat', 'olo-box3': 'tia' });
+    const changes = zitadelCalls
+      .filter((c) => /(Update|Delete)Authorization$/.test(c.url))
+      .map((c) => c.body as { id: string; roleKeys?: string[] });
+    // The new owners' roles come before the old one's go.
+    expect(changes.slice(0, 2)).toEqual(
+      expect.arrayContaining([
+        { id: 'g-z-pat', roleKeys: ['owner'] },
+        { id: 'g-z-rae', roleKeys: ['owner'] },
+      ]),
+    );
+    expect(changes.slice(2)).toEqual([{ id: 'g-z-olo' }, { id: 'g-z-olo' }, { id: 'g-z-olo' }]);
+  });
 });
 
 describe('team.accept of a held mailbox', () => {

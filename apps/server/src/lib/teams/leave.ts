@@ -1,12 +1,20 @@
 /** What happens to a leaver's business mailboxes: the business keeps them, mail and all. */
 import {
+  account,
+  connection,
+  handover,
+  invitation,
+  member,
+  organizationDomain,
+  user,
+} from '../../db/schema';
+import {
   businessDomains,
   businessMailboxes,
   holdMailboxes,
   lockBusinesses,
   memberBusiness,
 } from '.';
-import { account, connection, invitation, member, organizationDomain, user } from '../../db/schema';
 import { assertRoleVisible, setRole, ZITADEL, zitadelConfig } from '../zitadel';
 import { and, eq, exists, inArray, ne, notExists, or, sql } from 'drizzle-orm';
 import { clearChatArchive, moveWithoutChats } from '../chat-attachments';
@@ -167,13 +175,19 @@ export const handOverMailboxes = async (
 /**
  * Who gets the business mailboxes of a user deleting their account: per business, its owner, else
  * its longest-serving admin, passing over any who can't take them (`heirHasAddress` if that is
- * everyone). One that would be left with members but no one to run it, or to take its mailboxes,
+ * everyone). The heir of a business's only owner, mailboxes or not, is to become its owner
+ * (`owner`). One that would be left with members but no one to run it, or to take its mailboxes,
  * refuses (`businessNeedsAdmin`); one with no one else in it closes with the user, so has no entry
  * here.
  */
 export const mailboxHeirs = async (db: DB, userId: string) => {
-  const heirs: { organizationId: string; userId: string; adminId: string; handoverId: string }[] =
-    [];
+  const heirs: {
+    organizationId: string;
+    userId: string;
+    adminId: string;
+    handoverId: string;
+    owner: boolean;
+  }[] = [];
   for (const mine of await db.query.member.findMany({ where: eq(member.userId, userId) })) {
     const { organizationId } = mine;
     const others = (
@@ -188,12 +202,19 @@ export const mailboxHeirs = async (db: DB, userId: string) => {
     const admins = others.filter((other) => other.role !== 'member');
     if (!admins.length && (theirs.length || mine.role !== 'member'))
       throw new ReasonError('businessNeedsAdmin');
-    if (!theirs.length) continue;
-    let heir: string | undefined;
+    const owner = mine.role === 'owner' && !others.some((other) => other.role === 'owner');
+    if (!theirs.length && !owner) continue;
+    // A retry after their mailboxes moved keeps whoever took them.
+    const took = await db
+      .select({ userId: connection.userId })
+      .from(handover)
+      .innerJoin(connection, eq(connection.id, handover.connectionId))
+      .where(and(eq(handover.organizationId, organizationId), eq(handover.removedUserId, userId)));
+    let heir = admins.find((admin) => took.some((t) => t.userId === admin.userId))?.userId;
     for (const admin of admins)
       if (!heir && (await canTake(db, admin.userId, theirs))) heir = admin.userId;
     if (!heir) throw new ReasonError('heirHasAddress');
-    heirs.push({ organizationId, userId, adminId: heir, handoverId: `deletion-${mine.id}` });
+    heirs.push({ organizationId, userId, adminId: heir, handoverId: `deletion-${mine.id}`, owner });
   }
   return heirs;
 };
@@ -219,9 +240,15 @@ const sharedBusinesses = (db: Pick<DB, 'select' | 'selectDistinct'>, userId: str
  * it may be one a business just handed them. A business they were the last person in, with no
  * mailbox of its left in anyone else's hands, lets go of its domains, so whoever owns them can bring
  * them again. One with others still in it takes back their Zitadel role, which would let them in
- * again; the last person keeps theirs, or no one could.
+ * again; the last person keeps theirs, or no one could. `owners` (mailboxHeirs' `owner` heirs)
+ * become owners first; false, with nothing changed, if one no longer runs their business.
  */
-export const deleteAccount = (db: DB, userId: string, connectionIds: string[]) =>
+export const deleteAccount = (
+  db: DB,
+  userId: string,
+  connectionIds: string[],
+  owners: { organizationId: string; adminId: string }[] = [],
+) =>
   db.transaction(async (tx) => {
     const mine = (await tx.query.member.findMany({ where: eq(member.userId, userId) })).map(
       (m) => m.organizationId,
@@ -229,6 +256,15 @@ export const deleteAccount = (db: DB, userId: string, connectionIds: string[]) =
     await lockBusinesses(tx, mine);
     const held = await heldBy(tx, userId, true);
     if (held.some((c) => !connectionIds.includes(c.id))) return false;
+    const runs = ({ organizationId, adminId }: (typeof owners)[number]) =>
+      and(
+        eq(member.organizationId, organizationId),
+        eq(member.userId, adminId),
+        inArray(member.role, ['owner', 'admin']),
+      );
+    for (const heir of owners)
+      if (!(await tx.query.member.findFirst({ columns: { id: true }, where: runs(heir) })))
+        return false;
     const released = await tx
       .delete(organizationDomain)
       .where(
@@ -269,7 +305,16 @@ export const deleteAccount = (db: DB, userId: string, connectionIds: string[]) =
     const domains = released.map((d) => d.domain);
     // Before the user goes: their own claims are found by them.
     for (const provider of mailProviders) await provider.dropDomains?.(tx, { userId, domains });
-    // Last, and before the commit: if it fails nothing is deleted, and it can be tried again.
+    // Last, and before the commit: if it fails nothing is deleted, and it can be tried again. The
+    // new owners' roles come first, so a business is never left without one.
+    for (const heir of owners) {
+      await tx.update(member).set({ role: 'owner' }).where(runs(heir));
+      await setRole(tx, zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
+        userId: heir.adminId,
+        organizationId: heir.organizationId,
+        role: 'owner',
+      });
+    }
     for (const { organizationId } of await sharedBusinesses(tx, userId))
       await setRole(tx, zitadelConfig(env), env.ZITADEL_SERVICE_TOKEN, {
         userId,
@@ -312,15 +357,16 @@ export const leaveAndDelete = async (userId: string) => {
   await assertCanLeave(userId);
   for (let attempt = 0; attempt < LEAVE_ATTEMPTS; attempt++) {
     let moved = true;
-    for (const heir of await withFreshDb((db) => mailboxHeirs(db, userId)))
-      moved &&= await withDb((db) => handOverMailboxes(db, heir));
+    const heirs = await withFreshDb((db) => mailboxHeirs(db, userId));
+    for (const heir of heirs) moved &&= await withDb((db) => handOverMailboxes(db, heir));
     if (!moved) continue;
+    const owners = heirs.filter((heir) => heir.owner);
     const theirs = await withFreshDb((db) => heldBy(db, userId));
     const ids = theirs.map((mailbox) => mailbox.id);
     let deleted = false;
     await removeMailboxesAndPlans(
       ids,
-      async () => (deleted = await withDb((db) => deleteAccount(db, userId, ids))),
+      async () => (deleted = await withDb((db) => deleteAccount(db, userId, ids, owners))),
       userId,
     );
     if (!deleted) continue;
