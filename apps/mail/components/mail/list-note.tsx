@@ -1,25 +1,20 @@
 import { buildCategorySearchValue, useCategorySettings } from '@/hooks/use-categories';
-import { listQuery, useSearchValue } from '@/hooks/use-search-value';
+import { useListInput, useThreads } from '@/hooks/use-threads';
 import { useActiveConnection } from '@/hooks/use-connections';
-import useSearchLabels from '@/hooks/use-labels-search';
-import { useThreads } from '@/hooks/use-threads';
 import { formatDateTime } from '@/lib/timezones';
 import { m } from '@/paraglide/messages';
 import { listEnd } from '@/lib/list-end';
-import { useParams } from 'react-router';
 import { useQueryState } from 'nuqs';
 
 /** What the open mail list says about mail it doesn't show. */
 export const useListNotes = () => {
-  const { folder } = useParams<{ folder: string }>();
+  const { q, labelIds } = useListInput();
   const [query, threads] = useThreads();
-  const [search] = useSearchValue();
-  const { labels } = useSearchLabels();
   const categories = useCategorySettings();
   const app = useActiveConnection().data?.capabilities?.recentOnly?.app;
-  const q = listQuery(search, folder);
   // The inbox's own list has a query too: its All Mail category.
-  const plain = !labels.length && (!q || q === buildCategorySearchValue(['All Mail'], categories));
+  const plain =
+    !labelIds.length && (!q || q === buildCategorySearchValue(['All Mail'], categories));
   // Rows kept from the list before this one say nothing about this one.
   const page = query.isPlaceholderData ? undefined : query.data?.pages.at(-1);
   return {

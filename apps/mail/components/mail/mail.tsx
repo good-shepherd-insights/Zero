@@ -40,6 +40,7 @@ import { useMail } from '@/components/mail/use-mail';
 import { PricingDialog } from '../ui/pricing-dialog';
 import { clearBulkSelectionAtom } from './use-mail';
 import AISidebar from '@/components/ui/ai-sidebar';
+import { useListInput } from '@/hooks/use-threads';
 import { useMailLayout } from '@/lib/mail-layouts';
 import AIToggleButton from '../ai-toggle-button';
 import { folderTitle } from '@/lib/folder-title';
@@ -64,19 +65,15 @@ export function MailLayout() {
   const isMobile = useIsMobile();
   const navigate = useNavigate();
   const { data: session, isPending } = useSession();
-  const prevFolderRef = useRef(folder);
   const { enableScope, disableScope } = useHotkeysContext();
   const { data: activeConnection } = useActiveConnection();
   const aiEnabled = useAiEnabled();
   const { activeFilters, clearAllFilters } = useCommandPalette();
   const [, setIsCommandPaletteOpen] = useQueryState('isCommandPaletteOpen');
 
-  useEffect(() => {
-    if (prevFolderRef.current !== folder && mail.bulkSelected.length > 0) {
-      clearBulkSelection();
-    }
-    prevFolderRef.current = folder;
-  }, [folder, mail.bulkSelected.length, clearBulkSelection]);
+  const listInput = useListInput();
+  // A selection ends with the list and the mailbox it was made in, also when the page is left.
+  useEffect(() => clearBulkSelection, [listInput, activeConnection?.id, clearBulkSelection]);
 
   useEffect(() => {
     if (!session?.user && !isPending) {

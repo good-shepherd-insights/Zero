@@ -1,24 +1,25 @@
 import { useCallback, useMemo, useRef, useState, useEffect } from 'react';
-import { useSearchValue } from '@/hooks/use-search-value';
+import { useListInput, useThreads } from '@/hooks/use-threads';
+import { useActiveConnection } from '@/hooks/use-connections';
 import { trpcClient } from '@/providers/query-provider';
 import { useMail } from '@/components/mail/use-mail';
 import { Checkbox } from '@/components/ui/checkbox';
-import { useThreads } from '@/hooks/use-threads';
 import { errorText } from '@/lib/error-text';
 import { m } from '@/paraglide/messages';
-import { useParams } from 'react-router';
 import { Check } from '../icons/icons';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
+const NOTICE = 'select-all';
+
 export default function SelectAllCheckbox({ className }: { className?: string }) {
   const [mail, setMail] = useMail();
   const [, loadedThreads] = useThreads();
-  const [{ value: query }] = useSearchValue();
-  const { folder = 'inbox' } = useParams<{ folder: string }>() ?? {};
+  const listInput = useListInput();
+  const { data: activeConnection } = useActiveConnection();
 
   const [isFetchingIds, setIsFetchingIds] = useState(false);
-  const allIdsCache = useRef<string[] | null>(null);
+  const list = useRef<AbortSignal>(null);
 
   const checkboxRef = useRef<HTMLButtonElement>(null);
 
@@ -33,32 +34,34 @@ export default function SelectAllCheckbox({ className }: { className?: string })
     return mail.bulkSelected.length > 0 && !isAllLoadedSelected;
   }, [mail.bulkSelected.length, isAllLoadedSelected]);
 
-  const fetchAllMatchingThreadIds = useCallback(async (): Promise<string[]> => {
-    const ids: string[] = [];
-    let cursor = '';
-    const MAX_PER_PAGE = 500;
+  const fetchAllMatchingThreadIds = useCallback(
+    async (signal: AbortSignal) => {
+      const ids: string[] = [];
+      let cursor = '';
+      const MAX_PER_PAGE = 500;
 
-    try {
-      while (true) {
-        const page = await trpcClient.mail.listThreads.query({
-          folder,
-          q: query,
-          maxResults: MAX_PER_PAGE,
-          cursor,
-        });
-        if (page?.threads?.length) {
-          ids.push(...page.threads.map((t: { id: string }) => t.id));
+      try {
+        while (!signal.aborted) {
+          const page = await trpcClient.mail.listThreads.query({
+            ...listInput,
+            maxResults: MAX_PER_PAGE,
+            cursor,
+          });
+          if (page?.threads?.length) {
+            ids.push(...page.threads.map((t: { id: string }) => t.id));
+          }
+          if (!page?.nextPageToken) break;
+          cursor = page.nextPageToken;
         }
-        if (!page?.nextPageToken) break;
-        cursor = page.nextPageToken;
+      } catch (err) {
+        console.error('Failed to fetch all thread IDs', err);
+        toast.error(errorText(err, m['common.mail.selectAllFailed']()));
       }
-    } catch (err) {
-      console.error('Failed to fetch all thread IDs', err);
-      toast.error(errorText(err, m['common.mail.selectAllFailed']()));
-    }
 
-    return ids;
-  }, [folder, query]);
+      return ids;
+    },
+    [listInput],
+  );
 
   const handleToggle = useCallback(() => {
     if (isFetchingIds) return;
@@ -70,18 +73,17 @@ export default function SelectAllCheckbox({ className }: { className?: string })
 
     setMail((prev) => ({ ...prev, bulkSelected: loadedIds }));
 
+    const signal = list.current!;
     toast(m['common.mail.pageSelected']({ count: loadedIds.length }), {
+      id: NOTICE,
       action: {
         label: m['common.mail.selectAllConversations'](),
         onClick: async () => {
           try {
-            if (!allIdsCache.current) {
-              setIsFetchingIds(true);
-              allIdsCache.current = await fetchAllMatchingThreadIds();
-              setIsFetchingIds(false);
-            }
-            const allIds = allIdsCache.current ?? [];
-            setMail((prev) => ({ ...prev, bulkSelected: allIds }));
+            setIsFetchingIds(true);
+            const allIds = await fetchAllMatchingThreadIds(signal);
+            setIsFetchingIds(false);
+            if (!signal.aborted) setMail((prev) => ({ ...prev, bulkSelected: allIds }));
           } catch (err) {
             console.error(err);
             setIsFetchingIds(false);
@@ -93,9 +95,15 @@ export default function SelectAllCheckbox({ className }: { className?: string })
     });
   }, [isFetchingIds, mail.bulkSelected.length, loadedIds, fetchAllMatchingThreadIds, setMail]);
 
+  // With another list the notice goes, and ids still on their way are not selected there.
   useEffect(() => {
-    allIdsCache.current = null;
-  }, [folder, query]);
+    const end = new AbortController();
+    list.current = end.signal;
+    return () => {
+      end.abort();
+      toast.dismiss(NOTICE);
+    };
+  }, [listInput, activeConnection?.id]);
 
   return (
     <div className="flex items-center gap-2">

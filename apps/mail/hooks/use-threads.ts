@@ -33,17 +33,22 @@ export const THREAD_STALE_TIME = 1000 * 60 * 60;
 /** When each list summary object was received (see useThreads / useThreadRowData). */
 const summaryStamps = new WeakMap<ThreadListSummary, number>();
 
-export const useThreads = () => {
+/** What the open list asks for: the same object until its folder, search or labels change. */
+export const useListInput = () => {
   const { folder } = useParams<{ folder: string }>();
   const [searchValue] = useSearchValue();
+  const { labels } = useSearchLabels();
+  const q = listQuery(searchValue, folder);
+  return useMemo(() => ({ q, folder, labelIds: labels }), [q, folder, labels]);
+};
+
+export const useThreads = () => {
   const [backgroundQueue] = useAtom(backgroundQueueAtom);
   const isInQueue = useAtomValue(isThreadInBackgroundQueueAtom);
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const { labels } = useSearchLabels();
-
-  const q = listQuery(searchValue, folder);
-  const listInput = useMemo(() => ({ q, folder, labelIds: labels }), [q, folder, labels]);
+  const listInput = useListInput();
+  const { folder } = listInput;
 
   const threadsQuery = useInfiniteQuery(
     trpc.mail.listThreads.infiniteQueryOptions(listInput, {
