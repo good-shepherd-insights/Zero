@@ -19,6 +19,9 @@
       "threads": 3,
       "maxChars": 600
     },
+    "open": {
+      "maxChars": 4000
+    },
     "stopwords": "a about after again all also am an and any are as at be been before but by can could did do does draft email for from had has have he her here him his how i if in into is it its just mail me message more my no not of on or our out over please re reply send she so some than that the their them then there these they this those thread to too up us very was we were what when where which who why will with would write you your"
   },
   "facts": {

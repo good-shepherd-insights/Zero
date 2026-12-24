@@ -23,6 +23,8 @@ export const recallConfig = z
     subjectMaxChars: count,
     /** Text of the best threads, for a reader in another mailbox, who can't open them by id. */
     excerpt: z.object({ threads: count, maxChars: count }).strict(),
+    /** Text of a thread the assistant reads in its own mailbox; kept small, as it stays in the chat's state. */
+    open: z.object({ maxChars: count }).strict(),
   })
   .strict()
   .parse(config.recall);

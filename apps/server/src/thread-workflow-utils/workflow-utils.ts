@@ -47,9 +47,8 @@ export const messageToXML = async (message: ParsedMessage) => {
   try {
     if (!message.decodedBody) return null;
     const body = await htmlToText(message.decodedBody || '');
-    if (!body || body.length < 10) {
-      return null;
-    }
+    // Only an empty body is skipped: a short reply ("Yes.") can be the answer.
+    if (!body.trim()) return null;
 
     const safeSenderName = escapeXml(message.sender?.name || 'Unknown');
     const safeSubject = escapeXml(message.subject || '');

@@ -24,7 +24,7 @@ describe('assistantSystem', () => {
   it('tells the assistant a line that starts with a thread can be opened with its thread tools', async () => {
     const { AiChatPrompt } = await vi.importActual<typeof import('../../prompts')>('../../prompts');
     expect(AiChatPrompt({})).toContain(
-      'A fact or recalled mail that starts with "thread <id>" came from that thread: open it with getThread or getThreadSummary.',
+      'Read a thread with getThreadSummary before answering about it or replying to it; getThread only shows it to the user as a card.',
     );
   });
 });
