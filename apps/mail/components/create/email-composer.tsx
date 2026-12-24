@@ -159,6 +159,8 @@ interface EmailComposerProps {
     scheduledAt?: string;
     /** Whether this composer is still on the page. */
     isOpen: () => boolean;
+    /** Saves the email as it was sent, in its draft. Returns the draft it is in. */
+    keep: () => Promise<string | null | undefined>;
   }) => Promise<void>;
   /** What is written here was first saved, as this draft. */
   onDraftCreated?: (id: string) => void;
@@ -180,7 +182,7 @@ interface EmailComposerProps {
 /** What a composer holds, to open it again elsewhere. */
 export type Written = Omit<
   Parameters<EmailComposerProps['onSendEmail']>[0],
-  'scheduledAt' | 'isOpen'
+  'scheduledAt' | 'isOpen' | 'keep'
 >;
 
 export interface ReplyContext {
@@ -278,6 +280,12 @@ export function EmailComposer({
   /** The send that waits for an answer about its missing attachment. */
   const [unattachedSend, setUnattachedSend] = useState<{ at?: string } | null>(null);
   const [sendError, setSendError] = useState<ReactNode>(null);
+  // Its text, for when the composer goes before that state is shown.
+  const sendErrorRef = useRef('');
+  const showSendError = (text: string, shown: ReactNode = text) => {
+    sendErrorRef.current = text;
+    setSendError(shown);
+  };
   const [originalAttachments, setOriginalAttachments] = useState<File[]>(initialAttachments);
   const [imageQuality, setImageQuality] = useState<ImageQuality>(
     settings?.settings?.imageCompression || 'medium',
@@ -608,7 +616,7 @@ export function EmailComposer({
 
   const proceedWithSend = async (scheduledAt?: string) => {
     if (isLoading || sendingRef.current) return;
-    setSendError(null);
+    showSendError('');
     try {
       const values = getValues();
 
@@ -622,7 +630,7 @@ export function EmailComposer({
         return;
       }
 
-      if (!navigator.onLine) return setSendError(m['outbox.offline']());
+      if (!navigator.onLine) return showSendError(m['outbox.offline']());
 
       sendingRef.current = true;
       setIsSending(true);
@@ -632,19 +640,27 @@ export function EmailComposer({
       // Only an autosave already running is awaited, so it can't leave a draft behind.
       if (savingRef.current) await savingRef.current.catch(() => null);
       const savedDraftId = draftIdRef.current;
+      const message = editor.getHTML();
 
       await onSendEmail({
         to: values.to,
         cc: showCc ? values.cc : undefined,
         bcc: showBcc ? values.bcc : undefined,
         subject: values.subject,
-        message: editor.getHTML(),
+        message,
         attachments: values.attachments || [],
         fromEmail: values.fromEmail,
         draftId: savedDraftId,
         signatureId,
         scheduledAt,
         isOpen: () => mountedRef.current,
+        keep: async () => {
+          const attachments = await serializeFiles(values.attachments ?? []);
+          // Another mailbox, opened meanwhile, has neither the draft nor the conversation.
+          return openedIn.current === tabMailbox()
+            ? writeDraft({ ...values, attachments }, message, savedDraftId)
+            : savedDraftId;
+        },
       });
       if (!mountedRef.current) return;
       setHasUnsavedChanges(false);
@@ -668,7 +684,8 @@ export function EmailComposer({
       if (!mountedRef.current) return;
       setHasUnsavedChanges(true);
       const text = sendErrorText(error);
-      setSendError(
+      showSendError(
+        text,
         isTRPCClientError<AppRouter>(error) && error.data?.reason === 'noPostalAddress' ? (
           <>
             {text}. {/* In a tab of its own: the email stays as it is. */}
@@ -755,6 +772,33 @@ export function EmailComposer({
     }
   };
 
+  type Files = Awaited<ReturnType<typeof serializeFiles>>;
+  /** Puts an email in the draft `id`, or in a new one. Returns the draft it is in. */
+  const writeDraft = useCallback(
+    async (
+      email: Omit<z.infer<typeof schema>, 'attachments'> & { attachments: Files },
+      message: string,
+      id: string | null,
+    ) => {
+      const saved = await createDraft({
+        to: email.to.join(', '),
+        cc: email.cc?.join(', '),
+        bcc: email.bcc?.join(', '),
+        subject: email.subject,
+        message,
+        attachments: email.attachments,
+        id,
+        threadId: null,
+        fromEmail: email.fromEmail ? email.fromEmail : null,
+        signatureId,
+        // Another mailbox doesn't have the conversation.
+        ...(openedIn.current === tabMailbox() && draftThreading),
+      });
+      return saved?.id ?? id;
+    },
+    [createDraft, draftThreading, signatureId],
+  );
+
   const saveDraft = useCallback(async (): Promise<string | null> => {
     // Serialize saves so a send never races an in-flight autosave (which used to make
     // Cmd+Enter silently do nothing, or create a second draft).
@@ -783,22 +827,7 @@ export function EmailComposer({
       setIsSavingDraft(true);
       try {
         const attachments = await serializeFiles(values.attachments ?? []);
-        const response = await createDraft({
-          to: values.to.join(', '),
-          cc: values.cc?.join(', '),
-          bcc: values.bcc?.join(', '),
-          subject: values.subject,
-          message: html,
-          attachments,
-          id: draftIdRef.current,
-          threadId: null,
-          fromEmail: values.fromEmail ? values.fromEmail : null,
-          signatureId,
-          // Another mailbox doesn't have the conversation.
-          ...(openedIn.current === tabMailbox() && draftThreading),
-        });
-
-        const id = response?.id ?? draftIdRef.current ?? null;
+        const id = await writeDraft({ ...values, attachments }, html, draftIdRef.current);
         if (id && id !== draftIdRef.current) {
           draftIdRef.current = id;
           // Never write into the URL after unmount: it would leak into the next composer.
@@ -870,12 +899,11 @@ export function EmailComposer({
     aiIsLoading,
     isGeneratingSubject,
     signatureId,
-    createDraft,
+    writeDraft,
     setDraftId,
     onDraftCreated,
     queryClient,
     trpc,
-    draftThreading,
     hasUnsavedChangesRef,
     setHasUnsavedChanges,
   ]);
@@ -917,12 +945,14 @@ export function EmailComposer({
     };
     // A reply goes when its mailbox is gone, and any draft with it.
     if (written && inReply && mailbox !== tabMailbox()) return onReopen(written, null, true);
-    if (!hasUnsavedChangesRef.current && !savingRef.current) return;
+    // A send error shown here goes with it too, maybe before anyone could read it.
+    const refused = sendErrorRef.current;
+    if (!refused && !hasUnsavedChangesRef.current && !savingRef.current) return;
     const settle = keepPage();
     await saveDraft();
-    if (!written || !hasUnsavedChangesRef.current) return settle();
+    if (!written || (!refused && !hasUnsavedChangesRef.current)) return settle();
     offerAgain(
-      m['common.composer.saveDraftFailed'](),
+      refused || m['common.composer.saveDraftFailed'](),
       () =>
         void reopenOnPage({ mailbox, page: openedOn.current, answers: inReply }, (moved) =>
           onReopen(written, draftIdRef.current, moved),
@@ -947,7 +977,8 @@ export function EmailComposer({
     const id = await saveDraft();
     closingRef.current = false;
     if (id && !hasUnsavedChangesRef.current) {
-      toast(m['common.composer.draftSaved']());
+      // `leave` says that it was not sent.
+      if (!sendErrorRef.current) toast(m['common.composer.draftSaved']());
       onClose?.();
       return true;
     }

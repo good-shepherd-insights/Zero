@@ -35,6 +35,7 @@ type SendData = {
   signatureId?: string | null;
   scheduledAt?: string;
   isOpen: () => boolean;
+  keep: () => Promise<string | null | undefined>;
 };
 
 /** Content of a send that was undone or failed, so reopening compose restores it. */
@@ -178,6 +179,7 @@ export function CreateEmail({
       reopen: (reopenedId = data.draftId, moved, reached) =>
         reopen(leaveOut(data, reached), reopenedId, moved),
       isOpen: data.isOpen,
+      keep: data.keep,
       onSent: () => trackSent(data),
     });
   };

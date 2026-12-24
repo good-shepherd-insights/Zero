@@ -1,4 +1,5 @@
 import { useActiveConnection, useConnections } from '@/hooks/use-connections';
+import { keepPage, offerAgain, sendWithUndo } from '@/lib/undo-send';
 import type { AppRouter, ParamsOf } from '@zero/server/trpc';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { useHeldSends } from '@/hooks/use-held-sends';
@@ -8,14 +9,12 @@ import { useMutation } from '@tanstack/react-query';
 import { useSettings } from '@/hooks/use-settings';
 import { isTRPCClientError } from '@trpc/client';
 import { tabMailbox } from '@/lib/tab-mailbox';
-import { sendWithUndo } from '@/lib/undo-send';
 import { errorText } from '@/lib/error-text';
 import { mailboxOf } from '@/lib/send-from';
 import { goesOut } from '@/lib/send-times';
 import { useNavigate } from 'react-router';
 import { m } from '@/paraglide/messages';
 import outbox from '@zero/server/outbox';
-import { toast } from 'sonner';
 import { useRef } from 'react';
 
 type Email = inferRouterInputs<AppRouter>['mail']['send'];
@@ -45,6 +44,8 @@ interface Composer {
   reopen: (draftId: string | null | undefined, moved: boolean, reached: string[]) => void;
   onSent: () => void;
   isOpen: () => boolean;
+  /** Saves the email as it was sent, in its draft. Returns the draft it is in. */
+  keep: () => Promise<string | null | undefined>;
 }
 
 /**
@@ -102,19 +103,27 @@ export function useSendEmail() {
       for (let i = 0; i < 40 && isOpen(); i++) await new Promise((done) => setTimeout(done, 50));
       await reopenOnPage(from, (moved) => composer.reopen(draftId, moved, reached));
     };
+    // Refused with its composer gone: nothing else saves what was written last.
+    const keep = async () => {
+      const draftId = await composer.keep().catch(() => undefined);
+      refresh();
+      return draftId;
+    };
     const mailbox =
       connections?.connections.find((each) => each.id === email.connectionId) ?? active;
     const later = !!email.scheduledAt;
     if (!mailbox?.capabilities?.holds.includes(later ? 'later' : 'undo')) {
       let partly: ReturnType<typeof partlySent>;
+      let kept: string | null | undefined;
       return sendWithUndo({
         send: () =>
-          mutateAsync(email).catch((error: unknown) => {
+          mutateAsync(email).catch(async (error: unknown) => {
             partly = partlySent(error);
             if (partly) refresh();
+            else kept = await keep();
             throw error;
           }),
-        reopen: () => void reopen(partly?.draftId ?? undefined, partly?.reached),
+        reopen: () => void reopen(partly?.draftId ?? kept ?? undefined, partly?.reached),
         onSent,
         sentText: email.scheduledAt && goesOut(email.scheduledAt),
         undoSeconds: settings?.settings.undoSeconds ?? outbox.defaultUndoSeconds,
@@ -130,13 +139,12 @@ export function useSendEmail() {
       ...email,
       undo: !later,
       sendId: pressed.current.sendId,
-    }).catch((error: unknown) => {
-      if (!isOpen())
-        toast.error(sendErrorText(error), {
-          duration: Infinity,
-          closeButton: true,
-          action: { label: m['outbox.open'](), onClick: () => void reopen() },
-        });
+    }).catch(async (error: unknown) => {
+      if (!isOpen()) {
+        const settle = keepPage();
+        const kept = await keep();
+        offerAgain(sendErrorText(error), () => void reopen(kept), { settle });
+      }
       throw error;
     });
     // Saved while the first try's answer was missing: this email, unless the server took it only

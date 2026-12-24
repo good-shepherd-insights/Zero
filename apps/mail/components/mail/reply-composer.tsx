@@ -381,6 +381,7 @@ function ReplyComposerBody({
     signatureId?: string | null;
     scheduledAt?: string;
     isOpen: () => boolean;
+    keep: () => Promise<string | null | undefined>;
   }) => {
     // Capture everything now; the composer is closed when the send is undone.
     const original = replyToMessage;
@@ -448,6 +449,7 @@ function ReplyComposerBody({
       reopen: (reopenedId = data.draftId, moved, reached) =>
         reopen({ ...leaveOut(data, reached), fromEmail: fromAddress }, reopenedId, moved),
       isOpen: data.isOpen,
+      keep: data.keep,
       onSent: () => {
         posthog.capture('Reply Email Sent', { mode: sendMode });
         void refetch();
