@@ -193,12 +193,12 @@ function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
     ],
   );
 
-  const { hasNextPage, isLoading, isFetching } = query;
+  const { hasNextPage, isLoading, isFetchingNextPage } = query;
   const maybeLoadMore = useCallback(() => {
     const vList = vListRef.current;
-    if (!vList || !hasNextPage || isLoading || isFetching) return;
-    if (threads.length - 1 - vList.findEndIndex() < LOAD_MORE_THRESHOLD) loadMore();
-  }, [threads.length, hasNextPage, isLoading, isFetching, loadMore]);
+    if (!vList || !hasNextPage || isLoading || isFetchingNextPage) return;
+    if (threads.length - 1 - vList.findEndIndex() < LOAD_MORE_THRESHOLD) void loadMore();
+  }, [threads.length, hasNextPage, isLoading, isFetchingNextPage, loadMore]);
 
   useEffect(() => {
     maybeLoadMore();

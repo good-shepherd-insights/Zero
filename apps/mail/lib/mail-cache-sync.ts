@@ -1,43 +1,74 @@
-import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import type { QueryClient, QueryKey, UseInfiniteQueryResult } from '@tanstack/react-query';
 
 /**
- * Leading + trailing throttle for mailbox-wide refreshes.
+ * One mailbox-wide refresh at a time.
  *
  * During a sync the server pushes one `zero_mail_get_thread` per changed thread (~1/s), and
  * each used to refetch the whole thread list, counts, drafts and sync status. The first call
- * runs immediately (new mail shows up with no added latency); calls arriving within
- * `windowMs` are coalesced into a single trailing run, so no update is ever dropped.
+ * runs immediately (new mail shows up with no added latency). Calls arriving until `pauseMs`
+ * after it finished become a single run after that, so no update is ever dropped and no run
+ * cancels the one before it.
  */
-export function createCoalescedRunner(run: () => unknown, windowMs: number) {
-  let timer: ReturnType<typeof setTimeout> | null = null;
+export function createCoalescedRunner(run: () => unknown, pauseMs: number) {
+  let busy = false;
   let pending = false;
 
-  const schedule = () => {
-    timer = setTimeout(() => {
-      timer = null;
-      if (pending) {
-        pending = false;
-        void run();
-        schedule();
-      }
-    }, windowMs);
+  const start = async () => {
+    busy = true;
+    pending = false;
+    try {
+      await run();
+    } finally {
+      setTimeout(() => {
+        busy = false;
+        if (pending) void start();
+      }, pauseMs);
+    }
   };
 
   return {
     trigger() {
-      if (timer) {
-        pending = true;
-        return;
-      }
-      void run();
-      schedule();
+      if (busy) pending = true;
+      else void start();
     },
     cancel() {
-      if (timer) clearTimeout(timer);
-      timer = null;
       pending = false;
     },
   };
+}
+
+/** A request without an answer holds back the next refresh this long; the refresh then replaces it. */
+const LOAD_LIMIT_MS = 30_000;
+
+/** Waits for what these lists are loading, instead of cancelling it as `invalidateQueries` does. */
+export const whenLoaded = (queryClient: QueryClient, lists: QueryKey[]) =>
+  Promise.race([
+    new Promise((resolve) => setTimeout(resolve, LOAD_LIMIT_MS)),
+    Promise.all(
+      lists.map((queryKey) =>
+        queryClient.refetchQueries({ queryKey, fetchStatus: 'fetching' }, { cancelRefetch: false }),
+      ),
+    ),
+  ]);
+
+/**
+ * Loads a list's next page. It goes before a refresh: that reads every loaded page, so on a deep
+ * list waiting for it takes seconds. The refresh starts again after, so it finishes once the
+ * scrolling rests or ends. The list's query needs `abortOnUnmount`: without it a cancelled refresh
+ * goes on asking for the rest of its pages.
+ */
+export async function loadNextPage(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  query: Pick<
+    UseInfiniteQueryResult<unknown, unknown>,
+    'isLoading' | 'isFetching' | 'isFetchingNextPage' | 'hasNextPage' | 'fetchNextPage'
+  >,
+) {
+  if (query.isLoading || query.isFetchingNextPage || !query.hasNextPage) return;
+  const refreshing = query.isFetching;
+  await query.fetchNextPage({ cancelRefetch: refreshing });
+  if (refreshing) void queryClient.invalidateQueries({ queryKey });
 }
 
 export function refreshMailboxQueries(

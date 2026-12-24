@@ -1163,10 +1163,10 @@ export const MailList = memo(
      */
     const maybeLoadMore = useCallback(() => {
       const vList = vListRef.current;
-      if (!vList || !hasNextPage || isLoading || isFetching) return;
+      if (!vList || !hasNextPage || isLoading || isFetchingNextPage) return;
       const endIndex = vList.findEndIndex();
       if (filteredItems.length - 1 - endIndex < LOAD_MORE_THRESHOLD) void loadMore();
-    }, [filteredItems.length, hasNextPage, isLoading, isFetching, loadMore]);
+    }, [filteredItems.length, hasNextPage, isLoading, isFetchingNextPage, loadMore]);
 
     useEffect(() => {
       maybeLoadMore();

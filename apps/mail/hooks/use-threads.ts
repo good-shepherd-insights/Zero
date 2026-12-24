@@ -17,6 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { IGetThreadResponse } from '../../server/src/lib/driver/types';
 import { listQuery, useSearchValue } from '@/hooks/use-search-value';
 import { useTRPC, useTRPCClient } from '@/providers/query-provider';
+import { loadNextPage } from '@/lib/mail-cache-sync';
 import useSearchLabels from './use-labels-search';
 import { useSession } from '@/lib/auth-client';
 import { useAtom, useAtomValue } from 'jotai';
@@ -53,6 +54,7 @@ export const useThreads = () => {
       refetchInterval: false, // Updates arrive through mailbox notifications and reconnect/focus catch-up.
       // Switching category, search or folder keeps the current rows until the new ones arrive.
       placeholderData: keepPreviousData,
+      trpc: { abortOnUnmount: true },
     }),
   );
 
@@ -81,12 +83,15 @@ export const useThreads = () => {
     queryRef.current = threadsQuery;
   });
 
-  const loadMore = useCallback(async () => {
-    const query = queryRef.current;
-    if (query.isLoading || query.isFetching || !query.hasNextPage) return;
-    // Never cancel an in-flight refresh to append a page; the list re-checks once it settles.
-    await query.fetchNextPage({ cancelRefetch: false });
-  }, []);
+  const loadMore = useCallback(
+    () =>
+      loadNextPage(
+        queryClient,
+        trpc.mail.listThreads.infiniteQueryKey(listInput),
+        queryRef.current,
+      ),
+    [queryClient, trpc, listInput],
+  );
 
   /**
    * Infinite queries refetch every loaded page sequentially, so a deep list makes every

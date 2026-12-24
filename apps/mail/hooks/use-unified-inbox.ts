@@ -1,5 +1,6 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useTRPC } from '@/providers/query-provider';
+import { loadNextPage } from '@/lib/mail-cache-sync';
 import { useCallback, useMemo } from 'react';
 
 /**
@@ -8,6 +9,7 @@ import { useCallback, useMemo } from 'react';
  */
 export const useUnifiedInbox = () => {
   const trpc = useTRPC();
+  const queryClient = useQueryClient();
 
   const query = useInfiniteQuery(
     trpc.mail.listUnifiedInbox.infiniteQueryOptions(
@@ -18,6 +20,7 @@ export const useUnifiedInbox = () => {
         staleTime: 60 * 1000,
         refetchOnMount: true,
         refetchOnWindowFocus: true,
+        trpc: { abortOnUnmount: true },
       },
     ),
   );
@@ -42,11 +45,18 @@ export const useUnifiedInbox = () => {
     [lastPage?.failedConnectionIds],
   );
 
-  const { isFetching, hasNextPage, fetchNextPage } = query;
-  const loadMore = useCallback(() => {
-    if (isFetching || !hasNextPage) return;
-    void fetchNextPage({ cancelRefetch: false });
-  }, [isFetching, hasNextPage, fetchNextPage]);
+  const { isLoading, isFetching, isFetchingNextPage, hasNextPage, fetchNextPage } = query;
+  const loadMore = useCallback(
+    () =>
+      loadNextPage(queryClient, trpc.mail.listUnifiedInbox.infiniteQueryKey(), {
+        isLoading,
+        isFetching,
+        isFetchingNextPage,
+        hasNextPage,
+        fetchNextPage,
+      }),
+    [queryClient, trpc, isLoading, isFetching, isFetchingNextPage, hasNextPage, fetchNextPage],
+  );
 
   return { query, threads, connections, failedConnectionIds, loadMore };
 };

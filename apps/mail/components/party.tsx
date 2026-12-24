@@ -1,10 +1,8 @@
-import { createCoalescedRunner, refreshMailboxQueries } from '@/lib/mail-cache-sync';
+import { createCoalescedRunner, refreshMailboxQueries, whenLoaded } from '@/lib/mail-cache-sync';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { pruneSettledReadActionsAtom } from '@/store/optimistic-updates';
 import { useIsRestoring, useQueryClient } from '@tanstack/react-query';
-import { listQuery, useSearchValue } from '@/hooks/use-search-value';
 import { useActiveConnection } from '@/hooks/use-connections';
-import useSearchLabels from '@/hooks/use-labels-search';
 import { useTRPC } from '@/providers/query-provider';
 import { usePartySocket } from 'partysocket/react';
 import { useSetAtom } from 'jotai';
@@ -39,8 +37,6 @@ export const NotificationProvider = () => {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const { data: activeConnection } = useActiveConnection();
-  const [searchValue] = useSearchValue();
-  const { labels } = useSearchLabels();
   const isRestoring = useIsRestoring();
   const pruneSettledReadActions = useSetAtom(pruneSettledReadActionsAtom);
   const catchUp = useCallback(() => {
@@ -76,20 +72,23 @@ export const NotificationProvider = () => {
   }, [catchUp]);
 
   // Mailbox-wide refresh after per-thread pushes, coalesced (see createCoalescedRunner).
-  const refreshMailboxRef = useRef(() => {});
+  const refreshMailboxRef = useRef<() => unknown>(() => {});
   useLayoutEffect(() => {
-    refreshMailboxRef.current = () => {
+    refreshMailboxRef.current = async () => {
+      const lists = trpc.mail.listThreads.infiniteQueryKey();
+      const unified = trpc.mail.listUnifiedInbox.infiniteQueryKey();
+      // What is loading may be from before the change, so refresh after it.
+      await whenLoaded(queryClient, [lists, unified]);
       pruneSettledReadActions();
-      void queryClient.invalidateQueries({
-        queryKey: trpc.mail.listUnifiedInbox.infiniteQueryKey(),
-      });
+      void queryClient.invalidateQueries({ queryKey: unified });
       void refreshMailboxQueries(queryClient, {
-        lists: trpc.mail.listThreads.infiniteQueryKey(),
+        lists,
         counts: trpc.mail.count.queryKey(),
         draftDetails: trpc.drafts.get.queryKey(),
         draftLists: trpc.drafts.list.queryKey(),
         status: trpc.mail.syncStatus.queryKey(),
       });
+      await whenLoaded(queryClient, [lists, unified]);
     };
   }, [pruneSettledReadActions, queryClient, trpc]);
   const [mailboxRefresh] = useState(() =>
@@ -132,14 +131,7 @@ export const NotificationProvider = () => {
         } else if (type === IncomingMessageType.Mail_SyncStatus) {
           await queryClient.invalidateQueries({ queryKey: trpc.mail.syncStatus.queryKey() });
         } else if (type === IncomingMessageType.Mail_List) {
-          const { folder } = JSON.parse(message.data);
-          queryClient.invalidateQueries({
-            queryKey: trpc.mail.listThreads.infiniteQueryKey({
-              folder,
-              labelIds: labels,
-              q: listQuery(searchValue, folder),
-            }),
-          });
+          mailboxRefresh.trigger();
           homeRefresh.trigger();
         } else if (type === IncomingMessageType.User_Topics) {
           queryClient.invalidateQueries({
