@@ -2,6 +2,7 @@ import { useTRPC, useTRPCClient } from '@/providers/query-provider';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useActiveConnection } from '@/hooks/use-connections';
 import { heldText, type HeldStatus } from '@/lib/outbox-text';
+import { useDraftsChanged } from '@/hooks/use-drafts';
 import { useCallback, useEffect } from 'react';
 import { errorText } from '@/lib/error-text';
 import { goesOut } from '@/lib/send-times';
@@ -42,19 +43,14 @@ export function useHeldSends() {
   const client = useTRPCClient();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const draftsChanged = useDraftsChanged();
 
   const refresh = useCallback(() => {
-    for (const queryKey of [
-      trpc.sending.scheduled.queryKey(),
-      trpc.drafts.list.queryKey(),
-      trpc.mail.listThreads.pathKey(),
-      trpc.mail.count.queryKey(),
-      trpc.mail.get.pathKey(),
-    ])
-      void queryClient.invalidateQueries({ queryKey });
+    void queryClient.invalidateQueries({ queryKey: trpc.sending.scheduled.queryKey() });
+    void draftsChanged();
     // Undone, a draft holds what was sent, which may be newer than the copy kept here.
     queryClient.removeQueries({ queryKey: trpc.drafts.get.pathKey(), type: 'inactive' });
-  }, [queryClient, trpc]);
+  }, [draftsChanged, queryClient, trpc]);
 
   /** Opens a draft: a reply or a forward in its thread, which holds the rest of the email. */
   const openDraft = useCallback(

@@ -1,10 +1,10 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { anchorDrafts, draftOpening, modeForDraft, stripQuotedOriginal } from '@/lib/reply';
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { DRAFT_STALE_MS, useDraftsChanged } from '@/hooks/use-drafts';
 import { parseAsString, useQueryState, useQueryStates } from 'nuqs';
 import { PencilCompose, Sparkles } from '../icons/icons';
 import { useTRPC } from '@/providers/query-provider';
-import { DRAFT_STALE_MS } from '@/hooks/use-drafts';
 import { Button } from '@/components/ui/button';
 import { undoToast } from '@/lib/undo-toast';
 import { cn, formatDate } from '@/lib/utils';
@@ -131,6 +131,7 @@ export function ThreadDraftCard({
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const { mutateAsync: deleteDraft } = useMutation(trpc.drafts.delete.mutationOptions());
+  const draftsChanged = useDraftsChanged();
   const hidden = useIsPendingDiscard(draft.id);
 
   // Warm everything the composer waits on as soon as the user shows intent (hover, focus,
@@ -188,12 +189,7 @@ export function ThreadDraftCard({
       threadId,
       isSuggestion,
       deleteDraft,
-      queryClient,
-      invalidate: () => [
-        trpc.mail.get.queryKey({ id: threadId }),
-        trpc.drafts.forThread.queryKey({ threadId }),
-        trpc.drafts.list.queryKey(),
-      ],
+      draftsChanged,
     });
   };
 
@@ -318,16 +314,14 @@ function discardWithUndo({
   draftId,
   isSuggestion,
   deleteDraft,
-  queryClient,
-  invalidate,
+  draftsChanged,
 }: {
   messageId: string;
   draftId: string;
   threadId: string;
   isSuggestion: boolean;
   deleteDraft: (input: { id: string }) => Promise<unknown>;
-  queryClient: QueryClient;
-  invalidate: () => readonly (readonly unknown[])[];
+  draftsChanged: () => Promise<unknown>;
 }) {
   pendingDiscards.add(messageId);
   emitDiscards();
@@ -340,9 +334,7 @@ function discardWithUndo({
   const send = async () => {
     try {
       await deleteDraft({ id: draftId });
-      await Promise.all(
-        invalidate().map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-      );
+      await draftsChanged();
     } catch (error) {
       console.error('Failed to delete draft', error);
       toast.error(m['common.draftCard.discardFailed']());

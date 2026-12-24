@@ -52,6 +52,7 @@ import { gitHubEmojis } from '@tiptap/extension-emoji';
 import { AnimatePresence, motion } from 'motion/react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAiEnabled } from '@/hooks/use-ai-enabled';
+import { useDraftsChanged } from '@/hooks/use-drafts';
 import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
 
@@ -414,6 +415,7 @@ export function EmailComposer({
   const { mutateAsync: aiCompose } = useMutation(trpc.ai.compose.mutationOptions());
   const { mutateAsync: createDraft } = useMutation(trpc.drafts.create.mutationOptions());
   const { mutateAsync: deleteDraft } = useMutation(trpc.drafts.delete.mutationOptions());
+  const draftsChanged = useDraftsChanged();
   const { mutateAsync: generateEmailSubject } = useMutation(
     trpc.ai.generateEmailSubject.mutationOptions(),
   );
@@ -953,12 +955,7 @@ export function EmailComposer({
     if (id) {
       try {
         await deleteDraft({ id });
-        void queryClient.invalidateQueries({ queryKey: trpc.drafts.list.queryKey() });
-        if (threadId) {
-          void queryClient.invalidateQueries({
-            queryKey: trpc.mail.get.queryKey({ id: threadId }),
-          });
-        }
+        void draftsChanged();
       } catch (error) {
         console.error('Failed to delete draft:', error);
         toast.error(m['common.composer.deleteDraftFailed']());
