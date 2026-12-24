@@ -195,9 +195,13 @@ const layers: Record<
   mailbox: async (db, scope) => {
     const facts = await mailboxMemoryStore(db, scope).list(contextConfig.memory.inPrompt);
     return untrustedBlock(
-      'Facts noted for this mailbox, from its mail and its owner',
+      'Facts noted for this mailbox, from its mail and its owner. Each starts with the thread it came from, if any',
       'mailbox_facts',
-      facts.map((f) => f.fact),
+      // The reference goes first, so a fact's own text can't pass for it.
+      facts.map(
+        (f) =>
+          `${f.threadId ? `thread ${f.threadId}, ` : ''}noted ${f.updatedAt.toISOString().slice(0, 10)}: ${f.fact}`,
+      ),
     );
   },
   shared: sharedLayer,

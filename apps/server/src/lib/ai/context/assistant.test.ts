@@ -20,4 +20,11 @@ describe('assistantSystem', () => {
       threadId: 't1',
     });
   });
+
+  it('tells the assistant a line that starts with a thread can be opened with its thread tools', async () => {
+    const { AiChatPrompt } = await vi.importActual<typeof import('../../prompts')>('../../prompts');
+    expect(AiChatPrompt({})).toContain(
+      'A fact or recalled mail that starts with "thread <id>" came from that thread: open it with getThread or getThreadSummary.',
+    );
+  });
 });

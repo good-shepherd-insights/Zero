@@ -217,6 +217,25 @@ describe('agent-written memory', () => {
     await store.remember({ key: 'b', fact: long, source: 'user' });
   });
 
+  it('reaches the prompt with the thread it came from and the day it was noted, ahead of its text', async () => {
+    const store = mailboxMemoryStore(db, acmeAnn);
+    await store.remember({
+      key: 'a',
+      fact: 'Ann pays on the 1st.',
+      source: 'agent',
+      threadId: 't1',
+    });
+    await store.remember({ key: 'b', fact: 'Ann likes short replies.', source: 'user' });
+    const today = new Date().toISOString().slice(0, 10);
+    const prompt = await contextFor(db, acmeAnn, 'assistant');
+    expect(prompt).toContain(`- thread t1, noted ${today}: Ann pays on the 1st.`);
+    expect(prompt).toContain(`- noted ${today}: Ann likes short replies.`);
+    // Compose has no thread tools, so its context names none.
+    const compose = await contextFor(db, acmeAnn, 'compose');
+    expect(compose).toContain(`- thread t1, noted ${today}: Ann pays on the 1st.`);
+    expect(compose).not.toMatch(/getThread/);
+  });
+
   it('reaches the prompt only as marked, untrusted data', async () => {
     await mailboxMemoryStore(db, acmeAnn).remember({
       key: 'k',
