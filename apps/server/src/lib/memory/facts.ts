@@ -75,7 +75,7 @@ const drawFacts = async (ai: MailboxAi, threadId: string, threadText: string) =>
   await limitAi(ai.work);
   const before = await withDb(async (db) => mailboxMemoryStore(db, ai.work.scope).list());
   const noted = before.filter((f) => f.threadId === threadId);
-  const same = (text: string) => text.trim().toLowerCase();
+  const same = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
   const held = new Map(before.map((f) => [f.key, f]));
   // A fact already noted from this thread, or repeated in this reply, is dropped whatever its key.
   const texts = new Set(noted.map((f) => same(f.fact)));

@@ -117,7 +117,7 @@ describe('rememberThreadNow', () => {
   it('keeps two facts the model put under one key, each under its own, and a second Remember adds none', async () => {
     mode.memoryFacts = 'button';
     const reply =
-      '[{"key":"contact-qaperson","fact":"QA Person phone 410-555-0100."},{"key":"contact-qaperson","fact":"QA Organization address: 1 Example Street."},{"key":"contact-qaperson","fact":"qa person phone 410-555-0100."}]';
+      '[{"key":"contact-qaperson","fact":"QA Person phone 410-555-0100."},{"key":"contact-qaperson","fact":"QA Organization address: 1 Example Street."},{"key":"contact-qaperson","fact":"qa person  phone\\n410-555-0100."}]';
     // contact-qaperson-2 is held from another thread, so the free key is -3.
     held.push({ key: 'contact-qaperson-2', fact: 'Other.', threadId: 't9' });
     aiText.mockResolvedValueOnce(reply);
