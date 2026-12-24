@@ -2,6 +2,7 @@ import { useActiveConnection, useConnections } from '@/hooks/use-connections';
 import { keepPage, offerAgain, sendWithUndo } from '@/lib/undo-send';
 import type { AppRouter, ParamsOf } from '@zero/server/trpc';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
+import { errorText, isRefusal } from '@/lib/error-text';
 import { useHeldSends } from '@/hooks/use-held-sends';
 import type { inferRouterInputs } from '@trpc/server';
 import { useTRPC } from '@/providers/query-provider';
@@ -9,13 +10,11 @@ import { useMutation } from '@tanstack/react-query';
 import { useSettings } from '@/hooks/use-settings';
 import { isTRPCClientError } from '@trpc/client';
 import { tabMailbox } from '@/lib/tab-mailbox';
-import { errorText } from '@/lib/error-text';
 import { mailboxOf } from '@/lib/send-from';
 import { goesOut } from '@/lib/send-times';
 import { useNavigate } from 'react-router';
 import { m } from '@/paraglide/messages';
 import outbox from '@zero/server/outbox';
-import { useRef } from 'react';
 
 type Email = inferRouterInputs<AppRouter>['mail']['send'];
 
@@ -35,6 +34,12 @@ const partlySent = (error: unknown) => {
   const params = isTRPCClientError<AppRouter>(error) ? error.data?.params : undefined;
   return params && 'reached' in params ? (params as ParamsOf<'partly'>) : undefined;
 };
+
+/**
+ * The presses of Send the server has not taken or refused, by the whole email, files included. The
+ * same email sent again, also after it was opened again, is the same press: it goes out once.
+ */
+const unanswered = new Map<string, { sendId: string; draftId?: string }>();
 
 interface Composer {
   /**
@@ -81,7 +86,6 @@ export function useSendEmail() {
   const { follow, refresh } = useHeldSends();
   const reopenOnPage = useReopen();
   const { mutate: deleteDraft } = useMutation(trpc.drafts.delete.mutationOptions());
-  const pressed = useRef<{ email: string; sendId?: string; draftId?: string }>({ email: '' });
 
   return async (written: Email, { onSent, isOpen, ...composer }: Composer) => {
     // Named here, so it goes out from the address shown whatever mailbox opens meanwhile.
@@ -130,16 +134,16 @@ export function useSendEmail() {
       });
     }
 
-    // The same email sent again, after an answer that never came, is one press of Send, even if
-    // it was saved as a draft meanwhile.
+    // Without its draft: it may have been saved as another one meanwhile.
     const same = JSON.stringify({ ...email, draftId: undefined });
-    if (pressed.current.email !== same)
-      pressed.current = { email: same, sendId: crypto.randomUUID(), draftId: email.draftId };
+    const press = unanswered.get(same) ?? { sendId: crypto.randomUUID(), draftId: email.draftId };
+    unanswered.set(same, press);
     const { held } = await mutateAsync({
       ...email,
       undo: !later,
-      sendId: pressed.current.sendId,
+      sendId: press.sendId,
     }).catch(async (error: unknown) => {
+      if (isRefusal(error)) unanswered.delete(same);
       if (!isOpen()) {
         const settle = keepPage();
         const kept = await keep();
@@ -147,11 +151,11 @@ export function useSendEmail() {
       }
       throw error;
     });
+    unanswered.delete(same);
     // Saved while the first try's answer was missing: this email, unless the server took it only
     // now. Then it holds the draft, and refuses.
-    if (email.draftId && email.draftId !== pressed.current.draftId)
+    if (email.draftId && email.draftId !== press.draftId)
       deleteDraft({ id: email.draftId }, { onSettled: refresh });
-    pressed.current = { email: '' };
     if (held && 'id' in held)
       void follow({ ...held, connectionId: mailbox.id }, { later, reopen, onSent });
   };
