@@ -37,10 +37,15 @@ type SendData = {
   keep: () => Promise<string | null | undefined>;
 };
 
+/** `conversation`: the one it answers in, also when its draft can't be read. */
+type Restored = Written & {
+  conversation?: { threadId: string | null; inReplyTo: string; references?: string };
+};
+
 /** Content of a send that was undone or failed, so reopening compose restores it. */
-let restoreStash: Written | null = null;
+let restoreStash: Restored | null = null;
 /** What compose holds when it opens next. */
-export const restoreCompose = (written: Written) => {
+export const restoreCompose = (written: Restored) => {
   restoreStash = written;
 };
 
@@ -88,6 +93,14 @@ export function CreateEmail({
     error: draftError,
   } = useDraft(opened ?? propDraftId ?? null);
 
+  // Emptied only once it is on the page: React can throw a first render away and start again.
+  const [restored] = useState(restoreStash);
+  useEffect(() => {
+    restoreStash = null;
+  }, []);
+  // An empty window would be saved over the draft.
+  const unread = !!draftError && !draft && !restored;
+
   // Cast draft to our extended type that includes CC and BCC
   const typedDraft = draft as unknown as DraftType;
   // A saved reply stays in its conversation. Any other draft is alone in a thread of its own.
@@ -99,8 +112,8 @@ export function CreateEmail({
             inReplyTo: typedDraft.inReplyTo,
             references: typedDraft.references,
           }
-        : undefined,
-    [typedDraft],
+        : restored?.conversation,
+    [typedDraft, restored],
   );
 
   const [, setIsDraftFailed] = useState(false);
@@ -125,7 +138,9 @@ export function CreateEmail({
       console.error('Error loading draft:', draftError);
       setIsDraftFailed(true);
       toast.error(m['common.composer.loadDraftFailed']());
+      if (unread) close();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftError]);
 
   const { data: activeAccount } = useActiveConnection();
@@ -133,16 +148,14 @@ export function CreateEmail({
   const userEmail = activeAccount?.email || activeConnection?.email || session?.user?.email || '';
   const userName = activeAccount?.name || activeConnection?.name || session?.user?.name || '';
 
-  // Emptied only once it is on the page: React can throw a first render away and start again.
-  const [restored] = useState(restoreStash);
-  useEffect(() => {
-    restoreStash = null;
-  }, []);
-
   const fromOf = (written: Written) => written.fromEmail || aliases?.[0]?.email || userEmail;
   const reopen = (written: Written, id: string | null | undefined, moved: boolean) => {
     // Its own From, chosen or not: another mailbox would fill in one of its own.
-    restoreCompose({ ...written, fromEmail: fromOf(written) });
+    restoreCompose({
+      ...written,
+      fromEmail: fromOf(written),
+      conversation: moved ? undefined : conversation,
+    });
     void setDraftId(moved ? null : (id ?? null));
     void setIsComposeOpen('true');
   };
@@ -251,7 +264,7 @@ export function CreateEmail({
               </button>
             </DialogClose>
           </div>
-          {isDraftLoading ? (
+          {unread ? null : isDraftLoading && !restored ? (
             <div className="flex h-[600px] w-full max-w-[750px] items-center justify-center rounded-2xl border">
               <div className="text-center">
                 <div className="border-hairline border-t-primary mx-auto mb-4 h-6 w-6 animate-spin rounded-full border-2"></div>
@@ -260,7 +273,8 @@ export function CreateEmail({
             </div>
           ) : (
             <EmailComposer
-              key={typedDraft?.id || 'composer'}
+              // Known before the draft is: one that is read late must not start the window again.
+              key={opened ?? propDraftId ?? 'composer'}
               className="mb-12 rounded-2xl border max-md:mb-0 max-md:h-dvh max-md:max-h-none max-md:rounded-none max-md:border-0"
               onSendEmail={handleSendEmail}
               otherMailboxes={!conversation}
