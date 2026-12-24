@@ -1,6 +1,8 @@
 import { useActiveConnection, useConnections } from '@/hooks/use-connections';
 import { keepPage, offerAgain, sendWithUndo } from '@/lib/undo-send';
 import { useTRPC, useTRPCClient } from '@/providers/query-provider';
+import { composerAddress } from '@/hooks/use-composer-address';
+import { useSwitchMailbox } from '@/hooks/use-switch-mailbox';
 import type { AppRouter, ParamsOf } from '@zero/server/trpc';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { errorText, isRefusal } from '@/lib/error-text';
@@ -16,6 +18,8 @@ import { goesOut } from '@/lib/send-times';
 import { useNavigate } from 'react-router';
 import { m } from '@/paraglide/messages';
 import outbox from '@zero/server/outbox';
+import { flushSync } from 'react-dom';
+import { useQueryStates } from 'nuqs';
 
 type Email = Omit<inferRouterInputs<AppRouter>['mail']['send'], 'attachments'> & {
   attachments: File[];
@@ -46,8 +50,8 @@ const unanswered = new Map<string, { sendId: string; draftId?: string }>();
 
 interface Composer {
   /**
-   * Opens it again as it was written, in the draft it is kept as. `moved`: the tab shows another
-   * mailbox by now, which has neither that draft nor the conversation. `reached` have it already.
+   * Opens it again as it was written, in the draft it is kept as. `moved`: its mailbox could not be
+   * opened, and the one shown has neither that draft nor the conversation. `reached` have it already.
    */
   reopen: (draftId: string | null | undefined, moved: boolean, reached: string[]) => void;
   onSent: () => void;
@@ -57,20 +61,38 @@ interface Composer {
 }
 
 /**
- * Opens an email again wherever the person is by now. A reply opens in its conversation, as the
- * page it was written on shows; a new email on any mail page.
+ * Opens an email again wherever the person is by now, in the mailbox it was written in. A reply
+ * opens in its conversation, as the page it was written on shows; a new email on any mail page.
  */
 export function useReopen() {
   const navigate = useNavigate();
+  const switchMailbox = useSwitchMailbox();
+  const { connections } = useTRPCClient();
+  const [, setComposer] = useQueryStates(composerAddress);
+  // What is being written here goes, and saves, before anything else happens: still here, it would
+  // take the draft of the email that opens for its own.
+  const close = () => flushSync(() => void setComposer(null));
   return async (
     written: { mailbox: string | null; page: string; answers: boolean },
     open: (moved: boolean) => void,
   ) => {
-    const moved = written.mailbox !== tabMailbox();
+    const { mailbox } = written;
+    let moved = mailbox !== tabMailbox();
+    if (moved && mailbox) {
+      // Asked now: it may have been removed since. If that can't be told, the switch is tried.
+      const own = await connections.list.query().catch(() => undefined);
+      if (!own || own.connections.some(({ id }) => id === mailbox)) {
+        // It saves in its own mailbox, and the conversation open here is not in the other one.
+        close();
+        await navigate('/mail/inbox');
+        moved = !(await switchMailbox(mailbox));
+      }
+    }
     const answers = written.answers && !moved;
     const { pathname } = window.location;
     if (answers ? pathname !== written.page : !pathname.startsWith('/mail/'))
       await navigate(answers ? written.page : '/mail/inbox');
+    close();
     open(moved);
   };
 }
@@ -103,11 +125,8 @@ export function useSendEmail() {
       page: window.location.pathname,
       answers: !!written.replyToMessageId,
     };
-    // Undo can come while the composer is still sweeping away: opened then, it would close again.
-    const reopen = async (draftId?: string | null, reached: string[] = []) => {
-      for (let i = 0; i < 40 && isOpen(); i++) await new Promise((done) => setTimeout(done, 50));
-      await reopenOnPage(from, (moved) => composer.reopen(draftId, moved, reached));
-    };
+    const reopen = (draftId?: string | null, reached: string[] = []) =>
+      reopenOnPage(from, (moved) => composer.reopen(draftId, moved, reached));
     // Refused with its composer gone: nothing else saves what was written last.
     const keep = async () => {
       const draftId = await composer.keep().catch(() => undefined);

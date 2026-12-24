@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'r
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DRAFT_STALE_MS, useDraftsChanged } from '@/hooks/use-drafts';
 import { parseAsString, useQueryState, useQueryStates } from 'nuqs';
+import { composerAddress } from '@/hooks/use-composer-address';
 import { PencilCompose, Sparkles } from '../icons/icons';
 import { useTRPC } from '@/providers/query-provider';
 import { Button } from '@/components/ui/button';
@@ -20,13 +21,7 @@ import { toast } from 'sonner';
  */
 export const loadReplyComposer = () => import('./reply-composer');
 
-const composerUrlState = {
-  threadId: parseAsString,
-  isComposeOpen: parseAsString,
-  mode: parseAsString,
-  activeReplyId: parseAsString,
-  draftId: parseAsString,
-};
+const composerUrlState = { threadId: parseAsString, ...composerAddress };
 
 /**
  * Opens a saved draft where `draftOpening` says: in the reply composer under the message it

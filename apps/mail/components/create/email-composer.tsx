@@ -167,7 +167,7 @@ interface EmailComposerProps {
   onClose?: () => void;
   /** Set to what closes it safely, for a close button outside of it. */
   closeRef?: { current: () => unknown };
-  /** Opens what was written again. `moved`: the tab shows another mailbox than its draft's. */
+  /** Opens what was written again. `moved`: its mailbox could not be opened. */
   onReopen: (written: Written, draftId: string | null, moved: boolean) => void;
   className?: string;
   autofocus?: boolean;
@@ -990,6 +990,8 @@ export function EmailComposer({
     closingRef.current = true;
     const id = await saveDraft();
     closingRef.current = false;
+    // Gone meanwhile: what is open now is another email.
+    if (!mountedRef.current) return true;
     if (id && !hasUnsavedChangesRef.current) {
       // `leave` says that it was not sent.
       if (!sendErrorRef.current) toast(m['common.composer.draftSaved']());
@@ -1028,8 +1030,9 @@ export function EmailComposer({
           toast.error(m['common.composer.deleteDraftFailed']());
       }
     }
-    if (mountedRef.current) void setDraftId(null);
     toast(m['common.composer.draftDiscarded']());
+    if (!mountedRef.current) return;
+    void setDraftId(null);
     onClose?.();
   };
 
