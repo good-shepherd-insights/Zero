@@ -27,7 +27,6 @@ import { formatDateTime } from '@/lib/timezones';
 import { Button } from '@/components/ui/button';
 import { useThread } from '@/hooks/use-threads';
 import { useSession } from '@/lib/auth-client';
-import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
 import type { ParsedMessage } from '@/types';
 import { leaveOut } from '@/lib/recipients';
@@ -420,7 +419,7 @@ function ReplyComposerBody({
       bcc: data.bcc?.map((email) => toSender(email, names)),
       subject: data.subject,
       message: data.message,
-      attachments: await serializeFiles(data.attachments),
+      attachments: data.attachments,
       fromEmail,
       draftId: data.draftId ?? undefined,
       signatureId: data.signatureId,

@@ -10,7 +10,6 @@ import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from '@/lib/auth-client';
-import { serializeFiles } from '@/lib/schemas';
 import { useDraft } from '@/hooks/use-drafts';
 import { leaveOut } from '@/lib/recipients';
 
@@ -159,7 +158,7 @@ export function CreateEmail({
       bcc: data.bcc?.map((email) => ({ email, name: email?.split('@')[0] || email })),
       subject: data.subject,
       message: data.message,
-      attachments: await serializeFiles(data.attachments),
+      attachments: data.attachments,
       fromEmail: fromName.trim() ? `${fromName.replace(/[<>]/g, '')} <${fromEmail}>` : fromEmail,
       // The composer passes its own draft id; ours may be stale.
       draftId: data.draftId ?? draftId ?? undefined,

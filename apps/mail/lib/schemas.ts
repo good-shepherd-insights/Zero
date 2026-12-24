@@ -12,8 +12,9 @@ export const serializeFiles = async (files: File[]) => {
   return await Promise.all(
     files.map(async (file) => {
       const reader = new FileReader();
-      const base64 = await new Promise<string>((resolve) => {
-        reader.onloadend = () => {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        reader.onerror = () => reject(reader.error);
+        reader.onload = () => {
           const base64String = reader.result as string;
           resolve(base64String.split(',')[1]!); // Remove the data URL prefix
         };

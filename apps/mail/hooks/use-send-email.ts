@@ -10,13 +10,16 @@ import { useMutation } from '@tanstack/react-query';
 import { useSettings } from '@/hooks/use-settings';
 import { isTRPCClientError } from '@trpc/client';
 import { tabMailbox } from '@/lib/tab-mailbox';
+import { serializeFiles } from '@/lib/schemas';
 import { mailboxOf } from '@/lib/send-from';
 import { goesOut } from '@/lib/send-times';
 import { useNavigate } from 'react-router';
 import { m } from '@/paraglide/messages';
 import outbox from '@zero/server/outbox';
 
-type Email = inferRouterInputs<AppRouter>['mail']['send'];
+type Email = Omit<inferRouterInputs<AppRouter>['mail']['send'], 'attachments'> & {
+  attachments: File[];
+};
 
 /** Its From is no address of a mailbox shown here, as when that mailbox was just removed. */
 const fromIsGone = new Error('addressNotFound');
@@ -95,12 +98,10 @@ export function useSendEmail() {
       open: active ?? undefined,
       reply: !!(written.replyToMessageId ?? written.threadId),
     });
-    if (!connectionId) throw fromIsGone;
-    const email = { ...written, connectionId };
     const from = {
       mailbox: tabMailbox(),
       page: window.location.pathname,
-      answers: !!email.replyToMessageId,
+      answers: !!written.replyToMessageId,
     };
     // Undo can come while the composer is still sweeping away: opened then, it would close again.
     const reopen = async (draftId?: string | null, reached: string[] = []) => {
@@ -113,6 +114,18 @@ export function useSendEmail() {
       refresh();
       return draftId;
     };
+    // Its composer says why it isn't sent. Closed meanwhile, the email is offered again here.
+    const notSent = async (error: unknown) => {
+      if (!isOpen()) {
+        const settle = keepPage();
+        const kept = await keep();
+        offerAgain(sendErrorText(error), () => void reopen(kept), { settle });
+      }
+      throw error;
+    };
+    if (!connectionId) return notSent(fromIsGone);
+    const attachments = await serializeFiles(written.attachments).catch(notSent);
+    const email = { ...written, attachments, connectionId };
     const mailbox =
       connections?.connections.find((each) => each.id === email.connectionId) ?? active;
     const later = !!email.scheduledAt;
@@ -142,14 +155,9 @@ export function useSendEmail() {
       ...email,
       undo: !later,
       sendId: press.sendId,
-    }).catch(async (error: unknown) => {
+    }).catch((error: unknown) => {
       if (isRefusal(error)) unanswered.delete(same);
-      if (!isOpen()) {
-        const settle = keepPage();
-        const kept = await keep();
-        offerAgain(sendErrorText(error), () => void reopen(kept), { settle });
-      }
-      throw error;
+      return notSent(error);
     });
     unanswered.delete(same);
     // Saved while the first try's answer was missing: this email, unless the server took it only
