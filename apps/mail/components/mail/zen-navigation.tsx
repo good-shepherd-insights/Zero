@@ -8,13 +8,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Archive2, Eye, Star2, Trash } from '@/components/icons/icons';
 import { useOptimisticActions } from '@/hooks/use-optimistic-actions';
 import { useLocation, useNavigate, useParams } from 'react-router';
+import { useNewEmail } from '@/hooks/use-composer-address';
 import { navigationConfig } from '@/config/navigation';
 import { ChevronDown, SquarePen } from 'lucide-react';
 import { useMail } from '@/components/mail/use-mail';
 import { NavUser } from '@/components/ui/nav-user';
 import { Button } from '@/components/ui/button';
 import { m } from '@/paraglide/messages';
-import { useQueryState } from 'nuqs';
 
 export function ZenNavigation() {
   return (
@@ -115,11 +115,7 @@ export function ZenFolderSelect() {
 }
 
 export function ZenComposeButton() {
-  const [, setIsComposeOpen] = useQueryState('isComposeOpen');
-  const [, setDraftId] = useQueryState('draftId');
-  const [, setTo] = useQueryState('to');
-  const [, setMode] = useQueryState('mode');
-  const [, setActiveReplyId] = useQueryState('activeReplyId');
+  const newEmail = useNewEmail();
 
   return (
     <Tooltip>
@@ -128,13 +124,7 @@ export function ZenComposeButton() {
           variant="ghost"
           className="h-7 w-7 rounded-md px-0"
           aria-label={m['common.commandPalette.commands.newEmail']()}
-          onClick={() => {
-            setDraftId(null);
-            setTo(null);
-            setMode(null);
-            setActiveReplyId(null);
-            setIsComposeOpen('true');
-          }}
+          onClick={() => newEmail()}
         >
           <SquarePen className="text-muted-foreground h-4 w-4" />
         </Button>

@@ -25,6 +25,7 @@ import {
   Users,
 } from 'lucide-react';
 import { SidebarToggle } from '@/components/ui/sidebar-toggle';
+import { useNewEmail } from '@/hooks/use-composer-address';
 import { LoadFailed } from '@/components/ui/load-failed';
 import { useTRPC } from '@/providers/query-provider';
 import { parseAsBoolean, useQueryState } from 'nuqs';
@@ -339,8 +340,7 @@ function Details({
   onDelete?: () => void;
 }) {
   const trpc = useTRPC();
-  const [, setComposeOpen] = useQueryState('isComposeOpen');
-  const [, setTo] = useQueryState('to');
+  const newEmail = useNewEmail();
   const { email } = person;
   const recent = useQuery(
     trpc.mail.listThreads.queryOptions({
@@ -410,13 +410,7 @@ function Details({
           {person.name && <p className={cn(wraps, 'text-muted-foreground text-sm')}>{email}</p>}
         </div>
       </div>
-      <Button
-        className={cn(primaryButton, 'mt-5 gap-1.5')}
-        onClick={() => {
-          void setTo(email);
-          void setComposeOpen('true');
-        }}
-      >
+      <Button className={cn(primaryButton, 'mt-5 gap-1.5')} onClick={() => newEmail(email)}>
         <Pencil className="size-3.5" />
         {m['common.commandPalette.commands.newEmail']()}
       </Button>

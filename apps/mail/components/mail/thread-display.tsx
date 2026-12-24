@@ -36,6 +36,7 @@ import { type ThreadDestination } from '@/lib/thread-actions';
 import { handleUnsubscribe } from '@/lib/email-utils.client';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { useThread, useThreads } from '@/hooks/use-threads';
+import { useNewEmail } from '@/hooks/use-composer-address';
 import { useAISidebar } from '@/components/ui/ai-sidebar';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { getMailLoadState } from '@/lib/mail-load-state';
@@ -230,7 +231,8 @@ export function ThreadDisplay() {
   const [navigationCommand, setNavigationCommand] = useAtom(mailNavigationCommandAtom);
   const trpc = useTRPC();
   const { mutateAsync: toggleImportant } = useMutation(trpc.mail.toggleImportant.mutationOptions());
-  const [isComposeOpen, setIsComposeOpen] = useQueryState('isComposeOpen');
+  const [isComposeOpen] = useQueryState('isComposeOpen');
+  const newEmail = useNewEmail();
   const [isCommandPaletteOpen] = useQueryState('isCommandPaletteOpen');
 
   // Get optimistic state for this thread
@@ -328,7 +330,7 @@ export function ThreadDisplay() {
     setNavigationCommand(null);
   }, [navigationCommand, handleNext, handlePrevious, setNavigationCommand]);
 
-  const threadHotkeysEnabled = !!id && !isComposeOpen && !isCommandPaletteOpen;
+  const threadHotkeysEnabled = !!id && isComposeOpen !== 'true' && !isCommandPaletteOpen;
   useHotkeys('escape', handleClose, {
     scopes: ['thread-display'],
     enabled: threadHotkeysEnabled,
@@ -473,7 +475,7 @@ export function ThreadDisplay() {
                       </button>
                     )}
                     <button
-                      onClick={() => setIsComposeOpen('true')}
+                      onClick={() => newEmail()}
                       className="bg-surface dark:bg-strong inline-flex h-7 items-center justify-center gap-0.5 overflow-hidden rounded-lg border px-2 dark:border-none"
                     >
                       <Mail className="fill-muted-foreground mr-1 h-3.5 w-3.5" />

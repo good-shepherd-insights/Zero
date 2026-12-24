@@ -19,7 +19,8 @@ vi.mock('@/hooks/use-labels', () => ({ useLabels: () => ({}) }));
 vi.mock('@/hooks/use-ai-enabled', () => ({ useAiEnabled: () => false }));
 vi.mock('@/lib/mail-layouts', () => ({ useMailLayout: () => ({}) }));
 vi.mock('@/lib/auth-client', () => ({ useSession: () => ({ data: { user: { id: 'me' } } }) }));
-vi.mock('nuqs', () => ({
+vi.mock('nuqs', async (original) => ({
+  ...(await original<object>()),
   useQueryState: (key: string) => [key === 'labels' ? labels : null, vi.fn()],
 }));
 vi.mock('react-hotkeys-hook', async (original) => ({

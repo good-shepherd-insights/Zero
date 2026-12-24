@@ -10,6 +10,7 @@ import { prefetchComposer } from '@/components/mail/compose-dialog';
 import React, { useMemo, useState } from 'react';
 import { useSession } from '@/lib/auth-client';
 
+import { useNewEmail } from '@/hooks/use-composer-address';
 import { useAiEnabled } from '@/hooks/use-ai-enabled';
 import { useSidebar } from '@/components/ui/sidebar';
 import { PencilCompose, X } from '../icons/icons';
@@ -172,26 +173,10 @@ function ComposeButton() {
   const { state } = useSidebar();
   const isMobile = useIsMobile();
 
-  const [, setDialogOpen] = useQueryState('isComposeOpen');
-  const [, setDraftId] = useQueryState('draftId');
-  const [, setTo] = useQueryState('to');
-  const [, setActiveReplyId] = useQueryState('activeReplyId');
-  const [, setMode] = useQueryState('mode');
-
-  const handleOpenChange = async (open: boolean) => {
-    if (!open) {
-      setDialogOpen(null);
-    } else {
-      setDialogOpen('true');
-    }
-    setDraftId(null);
-    setTo(null);
-    setActiveReplyId(null);
-    setMode(null);
-  };
+  const newEmail = useNewEmail();
   return (
     <button
-      onClick={() => handleOpenChange(true)}
+      onClick={() => newEmail()}
       onPointerEnter={prefetchComposer}
       onFocus={prefetchComposer}
       className="border-hairline bg-primary text-primary-foreground relative mb-1.5 inline-flex h-8 w-full items-center justify-center gap-1 self-stretch overflow-hidden rounded-lg border dark:border-none"

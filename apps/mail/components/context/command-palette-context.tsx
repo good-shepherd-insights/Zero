@@ -41,6 +41,7 @@ import { formatDateTime, formatInDisplayTimezone, getBrowserTimezone } from '@/l
 import { getMainSearchTerm, parseNaturalLanguageSearch } from '@/lib/utils';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useMutation, useQueries } from '@tanstack/react-query';
+import { useNewEmail } from '@/hooks/use-composer-address';
 import { useSearchValue } from '@/hooks/use-search-value';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useLocation, useNavigate } from 'react-router';
@@ -188,7 +189,7 @@ const deleteSavedSearch = (id: string) => {
 
 export function CommandPalette({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useQueryState('isCommandPaletteOpen');
-  const [, setIsComposeOpen] = useQueryState('isComposeOpen');
+  const newEmail = useNewEmail();
   const [currentView, setCurrentView] = useState<CommandView>('main');
   const [selectedDateFilter, setSelectedDateFilter] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined);
@@ -684,7 +685,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
       icon: Pencil2,
       shortcut: 'c',
       onClick: () => {
-        setIsComposeOpen('true');
+        newEmail();
       },
     });
 
@@ -798,7 +799,7 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
     });
 
     return result;
-  }, [pathname, setIsComposeOpen, quickFilterOptions]);
+  }, [pathname, newEmail, quickFilterOptions]);
 
   const hasMatchingCommands = useMemo(() => {
     if (!commandInputValue.trim()) return true;

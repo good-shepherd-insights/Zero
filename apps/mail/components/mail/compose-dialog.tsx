@@ -16,7 +16,8 @@ export function prefetchComposer() {
 }
 
 export function ComposeDialog() {
-  const [dialogOpen, setDialogOpen] = useQueryState('isComposeOpen');
+  const [isComposeOpen, setDialogOpen] = useQueryState('isComposeOpen');
+  const dialogOpen = isComposeOpen === 'true';
   const [, setDraftId] = useQueryState('draftId');
   const [to, setTo] = useQueryState('to');
   const [, setActiveReplyId] = useQueryState('activeReplyId');
@@ -25,7 +26,7 @@ export function ComposeDialog() {
 
   return (
     <Dialog
-      open={!!dialogOpen}
+      open={dialogOpen}
       onOpenChange={(open) => {
         setDialogOpen(open ? 'true' : null);
         setDraftId(null);
