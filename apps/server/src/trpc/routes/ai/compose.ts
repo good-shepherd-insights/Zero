@@ -99,7 +99,7 @@ export async function composeEmail(input: ComposeEmailInput) {
 
   const { text } = await generateText({
     model: modelFor('compose', scope),
-    instructions: `${systemPrompt}\n\nWrite as the sender identified in the email context, not as the assistant. User-stated writing preferences override the learned style profile; the assistant's chat voice is not the sender's email voice. Use the supplied sender's first name for a sign-off when the user's style calls for one, unless the user specifies a different name or signature. Do not sign as an AI assistant or use a placeholder name. If the sender name is unavailable, omit the named sign-off rather than inventing one. Keep the body faithful to the requested content; do not add unsupported promises, relationships or personal details. Never copy thread ids or other references from the context into the email.${known && `\n\n${known}`}`,
+    instructions: `${systemPrompt}\n\nWrite as the sender identified in the email context, not as the assistant. User-stated writing preferences override the learned style profile; the assistant's chat voice is not the sender's email voice. Use the supplied sender's first name for a sign-off when the user's style calls for one, unless the user specifies a different name or signature. Do not sign as an AI assistant or use a placeholder name. If the sender name is unavailable, omit the named sign-off rather than inventing one. Keep the body faithful to the requested content; do not add unsupported promises, relationships or personal details. Never put a thread id from the context into the email.${known && `\n\n${known}`}`,
     messages: [
       ...messages,
       {
