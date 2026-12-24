@@ -1,22 +1,10 @@
-import type { LabelStorage } from '../mail-label-store';
 import { describe, expect, it } from 'vitest';
-import { DatabaseSync } from 'node:sqlite';
-import { FactQueue } from './fact-queue';
+import { sqliteQueue } from './testing';
 
-const queue = () => {
-  const db = new DatabaseSync(':memory:');
-  const storage: LabelStorage = {
-    exec: (query, ...args) =>
-      /^\s*SELECT/i.test(query)
-        ? (db.prepare(query).all(...args) as Record<string, string | number | null>[])
-        : (db.prepare(query).run(...args), []),
-    transaction: (fn) => fn(),
-  };
-  return new FactQueue(storage);
-};
+const queue = () => sqliteQueue().queue;
 
 describe('FactQueue', () => {
-  it('holds each thread once, and again only when it has newer mail', () => {
+  it('holds each thread once, and again whenever it is marked', () => {
     const q = queue();
     q.mark([
       { threadId: 't1', date: 5 },
@@ -24,15 +12,18 @@ describe('FactQueue', () => {
       { threadId: 't2', date: 1 },
     ]);
     expect(q.due(10)).toEqual([
-      { threadId: 't1', newest: 5 },
-      { threadId: 't2', newest: 1 },
+      { threadId: 't1', newest: 6, extracted: 0 },
+      { threadId: 't2', newest: 1, extracted: 0 },
     ]);
-    q.done('t1', 5);
-    q.mark([{ threadId: 't1', date: 5 }]);
-    expect(q.due(10)).toEqual([{ threadId: 't2', newest: 1 }]);
-    q.mark([{ threadId: 't1', date: 9 }]);
-    expect(q.due(1)).toEqual([{ threadId: 't1', newest: 9 }]);
+    q.done('t1', 6, ['m1']);
+    expect(q.due(10)).toEqual([{ threadId: 't2', newest: 1, extracted: 0 }]);
+    // A late message (dated before the last draw) or one after a future-dated one queues it too.
+    q.mark([{ threadId: 't1', date: 2 }]);
+    expect(q.due(1)).toEqual([{ threadId: 't1', newest: 7, extracted: 6 }]);
+    expect(q.readKeys('t1')).toEqual(new Set(['m1']));
+    expect(q.readKeys('t2')).toBeUndefined();
     q.clear();
     expect(q.due(10)).toEqual([]);
+    expect(q.readKeys('t1')).toBeUndefined();
   });
 });

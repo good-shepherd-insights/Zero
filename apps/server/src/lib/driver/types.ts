@@ -168,6 +168,8 @@ export interface MailManager {
   setSenderName?(name: string): void;
   /** Each thread's newest message, in brief, in the order given; unknown ids are left out. */
   threadBriefs?(threadIds: string[]): ThreadBrief[];
+  /** The date the mailbox stores for each of a thread's messages, drafts left out, by message id. */
+  messageDates?(threadId: string): Map<string, number>;
   sendingStatus?(): Promise<SendingStatus>;
   /** Addresses the provider files mail from itself (e.g. a welcome), which waits on no reply. */
   automatedSenders?(): string[];

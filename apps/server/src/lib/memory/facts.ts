@@ -1,6 +1,8 @@
 import { contextConfig, mailboxMemoryStore } from '../ai/context';
 import { getMailboxAi, limitAi } from '../ai-access';
+import type { MailManager } from '../driver/types';
 import { untrustedBlock } from '../ai/untrusted';
+import type { ParsedMessage } from '../../types';
 import { ReasonError } from '../error-reasons';
 import type { FactQueue } from './fact-queue';
 import { isAiEnabled } from '../ai-settings';
@@ -72,6 +74,8 @@ type KeptFact = {
 
 /** Draws one thread's facts into memory, one model call; returns the facts kept. */
 const drawFacts = async (ai: MailboxAi, threadId: string, threadText: string) => {
+  // Nothing to read (e.g. the thread holds only a draft): no model call.
+  if (!threadText) return [];
   await limitAi(ai.work);
   const before = await withDb(async (db) => mailboxMemoryStore(db, ai.work.scope).list());
   const noted = before.filter((f) => f.threadId === threadId);
@@ -120,20 +124,51 @@ const drawOnce = (ai: MailboxAi, threadId: string, threadText: () => Promise<str
   return run;
 };
 
+type ThreadMail = Pick<MailManager, 'get' | 'messageDates'>;
+type ToText = (messages: ParsedMessage[]) => Promise<string>;
+
+/**
+ * A thread's messages not in `held`, drafts left out (the sent copy is read instead), as text,
+ * and their ids; the mail is fetched only if the store has some.
+ */
+const readMessages = async (
+  mail: ThreadMail,
+  toText: ToText,
+  threadId: string,
+  held = new Set<string>(),
+) => {
+  const stored = mail.messageDates?.(threadId);
+  if (stored && [...stored.keys()].every((id) => held.has(id))) return { text: '', read: [] };
+  const { messages } = await mail.get(threadId);
+  const read = messages.filter((m) => !m.isDraft && !held.has(m.id));
+  return { text: read.length ? await toText(read) : '', read: read.map((m) => m.id) };
+};
+
 /**
  * Draws facts from the mailbox's due threads into its memory, one model call each, while its
- * holder has AI on and facts not turned off. A failure leaves the thread due.
+ * holder has AI on and facts not turned off. Each draw reads only the messages no draw has read;
+ * a failure leaves the thread due.
  */
 export const drainFacts = async (
   connectionId: string,
   queue: FactQueue,
-  threadText: (threadId: string) => Promise<string>,
+  mail: ThreadMail,
+  toText: ToText,
 ) => {
   const ai = await factsAi(connectionId);
   if (!ai) return;
-  for (const { threadId, newest } of queue.due(factsConfig.batch)) {
-    await drawOnce(ai, threadId, () => threadText(threadId));
-    queue.done(threadId, newest);
+  for (const { threadId, newest, extracted } of queue.due(factsConfig.batch)) {
+    const kept = queue.readKeys(threadId);
+    // Drawn before read messages were kept: what it held up to that draw counts as read.
+    const before = kept
+      ? []
+      : [...(mail.messageDates?.(threadId) ?? [])].flatMap(([id, date]) =>
+          date <= extracted ? [id] : [],
+        );
+    const held = kept ?? new Set<string>(before);
+    const { text, read } = await readMessages(mail, toText, threadId, held);
+    if (text) await drawOnce(ai, threadId, async () => text);
+    queue.done(threadId, newest, [...before, ...read]);
   }
 };
 
@@ -142,12 +177,19 @@ export const rememberThreadNow = async (
   connectionId: string,
   queue: FactQueue,
   thread: { threadId: string; date: number },
-  threadText: () => Promise<string>,
+  mail: ThreadMail,
+  toText: ToText,
 ) => {
   const ai = await factsAi(connectionId);
   if (!ai) throw new ReasonError('aiDisabled');
-  const kept = await drawOnce(ai, thread.threadId, threadText);
+  // Joined to a drain's draw, it reads nothing itself; the drain marks what it read.
+  let read: string[] = [];
+  const kept = await drawOnce(ai, thread.threadId, async () => {
+    const whole = await readMessages(mail, toText, thread.threadId);
+    read = whole.read;
+    return whole.text;
+  });
   queue.mark([thread]);
-  queue.done(thread.threadId, thread.date);
+  queue.done(thread.threadId, thread.date, read);
   return kept;
 };

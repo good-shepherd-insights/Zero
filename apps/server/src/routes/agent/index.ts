@@ -1867,9 +1867,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     const driver = this.driver;
     const [brief] = driver?.threadBriefs?.([threadId]) ?? [];
     if (!driver || !brief) throw new ReasonError('notThisMailbox');
-    return rememberThreadNow(this.name, this.factQueue, brief, async () =>
-      threadToXML((await driver.get(threadId)).messages),
-    );
+    return rememberThreadNow(this.name, this.factQueue, brief, driver, threadToXML);
   }
 
   /** Where remembered facts came from: each thread's sender and date. */
@@ -1883,9 +1881,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     if (this.draining || !driver) return;
     this.draining = true;
     try {
-      await drainFacts(this.name, this.factQueue, async (threadId) =>
-        threadToXML((await driver.get(threadId)).messages),
-      );
+      await drainFacts(this.name, this.factQueue, driver, threadToXML);
     } catch (error) {
       // AI off or over its limit, or a failed call: the thread stays due for the next run.
       if (!(error instanceof ReasonError))
