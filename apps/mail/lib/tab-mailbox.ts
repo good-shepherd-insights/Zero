@@ -14,9 +14,13 @@ let cached: string | null = null;
 const show = (id: string | null) =>
   id ? sessionStorage.setItem(KEY, id) : sessionStorage.removeItem(KEY);
 
-/** Says in a request which mailbox it is for. The server checks that it is the person's own. */
-export const mailboxHeader = () => {
-  const id = tabMailbox();
+/**
+ * Says in a request which mailbox it is for: the one its context names, else the one shown when it
+ * leaves. The server checks that it is the person's own.
+ */
+export const mailboxHeader = (request?: { opList: { context: { mailbox?: string | null } }[] }) => {
+  // Each request goes alone (maxItems: 1), so the first is the only one.
+  const id = request?.opList[0]?.context.mailbox ?? tabMailbox();
   return id ? { 'X-Mailbox-Id': id } : {};
 };
 

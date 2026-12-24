@@ -1,11 +1,11 @@
 import { useActiveConnection, useConnections } from '@/hooks/use-connections';
 import { keepPage, offerAgain, sendWithUndo } from '@/lib/undo-send';
+import { useTRPC, useTRPCClient } from '@/providers/query-provider';
 import type { AppRouter, ParamsOf } from '@zero/server/trpc';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { errorText, isRefusal } from '@/lib/error-text';
 import { useHeldSends } from '@/hooks/use-held-sends';
 import type { inferRouterInputs } from '@trpc/server';
-import { useTRPC } from '@/providers/query-provider';
 import { useMutation } from '@tanstack/react-query';
 import { useSettings } from '@/hooks/use-settings';
 import { isTRPCClientError } from '@trpc/client';
@@ -85,7 +85,7 @@ export function useSendEmail() {
   const { data: settings } = useSettings();
   const { follow, refresh } = useHeldSends();
   const reopenOnPage = useReopen();
-  const { mutate: deleteDraft } = useMutation(trpc.drafts.delete.mutationOptions());
+  const { drafts } = useTRPCClient();
 
   return async (written: Email, { onSent, isOpen, ...composer }: Composer) => {
     // Named here, so it goes out from the address shown whatever mailbox opens meanwhile.
@@ -155,7 +155,10 @@ export function useSendEmail() {
     // Saved while the first try's answer was missing: this email, unless the server took it only
     // now. Then it holds the draft, and refuses.
     if (email.draftId && email.draftId !== press.draftId)
-      deleteDraft({ id: email.draftId }, { onSettled: refresh });
+      void drafts.delete
+        .mutate({ id: email.draftId }, { context: { mailbox: from.mailbox } })
+        .catch(console.error)
+        .finally(refresh);
     if (held && 'id' in held)
       void follow({ ...held, connectionId: mailbox.id }, { later, reopen, onSent });
   };

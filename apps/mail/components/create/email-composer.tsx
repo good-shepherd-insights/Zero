@@ -44,6 +44,7 @@ import { useActiveConnection, useConnections } from '@/hooks/use-connections';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TextEffect } from '@/components/motion-primitives/text-effect';
 import { ImageCompressionSettings } from './image-compression-settings';
+import { useTRPC, useTRPCClient } from '@/providers/query-provider';
 import { isLikelyNoReply, type ReplyMode } from '@/lib/reply';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import type { ImageQuality } from '@/lib/image-compression';
@@ -55,7 +56,6 @@ import { AnimatePresence, motion } from 'motion/react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAiEnabled } from '@/hooks/use-ai-enabled';
 import { useDraftsChanged } from '@/hooks/use-drafts';
-import { useTRPC } from '@/providers/query-provider';
 import { useSettings } from '@/hooks/use-settings';
 
 import { keepPage, offerAgain } from '@/lib/undo-send';
@@ -193,6 +193,10 @@ export interface ReplyContext {
   canReplyAll: boolean;
   onModeChange: (mode: ReplyMode) => void;
 }
+
+/** Why the server refused, if it said. */
+const reasonOf = (error: unknown) =>
+  isTRPCClientError<AppRouter>(error) ? error.data?.reason : undefined;
 
 const schema = z.object({
   to: z.array(z.string().email()).min(1),
@@ -342,6 +346,7 @@ export function EmailComposer({
   const closingRef = useRef(false);
   const leaveRef = useRef(async () => {});
   const openedIn = useRef(tabMailbox());
+  const mailboxGoneRef = useRef(false);
   const openedOn = useRef(window.location.pathname);
   const reopenOnPage = useReopen();
   const sendingRef = useRef(false);
@@ -423,8 +428,17 @@ export function EmailComposer({
 
   const trpc = useTRPC();
   const { mutateAsync: aiCompose } = useMutation(trpc.ai.compose.mutationOptions());
-  const { mutateAsync: createDraft } = useMutation(trpc.drafts.create.mutationOptions());
-  const { mutateAsync: deleteDraft } = useMutation(trpc.drafts.delete.mutationOptions());
+  const { drafts } = useTRPCClient();
+  /** Its draft is in the mailbox it was written in, whichever is open when the request leaves. */
+  const inItsMailbox = () => ({ context: { mailbox: openedIn.current } });
+  const { mutateAsync: createDraft } = useMutation({
+    ...trpc.drafts.create.mutationOptions(),
+    mutationFn: (draft) => drafts.create.mutate(draft, inItsMailbox()),
+  });
+  const { mutateAsync: deleteDraft } = useMutation({
+    ...trpc.drafts.delete.mutationOptions(),
+    mutationFn: (draft) => drafts.delete.mutate(draft, inItsMailbox()),
+  });
   const draftsChanged = useDraftsChanged();
   const { mutateAsync: generateEmailSubject } = useMutation(
     trpc.ai.generateEmailSubject.mutationOptions(),
@@ -656,10 +670,7 @@ export function EmailComposer({
         isOpen: () => mountedRef.current,
         keep: async () => {
           const attachments = await serializeFiles(values.attachments ?? []);
-          // Another mailbox, opened meanwhile, has neither the draft nor the conversation.
-          return openedIn.current === tabMailbox()
-            ? writeDraft({ ...values, attachments }, message, savedDraftId)
-            : savedDraftId;
+          return writeDraft({ ...values, attachments }, message, savedDraftId);
         },
       });
       if (!mountedRef.current) return;
@@ -686,7 +697,7 @@ export function EmailComposer({
       const text = sendErrorText(error);
       showSendError(
         text,
-        isTRPCClientError<AppRouter>(error) && error.data?.reason === 'noPostalAddress' ? (
+        reasonOf(error) === 'noPostalAddress' ? (
           <>
             {text}. {/* In a tab of its own: the email stays as it is. */}
             <Link to="/settings/sending" target="_blank" className="font-medium underline">
@@ -791,8 +802,8 @@ export function EmailComposer({
         threadId: null,
         fromEmail: email.fromEmail ? email.fromEmail : null,
         signatureId,
-        // Another mailbox doesn't have the conversation.
-        ...(openedIn.current === tabMailbox() && draftThreading),
+        // Its conversation went with its mailbox.
+        ...(!mailboxGoneRef.current && draftThreading),
       });
       return saved?.id ?? id;
     },
@@ -866,12 +877,15 @@ export function EmailComposer({
         if (mountedRef.current) setLastSavedAt(Date.now());
         return id;
       } catch (error) {
+        const reason = reasonOf(error);
+        // Its mailbox was removed, and the tab shows another one now: it goes on there.
+        if (reason === 'openMailboxGone' && openedIn.current !== tabMailbox()) {
+          openedIn.current = tabMailbox();
+          mailboxGoneRef.current = true;
+          return await write();
+        }
         // Sent, on its way or deleted: what is written here goes on as its own draft.
-        if (
-          isTRPCClientError<AppRouter>(error) &&
-          ['draftGone', 'emailWaiting'].includes(error.data?.reason ?? '') &&
-          draftIdRef.current
-        ) {
+        if ((reason === 'draftGone' || reason === 'emailWaiting') && draftIdRef.current) {
           draftIdRef.current = null;
           return await write();
         }
@@ -1009,7 +1023,9 @@ export function EmailComposer({
         void draftsChanged();
       } catch (error) {
         console.error('Failed to delete draft:', error);
-        toast.error(m['common.composer.deleteDraftFailed']());
+        // Its mailbox was removed, and the draft with it.
+        if (reasonOf(error) !== 'openMailboxGone')
+          toast.error(m['common.composer.deleteDraftFailed']());
       }
     }
     if (mountedRef.current) void setDraftId(null);

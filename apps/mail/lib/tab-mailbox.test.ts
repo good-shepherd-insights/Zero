@@ -202,6 +202,23 @@ const server = () => {
 };
 const archive = { threadId: ['t0'], addLabels: [], removeLabels: ['INBOX'] };
 
+it('a request goes to the mailbox it names, also beside one that names none', async () => {
+  store.set('tab-mailbox', 'shop');
+  await load({});
+  const { requests, api } = server();
+  const draft = { to: '', subject: '', message: 'x', id: null, threadId: null, fromEmail: null };
+  await Promise.all([
+    api.drafts.create.mutate(draft, { context: { mailbox: 'home' } }),
+    api.drafts.create.mutate(draft),
+    api.drafts.create.mutate(draft, { context: { mailbox: null } }),
+  ]);
+  expect(requests).toEqual([
+    'drafts.create in home',
+    'drafts.create in shop',
+    'drafts.create in shop',
+  ]);
+});
+
 it('a switch sends what waits for its Undo time first, in the mailbox it belongs to, once', async () => {
   const show = await load({ 'connections.getDefault': () => ({ id: 'shop' }) });
   show('connections.getDefault');
