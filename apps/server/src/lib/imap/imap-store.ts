@@ -497,6 +497,8 @@ export class ImapIndexStore {
     /** Indexed for search when given; also fills them in on a message indexed without. */
     search?: SearchIndexFields;
     fullText?: FullTextFields;
+    /** Takes the place of the message with this key in the folder, in one step. */
+    replace?: boolean;
     /** The provider's own conversation; without one, the thread comes from the headers. */
     conversationId?: string;
   }): { key: string; threadId: string; created: boolean; category: MailCategory | null } {
@@ -513,6 +515,13 @@ export class ImapIndexStore {
         uid,
       )[0];
       if (existingAt && existingAt.key !== key) this.removeLocationsUnsafe(folder, [uid]);
+      if (input.replace)
+        this.removeLocationsUnsafe(
+          folder,
+          this.rows('SELECT uid FROM imap_locations WHERE folder = ? AND key = ?', folder, key).map(
+            (row) => Number(row.uid),
+          ),
+        );
 
       let threadId = this.threadOf(key);
       const created = !threadId;

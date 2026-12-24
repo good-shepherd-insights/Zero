@@ -213,6 +213,17 @@ it('lets only the send that claimed a draft delete it', async () => {
   expect(driver.sendDraft).not.toHaveBeenCalled();
 });
 
+it('answers that a draft is gone when it went while it was being saved', async () => {
+  const { box, driver } = mailbox();
+  driver.createDraft.mockRejectedValueOnce(
+    new MailSendError('x', 'E_X', { is: 'notSent', reason: 'draftGone' }),
+  );
+  expect(await box.createDraft({ id: 'd1' } as never)).toEqual({ refused: 'draftGone' });
+  expect(driver.createDraft).toHaveBeenCalledTimes(1);
+  driver.createDraft.mockRejectedValueOnce(new Error('storage is down'));
+  await expect(box.createDraft({ id: 'd1' } as never)).rejects.toThrow('storage is down');
+});
+
 const refused = (fate: SendFate, reason?: 'signingFailed' | 'sendingPaused') =>
   new MailSendError('Said no', 'E_X', fate, [], { reason });
 

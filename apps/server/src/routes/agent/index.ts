@@ -67,6 +67,14 @@ import {
   sweepOrphanedAttachments,
 } from '../../lib/chat-attachments';
 import {
+  DRAFT_GONE,
+  notHeld,
+  Outbox,
+  orRefusal,
+  type OutboxCalls,
+  type SendTry,
+} from '../../lib/outbox';
+import {
   holdChat,
   isHeld,
   settleHold,
@@ -86,7 +94,6 @@ import {
 } from '../../lib/memory/recall';
 import { getZeroAgent, getZeroSocketAgent, withDb, withFreshDb } from '../../lib/server-utils';
 import { findMailProvider, mailProvider, type RoutedMailbox } from '../../lib/mail-providers';
-import { notHeld, Outbox, orRefusal, type OutboxCalls, type SendTry } from '../../lib/outbox';
 import { MailSendError, outreachRefusal, type OutreachAnswer } from '../../lib/driver/types';
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
 import { htmlToText, threadToXML } from '../../thread-workflow-utils/workflow-utils';
@@ -106,6 +113,7 @@ import { ConnectedMarketing } from '../../lib/outreach/connected';
 import { assistantSystem } from '../../lib/ai/context/assistant';
 import { MailHistoryStore } from '../../lib/mail-history-store';
 import { MailCleanupStore } from '../../lib/mail-cleanup-store';
+import { fateOf, notStarted } from '../../lib/driver/send-fate';
 import { searchAssistantSystemPrompt } from '../../lib/prompts';
 import { unwrapGmailError } from '../../lib/gmail-quota-error';
 import { MailSearchStore } from '../../lib/mail-search-store';
@@ -117,7 +125,6 @@ import { marketingTerms } from '../../lib/outreach/terms';
 import { logAiCall, modelFor } from '../../lib/ai-models';
 import { namedMailbox } from '../../lib/mailbox-profile';
 import { FactQueue } from '../../lib/memory/fact-queue';
-import { notStarted } from '../../lib/driver/send-fate';
 import { withRetry } from '../../lib/gmail-rate-limit';
 import { sendCopies } from '../../lib/outreach/copies';
 import { forgetMemory } from '../../lib/memory/forget';
@@ -2869,7 +2876,11 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     if (refused) return refused;
     // First, so an email sent meanwhile can't take the draft with this change in it.
     if (draftData.id) this.outboxStore.draftChanged(draftData.id);
-    return this.saveDraft(draftData);
+    return this.saveDraft(draftData).catch((error: unknown) => {
+      const fate = fateOf(error);
+      if (fate.is === 'notSent' && fate.reason === 'draftGone') return DRAFT_GONE;
+      throw error;
+    });
   }
 
   private async saveDraft(draftData: CreateDraftData) {

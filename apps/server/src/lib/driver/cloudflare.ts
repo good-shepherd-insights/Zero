@@ -188,6 +188,8 @@ const FOLDERS: Record<SystemFolderLabel, string> = {
   TRASH: 'Trash',
   ARCHIVE: 'Archive',
 };
+const DRAFT_FLAGS = ['\\Draft', '\\Seen'];
+const SAVE_WAIT_MS = 10_000;
 const UID_VALIDITY = 1;
 /** The backfill row that fills the keyword index (row 1 fills search fields). */
 const FULL_TEXT_BACKFILL = 2;
@@ -384,19 +386,29 @@ export class CloudflareMailManager implements MailManager {
       return { key, threadId: existing.threadId, created: false, category: existing.category };
     // Bytes first: an index row must never point at a missing message.
     if (!existing) await deps.blobs.put(this.rawKey(key), raw);
+    return this.store.upsertMessage(await this.entryOf(raw, headers, folder, flags, internalDate));
+  }
+
+  /** What the index holds of a message in a folder. */
+  private async entryOf(
+    raw: Uint8Array,
+    headers: ParsedHeaders,
+    folder: string,
+    flags: string[],
+    internalDate = Date.now(),
+  ) {
     const { fullText } = this.settings;
-    const result = this.store.upsertMessage({
+    return {
       folder,
       uidValidity: UID_VALIDITY,
       uid: this.nextUid(folder),
       flags,
       size: raw.length,
-      internalDate: internalDate ?? Date.now(),
+      internalDate,
       headers,
       search: searchFields(headers.fields),
       fullText: fullText && (await fullTextFields(raw, headers, fullText.bodyMaxChars)),
-    });
-    return result;
+    };
   }
 
   /**
@@ -1031,11 +1043,8 @@ export class CloudflareMailManager implements MailManager {
     );
   }
 
-  /** Drafts being saved this moment, once per save: in between, the store has none of them. */
-  private rewriting: string[] = [];
-
   hasDraft(id: string) {
-    return this.rewriting.includes(id) || this.draftLocations(id).length > 0;
+    return this.draftLocations(id).length > 0;
   }
 
   private deleteDraftLocations(id: string) {
@@ -1045,13 +1054,52 @@ export class CloudflareMailManager implements MailManager {
     );
   }
 
+  /**
+   * Stores a draft's new version over the old one, which stays as it was if that fails. Refuses when
+   * the draft was sent or deleted meanwhile, so neither comes back.
+   */
+  private async rewriteDraft(key: string, raw: Uint8Array) {
+    const { blobs } = await this.depsPromise;
+    await blobs.put(this.rawKey(key), raw);
+    const headers = headersFromBlock(headerBlock(raw));
+    const entry = await this.entryOf(raw, headers, FOLDERS.DRAFT, DRAFT_FLAGS);
+    // No await from here: nothing sees the draft gone.
+    if (this.hasDraft(key)) return this.store.upsertMessage({ ...entry, replace: true });
+    // The same mail in another folder still needs them.
+    if (!this.store.message(key)) await blobs.delete(this.rawKey(key));
+    throw new MailSendError('Draft gone', 'E_DRAFT_GONE', { is: 'notSent', reason: 'draftGone' });
+  }
+
+  /** The saves of each draft that are not done yet, by its id: their end. */
+  private saving = new Map<string, Promise<unknown>>();
+
+  /**
+   * Saves of one draft go one by one, so that it holds what was saved last. One that hangs holds the
+   * next up for `SAVE_WAIT_MS` only.
+   */
   createDraft(data: CreateDraftData) {
+    const { id } = data;
+    const draft = id ? this.store.message(id) : null;
+    // Only what is a draft and nothing else is rewritten; any other id starts a new draft. Asked now:
+    // one that goes while this waits must not start again.
+    if (!id || !draft?.locations.length || draft.locations.some((l) => l.folder !== FOLDERS.DRAFT))
+      return this.writeDraft(data);
+    const before = this.saving.get(id);
+    const limit = before && new Promise((resolve) => setTimeout(resolve, SAVE_WAIT_MS));
+    const saved = Promise.race([before, limit]).then(() => this.writeDraft(data, draft));
+    const end = saved
+      .catch(() => {})
+      .then(() => {
+        if (this.saving.get(id) === end) this.saving.delete(id);
+      });
+    this.saving.set(id, end);
+    return saved;
+  }
+
+  private writeDraft(data: CreateDraftData, existing?: StoredMessage) {
     return this.withErrorHandler(
       'createDraft',
       async () => {
-        // Only a draft is rewritten in place; any other id starts a new draft.
-        const existing =
-          data.id && this.draftLocations(data.id).length ? this.store.message(data.id) : null;
         // An address that is gone or can't be read must not lose the draft: sending checks it.
         const own = await this.addresses().catch((error) => {
           logError('Cloudflare Driver draft sender', error, undefined, { level: 'warn' });
@@ -1073,16 +1121,9 @@ export class CloudflareMailManager implements MailManager {
             }),
           ),
         );
-        const key = stableId('m', messageId.slice(1, -1));
-        // Same Message-ID, same key: dropping its only location frees the key for the new bytes.
-        const old = this.draftLocations(key).map((location) => location.uid);
-        this.rewriting.push(key);
-        try {
-          if (old.length) this.store.removeLocations(FOLDERS.DRAFT, old);
-          await this.file(raw, FOLDERS.DRAFT, ['\\Draft', '\\Seen']);
-        } finally {
-          this.rewriting.splice(this.rewriting.indexOf(key), 1);
-        }
+        const { key } = await (existing
+          ? this.rewriteDraft(existing.key, raw)
+          : this.file(raw, FOLDERS.DRAFT, DRAFT_FLAGS));
         return { id: key, success: true };
       },
       { draftId: data.id },

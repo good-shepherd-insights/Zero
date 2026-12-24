@@ -200,7 +200,7 @@ type HoldRefusal =
  * an error loses its reason on the way to the caller (Workers RPC).
  */
 const DRAFT_HELD = { refused: 'emailWaiting' } as const;
-const DRAFT_GONE = { refused: 'draftGone' } as const;
+export const DRAFT_GONE = { refused: 'draftGone' } as const;
 type DraftRefusal = typeof DRAFT_HELD | typeof DRAFT_GONE;
 /**
  * A mailbox's answer for an email only some people got: who, in lower case, and the draft that

@@ -8,6 +8,7 @@ import type { IOutgoingMessage } from '../../types';
 import { describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import type { SendPool } from '../usage';
+import { fateOf } from './send-fate';
 
 // Off: search takes the in-memory scan, so the SQL path can be checked against it.
 const searchSql = vi.hoisted(() => ({ on: true }));
@@ -96,6 +97,17 @@ const setup = (
   } = {},
 ) => {
   const blobs = new Map<string, Uint8Array>();
+  const held: { begin: () => void; end: Promise<unknown> }[] = [];
+  /** Stops the next write to storage: `begun` once it is there, until `end` is called with why. */
+  const hold = () => {
+    let begin!: () => void, end!: (error?: Error) => void;
+    const begun = new Promise<void>((resolve) => (begin = resolve));
+    const ended = new Promise<void>((resolve, reject) => {
+      end = (error) => (error ? reject(error) : resolve());
+    });
+    held.push({ begin, end: ended });
+    return { begun, end };
+  };
   const sent: { from: string; recipients: string[]; raw: string }[] = [];
   const local: string[] = [];
   const localRaws: string[] = [];
@@ -136,7 +148,12 @@ const setup = (
     {
       blobs: {
         get: async (key) => blobs.get(key) ?? null,
-        put: async (key, value) => void blobs.set(key, value),
+        put: async (key, value) => {
+          const stop = held.shift();
+          stop?.begin();
+          await stop?.end;
+          blobs.set(key, value);
+        },
         delete: async (key) => void blobs.delete(key),
       },
       transport: options.transport ?? {
@@ -147,7 +164,7 @@ const setup = (
       },
     },
   );
-  return { driver, blobs, sent, local, localRaws, mailbox };
+  return { driver, blobs, hold, sent, local, localRaws, mailbox };
 };
 
 const outgoing = (overrides: Partial<IOutgoingMessage> = {}): IOutgoingMessage => ({
@@ -699,20 +716,134 @@ describe('CloudflareMailManager', () => {
     expect((await driver.listDrafts({})).threads).toHaveLength(0);
   });
 
-  it('still has a draft while a new version of it is being saved', async () => {
-    const { driver, blobs } = setup();
+  describe('a draft that is saved again', () => {
     const draft = { to: 'friend@else.test', subject: 'Draft', message: '<p>v1</p>' };
-    const { id } = await driver.createDraft(draft as never);
-    const during: boolean[] = [];
-    const set = vi.spyOn(blobs, 'set').mockImplementation((...args) => {
-      during.push(driver.hasDraft(id!));
-      return Map.prototype.set.apply(blobs, args) as typeof blobs;
+    const saved = async () => {
+      const made = setup();
+      const { id } = await made.driver.createDraft(draft as never);
+      const again = () =>
+        made.driver.createDraft({ ...draft, id: id!, message: '<p>v2</p>' } as never);
+      return { ...made, id: id!, again };
+    };
+
+    it('can be read all the while', async () => {
+      const { driver, blobs, id, again } = await saved();
+      const during: unknown[] = [];
+      const set = vi.spyOn(blobs, 'set').mockImplementation((...args) => {
+        during.push(driver.hasDraft(id), driver.getDraft(id));
+        return Map.prototype.set.apply(blobs, args) as typeof blobs;
+      });
+      expect(await again()).toMatchObject({ id });
+      expect(await Promise.all(during)).toEqual([true, expect.objectContaining({ id })]);
+      set.mockRestore();
+      expect((await driver.getDraft(id)).content).toContain('v2');
+      await driver.deleteDraft(id);
+      expect(driver.hasDraft(id)).toBe(false);
     });
-    await driver.createDraft({ ...draft, id: id! } as never);
-    expect(during).toEqual([true]);
-    set.mockRestore();
-    await driver.deleteDraft(id!);
-    expect(driver.hasDraft(id!)).toBe(false);
+
+    it('stays as it was when its new version can not be stored', async () => {
+      const { driver, blobs, id, again } = await saved();
+      const set = vi.spyOn(blobs, 'set').mockImplementation(() => {
+        throw new Error('storage is down');
+      });
+      await expect(again()).rejects.toThrow('storage is down');
+      set.mockRestore();
+      expect((await driver.getDraft(id)).content).toContain('v1');
+      expect((await driver.listDrafts({})).threads).toHaveLength(1);
+    });
+
+    /** Does `act` while a new version of the draft is being stored, and gives that save's end. */
+    const meanwhile = async (
+      { hold, again }: Awaited<ReturnType<typeof saved>>,
+      act: () => Promise<unknown>,
+    ) => {
+      const write = hold();
+      const save = again().catch((error: unknown) => fateOf(error));
+      await write.begun;
+      await act();
+      write.end();
+      return save;
+    };
+    const GONE = { is: 'notSent', reason: 'draftGone' };
+
+    it.each(['deleted', 'sent'] as const)('stays away when it was %s meanwhile', async (how) => {
+      const made = await saved();
+      const { driver, blobs, id } = made;
+      const act = () =>
+        how === 'sent' ? driver.sendDraft(id, outgoing()) : driver.deleteDraft(id);
+      expect(await meanwhile(made, act)).toEqual(GONE);
+      expect((await driver.listDrafts({})).threads).toEqual([]);
+      expect(blobs.size).toBe(how === 'sent' ? 1 : 0);
+    });
+
+    it('stays away when it was sent while two saves were waiting', async () => {
+      const made = await saved();
+      const { driver, id, again } = made;
+      let second!: Promise<unknown>;
+      const first = await meanwhile(made, () => {
+        second = again().catch((error: unknown) => fateOf(error));
+        return driver.sendDraft(id, outgoing());
+      });
+      expect([first, await second]).toEqual([GONE, GONE]);
+      expect((await driver.listDrafts({})).threads).toEqual([]);
+    });
+
+    it('stays a draft when its conversation goes to the Bin meanwhile', async () => {
+      const made = await saved();
+      const { driver, id } = made;
+      const { threadId } = await driver.getDraft(id);
+      const act = () =>
+        driver.modifyLabels([threadId!], { addLabels: ['TRASH'], removeLabels: [] });
+      expect(await meanwhile(made, act)).toMatchObject({ id });
+      expect((await driver.getDraft(id)).content).toContain('v2');
+    });
+
+    it('leaves the same mail in the Inbox readable when it was deleted meanwhile', async () => {
+      const made = await saved();
+      const { driver, blobs, id } = made;
+      const { threadId } = await driver.deliver([...blobs.values()][0]!);
+      const act = () => driver.deleteDraft(id);
+      // Mail as well as a draft: what is written goes into a draft of its own.
+      const end = await meanwhile(made, act);
+      expect(end).toMatchObject({ id: expect.not.stringContaining(id) });
+      expect((await driver.get(threadId)).messages[0]?.decodedBody).toContain('v1');
+    });
+
+    it('leaves it readable also when it came while the draft was being saved', async () => {
+      const made = await saved();
+      const { driver, blobs, id } = made;
+      const [bytes] = blobs.values();
+      let threadId = '';
+      const end = await meanwhile(made, async () => {
+        ({ threadId } = await driver.deliver(bytes!));
+        await driver.deleteDraft(id);
+      });
+      expect(end).toEqual(GONE);
+      expect((await driver.get(threadId)).messages).toHaveLength(1);
+    });
+
+    it.each(['takes longer', 'fails', 'never ends'])(
+      'holds what was saved last when an earlier save %s',
+      async (how) => {
+        const { driver, id, hold } = await saved();
+        const save = (message: string) => driver.createDraft({ ...draft, id, message } as never);
+        const write = hold();
+        const earlier = save('<p>v2</p>').catch((error: Error) => error.message);
+        await write.begun;
+        vi.useFakeTimers();
+        const last = save('<p>v3</p>');
+        // More than the later one needs, if nothing makes it wait.
+        if (how !== 'never ends') await vi.advanceTimersByTimeAsync(100);
+        if (how === 'takes longer') write.end();
+        if (how === 'fails') write.end(new Error('storage is down'));
+        if (how === 'never ends') await vi.advanceTimersByTimeAsync(10_000);
+        vi.useRealTimers();
+        await last;
+        if (how === 'fails') expect(await earlier).toBe('storage is down');
+        expect((await driver.getDraft(id)).content).toContain('v3');
+        expect((await driver.listDrafts({})).threads).toHaveLength(1);
+      },
+    );
   });
 
   it('makes a folder, which is listed and opens', async () => {
