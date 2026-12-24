@@ -1231,7 +1231,7 @@ export const MailList = memo(
           )}
         >
           <>
-            {isLoading ? (
+            {threadsQuery.isPending ? (
               <div className="flex h-32 w-full items-center justify-center">
                 <div className="border-foreground h-4 w-4 animate-spin rounded-full border-2 border-t-transparent" />
               </div>

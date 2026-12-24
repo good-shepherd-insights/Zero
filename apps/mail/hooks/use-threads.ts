@@ -1,5 +1,5 @@
 import {
-  keepPreviousData,
+  partialMatchKey,
   useInfiniteQuery,
   useQuery,
   useMutation,
@@ -52,8 +52,13 @@ export const useThreads = () => {
       staleTime: 60 * 1000 * 1, // 1 minute
       refetchOnMount: true,
       refetchInterval: false, // Updates arrive through mailbox notifications and reconnect/focus catch-up.
-      // Switching category, search or folder keeps the current rows until the new ones arrive.
-      placeholderData: keepPreviousData,
+      // Switching category or search keeps the current rows until the new ones arrive. Another
+      // folder starts without them: its rows, and what can be done with them, are not the same.
+      placeholderData: (rows, previous) =>
+        previous &&
+        partialMatchKey(previous.queryKey, trpc.mail.listThreads.infiniteQueryKey({ folder }))
+          ? rows
+          : undefined,
       trpc: { abortOnUnmount: true },
     }),
   );
