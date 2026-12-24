@@ -918,8 +918,11 @@ export function EmailComposer({
   // then closing really would lose the text.
   /** False when it stayed open to ask first. */
   const handleClose = async () => {
+    // Opened from Drafts and left as it was: there is nothing to save, or to say about it.
+    const untouched =
+      draftIdRef.current && !lastSavedAt && !hasUnsavedChangesRef.current && !savingRef.current;
     // One on its way goes on without this, and offers to open again if it fails.
-    if (sendingRef.current || !hasContent()) {
+    if (sendingRef.current || untouched || !hasContent()) {
       onClose?.();
       return true;
     }
