@@ -26,6 +26,7 @@ import { useNavigate, Link } from 'react-router';
 import { VList, type VListHandle } from 'virtua';
 import { useSession } from '@/lib/auth-client';
 import { BimiAvatar } from '../ui/bimi-avatar';
+import { useLoadMore } from './use-load-more';
 import { Skeleton } from '../ui/skeleton';
 import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
@@ -193,18 +194,15 @@ function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
     ],
   );
 
-  const { hasNextPage, isLoading, isFetchingNextPage } = query;
-  const maybeLoadMore = useCallback(() => {
-    const vList = vListRef.current;
-    if (!vList || !hasNextPage || isLoading || isFetchingNextPage) return;
-    if (threads.length - 1 - vList.findEndIndex() < LOAD_MORE_THRESHOLD) void loadMore();
-  }, [threads.length, hasNextPage, isLoading, isFetchingNextPage, loadMore]);
-
-  useEffect(() => {
-    maybeLoadMore();
-    const frame = requestAnimationFrame(maybeLoadMore);
-    return () => cancelAnimationFrame(frame);
-  }, [maybeLoadMore]);
+  const areaRef = useRef<HTMLDivElement>(null);
+  const maybeLoadMore = useLoadMore({
+    query,
+    count: threads.length,
+    ahead: LOAD_MORE_THRESHOLD,
+    loadMore,
+    list: vListRef,
+    area: areaRef,
+  });
 
   const showAccountBadge = accounts.size > 1;
 
@@ -237,8 +235,8 @@ function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
         </div>
       </div>
 
-      <div className="z-1 relative flex min-h-0 flex-1 flex-col overflow-hidden pt-0">
-        {isLoading ? (
+      <div ref={areaRef} className="z-1 relative flex min-h-0 flex-1 flex-col overflow-hidden pt-0">
+        {query.isLoading ? (
           <div className="flex flex-col">
             {Array.from({ length: 8 }, (_, i) => (
               <RowSkeleton key={i} />

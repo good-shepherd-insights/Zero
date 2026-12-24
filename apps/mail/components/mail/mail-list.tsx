@@ -46,6 +46,7 @@ import { useMail } from '@/components/mail/use-mail';
 import { useOpenDraft } from './thread-draft-card';
 import { MailLoadError } from './mail-load-error';
 import { markThreadOpenStart } from '@/lib/perf';
+import { useLoadMore } from './use-load-more';
 import { Avatar } from '../ui/avatar';
 
 import { useLabels } from '@/hooks/use-labels';
@@ -883,7 +884,7 @@ export const MailList = memo(
     const [category] = useQueryState('category');
     const [searchValue, setSearchValue] = useSearchValue();
     const [threadsQuery, items, , loadMore, trimPages] = useThreads();
-    const { isLoading, isFetching, isFetchingNextPage, hasNextPage } = threadsQuery;
+    const { isLoading, isFetching, isFetchingNextPage } = threadsQuery;
     const loadedPages = threadsQuery.data?.pages.length ?? 0;
     const setThreadListFetching = useSetAtom(threadListFetchingAtom);
     // Appending a page doesn't change the rows already shown, so it must not disable the
@@ -1156,24 +1157,14 @@ export const MailList = memo(
       }
     }, [openThreadId, prefetchThread]);
 
-    /**
-     * Load the next page when the viewport is near the end. Runs on scroll *and* whenever the
-     * list or fetch state changes: a scroll that happened while a page or refresh was in flight
-     * would otherwise be dropped, and a short page that doesn't fill the viewport never scrolls.
-     */
-    const maybeLoadMore = useCallback(() => {
-      const vList = vListRef.current;
-      if (!vList || !hasNextPage || isLoading || isFetchingNextPage) return;
-      const endIndex = vList.findEndIndex();
-      if (filteredItems.length - 1 - endIndex < LOAD_MORE_THRESHOLD) void loadMore();
-    }, [filteredItems.length, hasNextPage, isLoading, isFetchingNextPage, loadMore]);
-
-    useEffect(() => {
-      maybeLoadMore();
-      // Again after the virtualizer has measured the viewport (0 on its first commit).
-      const frame = requestAnimationFrame(maybeLoadMore);
-      return () => cancelAnimationFrame(frame);
-    }, [maybeLoadMore]);
+    const maybeLoadMore = useLoadMore({
+      query: threadsQuery,
+      count: filteredItems.length,
+      ahead: LOAD_MORE_THRESHOLD,
+      loadMore,
+      list: vListRef,
+      area: parentRef,
+    });
 
     // Back near the top of a deep list: drop far pages so refreshes don't refetch them all.
     const handleScrollEnd = useCallback(() => {
