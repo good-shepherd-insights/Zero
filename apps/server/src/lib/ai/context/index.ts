@@ -121,12 +121,13 @@ export const mailboxMemoryStore = (db: Db, open: AiScope) => {
     }) => {
       const byAgent = input.source === 'agent';
       const key = z.string().trim().min(1).max(keyMaxChars).parse(input.key);
+      // One line: a fact goes into prompts one per line, so a break in mail text could pose as another.
       const fact = z
         .string()
         .trim()
         .min(1)
         .max(byAgent ? agent.factMaxChars : factMaxChars)
-        .parse(input.fact);
+        .parse(input.fact.replace(/\s+/g, ' '));
       const m = mailboxMemory;
       await db.transaction(async (tx) => {
         // One writer per mailbox at a time, so two new keys can't both take the last free place.
