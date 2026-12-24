@@ -242,7 +242,7 @@ function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
               <RowSkeleton key={i} />
             ))}
           </div>
-        ) : query.isError ? (
+        ) : query.isError && threads.length === 0 ? (
           <div className="text-muted-foreground flex h-32 flex-col items-center justify-center gap-2 text-sm">
             <p>{m['common.unifiedInbox.loadFailed']()}</p>
             <button className="underline" onClick={() => void query.refetch()}>
