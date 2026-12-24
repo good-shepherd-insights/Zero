@@ -12,6 +12,7 @@ vi.mock('../ai-access', () => ({
 }));
 const held: { key: string; fact: string; threadId: string | null }[] = [];
 vi.mock('../ai/context', () => ({
+  contextConfig: { memory: { keyMaxChars: 80 } },
   mailboxMemoryStore: () => ({ remember, list: async () => held }),
 }));
 vi.mock('../server-utils', () => ({ withDb: (run: (db: unknown) => unknown) => run('db') }));
@@ -110,6 +111,40 @@ describe('rememberThreadNow', () => {
       },
     ]);
     expect(aiText.mock.lastCall?.[3]).toContain('lift: The elevator is booked for Saturday.');
+    held.length = 0;
+  });
+
+  it('keeps two facts the model put under one key, each under its own, and a second Remember adds none', async () => {
+    mode.memoryFacts = 'button';
+    const reply =
+      '[{"key":"contact-qaperson","fact":"QA Person phone 410-555-0100."},{"key":"contact-qaperson","fact":"QA Organization address: 1 Example Street."},{"key":"contact-qaperson","fact":"qa person phone 410-555-0100."}]';
+    // contact-qaperson-2 is held from another thread, so the free key is -3.
+    held.push({ key: 'contact-qaperson-2', fact: 'Other.', threadId: 't9' });
+    aiText.mockResolvedValueOnce(reply);
+    const kept = await rememberThreadNow(
+      'box-a',
+      queue() as unknown as FactQueue,
+      thread,
+      async () => '<t/>',
+    );
+    const phone = { key: 'contact-qaperson', fact: 'QA Person phone 410-555-0100.' };
+    const address = {
+      key: 'contact-qaperson-3',
+      fact: 'QA Organization address: 1 Example Street.',
+    };
+    // What Remember returns, and Undo forgets, is exactly what was stored.
+    expect(kept).toEqual([phone, address]);
+    expect(remember).toHaveBeenCalledTimes(2);
+    expect(remember).toHaveBeenNthCalledWith(1, expect.objectContaining(phone));
+    expect(remember).toHaveBeenNthCalledWith(2, expect.objectContaining(address));
+
+    held.push({ ...phone, threadId: 't2' }, { ...address, threadId: 't2' });
+    remember.mockClear();
+    aiText.mockResolvedValueOnce(reply);
+    expect(
+      await rememberThreadNow('box-a', queue() as unknown as FactQueue, thread, async () => '<t/>'),
+    ).toEqual([]);
+    expect(remember).not.toHaveBeenCalled();
     held.length = 0;
   });
 
