@@ -11,7 +11,7 @@ const PAUSE_MS = 2 * 60_000;
  * read to the end.
  */
 export type MailboxSyncView = {
-  state: 'first' | 'coming' | 'paused' | 'done' | 'stopped' | 'signedOut';
+  state: 'first' | 'coming' | 'paused' | 'done' | 'stopped' | 'stoppedAgain' | 'signedOut';
   stored: number;
   total?: number;
 };
@@ -29,13 +29,22 @@ export function mailboxSyncView(
   > & {
     /** Missing in answers a browser kept from before this field existed. */
     imported?: boolean;
+    refusals?: number;
     quota: { retryAt: number } | null;
   },
   now = Date.now(),
 ): MailboxSyncView | null {
   const stored = data.importedThreads;
   if (data.paused)
-    return { state: data.reason === 'reauth_required' ? 'signedOut' : 'stopped', stored };
+    return {
+      state:
+        data.reason === 'reauth_required'
+          ? 'signedOut'
+          : (data.refusals ?? 0) > 1
+            ? 'stoppedAgain'
+            : 'stopped',
+      stored,
+    };
   if (data.imported === undefined) return null;
   // One the provider refused stays out, so then not all mail is here.
   if (data.imported)

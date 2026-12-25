@@ -136,6 +136,7 @@ import { otherMailboxTools, tools } from './tools';
 import { mailTypeOf } from '../../lib/mail-types';
 import type { gmail_v1 } from '@googleapis/gmail';
 import { Agent, type Connection } from 'agents';
+import { envInt } from '../../lib/env-values';
 import { env, type ZeroEnv } from '../../env';
 import { signed } from '../../lib/sign-mail';
 import { isV4Message } from './v4-messages';
@@ -765,6 +766,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         .filter((row) => row.blocked)
         .reduce((sum, row) => sum + Number(row.count), 0),
       paused: Boolean(state.blocked),
+      refusals: Number(state.refusals),
       reason: state.error ? String(state.error) : null,
       retryAt: state.error
         ? Number(state.next_at)
@@ -793,6 +795,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       confirmingChanges: 0,
       blockedChanges: 0,
       paused: false,
+      refusals: 0,
       reason: state.lastError,
       retryAt: state.lastError ? state.lastRunAt + 60_000 : 0,
       // A push-only mailbox has nothing to reconcile; its passes only backfill search fields.
@@ -891,6 +894,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
             return;
           }
           if (!this.driver?.getMailboxHistoryId || !this.driver.listMailboxThreadIds) return;
+          const retryMs = envInt(this.env.MAILBOX_RETRY_HOURS, 6) * 3_600_000;
+          if (store.retryDue(Date.now(), retryMs)) store.retry();
           const state = store.state();
           const now = Date.now();
           if (

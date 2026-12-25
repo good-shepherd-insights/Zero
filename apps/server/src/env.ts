@@ -16,6 +16,8 @@ export type ZeroEnv = ProviderEnv &
     RATE_LIMITER: DurableObjectNamespace<RateLimiter>;
     GMAIL_PROJECT_QUOTA_PER_MINUTE?: string;
     GMAIL_MAILBOX_QUOTA_PER_MINUTE?: string;
+    /** Hours until a mailbox its provider refused is tried again by itself; default 6. */
+    MAILBOX_RETRY_HOURS?: string;
     /** The billing provider that assigns plans (lib/usage); unset: none, so nothing waits on payment. */
     BILLING_PROVIDER?: string;
     /** Days of send counts kept (lib/usage); at least 31, default 62. */

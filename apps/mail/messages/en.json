@@ -1674,6 +1674,12 @@
     "signInTitle": "This mailbox needs you to sign in again.",
     "signInText": "No mail comes in until you do. Everything already here stays.",
     "signIn": "Sign in again",
+    "stoppedTitle": "Mail stopped coming in.",
+    "stoppedText": "Everything here stays.",
+    "start": "Start again",
+    "comingAgain": "Mail is coming in again",
+    "stoppedAgainTitle": "Your mail provider refused again.",
+    "stoppedAgainText": "This app keeps trying by itself. Everything here stays.",
     "homeTitle": "Your mail is coming in",
     "homeText": "The newest emails show first. Older mail follows by itself, also while this page is closed."
   },

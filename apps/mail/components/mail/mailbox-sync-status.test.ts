@@ -118,3 +118,18 @@ it('asks to sign in again in place of the line', async () => {
     '/login/reconnect?provider=any&loginHint=jordan%40example.com&email=jordan%40example.com',
   );
 });
+
+it('starts a stopped mailbox again on request, and has no button once it was refused again', async () => {
+  const { element, report } = await watch();
+  const refused = { paused: true, reason: 'permanent_403', refusals: 1 };
+  await report(refused);
+  expect(element.textContent).toBe('Mail stopped coming in. Everything here stays.Start again');
+  await act(async () => element.querySelector('button')!.click());
+  await report({});
+  expect(element.textContent).toBe('Mail is coming in again6,310 of 24,816 in');
+  await report({ ...refused, refusals: 2 });
+  expect(element.textContent).toBe(
+    'Your mail provider refused again. This app keeps trying by itself. Everything here stays.',
+  );
+  expect(element.querySelector('button')).toBeNull();
+});

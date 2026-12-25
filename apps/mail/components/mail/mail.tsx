@@ -286,7 +286,7 @@ export function MailLayout() {
               </div>
 
               <MailboxNote />
-              <MailboxSyncStatus />
+              <MailboxSyncStatus key={activeConnection?.id} />
               <StuckNote />
               <div className="z-1 relative min-h-0 flex-1 overflow-hidden pt-0">
                 <MailList />

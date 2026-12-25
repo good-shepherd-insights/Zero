@@ -38,6 +38,22 @@ export const THREAD_STALE_TIME = 1000 * 60 * 60;
 const refetchInterval = (query: { state: { data?: IGetThreadResponse } }) =>
   query.state.data?.importing && !query.state.data.importBlocked ? 60_000 : false;
 
+/** Starts every stopped import of the mailbox again. */
+export const useRestartImport = () => {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  return useMutation(
+    trpc.mail.retryMailboxSync.mutationOptions({
+      onSettled: () =>
+        Promise.all(
+          [trpc.mail.get.queryKey(), trpc.mail.syncStatus.queryKey()].map((queryKey) =>
+            queryClient.invalidateQueries({ queryKey }),
+          ),
+        ),
+    }),
+  );
+};
+
 /** Reads the email again; one whose import stopped is first put back in the queue. */
 export const useThreadRetry = ({
   data,
@@ -48,14 +64,7 @@ export const useThreadRetry = ({
   isFetching: boolean;
   refetch: () => unknown;
 }) => {
-  const trpc = useTRPC();
-  const queryClient = useQueryClient();
-  const restart = useMutation(
-    trpc.mail.retryMailboxSync.mutationOptions({
-      // It restarts every stopped import of the mailbox, not only this one.
-      onSettled: () => queryClient.invalidateQueries({ queryKey: trpc.mail.get.queryKey() }),
-    }),
-  );
+  const restart = useRestartImport();
   return {
     isFetching: isFetching || restart.isPending,
     retry: () => (data?.importBlocked ? restart.mutate() : void refetch()),

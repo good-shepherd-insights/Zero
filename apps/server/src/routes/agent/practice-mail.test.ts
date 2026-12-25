@@ -299,3 +299,52 @@ it('an email the Gmail allowance makes wait is no failure; one Google refuses is
   vi.useRealTimers();
   errors.mockRestore();
 });
+
+it('tries a mailbox its provider refused again by itself, slowly, and never one that must sign in', async () => {
+  const box = mailbox();
+  let answer: Error | undefined = Object.assign(new Error('Forbidden'), { code: 403 });
+  const asked = vi.fn(async () => {
+    if (answer) throw answer;
+    return '1';
+  });
+  const driver = {
+    getMailboxHistoryId: asked,
+    listMailboxThreadIds: async () => ({ ids: [], nextPageToken: null }),
+  };
+  // Starting again signs in anew, which gives a new driver.
+  Object.assign(box, { driver, setupAuth: async () => void Object.assign(box, { driver }) });
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.useFakeTimers({ toFake: ['Date'] });
+  /** The mailbox's own alarm, once a minute. */
+  const minutes = async (count: number) => {
+    for (let i = 0; i < count; i++) {
+      vi.setSystemTime(Date.now() + 60_000);
+      await box.runMailboxHistory();
+    }
+    return { asked: asked.mock.calls.length, ...(await box.syncProgress()) };
+  };
+  expect(await minutes(1)).toMatchObject({ asked: 1, paused: true, refusals: 1 });
+  expect(await minutes(5 * 60)).toMatchObject({ asked: 1, paused: true, refusals: 1 });
+  expect(await minutes(62)).toMatchObject({ asked: 2, paused: true, refusals: 2 });
+
+  // Someone presses the button, and it is refused again: still told from a first refusal.
+  await ZeroDriver.prototype.retryMailboxSync.call(box);
+  expect(await box.syncProgress()).toMatchObject({ paused: false });
+  expect(await minutes(1)).toMatchObject({ asked: 3, paused: true, refusals: 3 });
+
+  answer = undefined;
+  expect(await minutes(6 * 60 + 2)).toMatchObject({ paused: false, refusals: 0 });
+
+  answer = Object.assign(new Error('Unauthorized'), { code: 401 });
+  await ZeroDriver.prototype.retryMailboxSync.call(box);
+  (box as unknown as { historyStore: MailHistoryStore }).historyStore.defer(
+    Date.now(),
+    0,
+    'reauth_required',
+    true,
+  );
+  const calls = asked.mock.calls.length;
+  expect(await minutes(7 * 60)).toMatchObject({ asked: calls, paused: true, refusals: 0 });
+  vi.useRealTimers();
+  errors.mockRestore();
+});

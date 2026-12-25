@@ -899,8 +899,12 @@ export const MailList = memo(
     const [searchValue, setSearchValue] = useSearchValue();
     const [threadsQuery, listed, , loadMore, trimPages] = useThreads();
     const sync = useMailboxSync();
-    // Signed out, nothing more comes in: only what is here shows, no waiting rows.
-    const onlyStored = sync?.state === 'signedOut' && folder !== FOLDERS.DRAFT;
+    // Nothing more comes in: only what is here shows, no waiting rows.
+    const onlyStored =
+      (sync?.state === 'signedOut' ||
+        sync?.state === 'stopped' ||
+        sync?.state === 'stoppedAgain') &&
+      folder !== FOLDERS.DRAFT;
     const items = useMemo(
       () => (onlyStored ? listed.filter((item) => item.summary) : listed),
       [listed, onlyStored],

@@ -13,7 +13,8 @@ export class MailHistoryStore {
       processed INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
       active_at INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
       blocked INTEGER NOT NULL DEFAULT 0, error TEXT, snapshot_baseline TEXT, snapshot_page TEXT,
-      snapshot_revision INTEGER NOT NULL DEFAULT 0, imported INTEGER NOT NULL DEFAULT 0
+      snapshot_revision INTEGER NOT NULL DEFAULT 0, imported INTEGER NOT NULL DEFAULT 0,
+      refusals INTEGER NOT NULL DEFAULT 0
     )`);
     const columns = new Set(
       [...this.storage.exec('PRAGMA table_info(mailbox_history)')].map((row) => row.name),
@@ -21,6 +22,11 @@ export class MailHistoryStore {
     if (!columns.has('snapshot_revision')) {
       this.storage.exec(
         'ALTER TABLE mailbox_history ADD COLUMN snapshot_revision INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+    if (!columns.has('refusals')) {
+      this.storage.exec(
+        'ALTER TABLE mailbox_history ADD COLUMN refusals INTEGER NOT NULL DEFAULT 0',
       );
     }
     this.storage.exec('INSERT OR IGNORE INTO mailbox_history(id) VALUES (1)');
@@ -268,7 +274,7 @@ export class MailHistoryStore {
       const active = now - Number(this.state().active_at) < 15 * 60000;
       this.storage.exec(
         `UPDATE mailbox_history SET cursor = ?, processed = ?, attempts = 0,
-        blocked = 0, error = NULL, next_at = ? WHERE id = 1`,
+        refusals = 0, blocked = 0, error = NULL, next_at = ? WHERE id = 1`,
         cursor,
         revision,
         now + (active ? 60000 : 15 * 60000),
@@ -278,8 +284,10 @@ export class MailHistoryStore {
 
   defer(now: number, delayMs: number, reason: string, blocked: boolean, countAttempt = true) {
     this.storage.exec(
-      `UPDATE mailbox_history SET attempts = attempts + ?, next_at = ?, error = ?, blocked = ? WHERE id = 1`,
+      `UPDATE mailbox_history SET attempts = attempts + ?, refusals = refusals + ?, next_at = ?,
+        error = ?, blocked = ? WHERE id = 1`,
       Number(countAttempt),
+      Number(blocked && reason !== 'reauth_required'),
       now + delayMs,
       reason,
       Number(blocked),
@@ -482,7 +490,7 @@ export class MailHistoryStore {
         this.enqueue(id, 'backfill');
       }
       this.storage.exec(
-        'UPDATE mailbox_history SET snapshot_page = ? WHERE id = 1',
+        'UPDATE mailbox_history SET snapshot_page = ?, refusals = 0 WHERE id = 1',
         nextPage ?? '__complete__',
       );
     });
@@ -502,6 +510,20 @@ export class MailHistoryStore {
     });
   }
 
+  /**
+   * Whether a mailbox its provider refused has waited long enough to be tried again by itself. One
+   * that must sign in again never is: only the sign-in helps.
+   */
+  retryDue(now: number, intervalMs: number) {
+    const state = this.state();
+    return (
+      Boolean(state.blocked) &&
+      state.error !== 'reauth_required' &&
+      Number(state.next_at) + intervalMs <= now
+    );
+  }
+
+  /** `refusals` stays until the provider answers, so a second refusal can be told from a first. */
   retry() {
     this.storage.exec(
       'UPDATE mailbox_history SET blocked = 0, attempts = 0, next_at = 0 WHERE id = 1',

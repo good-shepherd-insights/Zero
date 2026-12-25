@@ -37,7 +37,10 @@ describe('what the list says about the first import', () => {
 
   it('tells a lost sign-in from another stop', () => {
     expect(view({ paused: true, reason: 'reauth_required' })?.state).toBe('signedOut');
-    expect(view({ paused: true, reason: 'permanent_403' })?.state).toBe('stopped');
+    const refused = { paused: true, reason: 'permanent_403' };
+    expect(view(refused)?.state).toBe('stopped');
+    expect(view({ ...refused, refusals: 1 })?.state).toBe('stopped');
+    expect(view({ ...refused, refusals: 2 })?.state).toBe('stoppedAgain');
   });
 
   it('says all mail is here only when it is, and nothing about new mail later', () => {
