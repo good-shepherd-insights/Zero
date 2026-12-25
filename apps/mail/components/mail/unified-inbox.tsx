@@ -9,6 +9,7 @@ import { ThreadDisplay } from '@/components/mail/thread-display';
 import { PricingDialog } from '@/components/ui/pricing-dialog';
 import { useSwitchMailbox } from '@/hooks/use-switch-mailbox';
 import { useActiveConnection } from '@/hooks/use-connections';
+import { useOpenThread } from '@/hooks/use-composer-address';
 import { cn, formatListDate, titleIfCut } from '@/lib/utils';
 import { useUnifiedInbox } from '@/hooks/use-unified-inbox';
 import AIToggleButton from '@/components/ai-toggle-button';
@@ -132,10 +133,8 @@ function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
   const { data: activeConnection } = useActiveConnection();
   const { data: settingsData } = useSettings();
   const { optimisticMarkAsRead } = useOptimisticActions();
-  const [threadId, setThreadId] = useQueryState('threadId');
-  const [, setDraftId] = useQueryState('draftId');
-  const [, setMode] = useQueryState('mode');
-  const [, setActiveReplyId] = useQueryState('activeReplyId');
+  const [threadId] = useQueryState('threadId');
+  const openHere = useOpenThread();
   const { query, threads, connections, failedConnectionIds, loadMore } = useUnifiedInbox();
   const vListRef = useRef<VListHandle>(null);
 
@@ -168,7 +167,7 @@ function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
       const needsSwitch = !!activeConnection?.id && thread.connectionId !== activeConnection.id;
 
       if (needsSwitch) {
-        setThreadId(null);
+        openHere(null);
         const unifiedKey = JSON.stringify(trpc.mail.listUnifiedInbox.pathKey()[0]);
         const notUnified = (q: { queryKey: readonly unknown[] }) =>
           JSON.stringify(q.queryKey[0]) !== unifiedKey;
@@ -176,22 +175,9 @@ function UnifiedInboxList({ isDesktop }: { isDesktop: boolean }) {
       }
 
       if (thread.summary?.hasUnread && autoRead) optimisticMarkAsRead([thread.id], true);
-      setMode(null);
-      setActiveReplyId(null);
-      setDraftId(null);
-      setThreadId(thread.id);
+      openHere(thread.id);
     },
-    [
-      activeConnection?.id,
-      settingsData,
-      setThreadId,
-      switchMailbox,
-      trpc,
-      optimisticMarkAsRead,
-      setMode,
-      setActiveReplyId,
-      setDraftId,
-    ],
+    [activeConnection?.id, settingsData, openHere, switchMailbox, trpc, optimisticMarkAsRead],
   );
 
   const areaRef = useRef<HTMLDivElement>(null);

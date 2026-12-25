@@ -38,6 +38,7 @@ import type { MailSelectMode, ParsedMessage, ThreadProps } from '@/types';
 import type { ParsedDraft } from '../../../server/src/lib/driver/types';
 import { useOptimisticActions } from '@/hooks/use-optimistic-actions';
 import { type ThreadDestination } from '@/lib/thread-actions';
+import { useOpenThread } from '@/hooks/use-composer-address';
 import { useSearchValue } from '@/hooks/use-search-value';
 import { highlightText } from '@/lib/email-utils.client';
 import { getMailLoadState } from '@/lib/mail-load-state';
@@ -893,8 +894,8 @@ export const MailList = memo(
   function MailList() {
     const { folder } = useParams<{ folder: string }>();
     const { data: settingsData } = useSettings();
-    const [openThreadId, setThreadId] = useQueryState('threadId');
-    const [, setDraftId] = useQueryState('draftId');
+    const [openThreadId] = useQueryState('threadId');
+    const openThread = useOpenThread();
     const [category] = useQueryState('category');
     const [searchValue, setSearchValue] = useSearchValue();
     const [threadsQuery, listed, , loadMore, trimPages] = useThreads();
@@ -955,10 +956,9 @@ export const MailList = memo(
     const handleNavigateToThread = useCallback(
       (threadId: string | null) => {
         markThreadOpenStart(threadId, 'keyboard');
-        setThreadId(threadId);
-        return;
+        openThread(threadId);
       },
-      [setThreadId],
+      [openThread],
     );
 
     const { focusedIndex, handleMouseEnter, keyboardActive } = useMailNavigation({
@@ -995,7 +995,6 @@ export const MailList = memo(
       return 'single';
     }, [isKeyPressed]);
 
-    const [, setActiveReplyId] = useQueryState('activeReplyId');
     const [mailState, setMail] = useMail();
 
     const handleSelectMail = useCallback(
@@ -1067,9 +1066,7 @@ export const MailList = memo(
         const clickedIndex = itemsRef.current.findIndex((item) => item.id === messageThreadId);
         setFocusedIndex(clickedIndex);
         if (message.unread && autoRead) optimisticMarkAsRead([messageThreadId], true);
-        setThreadId(messageThreadId);
-        setDraftId(null);
-        // Don't clear activeReplyId - let ThreadDisplay handle Reply All auto-opening
+        openThread(messageThreadId);
       },
       [
         getSelectMode,
@@ -1077,10 +1074,8 @@ export const MailList = memo(
         handleMouseEnter,
         setFocusedIndex,
         optimisticMarkAsRead,
-        setThreadId,
-        setDraftId,
+        openThread,
         settingsData,
-        setActiveReplyId,
       ],
     );
 
@@ -1114,7 +1109,7 @@ export const MailList = memo(
       focusedIndex,
       folder,
       setMail,
-      setThreadId,
+      openThread,
       setFocusedIndex,
       prefetchThread,
     });
@@ -1125,7 +1120,7 @@ export const MailList = memo(
         focusedIndex,
         folder,
         setMail,
-        setThreadId,
+        openThread,
         setFocusedIndex,
         prefetchThread,
       };
@@ -1142,11 +1137,11 @@ export const MailList = memo(
           const threads = itemsRef.current;
           // If a thread is open, advance to the one that takes this row's place.
           if (!s.openThreadId || !threads.length || s.focusedIndex === null) {
-            void s.setThreadId(null);
+            s.openThread(null);
           } else if (s.focusedIndex < threads.length - 1) {
             const nextThread = threads[s.focusedIndex];
             if (nextThread) {
-              void s.setThreadId(nextThread.id);
+              s.openThread(nextThread.id);
               s.setFocusedIndex(s.focusedIndex);
             }
           }

@@ -32,11 +32,11 @@ import { alreadyUsed } from '@/lib/hotkeys/use-hotkey-utils';
 import { useHotkeys } from 'react-hotkeys-hook';
 
 import { loadReplyComposer, ThreadDraftCard, useThreadDraftTimeline } from './thread-draft-card';
+import { useNewEmail, useOpenThread } from '@/hooks/use-composer-address';
 import { type ThreadDestination } from '@/lib/thread-actions';
 import { handleUnsubscribe } from '@/lib/email-utils.client';
 import { useEmailAliases } from '@/hooks/use-email-aliases';
 import { useThread, useThreads } from '@/hooks/use-threads';
-import { useNewEmail } from '@/hooks/use-composer-address';
 import { useAISidebar } from '@/components/ui/ai-sidebar';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { getMailLoadState } from '@/lib/mail-load-state';
@@ -174,7 +174,8 @@ export function ThreadDisplay() {
   const params = useParams<{ folder: string }>();
 
   const folder = params?.folder ?? 'inbox';
-  const [id, setThreadId] = useQueryState('threadId');
+  const [id] = useQueryState('threadId');
+  const openThread = useOpenThread();
   const {
     data: emailData,
     isLoading,
@@ -240,7 +241,6 @@ export function ThreadDisplay() {
 
   const [mode, setMode] = useQueryState('mode');
   const [activeReplyId, setActiveReplyId] = useQueryState('activeReplyId');
-  const [, setDraftId] = useQueryState('draftId');
 
   const [, setFocusedIndex] = useAtom(focusedIndexAtom);
   const [navigationCommand, setNavigationCommand] = useAtom(mailNavigationCommandAtom);
@@ -262,62 +262,32 @@ export function ThreadDisplay() {
     if (currentIndex > 0) {
       const prevThread = items[currentIndex - 1];
       if (prevThread) {
-        // Clear draft and reply state when navigating to previous thread
-        setMode(null);
-        setActiveReplyId(null);
-        setDraftId(null);
-        setThreadId(prevThread.id);
+        openThread(prevThread.id);
         setFocusedIndex(currentIndex - 1);
         if (animationsEnabled) {
           setNavigationDirection('previous');
         }
       }
     }
-  }, [
-    items,
-    id,
-    currentIndex,
-    setThreadId,
-    setFocusedIndex,
-    setMode,
-    setActiveReplyId,
-    setDraftId,
-    animationsEnabled,
-  ]);
+  }, [items, id, currentIndex, openThread, setFocusedIndex, animationsEnabled]);
 
   const handleNext = useCallback(() => {
     if (!id || currentIndex < 0 || currentIndex >= items.length - 1) {
-      setThreadId(null);
-      setMode(null);
-      setActiveReplyId(null);
-      setDraftId(null);
+      openThread(null);
       return;
     }
     if (currentIndex < items.length - 1) {
       const nextIndex = currentIndex + 1;
       const nextThread = items[nextIndex];
       if (nextThread) {
-        setMode(null);
-        setActiveReplyId(null);
-        setDraftId(null);
-        setThreadId(nextThread.id);
+        openThread(nextThread.id);
         setFocusedIndex(nextIndex);
         if (animationsEnabled) {
           setNavigationDirection('next');
         }
       }
     }
-  }, [
-    items,
-    id,
-    currentIndex,
-    setThreadId,
-    setFocusedIndex,
-    setMode,
-    setActiveReplyId,
-    setDraftId,
-    animationsEnabled,
-  ]);
+  }, [items, id, currentIndex, openThread, setFocusedIndex, animationsEnabled]);
 
   const { data: aliases } = useEmailAliases();
   const handleUnsubscribeProcess = () => {
@@ -331,12 +301,7 @@ export function ThreadDisplay() {
   const isInArchive = folder === FOLDERS.ARCHIVE;
   const isInSpam = folder === FOLDERS.SPAM;
   const isInBin = folder === FOLDERS.BIN;
-  const handleClose = useCallback(() => {
-    setThreadId(null);
-    setMode(null);
-    setActiveReplyId(null);
-    setDraftId(null);
-  }, [setThreadId, setMode, setActiveReplyId, setDraftId]);
+  const handleClose = useCallback(() => openThread(null), [openThread]);
 
   useEffect(() => {
     if (!navigationCommand) return;
@@ -368,14 +333,10 @@ export function ThreadDisplay() {
     async (destination: ThreadDestination) => {
       if (!id) return;
 
-      setMode(null);
-      setActiveReplyId(null);
-      setDraftId(null);
-
       optimisticMoveThreadsTo([id], folder, destination);
       handleNext();
     },
-    [id, folder, optimisticMoveThreadsTo, handleNext, setMode, setActiveReplyId, setDraftId],
+    [id, folder, optimisticMoveThreadsTo, handleNext],
   );
 
   const { optimisticToggleStar } = useOptimisticActions();

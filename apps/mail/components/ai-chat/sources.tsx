@@ -1,5 +1,6 @@
 import { ChevronRight, Link as LinkIcon, Mail } from 'lucide-react';
 import type { MessageSources as Sources } from './chat-parts';
+import { useOpenThread } from '@/hooks/use-composer-address';
 import { useThread } from '@/hooks/use-threads';
 import { m } from '@/paraglide/messages';
 import { useQueryState } from 'nuqs';
@@ -75,7 +76,7 @@ function WebSourceLink({ url, title }: { url: string; title?: string }) {
 }
 
 function ThreadSource({ threadId }: { threadId: string }) {
-  const [, setThreadId] = useQueryState('threadId');
+  const openThread = useOpenThread();
   const [, setIsFullScreen] = useQueryState('isFullScreen');
   const { data } = useThread(threadId);
   const latest = data?.latest;
@@ -84,7 +85,7 @@ function ThreadSource({ threadId }: { threadId: string }) {
     <button
       type="button"
       onClick={() => {
-        setThreadId(threadId);
+        openThread(threadId);
         setIsFullScreen(null);
       }}
       className={cn(rowClass, 'cursor-pointer')}

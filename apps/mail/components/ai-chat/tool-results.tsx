@@ -1,4 +1,5 @@
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
+import { useOpenThread } from '@/hooks/use-composer-address';
 import { formatDateTime } from '@/lib/timezones';
 import { useThread } from '@/hooks/use-threads';
 import { MailLabels } from '../mail/mail-list';
@@ -63,7 +64,7 @@ function GetThreadResult({ call }: { call: ToolCall }) {
 }
 
 export function ThreadPreview({ threadId }: { threadId: string }) {
-  const [, setThreadId] = useQueryState('threadId');
+  const openThread = useOpenThread();
   const [, setIsFullScreen] = useQueryState('isFullScreen');
   const { data: thread } = useThread(threadId);
   const latest = thread?.latest;
@@ -73,7 +74,7 @@ export function ThreadPreview({ threadId }: { threadId: string }) {
     <button
       type="button"
       onClick={() => {
-        setThreadId(threadId);
+        openThread(threadId);
         setIsFullScreen(null);
       }}
       className="hover:bg-surface-subtle flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 text-left transition-colors"

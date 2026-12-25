@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CircleCheck, Inboxes, ThreeDots } from '../icons/icons';
 import { useSwitchMailbox } from '@/hooks/use-switch-mailbox';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { useOpenThread } from '@/hooks/use-composer-address';
 import { signOut, useSession } from '@/lib/auth-client';
 import { AddConnectionDialog } from '../connection/add';
 import { useQueryClient } from '@tanstack/react-query';
@@ -50,7 +51,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
   const { theme, setTheme } = useTheme();
   const { state: sidebarState } = useSidebar();
   const state = compact ? 'collapsed' : sidebarState;
-  const [, setThreadId] = useQueryState('threadId');
+  const openThread = useOpenThread();
   const switchMailbox = useSwitchMailbox();
   const { openBillingPortal, hasPaymentMethod, isPro } = useBilling();
   const pathname = useLocation().pathname;
@@ -91,7 +92,7 @@ export function NavUser({ compact = false }: { compact?: boolean }) {
     // Picking an account from the unified inbox leaves it for that account's own inbox.
     if (isUnifiedActive) navigate('/mail/inbox');
     if (!connectionId || !currentId || connectionId === currentId) return;
-    setThreadId(null);
+    openThread(null);
     await switchMailbox(connectionId);
   };
 

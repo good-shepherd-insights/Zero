@@ -29,17 +29,18 @@ import { useOptimisticActions } from '@/hooks/use-optimistic-actions';
 import { ExclamationCircle, Mail, Clock } from '../icons/icons';
 import { SnoozeDialog } from '@/components/mail/snooze-dialog';
 import { type ThreadDestination } from '@/lib/thread-actions';
+import { useOpenThread } from '@/hooks/use-composer-address';
 import { useTRPC } from '@/providers/query-provider';
 import { useMutation } from '@tanstack/react-query';
 import { useThreadById } from '@/hooks/use-threads';
 import { useLabels } from '@/hooks/use-labels';
 import { FOLDERS, LABELS } from '@/lib/utils';
+import type { ReplyMode } from '@/lib/reply';
 import { useMail } from '../mail/use-mail';
 import { atom, useAtomValue } from 'jotai';
 import { Checkbox } from '../ui/checkbox';
 import { m } from '@/paraglide/messages';
 import { useParams } from 'react-router';
-import { useQueryState } from 'nuqs';
 import { toast } from 'sonner';
 
 interface EmailAction {
@@ -239,10 +240,8 @@ function ThreadContextMenuItems({
   const currentFolder = folder ?? '';
   const isArchiveFolder = currentFolder === FOLDERS.ARCHIVE;
   const isSnoozedFolder = currentFolder === FOLDERS.SNOOZED;
-  const [, setMode] = useQueryState('mode');
-  const [, setThreadId] = useQueryState('threadId');
+  const openThread = useOpenThread();
   const { data: threadData } = useThreadById(threadId);
-  const [, setActiveReplyId] = useQueryState('activeReplyId');
   const optimisticState = useOptimisticThreadState(threadId);
   const trpc = useTRPC();
   const {
@@ -356,23 +355,11 @@ function ThreadContextMenuItems({
     }
   };
 
-  const handleThreadReply = () => {
-    setMode('reply');
-    setThreadId(threadId);
-    if (threadData?.latest) setActiveReplyId(threadData?.latest?.id);
-  };
-
-  const handleThreadReplyAll = () => {
-    setMode('replyAll');
-    setThreadId(threadId);
-    if (threadData?.latest) setActiveReplyId(threadData?.latest?.id);
-  };
-
-  const handleThreadForward = () => {
-    setMode('forward');
-    setThreadId(threadId);
-    if (threadData?.latest) setActiveReplyId(threadData?.latest?.id);
-  };
+  const answer = (mode: ReplyMode) =>
+    openThread(threadId, { mode, activeReplyId: threadData?.latest?.id ?? null });
+  const handleThreadReply = () => answer('reply');
+  const handleThreadReplyAll = () => answer('replyAll');
+  const handleThreadForward = () => answer('forward');
 
   const handleOpenInNewTab = () => {
     window.open(`/mail/${encodeURIComponent(currentFolder)}?threadId=${threadId}`, '_blank');

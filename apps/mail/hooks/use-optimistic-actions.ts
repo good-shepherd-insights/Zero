@@ -1,6 +1,7 @@
 import { addOptimisticActionAtom, removeOptimisticActionAtom } from '@/store/optimistic-updates';
 import { optimisticActionsManager, type PendingAction } from '@/lib/optimistic-actions-manager';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useOpenThread } from '@/hooks/use-composer-address';
 import { formatDateTime } from '@/lib/timezones';
 
 import { backgroundQueueAtom } from '@/store/backgroundQueue';
@@ -48,8 +49,8 @@ export function useOptimisticActions() {
   const [, setBackgroundQueue] = useAtom(backgroundQueueAtom);
   const [, addOptimisticAction] = useAtom(addOptimisticActionAtom);
   const [, removeOptimisticAction] = useAtom(removeOptimisticActionAtom);
-  const [threadId, setThreadId] = useQueryState('threadId');
-  const [, setActiveReplyId] = useQueryState('activeReplyId');
+  const [threadId] = useQueryState('threadId');
+  const openThread = useOpenThread();
   const [mail, setMail] = useMail();
   const { mutateAsync: markAsRead } = useMutation(trpc.mail.markAsRead.mutationOptions());
   const { mutateAsync: markAsUnread } = useMutation(trpc.mail.markAsUnread.mutationOptions());
@@ -302,8 +303,7 @@ export function useOptimisticActions() {
     });
 
     if (threadId && threadIds.includes(threadId)) {
-      setThreadId(null);
-      setActiveReplyId(null);
+      openThread(null);
     }
     const successMessage =
       destination === 'inbox'
@@ -361,8 +361,7 @@ export function useOptimisticActions() {
     });
 
     if (threadId && threadIds.includes(threadId)) {
-      setThreadId(null);
-      setActiveReplyId(null);
+      openThread(null);
     }
     createPendingAction({
       type: 'MOVE',
