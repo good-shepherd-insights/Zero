@@ -43,7 +43,13 @@ beforeEach(() => {
     drop: async (uids) => uids.forEach((uid) => kept.delete(uid)),
   };
   driver = new OutlookMailManager({
-    auth: { userId: 'ann', email: 'ann@example.com', accessToken: '', refreshToken: 'r' },
+    auth: {
+      userId: 'ann',
+      email: 'ann@example.com',
+      accessToken: '',
+      refreshToken: 'r',
+      connectionId: 'box-1',
+    },
     settings: { onReplaced: async (_old, next) => next, raws },
     storage,
   });
@@ -75,6 +81,27 @@ const threadOf = async (subject: string, folder = 'inbox') => {
 const cutShort = { threads: [], nextPageToken: null, incomplete: true };
 const folderIn = (id: string) => graph.find(id)?.folder;
 const asked = (match: RegExp) => graph.asked.filter(({ path }) => match.test(path)).length;
+
+it('logs a failed call with the mailbox id, and no address', async () => {
+  vi.stubGlobal('fetch', async (input: string) =>
+    String(input).startsWith('https://login.microsoftonline.com/')
+      ? Response.json({ access_token: 'token', expires_in: 3600 })
+      : Response.json(
+          { error: { code: 'ErrorAccessDenied', message: 'ann@example.com may not do this' } },
+          { status: 403 },
+        ),
+  );
+  await expect(driver.listDrafts({ q: 'to:bob@example.com' })).rejects.toThrow('may not do this');
+  const [title, line] = vi.mocked(console.error).mock.calls[0]!;
+  expect(title).toBe('[ERROR] [Outlook Driver] Operation: listDrafts');
+  expect(line).toMatchObject({
+    connectionId: 'box-1',
+    error: '[email] may not do this',
+    statusCode: 403,
+    context: { q: 'to:[email]' },
+  });
+  expect(JSON.stringify(line)).not.toContain('example.com');
+});
 
 describe('mail in Outlook', () => {
   it('is read from Graph once, and a draft every time', async () => {

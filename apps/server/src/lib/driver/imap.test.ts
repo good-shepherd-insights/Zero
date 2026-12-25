@@ -100,6 +100,7 @@ const setup = async (refuse?: string) => {
         email: 'me@example.com',
         accessToken: 'imap:managed',
         refreshToken: 'imap:managed',
+        connectionId: 'conn-1',
       },
       storage: storage(),
       settings: {
@@ -398,6 +399,20 @@ describe('ImapMailManager', () => {
     expect(notSent).toBe('providerRefused');
     expect(detail).toMatch(/^550 5\.1\.1 No such user long /);
     expect(detail).toHaveLength(300);
+    log.mockRestore();
+    await driver.dispose();
+  });
+
+  it('logs a refused email with the mailbox id, and no address', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { driver } = await setup('550 5.1.1 <a@x.test> does not exist\r\n');
+    const email = { to: [{ email: 'a@x.test' }], subject: 's', message: 'm', attachments: [] };
+    await expect(driver.create({ ...email, headers: {} })).rejects.toThrow('a@x.test');
+    const [title, line] = log.mock.calls[0]!;
+    expect(title).toBe('[ERROR] [IMAP Driver] Operation: create');
+    expect(line).toMatchObject({ connectionId: 'conn-1', isFatal: false });
+    expect(line.error).toContain('<[email]> does not exist');
+    expect(JSON.stringify(line)).not.toMatch(/x\.test|example\.com/);
     log.mockRestore();
     await driver.dispose();
   });

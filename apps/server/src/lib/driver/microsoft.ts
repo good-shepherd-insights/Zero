@@ -1,4 +1,4 @@
-import { markNeedsReconnect, FatalErrors, sanitizeContext, StandardizedError } from './utils';
+import { markNeedsReconnect, FatalErrors, logDriverFailure, StandardizedError } from './utils';
 import type { FileAttachment, Message, User } from '@microsoft/microsoft-graph-types';
 import { Client, RetryHandlerOptions } from '@microsoft/microsoft-graph-client';
 import type { IOutgoingMessage, Label, ParsedMessage } from '../../types';
@@ -12,6 +12,7 @@ import type { CreateDraftData } from '../schemas';
 import { httpFate, judged } from './send-fate';
 import { stableId } from '../imap/imap-store';
 import { LASTING_IDS } from '../outlook/sync';
+import { logError } from '../log-error';
 import * as he from 'he';
 
 /** The token endpoint's error reaches here inside a longer message; Graph's own is a 401. */
@@ -279,7 +280,7 @@ export class OutlookMailManager implements MailManager {
 
           return res;
         },
-        { data, email: this.config.auth?.email },
+        { data },
       ),
       graphFate,
     );
@@ -360,7 +361,10 @@ export class OutlookMailManager implements MailManager {
             if (data.unsigned !== undefined && graphFate(error).is !== 'maybeSent')
               await this.fillDraft(draftId, { ...data, message: data.unsigned }, options).catch(
                 (failed: unknown) =>
-                  console.warn('Failed to take the signature off a draft', failed),
+                  logError('Outlook Driver unsign draft', failed, undefined, {
+                    id: this.config.auth.connectionId,
+                    level: 'warn',
+                  }),
               );
             throw error;
           }
@@ -395,7 +399,12 @@ export class OutlookMailManager implements MailManager {
     await this.graphClient
       .api(`/me/messages/${draftId}`)
       .delete()
-      .catch((error: unknown) => console.warn('Failed to delete replaced draft', error));
+      .catch((error: unknown) =>
+        logError('Outlook Driver replaced draft', error, undefined, {
+          id: this.config.auth.connectionId,
+          level: 'warn',
+        }),
+      );
   }
 
   /** Create a reply/forward draft of `originalId`, fill it with `data`, and send it. */
@@ -575,7 +584,9 @@ export class OutlookMailManager implements MailManager {
                 receivedOn: message.receivedDateTime || new Date().toISOString(),
               };
             } catch (error) {
-              console.error('Error parsing draft message:', error);
+              logError('Outlook Driver draft parse', error, undefined, {
+                id: this.config.auth.connectionId,
+              });
               return null;
             }
           }),
@@ -973,17 +984,7 @@ export class OutlookMailManager implements MailManager {
     } catch (error: any) {
       // Adapt error checking for Microsoft Graph errors
       const isFatal = isRefused(error);
-      console.error(
-        `[${isFatal ? 'FATAL_ERROR' : 'ERROR'}] [Outlook Driver] Operation: ${operation}`,
-        {
-          error: error.message,
-          code: error.code, // Graph errors might have error.code
-          statusCode: error.statusCode, // Graph errors have status codes
-          context: sanitizeContext(context),
-          stack: error.stack,
-          isFatal,
-        },
-      );
+      logDriverFailure('Outlook', this.config.auth, { operation, error, context, isFatal });
       if (isFatal) await this.loginRefused();
       throw new StandardizedError(error, operation, context);
     }
@@ -998,14 +999,7 @@ export class OutlookMailManager implements MailManager {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
       const isFatal = isRefused(error);
-      console.error(`[Outlook Driver Error] Operation: ${operation}`, {
-        error: error.message,
-        code: error.code,
-        statusCode: error.statusCode,
-        context: sanitizeContext(context),
-        stack: error.stack,
-        isFatal,
-      });
+      logDriverFailure('Outlook', this.config.auth, { operation, error, context, isFatal });
       if (isFatal) void markNeedsReconnect('microsoft', this.config.auth);
       throw new StandardizedError(error, operation, context);
     }

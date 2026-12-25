@@ -26,8 +26,7 @@ export const google = {
     recall: false,
   },
   available: (env) => oauthConfigured('google', env),
-  open: async (conn) =>
-    new GoogleMailManager({ auth: await tokenAuth(conn), connectionId: conn.id }),
+  open: async (conn) => new GoogleMailManager({ auth: await tokenAuth(conn) }),
   stores: async (conn) => [await assetPrefix(gmailAssetsOf(conn.userId, conn.email))],
   oauthDriver: (auth) => new GoogleMailManager({ auth }),
   quota: (conn) => getGmailQuotaGovernor().status(conn.email.trim().toLowerCase()),

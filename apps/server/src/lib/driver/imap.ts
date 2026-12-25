@@ -69,12 +69,13 @@ import type { DeleteAllSpamResponse, IOutgoingMessage, Label } from '../../types
 import { HEADER_FIELDS, ImapSyncEngine, defaultSyncOptions } from '../imap/sync';
 import { hasFlag, LOCAL_LABEL_TERMS } from '../imap/message-tags';
 import { compileLocalLabelQuery } from '../mail-search-overlay';
-import { sanitizeContext, StandardizedError } from './errors';
+import { logDriverFailure, StandardizedError } from './errors';
 import { CredentialCipher } from '../crypto/credentials';
 import { type MailCategory } from '../imap/categorize';
 import type { CreateDraftData } from '../schemas';
 import { translateSearch } from '../imap/search';
 import { toSequenceSet } from '../imap/parser';
+import { logError } from '../log-error';
 import { oneLine } from '../one-line';
 import { judged } from './send-fate';
 
@@ -194,10 +195,11 @@ export class ImapMailManager implements MailManager {
         error instanceof SmtpAuthError ||
         (error instanceof OAuthRefreshError && error.permanent);
       const message = error instanceof Error ? error.message : String(error);
-      console.error(`[ERROR] [IMAP Driver] Operation: ${operation}`, {
-        error: message,
-        context: sanitizeContext(context),
-        authFailed,
+      logDriverFailure('IMAP', this.config.auth, {
+        operation,
+        error,
+        context,
+        isFatal: authFailed,
       });
       if (authFailed) {
         await this.settings.onRefused?.();
@@ -239,11 +241,12 @@ export class ImapMailManager implements MailManager {
     if (tokens.refreshToken && this.settings.onSecretRotated) {
       const rotated = await deps.cipher.encrypt(tokens.refreshToken, this.settings.connectionId);
       this.settings.secret = rotated;
-      await this.settings
-        .onSecretRotated(rotated)
-        .catch((error) =>
-          console.warn('[IMAP Driver] Failed to persist rotated refresh token', String(error)),
-        );
+      await this.settings.onSecretRotated(rotated).catch((error) =>
+        logError('IMAP Driver rotated login', error, undefined, {
+          id: this.config.auth.connectionId,
+          level: 'warn',
+        }),
+      );
     }
     return tokens.accessToken;
   }
@@ -800,7 +803,10 @@ export class ImapMailManager implements MailManager {
         await this.appendAndIndex(client, sent, toCrlf(raw), ['\\Seen']);
       }).catch((error) =>
         // The message was delivered; failing to file a copy must not report a send failure.
-        console.warn('[IMAP Driver] Failed to save sent copy', String(error)),
+        logError('IMAP Driver sent copy', error, undefined, {
+          id: this.config.auth.connectionId,
+          level: 'warn',
+        }),
       );
     }
     return { id: key, threadId: this.store.message(key)?.threadId ?? data.threadId ?? null };
@@ -821,7 +827,10 @@ export class ImapMailManager implements MailManager {
         async () => {
           const sent = await this.sendRaw(data);
           await this.removeDraftLocations(id).catch((error) =>
-            console.warn('[IMAP Driver] Failed to delete sent draft', String(error)),
+            logError('IMAP Driver sent draft', error, undefined, {
+              id: this.config.auth.connectionId,
+              level: 'warn',
+            }),
           );
           return sent;
         },

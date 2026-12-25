@@ -252,6 +252,7 @@ export const tokenAuth = async (conn: Connection): Promise<ManagerConfig['auth']
   accessToken: await openToken(conn.accessToken!, conn),
   refreshToken: await openToken(conn.refreshToken!, conn),
   email: conn.email,
+  connectionId: conn.id,
 });
 
 /** Whether the login provider `id` is configured, so its mailboxes can be signed in to. */

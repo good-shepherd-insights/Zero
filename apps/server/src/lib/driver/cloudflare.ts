@@ -57,8 +57,8 @@ import { hasFlag, LOCAL_LABEL_TERMS, messageTags } from '../imap/message-tags';
 import { SYSTEM_FOLDER_LABELS, type SystemFolderLabel } from '../imap/folders';
 import type { ExtraAddress } from '../cloudflare-mail/extra-addresses';
 import type { MailboxStatus } from '../cloudflare-mail/mailboxes';
+import { logDriverFailure, StandardizedError } from './errors';
 import { readDrafts, readThread } from '../imap/indexed-mail';
-import { sanitizeContext, StandardizedError } from './errors';
 import type { MailCategory } from '../imap/categorize';
 import { emailAddresses } from '../imap/categorize';
 import { byLabels } from '../mail-search-overlay';
@@ -66,11 +66,11 @@ import { hostedSearchSql } from './hosted-search';
 import type { CreateDraftData } from '../schemas';
 import { fateOf, notStarted } from './send-fate';
 import { stripBccHeader } from '../smtp/client';
-import { logError, scrub } from '../log-error';
 import { overLimit } from '../usage/plans';
 import { planMoves } from '../imap/moves';
 import { toText } from '../imap/preview';
 import type { SendPool } from '../usage';
+import { logError } from '../log-error';
 
 export interface BlobStore {
   get(key: string): Promise<Uint8Array | null>;
@@ -327,10 +327,7 @@ export class CloudflareMailManager implements MailManager {
       return await fn();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      console.error(`[ERROR] [Cloudflare Driver] Operation: ${operation}`, {
-        error: scrub(message),
-        context: sanitizeContext(context),
-      });
+      logDriverFailure('Cloudflare', this.config.auth, { operation, error, context });
       throw new StandardizedError(
         Object.assign(error instanceof Error ? error : new Error(message), {
           code: error instanceof MailSendError ? error.code : 'CLOUDFLARE_MAIL_ERROR',

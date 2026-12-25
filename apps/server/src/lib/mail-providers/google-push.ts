@@ -9,6 +9,7 @@ import { provisionMailboxPush } from '../brain';
 import { getZeroAgent } from '../server-utils';
 import { getNotificationsUrl } from '../utils';
 import { EProviders } from '../../types';
+import { logError } from '../log-error';
 import { env } from '../../env';
 import { z } from 'zod';
 
@@ -40,9 +41,7 @@ export const gmailPushWebhook = async (request: Request) => {
     gmailSubscriptionConnection(notification.subscriptionName, serviceAccount.project_id);
     await env.thread_queue.send({ providerId: EProviders.google, ...notification });
   } catch (error) {
-    console.error('[GOOGLE] push admission failed', {
-      reason: error instanceof Error ? error.message : 'Unknown error',
-    });
+    logError('Google push admission', error);
     return Response.json({ error: 'Push admission failed' }, { status: 503 });
   }
   return Response.json({ message: 'OK' });
@@ -66,7 +65,7 @@ const signalHistory = async (msg: Message<unknown>) => {
     await (await getZeroAgent(id)).signalMailboxHistory();
     msg.ack();
   } catch (error) {
-    console.error('[GOOGLE] history signal failed', error);
+    logError('Google history signal', error);
     msg.retry();
   }
 };

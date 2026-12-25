@@ -64,7 +64,7 @@ export const findHtmlBody = (parts: any[]): string => {
   return '';
 };
 
-export { StandardizedError, sanitizeContext } from './errors';
+export { logDriverFailure, StandardizedError } from './errors';
 
 /**
  * Retrieves the original sender address for a forwarded email from SimpleLogin

@@ -13,8 +13,13 @@ vi.mock('../gmail-quota-client', () => ({
 it('a failed Gmail call names the mailbox by its id, and logs no address', async () => {
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
   const gmail = new GoogleMailManager({
-    auth: { userId: 'u', email: 'ann@mail.test', accessToken: '', refreshToken: '' },
-    connectionId: 'box-1',
+    auth: {
+      userId: 'u',
+      email: 'ann@mail.test',
+      accessToken: '',
+      refreshToken: '',
+      connectionId: 'box-1',
+    },
   });
   const { auth } = gmail as unknown as { auth: OAuth2Client };
   auth.setCredentials({ access_token: 'test', expiry_date: Date.now() + 3_600_000 });

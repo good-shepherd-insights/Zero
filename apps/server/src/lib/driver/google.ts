@@ -5,7 +5,7 @@ import {
   fromBase64Url,
   fromBinary,
   getSimpleLoginSender,
-  sanitizeContext,
+  logDriverFailure,
   StandardizedError,
 } from './utils';
 import { buildOutgoingMime, toMessageIdList, ZERO_SUGGESTION_HEADER } from './outgoing-mime';
@@ -30,7 +30,7 @@ import { httpFate, judged } from './send-fate';
 import { createMimeMessage } from 'mimetext';
 import { people } from '@googleapis/people';
 import { cleanSearchValue } from '../utils';
-import { scrub } from '../log-error';
+import { logError } from '../log-error';
 import { env } from '../../env';
 import { Effect } from 'effect';
 import * as he from 'he';
@@ -556,7 +556,7 @@ export class GoogleMailManager implements MailManager {
           nextPageToken: res.data.nextPageToken ?? null,
         };
       },
-      { folder, q: q && scrub(q), maxResults, _labelIds, pageToken },
+      { folder, q, maxResults, _labelIds, pageToken },
     );
   }
   public get(id: string) {
@@ -903,7 +903,7 @@ export class GoogleMailManager implements MailManager {
           nextPageToken: res.data.nextPageToken ?? null,
         };
       },
-      { q: q && scrub(q), maxResults, pageToken },
+      { q, maxResults, pageToken },
     );
   }
   public createDraft(data: CreateDraftData) {
@@ -1077,7 +1077,7 @@ export class GoogleMailManager implements MailManager {
       await this.auth.revokeToken(token);
       return true;
     } catch (error: unknown) {
-      console.error('Failed to revoke Google token:', (error as Error).message);
+      logError('Google token revoke', error);
       return false;
     }
   }
@@ -1412,24 +1412,6 @@ export class GoogleMailManager implements MailManager {
     };
   }
 
-  /** Logs a failed call without mail addresses. True when Google refused the login. */
-  private report(
-    operation: string,
-    error: Error & { code: unknown },
-    context?: Record<string, unknown>,
-  ) {
-    const isFatal = FatalErrors.includes(error.message);
-    console.error(`[${isFatal ? 'FATAL_ERROR' : 'ERROR'}] [Gmail Driver] Operation: ${operation}`, {
-      connectionId: this.config.connectionId,
-      error: scrub(String(error.message)),
-      code: error.code,
-      context: sanitizeContext(context),
-      stack: scrub(String(error.stack)),
-      isFatal,
-    });
-    return isFatal;
-  }
-
   private async withErrorHandler<T>(
     operation: string,
     fn: () => Promise<T> | T,
@@ -1442,8 +1424,9 @@ export class GoogleMailManager implements MailManager {
       // Admission deferrals are expected durable scheduling decisions, not
       // provider failures. Preserve them without error-level request logging.
       if (error instanceof GmailQuotaDeferredError) throw error;
-      if (this.report(operation, error, context))
-        await markNeedsReconnect('google', this.config.auth);
+      const isFatal = FatalErrors.includes(error.message);
+      logDriverFailure('Gmail', this.config.auth, { operation, error, context, isFatal });
+      if (isFatal) await markNeedsReconnect('google', this.config.auth);
       throw new StandardizedError(error, operation, context);
     }
   }
@@ -1456,8 +1439,9 @@ export class GoogleMailManager implements MailManager {
       return fn();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
-      if (this.report(operation, error, context))
-        void markNeedsReconnect('google', this.config.auth);
+      const isFatal = FatalErrors.includes(error.message);
+      logDriverFailure('Gmail', this.config.auth, { operation, error, context, isFatal });
+      if (isFatal) void markNeedsReconnect('google', this.config.auth);
       throw new StandardizedError(error, operation, context);
     }
   }

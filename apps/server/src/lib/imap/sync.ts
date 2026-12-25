@@ -18,6 +18,7 @@ import { headersFromBlock, type FolderState, type ImapIndexStore } from './imap-
 import { folderSyncOrder, mapFolders, type MappedFolder } from './folders';
 import { CATEGORY_HEADER_FIELDS } from './categorize';
 import { toSequenceSet } from './parser';
+import { logError } from '../log-error';
 
 export interface ImapSyncOptions {
   /** Only backfill mail newer than this many days. */
@@ -160,10 +161,7 @@ export class ImapSyncEngine {
       } catch (error) {
         // A broken folder (e.g. deleted mid-sync) must not stall the others.
         if (client.isClosed) throw error;
-        console.warn('[imap-sync] folder sync failed', {
-          folder: mapped.path,
-          error: String(error),
-        });
+        logError('IMAP sync folder', error, undefined, { path: mapped.path, level: 'warn' });
       }
       result.fetched += this.options.budget - this.budget - before;
       if (this.budget <= 0) {
@@ -176,7 +174,7 @@ export class ImapSyncEngine {
         if (await this.categorizeBackfill(client)) result.complete = false;
       } catch (error) {
         if (client.isClosed) throw error;
-        console.warn('[imap-sync] categorize backfill failed', { error: String(error) });
+        logError('IMAP sync categories', error, undefined, { level: 'warn' });
       }
     }
     if (result.complete) {
