@@ -38,6 +38,11 @@ const costs: Record<string, number> = {
 /** Reads that cost three times as much with the content than without. */
 const contentReads = ['threads.get', 'messages.get', 'drafts.get'];
 const withoutContent = ['metadata', 'minimal'];
+const CONTENT = 3;
+
+/** What an email's text and one picture in it cost. */
+export const GMAIL_TEXT_COST = costs['threads.get']! * CONTENT;
+export const GMAIL_PICTURE_COST = costs['messages.attachments.get']!;
 
 export function gmailQuotaCost(url: string | URL, method = 'GET'): number | undefined {
   const parsed = new URL(url);
@@ -81,5 +86,5 @@ export function gmailQuotaCost(url: string | URL, method = 'GET'): number | unde
   const content =
     contentReads.includes(call) &&
     !withoutContent.includes(parsed.searchParams.get('format') ?? '');
-  return (costs[call] ?? 100) * (content ? 3 : 1);
+  return (costs[call] ?? 100) * (content ? CONTENT : 1);
 }

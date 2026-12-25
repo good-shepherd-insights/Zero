@@ -1,3 +1,4 @@
+import { GMAIL_PICTURE_COST, GMAIL_TEXT_COST } from './gmail-quota-cost';
 import type { LabelStorage } from './mail-label-store';
 
 export type GmailPriority = 'foreground' | 'sync' | 'backfill';
@@ -5,7 +6,40 @@ export type QuotaDecision =
   | { allowed: true; leaseId?: string }
   | { allowed: false; retryAt: number; scope: 'project' | 'mailbox'; concurrent?: boolean };
 export const DEFAULT_GMAIL_LIMITS = { project: 960000, mailbox: 4800 };
+/**
+ * How long a call may wait for room: one the person waits for, and all pictures of one email that
+ * comes in by itself. New mail waits as long as those pictures do.
+ */
+export const GMAIL_WAIT_MS = { foreground: 2000, pictures: 10000 };
 const fractions: Record<GmailPriority, number> = { foreground: 1, sync: 0.9, backfill: 0.7 };
+/** A call counts until its second is this old. */
+const COUNTS_MS = 61000;
+
+/** The limits of this deployment. */
+export function gmailLimits(env: {
+  GMAIL_PROJECT_QUOTA_PER_MINUTE?: string;
+  GMAIL_MAILBOX_QUOTA_PER_MINUTE?: string;
+}) {
+  const limit = (value: string | undefined, fallback: number, maximum: number) => {
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 100 ? Math.min(number, maximum) : fallback;
+  };
+  return {
+    project: limit(env.GMAIL_PROJECT_QUOTA_PER_MINUTE, DEFAULT_GMAIL_LIMITS.project, 1200000),
+    mailbox: limit(env.GMAIL_MAILBOX_QUOTA_PER_MINUTE, DEFAULT_GMAIL_LIMITS.mailbox, 6000),
+  };
+}
+
+/**
+ * The most pictures of one email that come in by itself, however often it is put off. Each try reads
+ * the text again, and those reads count too: with room for as many as there are waits in a minute,
+ * the oldest one always stops counting within a wait.
+ */
+export function mostGmailPictures(mailboxLimit: number) {
+  const texts = Math.ceil(COUNTS_MS / GMAIL_WAIT_MS.pictures) * GMAIL_TEXT_COST;
+  const room = Math.floor(mailboxLimit * fractions.backfill) - texts;
+  return Math.max(0, Math.floor(room / GMAIL_PICTURE_COST));
+}
 
 export class GmailQuotaStore {
   constructor(
@@ -41,11 +75,13 @@ export class GmailQuotaStore {
       !mailbox ||
       !Number.isInteger(units) ||
       units < 1 ||
-      units > 1000 ||
+      units > this.limits.mailbox ||
       !(priority in fractions)
     ) {
       throw new Error('Invalid Gmail quota reservation');
     }
+    // Somebody who waits for it asks again sooner.
+    const slotAt = now + (priority === 'foreground' ? 100 : 1000);
     let decision: QuotaDecision = { allowed: true };
     this.storage.transaction(() => {
       this.prune(now);
@@ -58,11 +94,11 @@ export class GmailQuotaStore {
           count('SELECT COUNT(*) AS n FROM gmail_quota_leases WHERE mailbox = ?', mailbox) >=
           mailboxMax
         ) {
-          decision = { allowed: false, retryAt: now + 1000, scope: 'mailbox', concurrent: true };
+          decision = { allowed: false, retryAt: slotAt, scope: 'mailbox', concurrent: true };
           return;
         }
         if (count('SELECT COUNT(*) AS n FROM gmail_quota_leases') >= projectMax) {
-          decision = { allowed: false, retryAt: now + 1000, scope: 'project', concurrent: true };
+          decision = { allowed: false, retryAt: slotAt, scope: 'project', concurrent: true };
           return;
         }
       }
@@ -84,11 +120,11 @@ export class GmailQuotaStore {
         let used = rows.reduce((sum, row) => sum + Number(row.units), 0);
         const limit = Math.floor(this.limits[name] * fractions[priority]);
         if (used + units > limit) {
-          let retryAt = now + 61000;
+          let retryAt = now + COUNTS_MS;
           for (const row of rows) {
             used -= Number(row.units);
             if (used + units <= limit) {
-              retryAt = (Number(row.bucket) + 61) * 1000;
+              retryAt = Number(row.bucket) * 1000 + COUNTS_MS;
               break;
             }
           }

@@ -13,13 +13,17 @@ import { TRY_AGAIN, type MailManager, type ManagerConfig, type SendFate } from '
 import { mapGoogleLabelColor, mapToGoogleLabelColor } from './google-label-color-map';
 import { parseAddressList, parseFrom, wasSentWithTLS } from '../email-utils';
 import type { IOutgoingMessage, Label, ParsedMessage } from '../../types';
+import { gmailLimits, mostGmailPictures } from '../gmail-quota-store';
 import { GmailQuotaDeferredError } from '../gmail-quota-error';
 import { sanitizeTipTapHtml } from '../sanitize-tip-tap-html';
 import { loadGmailInlineAsset } from '../gmail-inline-asset';
+import { withPicturesPaid } from '../gmail-quota-client';
+import { GMAIL_PICTURE_COST } from '../gmail-quota-cost';
 import { type gmail_v1, gmail } from '@googleapis/gmail';
 import { MailAssetCache } from '../mail-asset-cache';
 import { GmailQuotaAuth } from '../gmail-quota-auth';
 import { isRateLimit } from '../gmail-rate-limit';
+import { gmailPriority } from '../gmail-priority';
 import type { CreateDraftData } from '../schemas';
 import { httpFate, judged } from './send-fate';
 import { createMimeMessage } from 'mimetext';
@@ -51,6 +55,16 @@ export const gmailFate = (error: unknown): SendFate => {
   if (/invalid_grant/.test(String(error))) return { is: 'notSent', reason: 'reconnect' };
   return httpFate(statusOf(error));
 };
+
+/** The parts of an email that are pictures inside its text. */
+const inlinePictures = (message: gmail_v1.Schema$Message) =>
+  (message.payload?.parts ?? []).filter((part) => {
+    const contentDisposition =
+      part.headers?.find((h) => h.name?.toLowerCase() === 'content-disposition')?.value || '';
+    const isInline = contentDisposition.toLowerCase().includes('inline');
+    const hasContentId = part.headers?.some((h) => h.name?.toLowerCase() === 'content-id');
+    return isInline && hasContentId;
+  });
 
 export class GoogleMailManager implements MailManager {
   private auth;
@@ -131,6 +145,34 @@ export class GoogleMailManager implements MailManager {
     return this.assets.read(['attachment', messageId, attachmentId], () =>
       this.downloadAttachment(messageId, attachmentId),
     );
+  }
+
+  /** The pictures of an email that comes in by itself, by attachment id. */
+  private async backgroundPictures(messages: gmail_v1.Schema$Message[]) {
+    const pictures = new Map<string, string | undefined>();
+    // shortcut: pictures past the most that surely fit are left out of the text; load them when the
+    // email is opened if people miss them.
+    const wanted = messages
+      .flatMap((message) => inlinePictures(message).map((part) => ({ message, part })))
+      .filter(({ part }) => part.body?.attachmentId)
+      .slice(0, mostGmailPictures(gmailLimits(env).mailbox));
+    if (!wanted.length) return pictures;
+    try {
+      await withPicturesPaid(
+        this.config.auth.email,
+        wanted.length * GMAIL_PICTURE_COST,
+        async () => {
+          for (const { message, part } of wanted) {
+            const id = part.body!.attachmentId!;
+            pictures.set(id, await loadGmailInlineAsset(() => this.getAttachment(message.id!, id)));
+          }
+        },
+      );
+    } catch (error) {
+      if (error instanceof GmailQuotaDeferredError) error.partway = true;
+      throw error;
+    }
+    return pictures;
   }
 
   private async downloadAttachment(messageId: string, attachmentId: string) {
@@ -537,6 +579,10 @@ export class GoogleMailManager implements MailManager {
             totalReplies: 0,
             labels: [],
           };
+        const pictures =
+          gmailPriority() === 'foreground'
+            ? undefined
+            : await this.backgroundPictures(res.data.messages);
         let hasUnread = false;
         const labels = new Set<string>();
         const messages: ParsedMessage[] = await Promise.all(
@@ -558,25 +604,16 @@ export class GoogleMailManager implements MailManager {
 
             let processedBody = decodedBody;
             if (message.payload?.parts) {
-              const inlineImages = message.payload.parts.filter((part) => {
-                const contentDisposition =
-                  part.headers?.find((h) => h.name?.toLowerCase() === 'content-disposition')
-                    ?.value || '';
-                const isInline = contentDisposition.toLowerCase().includes('inline');
-                const hasContentId = part.headers?.some(
-                  (h) => h.name?.toLowerCase() === 'content-id',
-                );
-                return isInline && hasContentId;
-              });
-
-              for (const part of inlineImages) {
+              for (const part of inlinePictures(message)) {
                 const contentId = part.headers?.find(
                   (h) => h.name?.toLowerCase() === 'content-id',
                 )?.value;
                 if (contentId && part.body?.attachmentId) {
-                  const imageData = await loadGmailInlineAsset(() =>
-                    this.getAttachment(message.id!, part.body!.attachmentId!),
-                  );
+                  const imageData = pictures
+                    ? pictures.get(part.body.attachmentId)
+                    : await loadGmailInlineAsset(() =>
+                        this.getAttachment(message.id!, part.body!.attachmentId!),
+                      );
                   if (imageData) {
                     const cleanContentId = contentId.replace(/[<>]/g, '');
 

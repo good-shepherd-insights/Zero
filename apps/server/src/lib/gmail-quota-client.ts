@@ -1,5 +1,7 @@
 import { GmailQuotaDeferredError, unwrapGmailError } from './gmail-quota-error';
 import { gmailDeliveryFailure } from './gmail-delivery-failure';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { GMAIL_WAIT_MS } from './gmail-quota-store';
 import { gmailQuotaCost } from './gmail-quota-cost';
 import { gmailPriority } from './gmail-priority';
 import { env } from '../env';
@@ -10,6 +12,8 @@ export function getGmailQuotaGovernor() {
   return env.GMAIL_QUOTA.get(env.GMAIL_QUOTA.idFromName(`gmail-project:${project}`));
 }
 
+const paid = new AsyncLocalStorage<true>();
+
 export async function budgetGmailRequest<T>(
   mailbox: string,
   url: string | URL,
@@ -17,20 +21,33 @@ export async function budgetGmailRequest<T>(
   request: () => Promise<T>,
 ) {
   const cost = gmailQuotaCost(url, method);
-  if (cost === undefined) return request();
+  if (cost === undefined || paid.getStore()) return request();
+  const waitMs = gmailPriority() === 'foreground' ? GMAIL_WAIT_MS.foreground : 0;
+  return withRoom(mailbox, cost, waitMs, request);
+}
+
+/**
+ * Runs the calls for an email's pictures, paid for together: they wait once, all come in or none is
+ * asked for. They hold one slot, so `calls` makes them one after another.
+ */
+export const withPicturesPaid = <T>(mailbox: string, units: number, calls: () => Promise<T>) =>
+  withRoom(mailbox, units, GMAIL_WAIT_MS.pictures, () => paid.run(true, calls));
+
+async function withRoom<T>(
+  mailbox: string,
+  units: number,
+  waitMs: number,
+  request: () => Promise<T>,
+) {
   const governor = getGmailQuotaGovernor();
   const key = mailbox.trim().toLowerCase();
   const priority = gmailPriority();
-  let decision = await governor.reserve(key, cost, priority);
-  const started = Date.now();
-  while (
-    !decision.allowed &&
-    decision.concurrent &&
-    priority === 'foreground' &&
-    Date.now() - started < 2000
-  ) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    decision = await governor.reserve(key, cost, priority);
+  const deadline = Date.now() + waitMs;
+  let decision = await governor.reserve(key, units, priority);
+  while (!decision.allowed && decision.retryAt <= deadline) {
+    const { retryAt } = decision;
+    await new Promise((resolve) => setTimeout(resolve, retryAt - Date.now()));
+    decision = await governor.reserve(key, units, priority);
   }
   if (!decision.allowed) throw GmailQuotaDeferredError.from(decision);
   try {

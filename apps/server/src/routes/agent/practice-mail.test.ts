@@ -466,3 +466,21 @@ it('while the Gmail allowance stays full, old mail asks once a pause and new mai
   vi.useRealTimers();
   expect(started).toHaveLength(10);
 });
+
+it('new mail that arrives while an old email waits for its pictures comes in right after it', async () => {
+  let enough = () => {};
+  const { queue, started, tick } = importing((id) =>
+    id === 'old-1' ? new Promise<void>((resolve) => (enough = resolve)) : Promise.resolve(),
+  );
+  await tick(5);
+  for (const id of ['old-1', 'old-2']) queue.enqueue(id, 'backfill');
+  const waiting = tick(1);
+  await vi.waitFor(() => expect(started).toHaveLength(1));
+  queue.enqueue('new');
+  const next = tick(1);
+  enough();
+  await Promise.all([waiting, next]);
+  await tick(1);
+  vi.useRealTimers();
+  expect(started.map(({ id }) => id)).toEqual(['old-1', 'new', 'old-2']);
+});
