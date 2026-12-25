@@ -1,4 +1,4 @@
-import { unwrapGmailError } from './gmail-quota-error';
+import { GmailQuotaDeferredError, unwrapGmailError } from './gmail-quota-error';
 
 export async function loadGmailInlineAsset(load: () => Promise<string | undefined>) {
   try {
@@ -10,6 +10,7 @@ export async function loadGmailInlineAsset(load: () => Promise<string | undefine
     // A missing attachment must not escape as a missing thread: the import
     // coordinator tombstones threads on 404. All other failures need retry.
     if (Number(original?.response?.status ?? original?.code) === 404) return undefined;
+    if (original instanceof GmailQuotaDeferredError) original.partway = true;
     throw error;
   }
 }

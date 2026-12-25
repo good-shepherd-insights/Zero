@@ -96,6 +96,7 @@ import { getZeroAgent, getZeroSocketAgent, withDb, withFreshDb } from '../../lib
 import { findMailProvider, mailProvider, type RoutedMailbox } from '../../lib/mail-providers';
 import { MailSendError, outreachRefusal, type OutreachAnswer } from '../../lib/driver/types';
 import { generateWhatUserCaresAbout, type UserTopic } from '../../lib/analyze/interests';
+import { GmailQuotaDeferredError, unwrapGmailError } from '../../lib/gmail-quota-error';
 import { htmlToText, threadToXML } from '../../thread-workflow-utils/workflow-utils';
 import { LIVE_AI_THREAD_LIMIT, selectAiThreads } from '../../lib/thread-ai-dispatch';
 import { disconnectedTokens, isConnectionActive } from '../../lib/connection-status';
@@ -115,7 +116,6 @@ import { MailHistoryStore } from '../../lib/mail-history-store';
 import { MailCleanupStore } from '../../lib/mail-cleanup-store';
 import { fateOf, notStarted } from '../../lib/driver/send-fate';
 import { searchAssistantSystemPrompt } from '../../lib/prompts';
-import { unwrapGmailError } from '../../lib/gmail-quota-error';
 import { MailSearchStore } from '../../lib/mail-search-store';
 import { withGmailPriority } from '../../lib/gmail-priority';
 import { MailDraftStore } from '../../lib/mail-draft-store';
@@ -1076,7 +1076,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
                   String(job.version),
                   Date.now() + failure.delayMs,
                   failure.blocked,
-                  failure.reason !== 'quota_deferred',
+                  !(original instanceof GmailQuotaDeferredError) || original.partway,
                 );
                 if (failure.reason === 'quota_deferred' && job.kind === 'backfill')
                   store.pauseBackfill(Date.now() + failure.delayMs);
@@ -3215,7 +3215,9 @@ export class ZeroDriver extends Agent<ZeroEnv> {
             Effect.sync(() => console.log(`[syncThread] Retrieved thread data for ${threadId}`)),
           ),
           Effect.catchAll((error) => {
-            console.error(`[syncThread] Failed to get thread data for ${threadId}:`, error);
+            if (unwrapGmailError(error) instanceof GmailQuotaDeferredError)
+              console.log(`[syncThread] Put off by the Gmail allowance: ${threadId}`);
+            else console.error(`[syncThread] Failed to get thread data for ${threadId}:`, error);
             return Effect.fail(
               new ThreadDataError(`Failed to get thread data for ${threadId}`, error),
             );

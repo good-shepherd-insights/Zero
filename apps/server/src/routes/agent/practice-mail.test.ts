@@ -1,4 +1,6 @@
+import { GmailQuotaDeferredError } from '../../lib/gmail-quota-error';
 import type { MailHistoryStore } from '../../lib/mail-history-store';
+import { loadGmailInlineAsset } from '../../lib/gmail-inline-asset';
 import { CloudflareMailManager } from '../../lib/driver/cloudflare';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
@@ -250,6 +252,50 @@ it('while mail comes in, every open window shares one reading of how far it is',
   // Signed in again: not asked a second time.
   await ZeroDriver.prototype.retryMailboxSync.call(box);
   expect(await box.syncProgress()).toMatchObject({ paused: false });
+  vi.useRealTimers();
+  errors.mockRestore();
+});
+
+it('an email the Gmail allowance makes wait is no failure; one Google refuses is', async () => {
+  const box = mailbox();
+  const putOff = async () => {
+    throw new GmailQuotaDeferredError(Date.now() + 5000, 'mailbox');
+  };
+  const reads: Record<string, () => Promise<unknown>> = {
+    'put-off': putOff,
+    // Its text was read, a picture in it was not.
+    partway: () => loadGmailInlineAsset(putOff),
+    refused: async () => {
+      throw Object.assign(new Error('Backend error'), { code: 503 });
+    },
+  };
+  const { historyStore } = Object.assign(box, {
+    driver: {
+      getMailboxHistoryId: async () => '1',
+      listMailboxThreadIds: async () => ({ ids: [], nextPageToken: null }),
+      get: (id: string) => reads[id]!(),
+    },
+  }) as unknown as { historyStore: MailHistoryStore };
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const run = async (id: string) => {
+    errors.mockClear();
+    historyStore.enqueue(id);
+    historyStore.delayDispatch(0);
+    vi.setSystemTime(Date.now() + 2000);
+    await box.runMailboxHistory();
+    const job = historyStore.job(Date.now() + 60_000)!;
+    historyStore.acknowledgeJob(id, String(job.version));
+    return [
+      job.thread_id,
+      job.attempts,
+      errors.mock.calls.filter(([line]) => String(line).includes(id)).length,
+    ];
+  };
+  vi.useFakeTimers({ toFake: ['Date'] });
+  // Each: the email, the attempts counted, the error lines.
+  expect(await run('put-off')).toEqual(['put-off', 0, 0]);
+  expect(await run('partway')).toEqual(['partway', 1, 0]);
+  expect(await run('refused')).toEqual(['refused', 1, 1]);
   vi.useRealTimers();
   errors.mockRestore();
 });

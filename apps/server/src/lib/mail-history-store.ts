@@ -327,15 +327,19 @@ export class MailHistoryStore {
     for (const priority of [0, 1, 2, 3]) {
       // Kinds in the last bucket are all backfill; a paused backfill skips it.
       if (priority === 3 && paused) break;
-      const row = [
-        ...this.storage.exec(
-          `SELECT * FROM mailbox_import_jobs WHERE blocked = 0 AND ${jobPriority} = ? AND next_at <= ?
-          ORDER BY next_at LIMIT 1`,
-          priority,
-          now,
-        ),
-      ][0];
-      if (row) return row;
+      // One only put off (no attempt counted) keeps its place: it goes before those not tried
+      // yet. One that failed goes after them, so it can't hold up the rest.
+      for (const putOff of ['AND next_at > 0 AND attempts = 0', '']) {
+        const row = [
+          ...this.storage.exec(
+            `SELECT * FROM mailbox_import_jobs WHERE blocked = 0 AND ${jobPriority} = ? AND next_at <= ?
+            ${putOff} ORDER BY next_at LIMIT 1`,
+            priority,
+            now,
+          ),
+        ][0];
+        if (row) return row;
+      }
     }
     return undefined;
   }

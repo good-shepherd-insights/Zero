@@ -3,6 +3,8 @@ import { Cause, Option, Runtime } from 'effect';
 
 export class GmailQuotaDeferredError extends Error {
   readonly quotaDeferred = true;
+  /** Put off after part of the email was read: it needs more than was left. */
+  partway = false;
   constructor(
     readonly retryAt: number,
     readonly scope: 'project' | 'mailbox',
