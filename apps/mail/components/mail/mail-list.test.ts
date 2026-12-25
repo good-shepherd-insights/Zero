@@ -1,14 +1,15 @@
 // @vitest-environment happy-dom
 import { makeQueryClient, TRPCProvider } from '@/providers/query-provider';
+import { createTRPCClient, TRPCClientError } from '@trpc/client';
+import { act, createElement, type ComponentType } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { observable } from '@trpc/server/observable';
 import type { AppRouter } from '@zero/server/trpc';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createTRPCClient } from '@trpc/client';
+import { ThreadDisplay } from './thread-display';
 import { createRoot } from 'react-dom/client';
-import { act, createElement } from 'react';
 import { m } from '@/paraglide/messages';
 import { MailList } from './mail-list';
 
@@ -19,32 +20,26 @@ vi.mock('../context/command-palette-context', () => ({
 }));
 afterEach(() => vi.unstubAllGlobals());
 
-/** The inbox of a mailbox with no emails in it, at this point of its first import. */
-const emptyInbox = async (progress: object) => {
+/** One part of the inbox page, with these answers from the server; an Error is a failed request. */
+const show = async (part: ComponentType, change: Record<string, unknown>, searchParams = '') => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const asked: string[] = [];
   const answers: Record<string, unknown> = {
     'connections.getDefault': { id: 'box' },
     'connections.list': { connections: [], disconnectedIds: [] },
     'categories.defaults': [],
     'mail.listThreads': { threads: [], nextPageToken: null },
-    'mail.syncStatus': {
-      imported: false,
-      reconciling: true,
-      remainingThreads: 0,
-      paused: false,
-      reason: null,
-      retryAt: 0,
-      backfillResumeAt: 0,
-      quota: null,
-      ...progress,
-    },
+    ...change,
   };
   const trpcClient = createTRPCClient<AppRouter>({
     links: [
       () =>
         ({ op }) =>
           observable((observer) => {
-            observer.next({ result: { data: answers[op.path] ?? null } });
+            asked.push(op.path);
+            const answer = answers[op.path] ?? null;
+            if (answer instanceof Error) return observer.error(TRPCClientError.from(answer));
+            observer.next({ result: { data: answer } });
             observer.complete();
           }),
     ],
@@ -60,30 +55,45 @@ const emptyInbox = async (progress: object) => {
         createElement(
           TRPCProvider,
           { trpcClient, queryClient } as never,
-          createElement(
-            NuqsTestingAdapter,
-            null,
-            createElement(
+          createElement(NuqsTestingAdapter, {
+            searchParams,
+            children: createElement(
               MemoryRouter,
               { initialEntries: ['/inbox'] },
               createElement(
                 Routes,
                 null,
-                createElement(Route, { path: '/:folder', element: createElement(MailList) }),
+                createElement(Route, { path: '/:folder', element: createElement(part) }),
               ),
             ),
-          ),
+          }),
         ),
       ),
     );
   });
   await act(() => new Promise((done) => setTimeout(done, 50)));
-  const seen = {
-    grey: element.querySelectorAll('.animate-pulse').length > 0,
-    empty: element.textContent?.includes(m['common.mail.inboxEmpty']()),
-  };
+  const grey = element.querySelectorAll('.animate-pulse').length > 0;
+  const text = element.textContent ?? '';
   await act(() => root.unmount());
-  return seen;
+  return { grey, text, asked };
+};
+
+/** The inbox of a mailbox with no emails in it, at this point of its first import. */
+const emptyInbox = async (progress: object) => {
+  const { grey, text } = await show(MailList, {
+    'mail.syncStatus': {
+      imported: false,
+      reconciling: true,
+      remainingThreads: 0,
+      paused: false,
+      reason: null,
+      retryAt: 0,
+      backfillResumeAt: 0,
+      quota: null,
+      ...progress,
+    },
+  });
+  return { grey, empty: text.includes(m['common.mail.inboxEmpty']()) };
 };
 
 it('shows grey rows only until the first email could be here, not for an inbox that is empty', async () => {
@@ -95,4 +105,39 @@ it('shows grey rows only until the first email could be here, not for an inbox t
     grey: false,
     empty: true,
   });
+});
+
+it('an email that fails keeps its subject and sender, and is asked for once, without its AI summary', async () => {
+  const latest = {
+    id: 'm1',
+    threadId: 't1',
+    subject: 'Heat pump quote',
+    sender: { name: 'Jordan Ellis', email: 'jordan@example.com' },
+    to: [],
+    tags: [],
+    receivedOn: '2026-12-23T16:05:00Z',
+  };
+  const open = (email: unknown) =>
+    show(
+      ThreadDisplay,
+      {
+        'mail.listThreads': {
+          threads: [{ id: 't1', historyId: null, summary: { latest, labels: [] } }],
+          nextPageToken: null,
+        },
+        'mail.get': email,
+        'notes.list': { notes: [] },
+        'settings.get': { settings: { ai: { disabled: false } } },
+      },
+      'threadId=t1',
+    );
+  const { text, asked } = await open(new Error('Failed'));
+  expect(text).toContain('Heat pump quote');
+  expect(text).toContain('Jordan Ellis');
+  expect(text).toContain(m['common.mail.emailNotOpened']());
+  expect(asked.filter((path) => path === 'mail.get')).toHaveLength(1);
+  expect(asked).not.toContain('brain.generateSummary');
+
+  const opened = await open({ messages: [latest], latest, totalReplies: 1, labels: [] });
+  expect(opened.asked).toContain('brain.generateSummary');
 });

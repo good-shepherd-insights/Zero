@@ -211,6 +211,17 @@ export function ThreadDisplay() {
   }, [id, hasThreadData]);
   const [, items] = useThreads();
   const [isImportant, setIsImportant] = useState(false);
+  const currentIndex = items.findIndex((item) => item.id === id);
+  // An email that failed still shows what its row in the list knows.
+  const failed = loadState === 'error' ? items[currentIndex]?.summary?.latest : undefined;
+  const latest = failed ?? emailData?.latest;
+  const notOpened = (loadState === 'error' || loadState === 'unavailable') && (
+    <MailLoadError
+      email={loadState}
+      onRetry={retry}
+      className="bg-panelLight dark:bg-panelDark text-foreground flex-col items-start gap-4 rounded-xl pb-6 pt-5"
+    />
+  );
 
   const [navigationDirection, setNavigationDirection] = useState<'previous' | 'next' | null>(null);
 
@@ -232,7 +243,6 @@ export function ThreadDisplay() {
   const [, setDraftId] = useQueryState('draftId');
 
   const [, setFocusedIndex] = useAtom(focusedIndexAtom);
-  const currentIndex = items.findIndex((item) => item.id === id);
   const [navigationCommand, setNavigationCommand] = useAtom(mailNavigationCommandAtom);
   const trpc = useTRPC();
   const { mutateAsync: toggleImportant } = useMutation(trpc.mail.toggleImportant.mutationOptions());
@@ -244,7 +254,7 @@ export function ThreadDisplay() {
   const optimisticState = useOptimisticThreadState(id ?? '');
   const isStarred =
     optimisticState.optimisticStarred ??
-    emailData?.latest?.tags?.some((tag) => tag.name === 'STARRED') ??
+    latest?.tags?.some((tag) => tag.name === 'STARRED') ??
     false;
 
   const handlePrevious = useCallback(() => {
@@ -311,8 +321,8 @@ export function ThreadDisplay() {
 
   const { data: aliases } = useEmailAliases();
   const handleUnsubscribeProcess = () => {
-    if (!emailData?.latest) return;
-    toast.promise(handleUnsubscribe({ emailData: emailData.latest, aliases }), {
+    if (!latest) return;
+    toast.promise(handleUnsubscribe({ emailData: latest, aliases }), {
       success: m['common.threadDisplay.unsubscribed'](),
       error: m['common.threadDisplay.unsubscribeFailed'](),
     });
@@ -371,11 +381,11 @@ export function ThreadDisplay() {
   const { optimisticToggleStar } = useOptimisticActions();
 
   const handleToggleStar = useCallback(async () => {
-    if (!emailData || !id) return;
+    if (!id) return;
 
     const newStarredState = !isStarred;
     optimisticToggleStar([id], newStarredState);
-  }, [emailData, id, isStarred, optimisticToggleStar]);
+  }, [id, isStarred, optimisticToggleStar]);
 
   const printMessages = usePrintMessages();
   const printThread = () =>
@@ -390,7 +400,7 @@ export function ThreadDisplay() {
     });
 
   const handleToggleImportant = useCallback(async () => {
-    if (!emailData || !id) return;
+    if (!id) return;
     try {
       await toggleImportant({ ids: [id] });
       await refetchThread();
@@ -403,13 +413,13 @@ export function ThreadDisplay() {
     } catch {
       toast.error(m['common.threadDisplay.importantFailed']());
     }
-  }, [emailData, id, isImportant, toggleImportant, refetchThread]);
+  }, [id, isImportant, toggleImportant, refetchThread]);
 
   useEffect(() => {
-    if (emailData?.latest?.tags) {
-      setIsImportant(emailData.latest.tags.some((tag) => tag.name === 'IMPORTANT'));
+    if (latest?.tags) {
+      setIsImportant(latest.tags.some((tag) => tag.name === 'IMPORTANT'));
     }
-  }, [emailData?.latest?.tags]);
+  }, [latest?.tags]);
 
   //   // Automatically open Reply All composer when email thread is loaded
   //   useEffect(() => {
@@ -494,7 +504,7 @@ export function ThreadDisplay() {
                 </div>
               </div>
             </div>
-          ) : loadState === 'error' || loadState === 'unavailable' ? (
+          ) : notOpened && !failed ? (
             <div className="pt-13 md:pt-18 flex min-h-0 flex-1 flex-col md:px-7">
               <ThreadBarButton
                 label={m['common.actions.close']()}
@@ -503,13 +513,9 @@ export function ThreadDisplay() {
               >
                 <X className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
               </ThreadBarButton>
-              <MailLoadError
-                email={loadState}
-                onRetry={retry}
-                className="bg-panelLight dark:bg-panelDark text-foreground flex-col items-start gap-4 rounded-xl pb-6 pt-5"
-              />
+              {notOpened}
             </div>
-          ) : loadState === 'loading' || !emailData ? (
+          ) : loadState === 'loading' || (!emailData && !failed) ? (
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:mx-auto md:w-[calc(100%-112px)] md:max-w-[650px] lg:max-w-[700px]">
               <ThreadBarButton
                 label={m['common.actions.close']()}
@@ -548,15 +554,16 @@ export function ThreadDisplay() {
                 <div className="flex-1" />
                 {id && <RememberButton threadId={id} />}
                 <button
+                  disabled={!!failed}
                   onClick={(e) => {
                     e.stopPropagation();
                     setMode('replyAll');
-                    setActiveReplyId(emailData?.latest?.id ?? '');
+                    setActiveReplyId(latest?.id ?? '');
                   }}
                   aria-label={m['common.threadDisplay.replyAll']()}
                   title={m['common.threadDisplay.replyAll']()}
                   data-tip="draft"
-                  className="bg-muted h-7.5 inline-flex shrink-0 items-center justify-center gap-1 overflow-hidden rounded-lg px-2.5"
+                  className="bg-muted h-7.5 inline-flex shrink-0 items-center justify-center gap-1 overflow-hidden rounded-lg px-2.5 disabled:opacity-50"
                 >
                   <Reply className="fill-muted-foreground" />
                   <span className="@xl:inline hidden whitespace-nowrap text-sm leading-none">
@@ -617,6 +624,7 @@ export function ThreadDisplay() {
                     ) : (
                       <>
                         <DropdownMenuItem
+                          disabled={!!failed}
                           onClick={(e) => {
                             e.stopPropagation();
                             printThread();
@@ -629,8 +637,7 @@ export function ThreadDisplay() {
                           <ArchiveX className="fill-iconLight dark:fill-iconDark mr-2" />
                           <span>{m['common.threadDisplay.moveToSpam']()}</span>
                         </DropdownMenuItem>
-                        {emailData.latest?.listUnsubscribe ||
-                        emailData.latest?.listUnsubscribePost ? (
+                        {latest?.listUnsubscribe || latest?.listUnsubscribePost ? (
                           <DropdownMenuItem onClick={handleUnsubscribeProcess}>
                             <Folders className="fill-iconLight dark:fill-iconDark mr-2" />
                             <span>{m['common.mailDisplay.unsubscribe']()}</span>
@@ -664,7 +671,18 @@ export function ThreadDisplay() {
                 )}
               >
                 {id && <ThreadShareChip threadId={id} />}
-                {animationsEnabled ? (
+                {failed ? (
+                  <MailDisplay
+                    key={failed.id}
+                    zen
+                    emailData={failed}
+                    isFullscreen={isFullscreen}
+                    isMuted={false}
+                    isLoading={false}
+                    index={0}
+                    notOpened={notOpened}
+                  />
+                ) : !emailData ? null : animationsEnabled ? (
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
                       key={id}
@@ -724,16 +742,14 @@ export function ThreadDisplay() {
                   />
                 )}
 
-                {mode &&
-                  activeReplyId &&
-                  activeReplyId === emailData.messages[emailData.messages.length - 1]?.id && (
-                    <div
-                      className="flex max-h-[60%] min-h-0 shrink-0 flex-col px-2 pb-3 pt-2 md:px-0"
-                      id={`reply-composer-${activeReplyId}`}
-                    >
-                      <ReplyCompose messageId={activeReplyId} />
-                    </div>
-                  )}
+                {mode && activeReplyId && activeReplyId === emailData?.messages.at(-1)?.id && (
+                  <div
+                    className="flex max-h-[60%] min-h-0 shrink-0 flex-col px-2 pb-3 pt-2 md:px-0"
+                    id={`reply-composer-${activeReplyId}`}
+                  >
+                    <ReplyCompose messageId={activeReplyId} />
+                  </div>
+                )}
               </div>
             </>
           )}

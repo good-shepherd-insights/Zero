@@ -55,10 +55,10 @@ import { useAiEnabled } from '@/hooks/use-ai-enabled';
 import { useTRPC } from '@/providers/query-provider';
 import { useThreadLabels } from '@/hooks/use-labels';
 import { useMutation } from '@tanstack/react-query';
+import { useThreadById } from '@/hooks/use-threads';
 import { AttachmentName } from './attachment-name';
 import { useSummary } from '@/hooks/use-summary';
 import { TextShimmer } from '../ui/text-shimmer';
-import { useThread } from '@/hooks/use-threads';
 import { Response } from '../ai-chat/response';
 import { BimiAvatar } from '../ui/bimi-avatar';
 import { RenderLabels } from './render-labels';
@@ -173,6 +173,8 @@ type Props = {
   onReplyAll?: () => void;
   onForward?: () => void;
   threadAttachments?: Attachment[];
+  /** Shown in place of the text, attachments and reply buttons of an email that failed. */
+  notOpened?: React.ReactNode;
 };
 
 const RENDERABLE_SYSTEM_LABELS = new Set([
@@ -708,10 +710,13 @@ const MailDisplay = ({
   demo,
   zen = false,
   threadAttachments,
+  notOpened,
 }: Props) => {
-  const { data: threadData } = useThread(emailData.threadId ?? null);
+  const [openThreadId] = useQueryState('threadId');
+  // One that failed must not be asked for here: a query that failed runs again for each new reader.
+  const { data: threadData } = useThreadById(notOpened ? null : emailData.threadId || openThreadId);
   const [activeReplyId, setActiveReplyId] = useQueryState('activeReplyId');
-  const isLastEmail = emailData.id === threadData?.latest?.id;
+  const isLastEmail = !!notOpened || emailData.id === threadData?.latest?.id;
   // Start in the right state (instead of expanded-then-collapse in an effect) so collapsed
   // messages never mount their body on first paint.
   const [isCollapsed, setIsCollapsed] = useState<boolean>(
@@ -1022,7 +1027,7 @@ const MailDisplay = ({
                 {emailData.threadId && (
                   <ThreadMemory threadId={emailData.threadId} messages={totalEmails ?? 1} />
                 )}
-                <AiSummary />
+                {!notOpened && <AiSummary />}
                 {threadAttachments && threadAttachments.length > 0 && (
                   <ThreadAttachments attachments={threadAttachments} />
                 )}
@@ -1379,87 +1384,89 @@ const MailDisplay = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="min-h-0 overflow-hidden">
-              <div className="h-fit w-full p-0">
-                {/* mail main body */}
-                {emailData?.decodedBody && hasBeenExpanded ? (
-                  <MailContent
-                    id={emailData.id}
-                    threadId={emailData.threadId}
-                    html={emailData?.decodedBody}
-                    senderEmail={emailData.sender.email}
-                  />
-                ) : null}
-                {/* mail attachments */}
-                {messageAttachments && messageAttachments.length > 0 ? (
-                  <div className="mb-4 flex flex-wrap items-center gap-2 px-4 pt-4">
-                    {messageAttachments.map((attachment) => (
-                      <div
-                        key={`${attachment.filename}-${attachment.attachmentId}`}
-                        className="flex"
-                      >
-                        <button
-                          className="bg-canvas hover:bg-raised dark:bg-raised dark:hover:bg-strong flex cursor-pointer items-center gap-1 rounded-[5px] px-1.5 py-1 text-sm font-medium"
-                          onClick={() => openAttachment(attachment)}
+              {notOpened ?? (
+                <div className="h-fit w-full p-0">
+                  {/* mail main body */}
+                  {emailData?.decodedBody && hasBeenExpanded ? (
+                    <MailContent
+                      id={emailData.id}
+                      threadId={emailData.threadId}
+                      html={emailData?.decodedBody}
+                      senderEmail={emailData.sender.email}
+                    />
+                  ) : null}
+                  {/* mail attachments */}
+                  {messageAttachments && messageAttachments.length > 0 ? (
+                    <div className="mb-4 flex flex-wrap items-center gap-2 px-4 pt-4">
+                      {messageAttachments.map((attachment) => (
+                        <div
+                          key={`${attachment.filename}-${attachment.attachmentId}`}
+                          className="flex"
                         >
-                          {getFileIcon(attachment.filename)}
-                          <AttachmentName
-                            filename={attachment.filename}
-                            className="text-foreground max-w-[200px] text-sm"
-                          />{' '}
-                          <span className="text-muted-foreground whitespace-nowrap text-sm">
-                            {formatFileSize(attachment.size)}
-                          </span>
-                        </button>
-                        <button
-                          onClick={() => downloadAttachment(attachment)}
-                          className="flex cursor-pointer items-center gap-1 rounded-[5px] px-1.5 py-1 text-sm"
-                        >
-                          <HardDriveDownload className="text-muted-foreground fill-surface dark:fill-raised h-4 w-4" />
-                        </button>
-                        {index < (messageAttachments?.length || 0) - 1 && (
-                          <div className="bg-strong m-auto h-2 w-px" />
-                        )}
-                      </div>
-                    ))}
+                          <button
+                            className="bg-canvas hover:bg-raised dark:bg-raised dark:hover:bg-strong flex cursor-pointer items-center gap-1 rounded-[5px] px-1.5 py-1 text-sm font-medium"
+                            onClick={() => openAttachment(attachment)}
+                          >
+                            {getFileIcon(attachment.filename)}
+                            <AttachmentName
+                              filename={attachment.filename}
+                              className="text-foreground max-w-[200px] text-sm"
+                            />{' '}
+                            <span className="text-muted-foreground whitespace-nowrap text-sm">
+                              {formatFileSize(attachment.size)}
+                            </span>
+                          </button>
+                          <button
+                            onClick={() => downloadAttachment(attachment)}
+                            className="flex cursor-pointer items-center gap-1 rounded-[5px] px-1.5 py-1 text-sm"
+                          >
+                            <HardDriveDownload className="text-muted-foreground fill-surface dark:fill-raised h-4 w-4" />
+                          </button>
+                          {index < (messageAttachments?.length || 0) - 1 && (
+                            <div className="bg-strong m-auto h-2 w-px" />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  <AttachmentText messageId={emailData.id} attachments={messageAttachments ?? []} />
+                  <div className="my-2.5 flex gap-2 px-4">
+                    <ActionButton
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsCollapsed(false);
+                        setMode('reply');
+                        setActiveReplyId(emailData.id);
+                      }}
+                      icon={<Reply className="fill-muted-foreground" />}
+                      text={m['common.mail.reply']()}
+                      shortcut={isLastEmail ? 'r' : undefined}
+                    />
+                    <ActionButton
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsCollapsed(false);
+                        setMode('replyAll');
+                        setActiveReplyId(emailData.id);
+                      }}
+                      icon={<ReplyAll className="fill-muted-foreground" />}
+                      text={m['common.mail.replyAll']()}
+                      shortcut={isLastEmail ? 'a' : undefined}
+                    />
+                    <ActionButton
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsCollapsed(false);
+                        setMode('forward');
+                        setActiveReplyId(emailData.id);
+                      }}
+                      icon={<Forward className="fill-muted-foreground" />}
+                      text={m['common.mail.forward']()}
+                      shortcut={isLastEmail ? 'f' : undefined}
+                    />
                   </div>
-                ) : null}
-                <AttachmentText messageId={emailData.id} attachments={messageAttachments ?? []} />
-                <div className="my-2.5 flex gap-2 px-4">
-                  <ActionButton
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setIsCollapsed(false);
-                      setMode('reply');
-                      setActiveReplyId(emailData.id);
-                    }}
-                    icon={<Reply className="fill-muted-foreground" />}
-                    text={m['common.mail.reply']()}
-                    shortcut={isLastEmail ? 'r' : undefined}
-                  />
-                  <ActionButton
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setIsCollapsed(false);
-                      setMode('replyAll');
-                      setActiveReplyId(emailData.id);
-                    }}
-                    icon={<ReplyAll className="fill-muted-foreground" />}
-                    text={m['common.mail.replyAll']()}
-                    shortcut={isLastEmail ? 'a' : undefined}
-                  />
-                  <ActionButton
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setIsCollapsed(false);
-                      setMode('forward');
-                      setActiveReplyId(emailData.id);
-                    }}
-                    icon={<Forward className="fill-muted-foreground" />}
-                    text={m['common.mail.forward']()}
-                    shortcut={isLastEmail ? 'f' : undefined}
-                  />
                 </div>
-              </div>
+              )}
             </div>
           </div>
         </div>
