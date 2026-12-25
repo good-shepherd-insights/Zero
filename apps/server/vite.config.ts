@@ -5,5 +5,7 @@ export default defineConfig({
     testTimeout: 120000,
     hookTimeout: 120000,
     teardownTimeout: 120000,
+    // Dates (Postgres now(), toISOString days) must agree on every machine and at any hour.
+    env: { TZ: 'UTC' },
   },
 });
