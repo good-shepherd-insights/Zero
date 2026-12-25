@@ -69,7 +69,8 @@ import { toast } from 'sonner';
 const LazyReplyCompose = lazy(loadReplyComposer);
 const ReplyCompose = (props: { messageId?: string }) => (
   <Suspense fallback={null}>
-    <LazyReplyCompose {...props} />
+    {/* By email: what is written to one never goes to another, nor into its draft. */}
+    <LazyReplyCompose key={props.messageId} {...props} />
   </Suspense>
 );
 
