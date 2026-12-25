@@ -44,7 +44,7 @@ export async function budgetGmailRequest<T>(
         response?: { data?: { error?: { message?: string; errors?: { reason?: string }[] } } };
       };
       const reasons = value?.response?.data?.error?.errors ?? value?.errors ?? [];
-      const userSpecific = /for user|concurrent/i.test(
+      const userSpecific = /\buser\b|concurrent/i.test(
         value?.response?.data?.error?.message ?? value?.message ?? '',
       );
       const projectLimit =

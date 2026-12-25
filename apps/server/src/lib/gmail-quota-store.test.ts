@@ -93,7 +93,18 @@ describe('shared Gmail quota', () => {
   });
   it('charges current documented method costs, including uploads and attachments', () => {
     const base = 'https://gmail.googleapis.com/gmail/v1/users/me';
-    expect(gmailQuotaCost(`${base}/threads/id`)).toBe(40);
+    // A read costs three times as much unless it leaves the content out; full is Google's default.
+    for (const [read, units] of [
+      ['threads/id', 40],
+      ['messages/id', 20],
+      ['drafts/id', 20],
+    ] as const) {
+      expect(gmailQuotaCost(`${base}/${read}`)).toBe(units * 3);
+      expect(gmailQuotaCost(`${base}/${read}?format=full`)).toBe(units * 3);
+      expect(gmailQuotaCost(`${base}/${read}?format=raw`)).toBe(units * 3);
+      expect(gmailQuotaCost(`${base}/${read}?format=metadata`)).toBe(units);
+      expect(gmailQuotaCost(`${base}/${read}?format=minimal`)).toBe(units);
+    }
     expect(gmailQuotaCost(`${base}/messages/id/attachments/attachment`)).toBe(20);
     expect(gmailQuotaCost(`${base}/messages/batchModify`, 'POST')).toBe(50);
     expect(

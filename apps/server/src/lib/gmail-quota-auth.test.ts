@@ -40,10 +40,17 @@ describe('Gmail transport quota gate', () => {
     await withGmailPriority('backfill', () =>
       auth.request({ url: 'https://gmail.googleapis.com/gmail/v1/users/me/threads/id' }),
     );
-    expect(governor.reserve).toHaveBeenCalledWith('user@example.com', 40, 'backfill');
+    expect(governor.reserve).toHaveBeenCalledWith('user@example.com', 120, 'backfill');
     expect(transport).toHaveBeenCalledWith(
       expect.objectContaining({ retry: false, timeout: 30000 }),
     );
+  });
+  it('charges a read by the format the SDK passes beside its URL', async () => {
+    const { auth } = fixture();
+    const url = 'https://gmail.googleapis.com/gmail/v1/users/me/threads/id';
+    await auth.request({ url, params: { format: 'metadata' } });
+    await auth.request({ url, params: { format: 'full' } });
+    expect(governor.reserve.mock.calls.map(([, units]) => units)).toEqual([40, 120]);
   });
   it('does not send an HTTP request when shared capacity is exhausted', async () => {
     const { auth, transport } = fixture();
@@ -73,8 +80,37 @@ describe('Gmail transport quota gate', () => {
         auth.request({ url: 'https://gmail.googleapis.com/gmail/v1/users/me/labels/id' }),
       ),
     ]);
-    expect(governor.reserve.mock.calls).toContainEqual(['user@example.com', 40, 'backfill']);
+    expect(governor.reserve.mock.calls).toContainEqual(['user@example.com', 120, 'backfill']);
     expect(governor.reserve.mock.calls).toContainEqual(['user@example.com', 1, 'foreground']);
+  });
+  it.each([
+    [
+      "Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user' of service 'gmail.googleapis.com' for consumer 'project_number:1'.",
+      'mailbox',
+    ],
+    ['User rate limit exceeded', 'mailbox'],
+    ['Too many concurrent requests for user', 'mailbox'],
+    [
+      "Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute' of service 'gmail.googleapis.com' for consumer 'project_number:1'.",
+      'project',
+    ],
+  ])('pauses only whom Google limited: %s', async (message, scope) => {
+    const { auth, transport } = fixture();
+    transport.mockRejectedValue(
+      Object.assign(new Error(message), {
+        config: {},
+        response: {
+          config: {},
+          status: 403,
+          headers: {},
+          data: { error: { message, errors: [{ reason: 'rateLimitExceeded' }] } },
+        },
+      }),
+    );
+    await expect(
+      auth.request({ url: 'https://gmail.googleapis.com/gmail/v1/users/me/threads/id' }),
+    ).rejects.toThrow(message);
+    expect(governor.cooldown).toHaveBeenCalledWith('user@example.com', scope, expect.any(Number));
   });
   it('publishes provider Retry-After to a shared mailbox cooldown', async () => {
     const { auth, transport } = fixture();

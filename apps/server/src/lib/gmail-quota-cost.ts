@@ -1,3 +1,4 @@
+/** Google's units per call: developers.google.com/workspace/gmail/api/reference/quota */
 const costs: Record<string, number> = {
   getProfile: 1,
   watch: 100,
@@ -33,6 +34,10 @@ const costs: Record<string, number> = {
   'labels.update': 5,
   'labels.delete': 5,
 };
+
+/** Reads that cost three times as much with the content than without. */
+const contentReads = ['threads.get', 'messages.get', 'drafts.get'];
+const withoutContent = ['metadata', 'minimal'];
 
 export function gmailQuotaCost(url: string | URL, method = 'GET'): number | undefined {
   const parsed = new URL(url);
@@ -71,5 +76,10 @@ export function gmailQuotaCost(url: string | URL, method = 'GET'): number | unde
         : method.toUpperCase() === 'POST'
           ? 'create'
           : 'update');
-  return costs[`${resource}.${operation}`] ?? 100;
+  const call = `${resource}.${operation}`;
+  // Google sends the content unless `format` leaves it out.
+  const content =
+    contentReads.includes(call) &&
+    !withoutContent.includes(parsed.searchParams.get('format') ?? '');
+  return (costs[call] ?? 100) * (content ? 3 : 1);
 }

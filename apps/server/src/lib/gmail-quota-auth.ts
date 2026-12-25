@@ -20,6 +20,9 @@ export class GmailQuotaAuth extends OAuth2Client {
         reAuthRetried,
       );
     if (!opts.url) return request();
-    return budgetGmailRequest(this.mailbox, opts.url, opts.method, request);
+    const url = new URL(opts.url);
+    // The SDK keeps the query beside the URL; a read's format decides its cost.
+    if (opts.params?.format) url.searchParams.set('format', opts.params.format);
+    return budgetGmailRequest(this.mailbox, url, opts.method, request);
   }
 }

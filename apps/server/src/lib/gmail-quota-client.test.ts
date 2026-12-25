@@ -54,7 +54,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const threadUrl = 'https://gmail.googleapis.com/gmail/v1/users/me/threads/id';
+const threadUrl = 'https://gmail.googleapis.com/gmail/v1/users/me/threads/id?format=metadata';
 const request = (priority: 'foreground' | 'sync' | 'backfill', work = vi.fn(async () => 'ok')) =>
   withGmailPriority(priority, () => budgetGmailRequest('USER@example.com', threadUrl, 'GET', work));
 
