@@ -99,6 +99,8 @@ export type ManagerConfig<S = unknown> = {
     refreshToken: string;
     email: string;
   };
+  /** Names the mailbox in the log; none while it is being connected. */
+  connectionId?: string;
   settings?: S;
   /** Durable per-mailbox storage (the ZeroDriver DO's SQLite) for providers that need an index. */
   storage?: LabelStorage;
