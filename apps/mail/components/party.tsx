@@ -104,13 +104,16 @@ export const NotificationProvider = () => {
   );
   useEffect(() => () => homeRefresh.cancel(), [homeRefresh]);
 
+  // Differs per tab, so that they don't all come back in the same second after a server restart.
+  const [firstRetryMs] = useState(() => 3000 + Math.random() * 3000);
   usePartySocket({
     party: 'zero-agent',
     room: activeConnection?.id ? String(activeConnection.id) : '',
     // Every room is one mailbox; with none selected there is nothing to sync.
     enabled: !!activeConnection?.id,
     prefix: 'agents',
-    maxRetries: 3,
+    minReconnectionDelay: firstRetryMs,
+    maxReconnectionDelay: 60_000,
     host: import.meta.env.VITE_PUBLIC_BACKEND_URL!,
     onOpen: catchUp,
     onMessage: async (message: MessageEvent<string>) => {
