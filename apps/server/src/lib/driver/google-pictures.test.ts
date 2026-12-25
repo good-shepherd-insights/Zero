@@ -76,13 +76,13 @@ const thread = (messages: number, each: number) => {
           parts: [
             {
               mimeType: 'text/html',
-              body: { data: btoa(ids.map((p) => `<img src="cid:p${p}@x">`).join('')) },
+              body: { data: btoa(ids.map((p) => `<img src="cid:p${p}">`).join('')) },
             },
             ...ids.map((p) => ({
               mimeType: 'image/png',
               headers: [
                 { name: 'Content-Disposition', value: 'inline' },
-                { name: 'Content-ID', value: `<p${p}@x>` },
+                { name: 'Content-ID', value: `<p${p}>` },
               ],
               body: { attachmentId: `r${read}m${m}p${p}` },
             })),
@@ -106,7 +106,11 @@ const thread = (messages: number, each: number) => {
     withGmailPriority(priority, () => gmail.get('t')).then(
       (got) => {
         const html = got.messages.map((message) => message.decodedBody).join('');
-        result = { shown: html.split('src="data:image/png;base64,').length - 1 };
+        // Each in its own place, though `p1` starts `p10`.
+        const own = [...html.matchAll(/src="data:image\/png;base64,([^"]*)"/g)].filter(
+          ([, data], i) => data === btoa(`r${calls.text}m${Math.floor(i / each)}p${i % each}`),
+        );
+        result = { shown: own.length };
       },
       (refused: unknown) => (result = { refused }),
     );

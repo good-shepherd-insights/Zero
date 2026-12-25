@@ -2,6 +2,7 @@
  * Converts raw RFC 5322 messages (from IMAP FETCH BODY[]) into the app's ParsedMessage.
  */
 import PostalMime, { type Address, type Email } from 'postal-mime';
+import { withInlinePictures } from '../inline-pictures';
 import type { ParsedMessage } from '../../types';
 import { wasSentWithTLS } from '../email-utils';
 import { previewText } from './preview';
@@ -58,16 +59,12 @@ export interface MessageContext {
 
 /** Full ParsedMessage including decoded HTML body (inline images become data: URIs). */
 export const toParsedMessage = (email: Email, context: MessageContext): ParsedMessage => {
-  let html = email.html ?? (email.text ? escapeHtml(email.text).replace(/\r?\n/g, '<br>') : '');
-  for (const attachment of email.attachments) {
-    if (!attachment.contentId) continue;
-    const cid = attachment.contentId.replace(/[<>]/g, '');
-    const escaped = cid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    html = html.replace(
-      new RegExp(`cid:${escaped}`, 'g'),
-      `data:${attachment.mimeType};base64,${toBase64(attachment.content)}`,
-    );
-  }
+  const html = withInlinePictures(
+    email.html ?? (email.text ? escapeHtml(email.text).replace(/\r?\n/g, '<br>') : ''),
+    email.attachments.flatMap(({ contentId, mimeType, content }) =>
+      contentId ? [{ contentId, url: `data:${mimeType};base64,${toBase64(content)}` }] : [],
+    ),
+  );
 
   const from = flatten(email.from)[0] ?? { email: 'unknown', name: undefined };
   const receivedHeaders = email.headers.filter((h) => h.key === 'received').map((h) => h.value);

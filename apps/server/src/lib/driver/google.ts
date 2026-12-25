@@ -20,6 +20,7 @@ import { loadGmailInlineAsset } from '../gmail-inline-asset';
 import { withPicturesPaid } from '../gmail-quota-client';
 import { GMAIL_PICTURE_COST } from '../gmail-quota-cost';
 import { type gmail_v1, gmail } from '@googleapis/gmail';
+import { withInlinePictures } from '../inline-pictures';
 import { MailAssetCache } from '../mail-asset-cache';
 import { GmailQuotaAuth } from '../gmail-quota-auth';
 import { isRateLimit } from '../gmail-rate-limit';
@@ -602,7 +603,7 @@ export class GoogleMailManager implements MailManager {
                 : he.decode(fromBinary(bodyData))
               : '';
 
-            let processedBody = decodedBody;
+            const shown: { contentId: string; url: string }[] = [];
             if (message.payload?.parts) {
               for (const part of inlinePictures(message)) {
                 const contentId = part.headers?.find(
@@ -614,15 +615,8 @@ export class GoogleMailManager implements MailManager {
                     : await loadGmailInlineAsset(() =>
                         this.getAttachment(message.id!, part.body!.attachmentId!),
                       );
-                  if (imageData) {
-                    const cleanContentId = contentId.replace(/[<>]/g, '');
-
-                    const escapedContentId = cleanContentId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                    processedBody = processedBody.replace(
-                      new RegExp(`cid:${escapedContentId}`, 'g'),
-                      `data:${part.mimeType};base64,${imageData}`,
-                    );
-                  }
+                  if (imageData)
+                    shown.push({ contentId, url: `data:${part.mimeType};base64,${imageData}` });
                 }
               }
             }
@@ -660,7 +654,7 @@ export class GoogleMailManager implements MailManager {
               body: '',
               processedHtml: '',
               blobUrl: '',
-              decodedBody: processedBody,
+              decodedBody: withInlinePictures(decodedBody, shown),
               attachments,
             };
 
