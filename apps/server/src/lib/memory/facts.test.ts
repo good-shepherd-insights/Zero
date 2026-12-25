@@ -40,22 +40,40 @@ describe('extractFacts', () => {
     expect(await extractFacts(scope, '<thread/>')).toEqual([]);
     expect(aiText).toHaveBeenLastCalledWith('memoryFacts', scope, expect.any(String), '<thread/>');
   });
+
+  it('keeps the well-formed facts of a reply that has one malformed', async () => {
+    aiText.mockResolvedValueOnce(
+      '[{"pier-7-badge":"Drivers need a badge."},{"key":"k","fact":"F"}]',
+    );
+    expect(await extractFacts(scope, '<thread/>')).toEqual([{ key: 'k', fact: 'F' }]);
+  });
 });
 
 /**
  * A thread's mail as the hosted driver gives it: stored dates of all but drafts, and every
  * message whose bytes are held, drafts too.
  */
-const mailOf = (dates: Record<string, number>, drafts: string[] = []) => {
-  const get = vi.fn(async () => ({
-    messages: [
-      ...Object.keys(dates).map((id) => ({ id })),
-      ...drafts.map((id) => ({ id, isDraft: true })),
-    ],
-  }));
+const mailOf = (
+  dates: Record<string, number>,
+  drafts: string[] = [],
+  bodies: Record<string, string> = {},
+) => {
+  type Message = { id: string; decodedBody?: string; isDraft?: boolean };
+  const get = vi.fn(
+    async (): Promise<{ messages: Message[] }> => ({
+      messages: [
+        ...Object.keys(dates).map((id) => ({ id, decodedBody: bodies[id] })),
+        ...drafts.map((id) => ({ id, isDraft: true })),
+      ],
+    }),
+  );
   return { get, messageDates: () => new Map(Object.entries(dates)) };
 };
-const toText = async (messages: { id: string }[]) => messages.map((m) => `<${m.id}/>`).join('');
+// Like threadToXML: headers, then the body.
+const toText = async (messages: { id: string; decodedBody?: string }[]) =>
+  messages
+    .map((m) => (m.decodedBody ? `<date>${m.id} date</date>${m.decodedBody}` : `<${m.id}/>`))
+    .join('');
 type Mail = Parameters<typeof drainFacts>[2];
 type ToText = Parameters<typeof drainFacts>[3];
 const drain = (queue: FactQueue, mail: ReturnType<typeof mailOf>) =>
@@ -212,10 +230,215 @@ describe('drainFacts', () => {
   });
 });
 
+describe('changing a fact noted from the thread', () => {
+  const m1 = 'The dock opens at 6:30 AM. QA Org line, 1 Example Street';
+  // Drawn before from m1, with this fact noted; m2 arrives.
+  const drawn = (m2: string) => {
+    const { queue } = sqliteQueue();
+    queue.mark([{ threadId: 't1', date: 10 }]);
+    queue.done('t1', 10, ['m1']);
+    queue.mark([{ threadId: 't1', date: 20 }]);
+    held.push({ key: 'dock-hours', fact: 'The QA Org dock opens at 6:30 AM.', threadId: 't1' });
+    return { queue, mail: mailOf({ m1: 10, m2: 20 }, [], { m1, m2 }) };
+  };
+  const answer = (f: object) => aiText.mockResolvedValueOnce(JSON.stringify([f]));
+  const changed = () =>
+    remember.mock.calls.map((call) => (call as unknown as [{ fact: string }])[0].fact);
+  beforeEach(() => {
+    mode.memoryFacts = 'proactive';
+    held.length = 0;
+  });
+
+  it('keeps the old words when the model rewords it with no quote', async () => {
+    const { queue, mail } = drawn('Drivers need a badge.');
+    answer({ key: 'dock-hours', fact: 'Doors open at 6:30 AM.' });
+    await drain(queue, mail);
+    expect(changed()).toEqual([]);
+  });
+
+  it('takes a real change quoted from the new mail', async () => {
+    const { queue, mail } = drawn('Update: the dock now opens at 7 AM from Monday.');
+    answer({
+      key: 'dock-hours',
+      fact: 'The QA Org dock opens at 7 AM.',
+      quote: 'the dock now opens at 7 AM',
+    });
+    await drain(queue, mail);
+    expect(changed()).toEqual(['The QA Org dock opens at 7 AM.']);
+  });
+
+  it('refuses a quote that is not in the mail', async () => {
+    const { queue, mail } = drawn('Update: the dock now opens at 7 AM from Monday.');
+    answer({
+      key: 'dock-hours',
+      fact: 'The dock opens at 9 AM.',
+      quote: 'the dock now opens at 9 AM',
+    });
+    await drain(queue, mail);
+    expect(changed()).toEqual([]);
+  });
+
+  it('finds a true quote whatever its spacing, case or HTML entities', async () => {
+    const { queue, mail } = drawn('Bob &amp; Ann say:\n the dock   NOW opens at 7 AM.');
+    answer({
+      key: 'dock-hours',
+      fact: 'The QA Org dock opens at 7 AM.',
+      quote: 'bob & ann say: the dock now opens at 7 am',
+    });
+    await drain(queue, mail);
+    expect(changed()).toEqual(['The QA Org dock opens at 7 AM.']);
+  });
+
+  it('takes a short reply as the quote: "Sunday instead."', async () => {
+    const { queue, mail } = drawn('Sunday instead.');
+    answer({
+      key: 'dock-hours',
+      fact: 'The QA Org dock opens on Sunday.',
+      quote: 'Sunday instead.',
+    });
+    await drain(queue, mail);
+    expect(changed()).toEqual(['The QA Org dock opens on Sunday.']);
+  });
+
+  it('takes a quote from a sentence written without spaces', async () => {
+    const { queue, mail } = drawn('搬入口は七時に開きます。');
+    answer({ key: 'dock-hours', fact: 'The QA Org dock opens at 7.', quote: '七時に開きます' });
+    await drain(queue, mail);
+    expect(changed()).toEqual(['The QA Org dock opens at 7.']);
+  });
+
+  it('refuses a quote that is only part of a word', async () => {
+    const { queue, mail } = drawn('Sunday instead.');
+    answer({ key: 'dock-hours', fact: 'The dock opens daily.', quote: 'day instead' });
+    await drain(queue, mail);
+    expect(changed()).toEqual([]);
+  });
+
+  it('takes a true quote from formatted mail: a bold time before a full stop, a link', async () => {
+    const { queue, mail } = drawn(
+      '<p>The dock now opens at <b>7 AM</b>. See <a href="https://example.com/map">the map</a> for bay C.</p>',
+    );
+    answer({
+      key: 'dock-hours',
+      fact: 'The QA Org dock opens at 7 AM.',
+      quote: 'opens at 7 AM. See the map for bay C',
+    });
+    await drain(queue, mail);
+    expect(changed()).toEqual(['The QA Org dock opens at 7 AM.']);
+  });
+
+  it('refuses a quote of a header, such as the date, that is new in every message', async () => {
+    const { queue, mail } = drawn('Drivers need a badge.');
+    answer({ key: 'dock-hours', fact: 'Doors open at 6:30 AM.', quote: 'm2 date' });
+    await drain(queue, mail);
+    expect(changed()).toEqual([]);
+  });
+
+  it('refuses a quote of the signature every message repeats', async () => {
+    const { queue, mail } = drawn('Drivers need a badge. QA Org line, 1 Example Street');
+    answer({
+      key: 'dock-hours',
+      fact: 'The dock at 1 Example Street opens at 6:30.',
+      quote: 'QA Org line, 1 Example Street',
+    });
+    await drain(queue, mail);
+    expect(changed()).toEqual([]);
+  });
+
+  it('refuses a quote of the earlier email quoted below a reply', async () => {
+    const { queue, mail } = drawn('Drivers need a badge.\n> The dock opens at 6:30 AM.');
+    answer({
+      key: 'dock-hours',
+      fact: 'Doors open at 6:30 AM.',
+      quote: 'The dock opens at 6:30 AM',
+    });
+    await drain(queue, mail);
+    expect(changed()).toEqual([]);
+  });
+
+  it('refuses a change when Remember is pressed again with nothing new', async () => {
+    const { queue } = sqliteQueue();
+    queue.mark([{ threadId: 't1', date: 10 }]);
+    queue.done('t1', 10, ['m1']);
+    held.push({ key: 'dock-hours', fact: 'The QA Org dock opens at 6:30 AM.', threadId: 't1' });
+    answer({
+      key: 'dock-hours',
+      fact: 'Doors open at 6:30 AM.',
+      quote: 'The dock opens at 6:30 AM',
+    });
+    const mail = mailOf({ m1: 10 }, [], { m1 }) as unknown as Mail;
+    await rememberThreadNow(
+      'box-a',
+      queue,
+      { threadId: 't1', date: 10 },
+      mail,
+      toText as unknown as ToText,
+    );
+    expect(aiText).toHaveBeenCalledTimes(1);
+    expect(changed()).toEqual([]);
+  });
+});
+
+describe('facts from another thread', () => {
+  beforeEach(() => {
+    mode.memoryFacts = 'proactive';
+    held.length = 0;
+  });
+
+  it('never replaces a fact another thread noted under the same key', async () => {
+    held.push({ key: 'dock-hours', fact: 'The Pier 9 dock opens at 5 AM.', threadId: 't0' });
+    aiText.mockResolvedValueOnce(
+      '[{"key":"dock-hours","fact":"The Pier 7 dock opens at 6:30 AM."}]',
+    );
+    const { queue } = sqliteQueue();
+    queue.mark([{ threadId: 't1', date: 10 }]);
+    await drain(queue, mailOf({ m1: 10 }));
+    expect(remember).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'dock-hours-2', fact: 'The Pier 7 dock opens at 6:30 AM.' }),
+    );
+    expect(remember).toHaveBeenCalledTimes(1);
+    held.length = 0;
+  });
+
+  it('never lands a new fact on a key this thread noted while looking for a free one', async () => {
+    held.push(
+      { key: 'dock-hours', fact: 'The Pier 9 dock opens at 5 AM.', threadId: 't0' },
+      { key: 'dock-hours-2', fact: 'The Pier 7 dock opens at 6:30 AM.', threadId: 't1' },
+    );
+    const { queue } = sqliteQueue();
+    queue.mark([{ threadId: 't1', date: 10 }]);
+    queue.done('t1', 10, ['m1']);
+    queue.mark([{ threadId: 't1', date: 20 }]);
+    aiText.mockResolvedValueOnce(
+      '[{"key":"dock-hours","fact":"Drivers need a badge."},{"key":"dock-hours-2","fact":"Bay C closes at 2:45 PM.","quote":"bay C closes at 2:45 PM"},{"key":"dock-hours-2","fact":"Forklifts go back by 2:45 PM.","quote":"forklifts go back"}]',
+    );
+    const mail = mailOf({ m1: 10, m2: 20 }, [], {
+      m1: 'The Pier 7 dock opens at 6:30 AM.',
+      m2: 'Bay C closes at 2:45 PM. Forklifts go back by then.',
+    });
+    await drain(queue, mail);
+    const keys = remember.mock.calls.map((call) => (call as unknown as [{ key: string }])[0].key);
+    // The new fact and the repeated key each get a key nobody holds; the quoted change keeps its own.
+    expect(keys).toEqual(['dock-hours-3', 'dock-hours-2', 'dock-hours-2-2']);
+    held.length = 0;
+  });
+
+  it('drops a fact whose words another thread already holds', async () => {
+    held.push({ key: 'dock-hours', fact: 'The Pier 9 dock opens at 5 AM.', threadId: 't0' });
+    aiText.mockResolvedValueOnce('[{"key":"pier-9","fact":"the pier 9 dock opens at 5 AM."}]');
+    const { queue } = sqliteQueue();
+    queue.mark([{ threadId: 't1', date: 10 }]);
+    await drain(queue, mailOf({ m1: 10 }));
+    expect(remember).not.toHaveBeenCalled();
+    held.length = 0;
+  });
+});
+
 describe('rememberThreadNow', () => {
-  const queue = () => ({ mark: vi.fn(), done: vi.fn() });
+  const queue = () => ({ mark: vi.fn(), done: vi.fn(), readKeys: () => undefined });
   const thread = { threadId: 't2', date: 9 };
-  const mail = () => mailOf({ m1: 9 }) as unknown as Mail;
+  const mail = (bodies: Record<string, string> = {}) =>
+    mailOf({ m1: 9 }, [], bodies) as unknown as Mail;
 
   it('returns the facts kept, skips one memory refuses, and marks the thread done', async () => {
     mode.memoryFacts = 'button';
@@ -239,17 +462,17 @@ describe('rememberThreadNow', () => {
 
   it('returns the text a fact replaced, so an undo can restore it', async () => {
     mode.memoryFacts = 'button';
-    held.push({ key: 'a', fact: 'old', threadId: 't0' });
-    aiText.mockResolvedValueOnce('[{"key":"a","fact":"new"}]');
+    held.push({ key: 'a', fact: 'old', threadId: 't2' });
+    aiText.mockResolvedValueOnce('[{"key":"a","fact":"new","quote":"it is new now"}]');
     expect(
       await rememberThreadNow(
         'box-a',
         queue() as unknown as FactQueue,
         thread,
-        mail(),
+        mail({ m1: 'It is new now.' }),
         toText as unknown as ToText,
       ),
-    ).toEqual([{ key: 'a', fact: 'new', previous: { fact: 'old', threadId: 't0' } }]);
+    ).toEqual([{ key: 'a', fact: 'new', previous: { fact: 'old', threadId: 't2' } }]);
     held.length = 0;
   });
 
@@ -267,13 +490,8 @@ describe('rememberThreadNow', () => {
         mail(),
         toText as unknown as ToText,
       ),
-    ).toEqual([
-      {
-        key: 'lift',
-        fact: 'The elevator is booked for Sunday.',
-        previous: { fact: 'The elevator is booked for Saturday.', threadId: 't2' },
-      },
-    ]);
+      // Sunday comes with no quote from the mail, so the noted fact stays as it was.
+    ).toEqual([]);
     expect(aiText.mock.lastCall?.[3]).toContain('lift: The elevator is booked for Saturday.');
     held.length = 0;
   });
