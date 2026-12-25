@@ -12,6 +12,7 @@ const mailbox = () => ({
   outreach: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ done: undefined })),
   deleteDraft: vi.fn(async (): Promise<unknown> => undefined),
   createDraft: vi.fn(async (): Promise<unknown> => undefined),
+  getDraft: vi.fn(async (): Promise<unknown> => undefined),
   create: vi.fn(async (): Promise<unknown> => undefined),
   sendDraft: vi.fn(async (): Promise<unknown> => undefined),
 });
@@ -189,6 +190,14 @@ describe('what a mailbox can hold before sending', () => {
       await expect(hours(540, end)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     await expect(hours(540, 600, 'Mars/Base')).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(boxes.active.outreach).not.toHaveBeenCalled();
+  });
+});
+
+it('refuses to open a draft that is gone, and says so', async () => {
+  boxes.active = { ...mailbox(), getDraft: refuse({ refused: 'draftGone' }) };
+  await expect(draftsRouter.createCaller(ctx).get({ id: 'd1' })).rejects.toMatchObject({
+    reason: 'draftGone',
+    code: 'CONFLICT',
   });
 });
 

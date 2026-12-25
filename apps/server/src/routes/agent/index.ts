@@ -2956,6 +2956,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     if (!this.driver) {
       throw new Error('No driver available');
     }
+    if (this.driver.hasDraft?.(id) === false) return DRAFT_GONE;
     const draft = options?.fresh
       ? await this.driver.getDraft(id, { includeInline: true })
       : this.driver.batchModifyMessageLabels

@@ -15,7 +15,7 @@ export const draftsRouter = router({
     const { activeConnection } = ctx;
     const agent = await getZeroAgent(activeConnection.id);
     const { id } = input;
-    return agent.getDraft(id);
+    return notHeld(await agent.getDraft(id));
   }),
   /** Drafts in a thread (provider draft id + the draft's message id), so a reply can resume one. */
   forThread: activeDriverProcedure

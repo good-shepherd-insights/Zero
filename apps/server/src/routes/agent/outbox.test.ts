@@ -173,7 +173,7 @@ it('puts an undone email back in its draft and never sends it', async () => {
   expect(driver.sendDraft).not.toHaveBeenCalled();
   expect(await box.getDraft('d1')).toMatchObject({ signatureId: null });
   await box.deleteDraft('d1');
-  expect((await box.getDraft('d1')).signatureId).toBeUndefined();
+  expect(await box.getDraft('d1')).toMatchObject({ signatureId: undefined });
   expect(driver.deleteDraft).toHaveBeenCalledWith('d1');
 });
 
@@ -211,6 +211,14 @@ it('lets only the send that claimed a draft delete it', async () => {
   expect(driver.deleteDraft).toHaveBeenCalledExactlyOnceWith('d1');
   expect(await box.createDraft({ id: 'd1' } as never)).toEqual({ refused: 'draftGone' });
   expect(driver.sendDraft).not.toHaveBeenCalled();
+});
+
+it('answers that a draft is gone when it is opened, where the mailbox knows', async () => {
+  const { box, driver } = mailbox();
+  Object.assign(driver, { hasDraft: () => false });
+  expect(await box.getDraft('d1')).toEqual({ refused: 'draftGone' });
+  Object.assign(driver, { hasDraft: () => null });
+  expect(await box.getDraft('d1')).toMatchObject({ id: 'd1' });
 });
 
 it('answers that a draft is gone when it went while it was being saved', async () => {
