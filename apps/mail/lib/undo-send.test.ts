@@ -1,9 +1,15 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
+import { TRPCClientError } from '@trpc/client';
 import { toast } from 'sonner';
 
 vi.mock('sonner', () => ({
-  toast: Object.assign(vi.fn(), { loading: vi.fn(), success: vi.fn(), error: vi.fn() }),
+  toast: Object.assign(vi.fn(), {
+    loading: vi.fn(),
+    success: vi.fn(),
+    error: vi.fn(),
+    dismiss: vi.fn(),
+  }),
 }));
 const page = new EventTarget();
 vi.stubGlobal('window', page);
@@ -15,7 +21,8 @@ vi.stubGlobal('sessionStorage', {
   setItem: (key: string, value: string) => store.set(key, value),
 });
 const { followMailbox, mailboxHeader } = await import('./tab-mailbox');
-const { offerAgain, sendWithUndo } = await import('./undo-send');
+const { draftOpened, keepPage, offerAgain, offerDraftAgain, sendWithUndo, untilOpened } =
+  await import('./undo-send');
 
 const client = new QueryClient();
 followMailbox(client);
@@ -121,4 +128,74 @@ it('an email offered again holds the page until it is opened or let go', () => {
   second!.onDismiss!({} as never);
   expect(reopen).toHaveBeenCalledOnce();
   expect(asksToStay()).toBe(false);
+});
+
+describe('a draft that could not be saved', () => {
+  const offline = new Error('offline');
+  const refusal = new TRPCClientError('gone', { result: { error: { data: { httpStatus: 409 } } } });
+  /** `save` fails with these, one after the other, then works. */
+  const failing = (errors: Error[], tries = Infinity) => {
+    const save = vi.fn(async () => {
+      const error = errors.shift();
+      if (error) throw error;
+    });
+    const reopen = vi.fn();
+    vi.mocked(toast.error).mockReturnValueOnce('notice');
+    offerDraftAgain('Failed to save draft', reopen, {
+      save,
+      tries,
+      trying: untilOpened('draft'),
+      settle: keepPage(),
+    });
+    return { save, reopen, notice: vi.mocked(toast.error).mock.lastCall![1]! };
+  };
+
+  it('is tried again with growing pauses, and its notice goes once it is saved', async () => {
+    const { save } = failing([offline, offline]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(save).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(save).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(toast.dismiss).not.toHaveBeenCalled();
+    expect(asksToStay()).toBe(true);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith('notice');
+    expect(asksToStay()).toBe(false);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(save).toHaveBeenCalledTimes(3);
+  });
+
+  it.each<[string, (email: ReturnType<typeof failing>) => unknown, boolean]>([
+    ['reopened', ({ notice }) => press(notice.action), false],
+    ['closed', ({ notice }) => notice.onDismiss!({} as never), false],
+    ['opened from elsewhere', () => draftOpened('draft'), true],
+  ])('is not saved over newer words once %s', async (_, end, stillHeld) => {
+    const email = failing([offline]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    end(email);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(email.save).toHaveBeenCalledTimes(1);
+    expect(toast.dismiss).not.toHaveBeenCalled();
+    expect(asksToStay()).toBe(stillHeld);
+    email.notice.onDismiss!({} as never);
+  });
+
+  it('is tried only so many times when each may make a new draft, and stays offered', async () => {
+    const { save, notice } = failing(Array(9).fill(offline), 5);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(save).toHaveBeenCalledTimes(5);
+    expect(toast.dismiss).not.toHaveBeenCalled();
+    expect(asksToStay()).toBe(true);
+    notice.onDismiss!({} as never);
+  });
+
+  it('is not tried again once the server refused it, but stays offered', async () => {
+    const { save, notice } = failing([refusal]);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(asksToStay()).toBe(true);
+    notice.onDismiss!({} as never);
+  });
 });

@@ -58,7 +58,7 @@ import { useAiEnabled } from '@/hooks/use-ai-enabled';
 import { useDraftsChanged } from '@/hooks/use-drafts';
 import { useSettings } from '@/hooks/use-settings';
 
-import { keepPage, offerAgain } from '@/lib/undo-send';
+import { draftOpened, keepPage, offerAgain, offerDraftAgain, untilOpened } from '@/lib/undo-send';
 import { useThreadById } from '@/hooks/use-threads';
 import { worthADraft } from '@/lib/draft-content';
 import { Link, useNavigate } from 'react-router';
@@ -327,7 +327,9 @@ export function EmailComposer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    if (draftId) draftIdRef.current = draftId;
+    if (!draftId) return;
+    draftIdRef.current = draftId;
+    draftOpened(draftId);
   }, [draftId]);
   const savingRef = useRef<Promise<string | null> | null>(null);
   // Not while sending: a save that ends after its send would leave a draft, or an error, of an
@@ -351,6 +353,8 @@ export function EmailComposer({
   const reopenOnPage = useReopen();
   const sendingRef = useRef(false);
   const saveErrorRef = useRef<string | number>(undefined);
+  /** Ends the saves still tried after this is gone. */
+  const tryingRef = useRef<AbortController>(undefined);
   const processAndSetAttachments = useCallback(
     async (filesToProcess: File[], quality: ImageQuality, showToast: boolean = false) => {
       if (filesToProcess.length === 0) {
@@ -430,7 +434,10 @@ export function EmailComposer({
   const { mutateAsync: aiCompose } = useMutation(trpc.ai.compose.mutationOptions());
   const { drafts } = useTRPCClient();
   /** Its draft is in the mailbox it was written in, whichever is open when the request leaves. */
-  const inItsMailbox = () => ({ context: { mailbox: openedIn.current } });
+  const inItsMailbox = () => ({
+    context: { mailbox: openedIn.current },
+    signal: tryingRef.current?.signal,
+  });
   const { mutateAsync: createDraft } = useMutation({
     ...trpc.drafts.create.mutationOptions(),
     mutationFn: (draft) => drafts.create.mutate(draft, inItsMailbox()),
@@ -963,16 +970,33 @@ export function EmailComposer({
     const refused = sendErrorRef.current;
     if (!refused && !hasUnsavedChangesRef.current && !savingRef.current) return;
     const settle = keepPage();
+    const trying = untilOpened(draftIdRef.current);
     await saveDraft();
-    if (!written || (!refused && !hasUnsavedChangesRef.current)) return settle();
-    offerAgain(
-      refused || m['common.composer.saveDraftFailed'](),
-      () =>
-        void reopenOnPage({ mailbox, page: openedOn.current, answers: inReply }, (moved) =>
-          onReopen(written, draftIdRef.current, moved),
-        ),
-      { settle },
-    );
+    const saved = !hasUnsavedChangesRef.current;
+    if (!written || refused || saved) trying.abort();
+    if (!written || (!refused && saved)) return settle();
+    const reopen = () =>
+      void reopenOnPage({ mailbox, page: openedOn.current, answers: inReply }, (moved) =>
+        onReopen(written, draftIdRef.current, moved),
+      );
+    if (refused) return void offerAgain(refused, reopen, { settle });
+    tryingRef.current = trying;
+    const save = async () => {
+      const draft = draftIdRef.current;
+      // Fails for one thrown away meanwhile: saved, it would come back as a new draft.
+      if (draft) await drafts.get.query({ id: draft }, inItsMailbox());
+      const files = await serializeFiles(attachments);
+      const id = await writeDraft({ ...written, attachments: files }, written.message, draft);
+      // Opened again, a draft starts from this copy, which has the words before these.
+      if (id) queryClient.removeQueries({ queryKey: trpc.drafts.get.queryKey({ id }) });
+    };
+    offerDraftAgain(m['common.composer.saveDraftFailed'](), reopen, {
+      save,
+      // Each may make a new draft, if only its answer was lost. Offline, one waits and counts once.
+      tries: draftIdRef.current ? Infinity : 5,
+      trying,
+      settle,
+    });
   };
 
   // Closing keeps the work: save the draft and go. Only ask when it couldn't be saved, because

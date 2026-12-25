@@ -1,6 +1,6 @@
+import { errorText, isRefusal } from './error-text';
 import { untilSwitch } from './tab-mailbox';
 import { m } from '@/paraglide/messages';
-import { errorText } from './error-text';
 import { toast } from 'sonner';
 
 /** Emails only this page has: waiting, on their way, or failed and not reopened or closed yet. */
@@ -39,6 +39,60 @@ export const offerAgain = (
       },
     },
   });
+
+const openings = new EventTarget();
+/** Tells what still tries to save this draft that it is open again: newer words may follow. */
+export const draftOpened = (id: string) => openings.dispatchEvent(new Event(id));
+/** Aborts once the draft is opened again, from the moment its composer goes. */
+export const untilOpened = (id: string | null) => {
+  const trying = new AbortController();
+  const { signal } = trying;
+  if (id) openings.addEventListener(id, () => trying.abort(), { signal });
+  return trying;
+};
+
+/**
+ * `offerAgain` for a draft that could not be saved. Goes on trying `save` while it is shown, with
+ * growing pauses and at most `tries` times, and goes once that worked. The server's refusal ends it:
+ * its mailbox is gone, say.
+ */
+export const offerDraftAgain = (
+  text: string,
+  reopen: () => void,
+  {
+    save,
+    tries,
+    trying,
+    settle,
+  }: {
+    save: () => Promise<unknown>;
+    tries: number;
+    trying: AbortController;
+    settle: () => void;
+  },
+) => {
+  const done = () => {
+    trying.abort();
+    settle();
+  };
+  const id = offerAgain(text, reopen, { settle: done });
+  const tryIn = (seconds: number, left: number) =>
+    left &&
+    setTimeout(async () => {
+      if (trying.signal.aborted) return;
+      try {
+        await save();
+      } catch (error) {
+        if (!isRefusal(error)) tryIn(Math.min(seconds * 2, 60), left - 1);
+        return;
+      }
+      // Opened while it was on its way: whether that shows these words is not known.
+      if (trying.signal.aborted) return;
+      done();
+      toast.dismiss(id);
+    }, seconds * 1000);
+  tryIn(5, tries);
+};
 
 /**
  * Gmail-style send: the caller has already closed its composer. One toast offers Undo for
