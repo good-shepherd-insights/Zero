@@ -2,6 +2,7 @@
 // Before deploy (offline): fails if a banned package is in the bundle.
 // After deploy, `wrangler deploy | node check-startup.mjs --deployed`: echoes the output and
 // fails if Cloudflare's reported startup time is over budget, to catch the trend before 1 s.
+// The new version is live by then: a failure here is a warning to act on, it holds nothing back.
 // Config (env): STARTUP_ENV (wrangler env), STARTUP_BUDGET_MS, STARTUP_BANNED (comma list).
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -24,6 +25,10 @@ export const reportedStartupMs = (output) => {
   return Number(match[1]);
 };
 
+/** The same code reads 253 ms once and 816 ms once, so over budget is judged on the middle of three. */
+export const settledStartupMs = (first, budgetMs, readAgain) =>
+  first <= budgetMs ? first : [first, readAgain(), readAgain()].sort((a, b) => a - b)[1];
+
 if (process.argv[1] === import.meta.filename) {
   // Printed every run so a loosened guard shows in the logs. STARTUP_ENV differs per deploy script by design.
   console.log(`startup guard: ${JSON.stringify(config)}`);
@@ -35,7 +40,16 @@ if (process.argv[1] === import.meta.filename) {
     const output = readFileSync(0, 'utf8');
     process.stdout.write(output);
     const budgetMs = Number(config.STARTUP_BUDGET_MS);
-    const startupMs = reportedStartupMs(output);
+    const startupMs = settledStartupMs(reportedStartupMs(output), budgetMs, () => {
+      // Uploads the same code as a version that takes no traffic, for one more reading.
+      const again = execFileSync(
+        'npx',
+        ['wrangler', 'versions', 'upload', '--env', config.STARTUP_ENV],
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
+      );
+      process.stdout.write(again);
+      return reportedStartupMs(again);
+    });
     if (!(startupMs <= budgetMs))
       throw new Error(
         `STARTUP OVER BUDGET: ${startupMs} ms > ${budgetMs} ms (Cloudflare limit 1000)`,
