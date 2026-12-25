@@ -2,6 +2,7 @@ import { GmailQuotaDeferredError } from '../../lib/gmail-quota-error';
 import type { MailHistoryStore } from '../../lib/mail-history-store';
 import { loadGmailInlineAsset } from '../../lib/gmail-inline-asset';
 import { CloudflareMailManager } from '../../lib/driver/cloudflare';
+import { GmailQuotaStore } from '../../lib/gmail-quota-store';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
 
@@ -347,4 +348,121 @@ it('tries a mailbox its provider refused again by itself, slowly, and never one 
   expect(await minutes(7 * 60)).toMatchObject({ asked: calls, paused: true, refusals: 0 });
   vi.useRealTimers();
   errors.mockRestore();
+});
+
+/** A mailbox that imports through its real queue, and what it asked its provider for. */
+const importing = (read: (id: string) => Promise<unknown>) => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const started: { id: string; at: number }[] = [];
+  const box = mailbox();
+  Object.assign(box, {
+    driver: {
+      getMailboxHistoryId: async () => '1',
+      listMailboxThreadIds: async () => ({ ids: [], nextPageToken: null }),
+      listHistory: async () => ({ history: [], historyId: '1' }),
+      get: async (id: string) => {
+        started.push({ id, at: Date.now() });
+        await read(id);
+        const receivedOn = new Date().toISOString();
+        const message = {
+          id,
+          tags: [],
+          receivedOn,
+          sender: { email: 'ann@biz.test' },
+          subject: '',
+        };
+        return { messages: [message], latest: message };
+      },
+    },
+  });
+  const { historyStore: queue, ctx } = box as unknown as {
+    historyStore: MailHistoryStore;
+    ctx: { storage: { sql: { exec: never } } };
+  };
+  // Room for seven emails a minute.
+  const quota = new GmailQuotaStore(
+    { exec: ctx.storage.sql.exec, transaction: (run) => run() },
+    { project: 960000, mailbox: 1200 },
+  );
+  quota.initialize();
+  const tick = async (times: number, everyMs = 1000) => {
+    for (let i = 0; i < times; i++) {
+      vi.setSystemTime(Date.now() + everyMs);
+      await box.runMailboxHistory();
+    }
+  };
+  return { queue, quota, started, tick };
+};
+
+it('an old email the Gmail allowance puts off is the next one read; one that fails goes behind', async () => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const putOffs: { id: string; until: number; next: number }[] = [];
+  const failed = new Set<string>();
+  const { queue, quota, started, tick } = importing(async (id) => {
+    const decision = quota.reserve('box', 120, 'backfill', Date.now());
+    const putOff = async () => {
+      const until = decision.allowed ? Date.now() + 1000 : decision.retryAt;
+      throw new GmailQuotaDeferredError(until, 'mailbox');
+    };
+    if (!decision.allowed) {
+      putOffs.push({ id, until: decision.retryAt, next: started.length });
+      await putOff();
+    }
+    if (failed.has(id)) return;
+    failed.add(id);
+    // Its text was read, a picture in it was not.
+    if (id === 'partway') await loadGmailInlineAsset(putOff);
+    if (id === 'refused') throw Object.assign(new Error('Backend error'), { code: 503 });
+  });
+  await tick(5);
+  const old = Array.from({ length: 50 }, (_, i) => `old-${i}`);
+  for (const id of old) {
+    queue.enqueue(id, 'backfill');
+    queue.deferJob(id, String(queue.job(0)!.version), Date.now() - 1, false, false);
+  }
+  const untried = ['partway', 'refused', 'last'];
+  for (const id of untried) queue.enqueue(id, 'backfill');
+  await tick(540);
+  vi.useRealTimers();
+  errors.mockRestore();
+
+  expect(putOffs.length).toBeGreaterThan(5);
+  // Each is read next, once the pause is over.
+  for (const { id, until, next } of putOffs) {
+    expect(started[next]!.id).toBe(id);
+    expect(started[next]!.at).toBeGreaterThanOrEqual(until);
+  }
+  // The order in which they were let through, each once but the two that failed.
+  const refusedAt = new Set(putOffs.map(({ next }) => next - 1));
+  expect(started.filter((_, i) => !refusedAt.has(i)).map(({ id }) => id)).toEqual([
+    ...old,
+    ...untried,
+    'partway',
+    'refused',
+  ]);
+});
+
+it('while the Gmail allowance stays full, old mail asks once a pause and new mail still comes in', async () => {
+  let pauseMs = 5000;
+  const { queue, started, tick } = importing(async (id) => {
+    if (id !== 'new') throw new GmailQuotaDeferredError(Date.now() + pauseMs, 'mailbox');
+  });
+  await tick(5);
+  for (const id of ['old-1', 'old-2']) queue.enqueue(id, 'backfill');
+  await tick(61);
+  expect(started.map(({ id }) => id)).toEqual(Array(13).fill('old-1'));
+  // Nothing wakes the mailbox before the pause is over.
+  expect(queue.jobDue()).toBe(started.at(-1)!.at + pauseMs);
+
+  queue.enqueue('new');
+  await tick(1);
+  expect(started.at(-1)!.id).toBe('new');
+
+  // Also a pause that is too short leaves a second between two tries.
+  pauseMs = 0;
+  await tick(5);
+  started.length = 0;
+  await tick(100, 100);
+  vi.useRealTimers();
+  expect(started).toHaveLength(10);
 });

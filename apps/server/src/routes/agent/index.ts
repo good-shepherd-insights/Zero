@@ -1076,13 +1076,17 @@ export class ZeroDriver extends Agent<ZeroEnv> {
                 );
               else {
                 const failure = gmailDeliveryFailure(original, Number(job.attempts));
-                store.deferJob(
-                  String(job.thread_id),
-                  String(job.version),
-                  Date.now() + failure.delayMs,
-                  failure.blocked,
-                  !(original instanceof GmailQuotaDeferredError) || original.partway,
-                );
+                const putOff = original instanceof GmailQuotaDeferredError && !original.partway;
+                // An old email put off before any of it was read keeps its place: the pause below
+                // holds them all until it fits. New mail has no pause, so it waits on its own.
+                if (!putOff || job.kind !== 'backfill')
+                  store.deferJob(
+                    String(job.thread_id),
+                    String(job.version),
+                    Date.now() + failure.delayMs,
+                    failure.blocked,
+                    !putOff,
+                  );
                 if (failure.reason === 'quota_deferred' && job.kind === 'backfill')
                   store.pauseBackfill(Date.now() + failure.delayMs);
                 if (failure.reason === 'rate_limited' || failure.reason === 'reauth_required') {

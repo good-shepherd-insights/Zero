@@ -1,11 +1,11 @@
 import { MailHistoryStore } from './mail-history-store';
 import type { LabelStorage } from './mail-label-store';
-import { GmailQuotaStore } from './gmail-quota-store';
 import { describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 
-function storageOf(db: DatabaseSync): LabelStorage {
-  return {
+function fixture() {
+  const db = new DatabaseSync(':memory:');
+  const storage: LabelStorage = {
     exec(query, ...args) {
       const statement = db.prepare(query);
       return /^\s*(SELECT|PRAGMA)/i.test(query)
@@ -23,11 +23,6 @@ function storageOf(db: DatabaseSync): LabelStorage {
       }
     },
   };
-}
-
-function fixture() {
-  const db = new DatabaseSync(':memory:');
-  const storage = storageOf(db);
   db.exec('CREATE TABLE threads(thread_id TEXT PRIMARY KEY)');
   const store = new MailHistoryStore(storage);
   store.initialize();
@@ -255,39 +250,6 @@ describe('durable Gmail history checkpoints', () => {
     expect(store.job(1000)?.thread_id).toBe('early-delete');
     expect(store.job(200)?.thread_id).toBe('early-delete');
     expect(store.job(50)?.thread_id).toBe('verify');
-  });
-
-  it('stores newest first, also the emails the Gmail allowance made wait', () => {
-    const { store, db } = fixture();
-    const quota = new GmailQuotaStore(storageOf(db));
-    quota.initialize();
-    const minute = (seconds: number) => 600_000 + seconds * 1000;
-    // The uneven minute before, which the allowance repeats a minute later.
-    for (const second of [2, 5, 8, 11, 15, 18, 21, 24, 27])
-      quota.reserve('box', 120, 'backfill', minute(second - 60));
-    for (let second = 28; second < 46; second++)
-      quota.reserve('box', 120, 'backfill', minute(second - 60));
-    const newestFirst = Array.from({ length: 200 }, (_, i) => `t${String(i).padStart(3, '0')}`);
-    store.snapshotPage(newestFirst, null);
-
-    const stored: string[] = [];
-    let putOff = 0;
-    for (let second = 0; stored.length < newestFirst.length && second < 3600; second++) {
-      const now = minute(second);
-      const job = store.job(now);
-      if (!job) continue;
-      const decision = quota.reserve('box', 120, 'backfill', now);
-      if (decision.allowed) {
-        stored.push(String(job.thread_id));
-        store.acknowledgeJob(String(job.thread_id), String(job.version));
-      } else {
-        putOff++;
-        store.deferJob(String(job.thread_id), String(job.version), decision.retryAt, false, false);
-        store.pauseBackfill(decision.retryAt);
-      }
-    }
-    expect(putOff).toBeGreaterThan(10);
-    expect(stored).toEqual(newestFirst);
   });
 
   it('puts a job that failed behind the ones not tried yet, and keeps opened emails first', () => {
