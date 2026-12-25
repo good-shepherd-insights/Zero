@@ -18,6 +18,7 @@ export interface IGetThreadResponse {
   labels: { id: string; name: string }[];
   isLatestDraft?: boolean;
   importing?: boolean;
+  importBlocked?: boolean;
 }
 
 export const IGetThreadResponseSchema = z.object({
@@ -28,6 +29,8 @@ export const IGetThreadResponseSchema = z.object({
   labels: z.array(z.object({ id: z.string(), name: z.string() })),
   /** Not stored yet: an import has started, and the thread is pushed to the app when it lands. */
   importing: z.boolean().optional(),
+  /** That import stopped: it starts again only through mail.retryMailboxSync. */
+  importBlocked: z.boolean().optional(),
 });
 
 export interface ParsedDraft {

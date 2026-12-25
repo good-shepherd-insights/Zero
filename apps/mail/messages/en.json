@@ -633,6 +633,7 @@
       "selectEmail": "Select email",
       "deselectEmail": "Deselect email",
       "loadEmailFailed": "Could not load email.",
+      "emailNotOpened": "This email couldn’t be opened.",
       "emailNotAvailable": "This email is not available yet.",
       "retry": "Retry",
       "filterCount": [
@@ -1648,6 +1649,33 @@
       }
     ],
     "turnOn": "Turn sending back on"
+  },
+  "mailImport": {
+    "first": "Your mail is coming in, newest first",
+    "coming": "Older mail is coming in",
+    "soFar": "{count} in so far",
+    "ofTotal": "{count} of {total} in",
+    "paused": "Paused, continues by itself",
+    "done": "All your mail is here",
+    "conversations": [
+      {
+        "declarations": [
+          "input count",
+          "local countPlural = count: plural",
+          "local countText = count: number"
+        ],
+        "selectors": ["countPlural"],
+        "match": {
+          "countPlural=one": "{countText} conversation",
+          "countPlural=other": "{countText} conversations"
+        }
+      }
+    ],
+    "signInTitle": "This mailbox needs you to sign in again.",
+    "signInText": "No mail comes in until you do. Everything already here stays.",
+    "signIn": "Sign in again",
+    "homeTitle": "Your mail is coming in",
+    "homeText": "The newest emails show first. Older mail follows by itself, also while this page is closed."
   },
   "mailHome": {
     "showSummary": "Show the summary",

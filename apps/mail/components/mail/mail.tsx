@@ -19,6 +19,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useCommandPalette } from '../context/command-palette-context';
 import type { ImperativePanelHandle } from 'react-resizable-panels';
 
+import { MailboxSyncStatus } from '@/components/mail/mailbox-sync-status';
 import { MailboxNote } from '@/components/getting-started/mailbox-note';
 import { ThreadDisplay } from '@/components/mail/thread-display';
 import { useActiveConnection } from '@/hooks/use-connections';
@@ -285,6 +286,7 @@ export function MailLayout() {
               </div>
 
               <MailboxNote />
+              <MailboxSyncStatus />
               <StuckNote />
               <div className="z-1 relative min-h-0 flex-1 overflow-hidden pt-0">
                 <MailList />

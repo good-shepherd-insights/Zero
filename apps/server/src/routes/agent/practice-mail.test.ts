@@ -1,3 +1,4 @@
+import type { MailHistoryStore } from '../../lib/mail-history-store';
 import { CloudflareMailManager } from '../../lib/driver/cloudflare';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
@@ -172,6 +173,7 @@ it('says when a thread is still being imported, and marks only the thread when t
     env: { THREADS_BUCKET: { delete: (key: string) => Promise<unknown> } };
     getThreadKey: (id: string) => string;
     driver: { get: (id: string) => Promise<unknown> };
+    historyStore: MailHistoryStore;
   };
 
   const kept = await read(stored!.id);
@@ -181,12 +183,21 @@ it('says when a thread is still being imported, and marks only the thread when t
   // Stored row, but its copy is missing: imported again.
   await internals.env.THREADS_BUCKET.delete(internals.getThreadKey(stored!.id));
   expect((await read(stored!.id)).importing).toBe(true);
+  expect((await read(stored!.id)).importBlocked).toBeUndefined();
 
   // Never stored: imported, until the provider says it has no such thread.
   expect(await read('elsewhere')).toMatchObject({ messages: [], importing: true });
   await box.syncThread({ threadId: 'elsewhere' });
   expect(await read('elsewhere')).toMatchObject({ messages: [] });
   expect((await read('elsewhere')).importing).toBeUndefined();
+
+  // The provider refused it: still not stored, but nothing brings it any more.
+  const { historyStore } = internals;
+  historyStore.enqueue('refused');
+  historyStore.deferJob('refused', String(historyStore.job(Date.now())!.version), 0, true);
+  expect(await read('refused')).toMatchObject({ importing: true, importBlocked: true });
+  historyStore.retry();
+  expect((await read('refused')).importBlocked).toBeUndefined();
 
   // Its message moved to another conversation (an IMAP merge): it still shows there.
   const holding = (id: string) => (thread: string) =>
@@ -206,4 +217,39 @@ it('says when a thread is still being imported, and marks only the thread when t
   const back = await read(stored!.id);
   expect(back.messages.map(({ id }) => id)).toEqual([message!.id]);
   expect(back.importing).toBeUndefined();
+});
+
+it('while mail comes in, every open window shares one reading of how far it is', async () => {
+  const box = mailbox();
+  const { historyStore } = Object.assign(box, {
+    agent: { broadcastChatMessage: async () => {} },
+    // Signing in reads the database.
+    setupAuth: async () => {},
+    driver: {
+      getMailboxHistoryId: async () => '1',
+      listMailboxThreadIds: async () => ({ ids: ['a', 'b', 'c'], nextPageToken: null }),
+      get: async () => {
+        throw Object.assign(new Error('Forbidden'), { code: 403 });
+      },
+    },
+  }) as unknown as { historyStore: MailHistoryStore };
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const readings = vi.spyOn(historyStore, 'importProgress');
+  await box.runMailboxHistory();
+  expect(await box.syncProgress()).toMatchObject({ imported: false, remainingThreads: 3 });
+  expect(await box.syncProgress()).toMatchObject({ imported: false, remainingThreads: 3 });
+  expect(readings).toHaveBeenCalledTimes(1);
+
+  // A stop is told at once: no other reading may follow for a long time.
+  historyStore.defer(Date.now(), 0, 'reauth_required', true);
+  historyStore.delayDispatch(0);
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2000 });
+  await box.runMailboxHistory();
+  expect(await box.syncProgress()).toMatchObject({ paused: true, reason: 'reauth_required' });
+
+  // Signed in again: not asked a second time.
+  await ZeroDriver.prototype.retryMailboxSync.call(box);
+  expect(await box.syncProgress()).toMatchObject({ paused: false });
+  vi.useRealTimers();
+  errors.mockRestore();
 });

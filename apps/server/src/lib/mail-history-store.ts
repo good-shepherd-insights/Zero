@@ -13,13 +13,12 @@ export class MailHistoryStore {
       processed INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
       active_at INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
       blocked INTEGER NOT NULL DEFAULT 0, error TEXT, snapshot_baseline TEXT, snapshot_page TEXT,
-      snapshot_revision INTEGER NOT NULL DEFAULT 0
+      snapshot_revision INTEGER NOT NULL DEFAULT 0, imported INTEGER NOT NULL DEFAULT 0
     )`);
-    if (
-      ![...this.storage.exec('PRAGMA table_info(mailbox_history)')].some(
-        (row) => row.name === 'snapshot_revision',
-      )
-    ) {
+    const columns = new Set(
+      [...this.storage.exec('PRAGMA table_info(mailbox_history)')].map((row) => row.name),
+    );
+    if (!columns.has('snapshot_revision')) {
       this.storage.exec(
         'ALTER TABLE mailbox_history ADD COLUMN snapshot_revision INTEGER NOT NULL DEFAULT 0',
       );
@@ -29,6 +28,15 @@ export class MailHistoryStore {
       thread_id TEXT PRIMARY KEY, version TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'import',
       next_at INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, blocked INTEGER NOT NULL DEFAULT 0
     )`);
+    if (!columns.has('imported')) {
+      this.storage.transaction(() => {
+        this.storage.exec(
+          'ALTER TABLE mailbox_history ADD COLUMN imported INTEGER NOT NULL DEFAULT 0',
+        );
+        this.storage.exec(`UPDATE mailbox_history SET imported = 1 WHERE snapshot_baseline IS NULL
+          AND NOT EXISTS (SELECT 1 FROM mailbox_import_jobs WHERE kind = 'backfill' AND blocked = 0)`);
+      });
+    }
     this.storage.exec(`CREATE TABLE IF NOT EXISTS mailbox_notifications (
       thread_id TEXT PRIMARY KEY, version TEXT NOT NULL, next_at INTEGER NOT NULL DEFAULT 0
     )`);
@@ -298,6 +306,22 @@ export class MailHistoryStore {
     );
   }
 
+  /**
+   * The provider refused this email itself, so it stays undone until `retry`. Not while the whole
+   * mailbox is stopped: then no email can be retried, and signing in again restarts them all.
+   */
+  importBlocked(threadId: string) {
+    return (
+      [
+        ...this.storage.exec(
+          `SELECT 1 FROM mailbox_import_jobs WHERE thread_id = ? AND blocked = 1
+           AND NOT EXISTS (SELECT 1 FROM mailbox_history WHERE blocked = 1)`,
+          threadId,
+        ),
+      ].length > 0
+    );
+  }
+
   job(now: number) {
     const paused = this.backfillPausedUntil() > now;
     for (const priority of [0, 1, 2, 3]) {
@@ -386,6 +410,18 @@ export class MailHistoryStore {
       `INSERT INTO mailbox_backfill_pause VALUES (1, ?) ON CONFLICT(id)
       DO UPDATE SET until_ms = MAX(until_ms, excluded.until_ms)`,
       until,
+    );
+  }
+
+  /**
+   * Marks the first import done, for good, when none of it is left to bring in. What a provider
+   * without this queue has left, its own sync knows: `done`.
+   */
+  finishImport(done = false) {
+    this.storage.exec(
+      `UPDATE mailbox_history SET imported = 1 WHERE imported = 0 AND (? OR (cursor IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM mailbox_import_jobs WHERE blocked = 0 AND ${jobPriority} = 3)))`,
+      Number(done),
     );
   }
 

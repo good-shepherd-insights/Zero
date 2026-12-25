@@ -7,6 +7,13 @@ export const useConnections = () => {
   return useQuery(trpc.connections.list.queryOptions(void 0, { retry: retryOnce }));
 };
 
+/** The open mailbox lost its login and must be connected again. */
+export const useSignedOut = () => {
+  const { data: active } = useActiveConnection();
+  const { data } = useConnections();
+  return !!active && !!data?.disconnectedIds.includes(active.id);
+};
+
 /**
  * The server resolves every mail query against the user's default connection, so this must
  * always agree with it. It's cheap, so revalidate on mount/focus (another tab may have

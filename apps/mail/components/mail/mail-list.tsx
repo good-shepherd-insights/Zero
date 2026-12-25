@@ -6,6 +6,13 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 import {
+  THREAD_STALE_TIME,
+  useThreadPrefetch,
+  useThreadRetry,
+  useThreadRowData,
+  useThreads,
+} from '@/hooks/use-threads';
+import {
   Archive2,
   ExclamationCircle,
   GroupPeople,
@@ -22,12 +29,6 @@ import {
   useState,
   type ComponentProps,
 } from 'react';
-import {
-  THREAD_STALE_TIME,
-  useThreadPrefetch,
-  useThreadRowData,
-  useThreads,
-} from '@/hooks/use-threads';
 import { ThreadListContextMenu, threadListFetchingAtom } from '@/components/context/thread-context';
 import type { ThreadListSummary } from '../../../server/src/lib/thread-list-summary';
 import { useOptimisticThreadState } from '@/components/mail/optimistic-thread-state';
@@ -41,6 +42,7 @@ import { useSearchValue } from '@/hooks/use-search-value';
 import { highlightText } from '@/lib/email-utils.client';
 import { getMailLoadState } from '@/lib/mail-load-state';
 import { ListEndNote, useListNotes } from './list-note';
+import { useMailboxSync } from './mailbox-sync-status';
 import { useTRPC } from '@/providers/query-provider';
 import { useMail } from '@/components/mail/use-mail';
 import { useOpenDraft } from './thread-draft-card';
@@ -127,23 +129,40 @@ const ThreadRowSkeleton = ({ isDesktop }: { isDesktop: boolean }) =>
   isDesktop ? (
     <div className="my-1 select-none" aria-hidden>
       <div className="mx-1 flex min-h-10 items-center gap-4 rounded-lg px-4 py-2">
-        <Skeleton className="size-2 shrink-0 rounded" />
-        <Skeleton className="h-4 w-28 shrink-0 lg:w-40" />
-        <Skeleton className="h-5 w-5 shrink-0 rounded" />
-        <Skeleton className="h-4 max-w-[400px] flex-1" />
+        <Skeleton className="dark:bg-strong size-2 shrink-0 rounded" />
+        <Skeleton className="dark:bg-strong h-4 w-28 shrink-0 lg:w-40" />
+        <Skeleton className="dark:bg-strong h-5 w-5 shrink-0 rounded" />
+        <Skeleton className="dark:bg-strong h-4 max-w-[400px] flex-1" />
       </div>
     </div>
   ) : (
     <div className="select-none border-b" aria-hidden>
       <div className="mx-1 flex items-center gap-4 px-4 py-2">
-        <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
+        <Skeleton className="dark:bg-strong h-8 w-8 shrink-0 rounded-full" />
         <div className="flex-1">
-          <Skeleton className="h-5 w-32" />
-          <Skeleton className="mt-1 h-5 w-48" />
+          <Skeleton className="dark:bg-strong mt-1.5 h-3 w-28" />
+          <Skeleton className="dark:bg-strong mb-1 mt-3 h-3 w-52" />
         </div>
       </div>
     </div>
   );
+
+const FailedRow = ({
+  query,
+  email,
+  isDesktop,
+}: {
+  query: Parameters<typeof useThreadRetry>[0];
+  email: 'error' | 'unavailable';
+  isDesktop: boolean;
+}) => {
+  const { isFetching, retry } = useThreadRetry(query);
+  return isFetching ? (
+    <ThreadRowSkeleton isDesktop={isDesktop} />
+  ) : (
+    <MailLoadError email={email} onRetry={retry} />
+  );
+};
 
 /** Star / important / archive / bin bar. Mounted only while the row is hovered. */
 const ThreadHoverActions = memo(function ThreadHoverActions({
@@ -642,12 +661,7 @@ const Thread = memo(
     const loadState = getMailLoadState({ ...rowQuery, hasData: !!rowData });
     if (loadState === 'loading') return <ThreadRowSkeleton isDesktop={isDesktop} />;
     if (loadState !== 'ready') {
-      return (
-        <MailLoadError
-          unavailable={loadState === 'unavailable'}
-          onRetry={() => void rowQuery.refetch()}
-        />
-      );
+      return <FailedRow query={rowQuery.query} email={loadState} isDesktop={isDesktop} />;
     }
     if (!latestMessage || optimisticState.shouldHide || !idToUse) return null;
 
@@ -751,7 +765,7 @@ const Draft = memo(function Draft({ message }: { message: { id: string } }) {
         let read = await queryClient.fetchQuery(options);
         // Not stored yet: wait for the import, as the open thread does, then read it once more,
         // also when the push came before the first answer did.
-        if (read.importing) {
+        if (read.importing && !read.importBlocked) {
           await importLanded(queryClient, options.queryKey);
           read = await queryClient.fetchQuery(options);
         }
@@ -883,7 +897,14 @@ export const MailList = memo(
     const [, setDraftId] = useQueryState('draftId');
     const [category] = useQueryState('category');
     const [searchValue, setSearchValue] = useSearchValue();
-    const [threadsQuery, items, , loadMore, trimPages] = useThreads();
+    const [threadsQuery, listed, , loadMore, trimPages] = useThreads();
+    const sync = useMailboxSync();
+    // Signed out, nothing more comes in: only what is here shows, no waiting rows.
+    const onlyStored = sync?.state === 'signedOut' && folder !== FOLDERS.DRAFT;
+    const items = useMemo(
+      () => (onlyStored ? listed.filter((item) => item.summary) : listed),
+      [listed, onlyStored],
+    );
     const { isLoading, isFetching, isFetchingNextPage } = threadsQuery;
     const loadedPages = threadsQuery.data?.pages.length ?? 0;
     const setThreadListFetching = useSetAtom(threadListFetchingAtom);
@@ -1063,6 +1084,8 @@ export const MailList = memo(
     // Searches the person made; folder category filters don't count.
     const { activeFilters } = useCommandPalette();
 
+    const filteredItems = useMemo(() => items.filter((item) => item.id), [items]);
+
     useEffect(() => {
       if (isFiltering && !isLoading) {
         setSearchValue({
@@ -1072,8 +1095,13 @@ export const MailList = memo(
       }
     }, [isLoading, isFiltering, setSearchValue]);
 
-    const filteredItems = useMemo(() => items.filter((item) => item.id), [items]);
     const { end, app, incomplete } = useListNotes();
+    const waitingForFirst =
+      (sync?.state === 'first' || (sync?.state === 'paused' && !sync.stored)) &&
+      folder === FOLDERS.INBOX &&
+      !activeFilters.length &&
+      !items.length &&
+      !threadsQuery.isError;
 
     // Latest values for the stable row actions below (read at event time, not render time).
     const rowActionStateRef = useRef({
@@ -1231,11 +1259,17 @@ export const MailList = memo(
           )}
         >
           <>
-            {threadsQuery.isPending ? (
+            {waitingForFirst ? (
+              <div className="flex-1 overflow-hidden">
+                {Array.from({ length: 12 }, (_, index) => (
+                  <ThreadRowSkeleton key={index} isDesktop={wideRows} />
+                ))}
+              </div>
+            ) : threadsQuery.isPending ? (
               <div className="flex h-32 w-full items-center justify-center">
                 <div className="border-foreground h-4 w-4 animate-spin rounded-full border-2 border-t-transparent" />
               </div>
-            ) : threadsQuery.isError && items.length === 0 ? (
+            ) : onlyStored && !items.length ? null : threadsQuery.isError && items.length === 0 ? (
               <MailLoadError onRetry={() => void threadsQuery.refetch()} />
             ) : !items || items.length === 0 ? (
               <div

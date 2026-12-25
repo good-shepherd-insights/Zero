@@ -42,6 +42,37 @@ describe('durable Gmail history checkpoints', () => {
     db.exec("INSERT INTO threads VALUES ('older')");
     expect(store.importProgress()).toEqual({ imported: 2, remaining: 1 });
   });
+  it('is done with the first import once, also when more old mail is found later', () => {
+    const { store } = fixture();
+    const imported = () => {
+      store.finishImport();
+      return store.state().imported;
+    };
+    store.beginSnapshot('100');
+    store.snapshotPage(['a', 'refused'], null);
+    expect(imported()).toBe(0);
+    store.finishSnapshot(0, () => {});
+    expect(imported()).toBe(0);
+    store.acknowledgeJob('a', String(store.job(0)!.version));
+    expect(imported()).toBe(0);
+    store.deferJob('refused', String(store.job(0)!.version), 0, true);
+    expect(imported()).toBe(1);
+    store.beginSnapshot('200');
+    store.snapshotPage(['b'], null);
+    expect(imported()).toBe(1);
+  });
+  it('knows which mailboxes opened before this update had their first import', () => {
+    const { store, db, reopen } = fixture();
+    const reopened = () => {
+      db.exec('ALTER TABLE mailbox_history DROP COLUMN imported');
+      const again = reopen();
+      again.initialize();
+      return again.state().imported;
+    };
+    expect(reopened()).toBe(1);
+    store.enqueue('old', 'backfill');
+    expect(reopened()).toBe(0);
+  });
   it('pauses backfill without blocking newly arrived live work or counting a quota denial as a failed request', () => {
     const { store } = fixture();
     store.enqueue('old', 'backfill');
@@ -138,6 +169,39 @@ describe('durable Gmail history checkpoints', () => {
     store.ensureImport('t');
     expect(store.job(59999)).toBeUndefined();
     expect(store.job(60000)?.version).toBe(job.version);
+  });
+
+  it('tells a stopped import from a waiting one, until it is retried', () => {
+    const { store } = fixture();
+    store.ensureImport('waiting');
+    store.ensureImport('stopped');
+    store.deferJob('waiting', String(store.job(1)!.version), 5000, false);
+    const job = store.job(1)!;
+    store.deferJob('stopped', String(job.version), 5000, true);
+    expect(job.thread_id).toBe('stopped');
+    expect(['waiting', 'stopped'].map((id) => store.importBlocked(id))).toEqual([false, true]);
+    // Reading the email again doesn't start it, as the provider refused it.
+    store.ensureImport('stopped');
+    expect(store.importBlocked('stopped')).toBe(true);
+    store.retry();
+    expect(store.importBlocked('stopped')).toBe(false);
+  });
+
+  it('a mailbox that must sign in again stops no single email, and they wait again after', () => {
+    const { store } = fixture();
+    store.ensureImport('waiting');
+    store.ensureImport('tried');
+    // What the import does when Google wants a new sign-in: this email and the mailbox stop.
+    const job = store.job(1)!;
+    store.deferJob(String(job.thread_id), String(job.version), 5000, true);
+    store.defer(1, 5000, 'reauth_required', true);
+    const stopped = () => ['waiting', 'tried'].filter((id) => store.importBlocked(id));
+    expect(stopped()).toEqual([]);
+    // Signing in again calls this.
+    store.retry();
+    expect(stopped()).toEqual([]);
+    expect(store.state().blocked).toBe(0);
+    expect(store.job(1)).toBeDefined();
   });
 
   it('delivers label notifications independently of a backfill for the same thread', () => {

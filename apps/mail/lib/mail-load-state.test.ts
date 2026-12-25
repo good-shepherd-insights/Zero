@@ -17,6 +17,23 @@ describe('mail loading states', () => {
     expect(getMailLoadState(idle)).toBe('unavailable');
   });
 
+  it('keeps waiting for an email still being imported, and offers a retry once that stopped', () => {
+    expect(getMailLoadState({ ...idle, importing: true })).toBe('loading');
+    expect(getMailLoadState({ ...idle, importing: true, importBlocked: true })).toBe('error');
+    expect(
+      getMailLoadState({ ...idle, importing: true, importBlocked: true, isFetching: true }),
+    ).toBe('loading');
+  });
+
+  it('offers no retry while the mailbox must sign in again: it could not help', () => {
+    const signedOut = { ...idle, signedOut: true };
+    expect(getMailLoadState({ ...signedOut, isError: true })).toBe('loading');
+    expect(getMailLoadState({ ...signedOut, importing: true, importBlocked: true })).toBe(
+      'loading',
+    );
+    expect(getMailLoadState({ ...signedOut, hasData: true })).toBe('ready');
+  });
+
   it('shows loading again during a retry, even if the previous read failed', () => {
     expect(getMailLoadState({ ...idle, isError: true, isFetching: true })).toBe('loading');
   });

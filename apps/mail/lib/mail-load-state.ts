@@ -4,10 +4,15 @@ export function getMailLoadState(query: {
   isError: boolean;
   isPending: boolean;
   isFetching: boolean;
+  /** The email is not stored yet, and whether bringing it here has stopped. */
+  importing?: boolean;
+  importBlocked?: boolean;
+  /** The mailbox must sign in again: until then a retry can't bring anything. */
+  signedOut?: boolean;
 }): 'ready' | 'loading' | 'error' | 'unavailable' {
   if (query.hasData) return 'ready';
-  if (query.isFetching) return 'loading';
-  if (query.isError) return 'error';
-  if (query.isPending) return 'loading';
+  if (query.isFetching || query.signedOut) return 'loading';
+  if (query.isError || query.importBlocked) return 'error';
+  if (query.isPending || query.importing) return 'loading';
   return 'unavailable';
 }

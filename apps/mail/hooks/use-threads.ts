@@ -17,6 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { IGetThreadResponse } from '../../server/src/lib/driver/types';
 import { listQuery, useSearchValue } from '@/hooks/use-search-value';
 import { useTRPC, useTRPCClient } from '@/providers/query-provider';
+import { useSignedOut } from '@/hooks/use-connections';
 import { loadNextPage } from '@/lib/mail-cache-sync';
 import useSearchLabels from './use-labels-search';
 import { useSession } from '@/lib/auth-client';
@@ -29,6 +30,37 @@ import { useQueryState } from 'nuqs';
 
 /** mail.get freshness; socket/focus events invalidate cached threads. */
 export const THREAD_STALE_TIME = 1000 * 60 * 60;
+
+/**
+ * An email still being imported is pushed when it lands. Asking again each minute covers a lost
+ * push, a provider whose import was dropped, and an import that stopped meanwhile.
+ */
+const refetchInterval = (query: { state: { data?: IGetThreadResponse } }) =>
+  query.state.data?.importing && !query.state.data.importBlocked ? 60_000 : false;
+
+/** Reads the email again; one whose import stopped is first put back in the queue. */
+export const useThreadRetry = ({
+  data,
+  isFetching,
+  refetch,
+}: {
+  data: IGetThreadResponse | undefined;
+  isFetching: boolean;
+  refetch: () => unknown;
+}) => {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const restart = useMutation(
+    trpc.mail.retryMailboxSync.mutationOptions({
+      // It restarts every stopped import of the mailbox, not only this one.
+      onSettled: () => queryClient.invalidateQueries({ queryKey: trpc.mail.get.queryKey() }),
+    }),
+  );
+  return {
+    isFetching: isFetching || restart.isPending,
+    retry: () => (data?.importBlocked ? restart.mutate() : void refetch()),
+  };
+};
 
 /** When each list summary object was received (see useThreads / useThreadRowData). */
 const summaryStamps = new WeakMap<ThreadListSummary, number>();
@@ -154,7 +186,10 @@ const toRowData = (data: IGetThreadResponse | undefined): ThreadRowData | undefi
 export const useThreadRowData = (id: string, summary: ThreadListSummary | null | undefined) => {
   const trpc = useTRPC();
   const detail = useQuery(
-    trpc.mail.get.queryOptions({ id }, { enabled: !summary, staleTime: THREAD_STALE_TIME }),
+    trpc.mail.get.queryOptions(
+      { id },
+      { enabled: !summary, staleTime: THREAD_STALE_TIME, refetchInterval },
+    ),
   );
   const detailRow = useMemo(() => toRowData(detail.data), [detail.data]);
   // Per-summary stamp (not the list's dataUpdatedAt) so loading another page doesn't
@@ -166,7 +201,9 @@ export const useThreadRowData = (id: string, summary: ThreadListSummary | null |
     isError: detail.isError,
     isPending: detail.isPending,
     isFetching: detail.isFetching,
-    refetch: detail.refetch,
+    importing: detail.data?.importing,
+    importBlocked: detail.data?.importBlocked,
+    query: detail,
   };
 };
 
@@ -236,9 +273,12 @@ export const useThreadById = (id: string | null) => {
       {
         enabled: !!id && !!session?.user.id,
         staleTime: THREAD_STALE_TIME,
+        refetchInterval,
       },
     ),
   );
+  const retry = useThreadRetry(threadQuery);
+  const signedOut = useSignedOut();
 
   const { latestDraft, drafts, isGroupThread, finalData, latestMessage } = useMemo(() => {
     if (!threadQuery.data) {
@@ -296,5 +336,13 @@ export const useThreadById = (id: string | null) => {
     }),
   );
 
-  return { ...threadQuery, data: finalData, isGroupThread, latestDraft, drafts };
+  return {
+    ...threadQuery,
+    ...retry,
+    signedOut,
+    data: finalData,
+    isGroupThread,
+    latestDraft,
+    drafts,
+  };
 };

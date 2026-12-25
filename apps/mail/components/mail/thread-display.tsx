@@ -182,6 +182,8 @@ export function ThreadDisplay() {
     isFetching,
     isError,
     refetch: refetchThread,
+    retry,
+    signedOut,
     drafts,
   } = useThread(id ?? null);
   const loadState = getMailLoadState({
@@ -189,6 +191,9 @@ export function ThreadDisplay() {
     isPending,
     isFetching,
     isError,
+    importing: emailData?.importing,
+    importBlocked: emailData?.importBlocked,
+    signedOut,
   });
   const draftTimeline = useThreadDraftTimeline(
     id ?? null,
@@ -490,7 +495,7 @@ export function ThreadDisplay() {
               </div>
             </div>
           ) : loadState === 'error' || loadState === 'unavailable' ? (
-            <div className="flex min-h-0 flex-1 flex-col justify-center">
+            <div className="pt-13 md:pt-18 flex min-h-0 flex-1 flex-col md:px-7">
               <ThreadBarButton
                 label={m['common.actions.close']()}
                 onClick={handleClose}
@@ -499,8 +504,9 @@ export function ThreadDisplay() {
                 <X className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
               </ThreadBarButton>
               <MailLoadError
-                unavailable={loadState === 'unavailable'}
-                onRetry={() => void refetchThread()}
+                email={loadState}
+                onRetry={retry}
+                className="bg-panelLight dark:bg-panelDark text-foreground flex-col items-start gap-4 rounded-xl pb-6 pt-5"
               />
             </div>
           ) : loadState === 'loading' || !emailData ? (
@@ -513,7 +519,7 @@ export function ThreadDisplay() {
                 <X className="fill-iconLight dark:fill-iconDark h-3.5 w-3.5" />
               </ThreadBarButton>
               <ScrollArea className="h-full flex-1" type="auto">
-                <div className="pb-4">
+                <div className="[&_.bg-muted]:bg-strong pb-4">
                   <MailDisplaySkeleton isFullscreen={isFullscreen} />
                 </div>
               </ScrollArea>

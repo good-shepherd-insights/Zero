@@ -1,4 +1,5 @@
 import { useGettingStarted } from '@/components/getting-started/use-getting-started';
+import { useMailboxSync } from '@/components/mail/mailbox-sync-status';
 import { useSaveSettings, useSettings } from '@/hooks/use-settings';
 import { Checklist } from '@/components/getting-started/checklist';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,11 +24,13 @@ export function MailHome() {
   const { data: sending } = useQuery(trpc.mail.sendingStatus.queryOptions());
   const { data: offer } = useQuery(trpc.products.list.queryOptions());
   const { mutate: save } = useSaveSettings();
+  const sync = useMailboxSync();
 
   const quiet = settings?.settings.homeQuiet ?? false;
   const { state, left } = useGettingStarted();
   // After sign-up the home screen is the getting-started list, until it is done or hidden.
   const checklist = !!state?.done && !state.checklistHidden && left > 0;
+  const waitingForFirst = sync?.state === 'first' && !checklist;
   const unread = stats?.find((s) => s.label?.toLowerCase() === FOLDERS.INBOX)?.count;
 
   const update = (patch: Partial<UserSettings>) => {
@@ -38,7 +41,7 @@ export function MailHome() {
   };
 
   const facts = [
-    unread !== undefined && m['mailHome.unread']({ count: unread }),
+    unread !== undefined && m['mailHome.unread']({ count: unread.toLocaleString() }),
     sending && !sending.active && !sending.pending && m['mailHome.sendingPaused'](),
   ].filter(Boolean);
   const now = new Date();
@@ -63,23 +66,37 @@ export function MailHome() {
 
   return (
     <div className="@container relative flex h-full flex-col text-sm">
-      <button
-        type="button"
-        onClick={() => update({ homeQuiet: !quiet })}
-        aria-label={quiet ? m['mailHome.showSummary']() : m['mailHome.quiet']()}
-        aria-pressed={quiet}
-        title={quiet ? m['mailHome.showSummary']() : m['mailHome.quiet']()}
-        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2"
-      >
-        {quiet ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-      </button>
+      {waitingForFirst ? (
+        <div className="m-auto flex w-[420px] max-w-full flex-col items-center px-4 text-center">
+          <h2 className="text-[22px] font-medium leading-snug tracking-tight">
+            {m['mailImport.homeTitle']()}
+          </h2>
+          <p className="text-muted-foreground mt-2.5 text-balance leading-relaxed">
+            {m['mailImport.homeText']()}
+          </p>
+          <div className="text-muted-foreground mt-7">
+            <NewEmailHint />
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => update({ homeQuiet: !quiet })}
+          aria-label={quiet ? m['mailHome.showSummary']() : m['mailHome.quiet']()}
+          aria-pressed={quiet}
+          title={quiet ? m['mailHome.showSummary']() : m['mailHome.quiet']()}
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute right-3.5 top-3.5 flex h-8 w-8 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2"
+        >
+          {quiet ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </button>
+      )}
 
       {checklist && (
         <div className="mx-auto flex w-full max-w-[600px] flex-col px-6 pt-16">
           <Checklist />
         </div>
       )}
-      {!quiet && !checklist && (
+      {!quiet && !checklist && !waitingForFirst && (
         <div className="m-auto flex w-[420px] max-w-full flex-col items-center px-4 text-center">
           <p className="text-muted-foreground">
             {formatDateTime(now, {
@@ -106,10 +123,7 @@ export function MailHome() {
             </div>
           )}
           <div className="text-muted-foreground mt-7 flex gap-[18px]">
-            <span className="flex items-center gap-2">
-              <kbd className="bg-muted rounded-md px-1.5 py-0.5 text-xs">C</kbd>
-              {m['mailHome.newEmail']()}
-            </span>
+            <NewEmailHint />
             <span className="flex items-center gap-2">
               <kbd className="bg-muted rounded-md px-1.5 py-0.5 text-xs">
                 {isMac ? '⌘K' : 'Ctrl K'}
@@ -124,6 +138,13 @@ export function MailHome() {
     </div>
   );
 }
+
+const NewEmailHint = () => (
+  <span className="flex items-center gap-2">
+    <kbd className="bg-muted rounded-md px-1.5 py-0.5 text-xs">C</kbd>
+    {m['mailHome.newEmail']()}
+  </span>
+);
 
 /**
  * The vendor's products, by name, along the foot of the reading pane. Always shown while the

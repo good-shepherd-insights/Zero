@@ -1,64 +1,49 @@
-import { mailboxSyncView, type MailboxSyncViewState } from './mailbox-sync-view';
+import { mailboxSyncView } from './mailbox-sync-view';
 import { describe, expect, it } from 'vitest';
-import { brand } from '@zero/server/brand';
 
-const state: MailboxSyncViewState = {
-  importedThreads: 7700,
-  remainingThreads: 38100,
-  pendingImports: 38102,
-  blockedImports: 0,
-  queuedChanges: 0,
-  confirmingChanges: 0,
-  blockedChanges: 0,
+const state: Parameters<typeof mailboxSyncView>[0] = {
+  imported: false,
+  importedThreads: 6310,
+  remainingThreads: 18506,
   paused: false,
   reason: null,
   retryAt: 0,
   backfillResumeAt: 0,
   reconciling: false,
+  quota: null,
 };
+const view = (change: Partial<typeof state>) => mailboxSyncView({ ...state, ...change }, 0);
 
-describe('clear initial-import progress', () => {
-  it('shows discovered totals without double-counting already imported verification jobs', () => {
-    const view = mailboxSyncView(state, 0)!;
-    expect(view.heading).toBe('Importing older mail · 7,700 of 45,800 threads stored');
-    expect(view.detail).toContain('38,100 remaining');
-    expect(view.detail).toContain(`You can keep using ${brand.name}`);
-    expect(view.percent).toBe(16);
+describe('what the list says about the first import', () => {
+  it('names a total only once the mailbox has been read to the end', () => {
+    expect(view({ importedThreads: 0, remainingThreads: 0, reconciling: true })).toEqual({
+      state: 'first',
+      stored: 0,
+    });
+    expect(view({ importedThreads: 1240, reconciling: true })).toEqual({
+      state: 'coming',
+      stored: 1240,
+    });
+    expect(view({})).toEqual({ state: 'coming', stored: 6310, total: 24816 });
   });
 
-  it('does not claim a complete total while discovering the mailbox', () => {
-    const view = mailboxSyncView({ ...state, reconciling: true }, 0)!;
-    expect(view.heading).toBe('Discovering mailbox threads · 7,700 stored');
-    expect(view.heading).not.toContain('of');
-    expect(view.percent).toBeNull();
+  it('calls only a long wait for the provider a pause', () => {
+    expect(view({ backfillResumeAt: 61_000 })?.state).toBe('coming');
+    expect(view({ backfillResumeAt: 300_000 })?.state).toBe('paused');
+    expect(view({ quota: { retryAt: 300_000 } })?.state).toBe('paused');
+    expect(view({ reason: 'rate_limited', retryAt: 300_000 })?.state).toBe('paused');
+    expect(view({ reason: 'transient', retryAt: 300_000 })?.state).toBe('coming');
   });
 
-  it('distinguishes quota pauses from temporary errors and normal scheduled recovery', () => {
-    const paused = mailboxSyncView({ ...state, backfillResumeAt: 60000 }, 0)!;
-    expect(paused.heading).toContain('Import paused');
-    expect(paused.detail).toContain('Gmail capacity');
-    const error = mailboxSyncView({ ...state, reason: 'transient', retryAt: 60000 }, 0)!;
-    expect(error.heading).toContain('Import retrying');
-    expect(error.detail).toContain('Temporary sync error');
-    const normal = mailboxSyncView({ ...state, retryAt: 60000 }, 0)!;
-    expect(normal.heading).toContain('Importing older mail');
-    expect(normal.detail).not.toContain('Gmail capacity');
+  it('tells a lost sign-in from another stop', () => {
+    expect(view({ paused: true, reason: 'reauth_required' })?.state).toBe('signedOut');
+    expect(view({ paused: true, reason: 'permanent_403' })?.state).toBe('stopped');
   });
 
-  it('keeps import progress visible during label delivery and gives actionable blocked-state context', () => {
-    expect(mailboxSyncView({ ...state, queuedChanges: 2 }, 0)?.detail).toContain(
-      '2 label changes syncing',
-    );
-    const blocked = mailboxSyncView({ ...state, paused: true, reason: 'reauth_required' }, 0)!;
-    expect(blocked.heading).toContain('Import needs attention');
-    expect(blocked.detail).toContain('Reconnect Gmail');
-    expect(blocked.attention).toBe(true);
-  });
-
-  it('never rounds an unfinished import up to 100% and hides idle completed sync', () => {
-    expect(
-      mailboxSyncView({ ...state, importedThreads: 10000, remainingThreads: 1 }, 0)?.percent,
-    ).toBe(99);
-    expect(mailboxSyncView({ ...state, remainingThreads: 0, pendingImports: 0 }, 0)).toBeNull();
+  it('says all mail is here only when it is, and nothing about new mail later', () => {
+    expect(view({ imported: true, remainingThreads: 0 })?.state).toBe('done');
+    expect(view({ imported: true, remainingThreads: 1 })).toBeNull();
+    expect(view({ imported: true, remainingThreads: 0, reconciling: true })).toBeNull();
+    expect(view({ imported: undefined })).toBeNull();
   });
 });

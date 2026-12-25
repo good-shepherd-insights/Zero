@@ -456,6 +456,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   private agent: DurableObjectStub<ZeroAgent> | null = null;
   private unreadFlushInProgress = false;
   private lastSyncProgress: string | undefined;
+  private publishedProgress: Awaited<ReturnType<ZeroDriver['readSyncProgress']>> | undefined;
   private lastSyncProgressAt = 0;
   private waiting: { revision: number; own: string; count: number; aliasesAt: number } | undefined;
   private messageLabelStore: MailLabelStore | undefined;
@@ -731,7 +732,15 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     return this.historyStore.state();
   }
 
+  /** Reading it goes through every waiting import, so all open windows share the one published. */
   async syncProgress() {
+    const recent = Date.now() - this.lastSyncProgressAt < SYNC_PROGRESS_INTERVAL_MS;
+    return recent && this.publishedProgress && this.historyStore.hasJobs()
+      ? this.publishedProgress
+      : this.readSyncProgress();
+  }
+
+  private async readSyncProgress() {
     if (this.driver?.syncMailbox) return this.imapSyncProgress();
     const state = this.historyStore.state();
     const jobs = this.historyStore.progress();
@@ -760,7 +769,9 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       retryAt: state.error
         ? Number(state.next_at)
         : Math.max(0, this.labelStore.nextAttempt() ?? 0, jobs.backfillResumeAt),
-      reconciling: Boolean(state.snapshot_baseline),
+      reconciling: Boolean(state.snapshot_baseline) || !state.cursor,
+      // Mail kept by another app is read there and never brought in.
+      imported: Boolean(state.imported) || !this.driver?.getMailboxHistoryId,
     };
   }
 
@@ -786,6 +797,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       retryAt: state.lastError ? state.lastRunAt + 60_000 : 0,
       // A push-only mailbox has nothing to reconcile; its passes only backfill search fields.
       reconciling: !state.complete && !this.driver?.pushOnly,
+      imported: Boolean(this.historyStore.state().imported) || Boolean(this.driver?.pushOnly),
     };
   }
 
@@ -793,10 +805,14 @@ export class ZeroDriver extends Agent<ZeroEnv> {
     // Progress changes on every tick while importing; recomputing it scans the
     // job queue, so broadcast at most once per interval until the queue drains.
     const now = Date.now();
-    if (now - this.lastSyncProgressAt < SYNC_PROGRESS_INTERVAL_MS && this.historyStore.hasJobs())
+    if (
+      now - this.lastSyncProgressAt < SYNC_PROGRESS_INTERVAL_MS &&
+      this.historyStore.hasJobs() &&
+      !this.historyStore.state().blocked
+    )
       return;
     this.lastSyncProgressAt = now;
-    const progress = await this.syncProgress();
+    const progress = (this.publishedProgress = await this.readSyncProgress());
     const digest = JSON.stringify(progress);
     if (digest !== this.lastSyncProgress) {
       await this.agent?.broadcastChatMessage({ type: OutgoingMessageType.Mail_SyncStatus });
@@ -821,6 +837,8 @@ export class ZeroDriver extends Agent<ZeroEnv> {
   }
 
   async retryMailboxSync() {
+    this.publishedProgress = undefined;
+    this.lastSyncProgressAt = 0;
     await this.driver?.dispose?.();
     this.driver = null;
     await this.setupAuth();
@@ -1101,6 +1119,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
             failure.reason !== 'quota_deferred',
           );
         } finally {
+          store.finishImport();
           const state = store.state();
           await this.publishSyncProgress();
           const pendingCounts = this.countStore.pendingRefresh();
@@ -2072,6 +2091,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
       try {
         const result = await driver.syncMailbox();
         complete = result.complete;
+        if (complete) this.historyStore.finishImport(true);
         await this.ctx.storage.put('imap_sync_state', {
           lastRunAt: Date.now(),
           lastError: null,
@@ -4084,23 +4104,22 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         `;
 
       // Importing only while the thread isn't marked gone.
-      const importing = !this.labelStore.isThreadDeleted(id);
+      const startImport = async () =>
+        this.labelStore.isThreadDeleted(id) ? undefined : this.ensureCachedThreadImport(id);
       if (!result || result.length === 0) {
-        if (importing) await this.ensureCachedThreadImport(id);
+        const importing = await startImport();
         return {
           messages: [],
           latest: undefined,
           hasUnread: false,
           totalReplies: 0,
           labels: [],
-          ...(importing && { importing }),
+          ...importing,
         } satisfies IGetThreadResponse;
       }
       const row = result[0] as { latest_label_ids: string };
       const storedThread = await this.env.THREADS_BUCKET.get(this.getThreadKey(id));
-      if (!storedThread && importing) {
-        await this.ensureCachedThreadImport(id);
-      }
+      const importing = storedThread ? undefined : await startImport();
 
       const cachedThread = storedThread
         ? (JSON.parse(await storedThread.text()) as IGetThreadResponse)
@@ -4148,7 +4167,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         totalReplies: messages.filter((e) => e.isDraft !== true).length,
         labels: latestLabelIds.map((id: string) => ({ id, name: id })),
         isLatestDraft,
-        ...(!storedThread && importing && { importing }),
+        ...importing,
       } satisfies IGetThreadResponse;
     } catch (error) {
       console.error('Failed to get thread from database:', error);
@@ -4169,6 +4188,7 @@ export class ZeroDriver extends Agent<ZeroEnv> {
         await this.queue('syncThread', { threadId: id });
       }
     }
+    return { importing: true, ...(this.historyStore.importBlocked(id) && { importBlocked: true }) };
   }
 
   async unsnoozeThreadsHandler(payload: ISnoozeBatch) {

@@ -1,91 +1,53 @@
-import { formatDateTime } from '@/lib/timezones';
-import { brand } from '@zero/server/brand';
-export interface MailboxSyncViewState {
-  importedThreads: number;
-  remainingThreads?: number;
-  pendingImports: number;
-  blockedImports: number;
-  queuedChanges: number;
-  confirmingChanges: number;
-  blockedChanges: number;
-  paused: boolean;
-  reason: string | null;
-  retryAt: number;
-  backfillResumeAt?: number;
-  reconciling: boolean;
-  quota?: { retryAt: number } | null;
-}
+import type { Outputs } from '@zero/server/trpc';
 
-export function mailboxSyncView(data: MailboxSyncViewState, now = Date.now()) {
+/**
+ * A provider's allowance per minute makes the import wait up to a minute at a time; only a longer
+ * wait is a pause worth telling.
+ */
+const PAUSE_MS = 2 * 60_000;
+
+/**
+ * What to say about a mailbox's first import. `total` is known only once the mailbox has been
+ * read to the end.
+ */
+export type MailboxSyncView = {
+  state: 'first' | 'coming' | 'paused' | 'done' | 'stopped' | 'signedOut';
+  stored: number;
+  total?: number;
+};
+
+export function mailboxSyncView(
+  data: Pick<
+    Outputs['mail']['syncStatus'],
+    | 'importedThreads'
+    | 'remainingThreads'
+    | 'reconciling'
+    | 'paused'
+    | 'reason'
+    | 'retryAt'
+    | 'backfillResumeAt'
+  > & {
+    /** Missing in answers a browser kept from before this field existed. */
+    imported?: boolean;
+    quota: { retryAt: number } | null;
+  },
+  now = Date.now(),
+): MailboxSyncView | null {
   const stored = data.importedThreads;
-  // Older persisted query data can precede the new remaining-thread field.
-  const remaining = data.remainingThreads ?? data.pendingImports;
-  const total = stored + remaining;
-  const blocked = data.blockedImports + data.blockedChanges;
-  const changes = data.queuedChanges + data.confirmingChanges;
-  const attention = data.paused || blocked > 0;
-  const capacity =
-    data.reason === 'quota_deferred' ||
-    data.reason === 'rate_limited' ||
-    (data.backfillResumeAt ?? 0) > now ||
-    (data.quota?.retryAt ?? 0) > now;
-  const retrying = Boolean(data.reason) && !capacity && !attention;
-  const retryAt = capacity
-    ? Math.max(data.backfillResumeAt ?? 0, data.quota?.retryAt ?? 0, data.reason ? data.retryAt : 0)
-    : data.retryAt;
-  const retry =
-    retryAt > now ? ` at ${formatDateTime(retryAt, { hour: 'numeric', minute: '2-digit' })}` : '';
-  let stateDetail = '';
-  if (attention) {
-    stateDetail =
-      data.reason === 'reauth_required'
-        ? 'Reconnect Gmail to continue. Your imported mail remains saved.'
-        : `${blocked ? `${blocked.toLocaleString()} blocked operation${blocked === 1 ? '' : 's'}. ` : ''}Sync needs attention. Your imported mail remains saved.`;
-  } else if (capacity) {
-    stateDetail = `Waiting for Gmail capacity. Resumes automatically${retry}.`;
-  } else if (retrying) {
-    stateDetail = `Temporary sync error. Retrying automatically${retry}.`;
-  } else if (changes) {
-    stateDetail = `${changes.toLocaleString()} label change${changes === 1 ? '' : 's'} syncing.`;
-  }
+  if (data.paused)
+    return { state: data.reason === 'reauth_required' ? 'signedOut' : 'stopped', stored };
+  if (data.imported === undefined) return null;
+  // One the provider refused stays out, so then not all mail is here.
+  if (data.imported)
+    return data.remainingThreads || data.reconciling ? null : { state: 'done', stored };
 
-  if (data.reconciling) {
-    return {
-      heading: `Discovering mailbox threads · ${stored.toLocaleString()} stored`,
-      detail: stateDetail || `Finding older mail. You can keep using ${brand.name}.`,
-      percent: null,
-      attention,
-    };
-  }
-  if (remaining > 0) {
-    const phase = attention
-      ? 'Import needs attention'
-      : capacity
-        ? 'Import paused'
-        : retrying
-          ? 'Import retrying'
-          : 'Importing older mail';
-    const percent = Math.min(99, Math.floor((stored / total) * 100));
-    return {
-      heading: `${phase} · ${stored.toLocaleString()} of ${total.toLocaleString()} threads stored`,
-      detail: `${percent}% stored · ${remaining.toLocaleString()} remaining. ${stateDetail || `You can keep using ${brand.name}.`}`,
-      percent,
-      attention,
-    };
-  }
-  if (stateDetail) {
-    return {
-      heading: attention
-        ? 'Sync needs attention'
-        : capacity
-          ? 'Sync waiting for Gmail capacity'
-          : retrying
-            ? 'Sync retrying'
-            : 'Syncing label changes',
-      detail: stateDetail,
-      percent: null,
-      attention,
-    };
-  }
-  return null;
+  const total = data.reconciling ? undefined : stored + data.remainingThreads;
+  const limited = data.reason === 'quota_deferred' || data.reason === 'rate_limited';
+  const resumes = Math.max(
+    data.backfillResumeAt,
+    data.quota?.retryAt ?? 0,
+    limited ? data.retryAt : 0,
+  );
+  if (resumes - now > PAUSE_MS) return { state: 'paused', stored, total };
+  return { state: stored ? 'coming' : 'first', stored, total };
 }
