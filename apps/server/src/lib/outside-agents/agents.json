@@ -1,0 +1,9 @@
+{
+  "endsAfterDays": [7, 30, 90, 365],
+  "keepLogDays": 90,
+  "limits": {
+    "agent": { "tokens": 60, "window": "1m" },
+    "person": { "tokens": 120, "window": "1m" },
+    "business": { "tokens": 600, "window": "1m" }
+  }
+}

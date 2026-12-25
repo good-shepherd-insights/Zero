@@ -37,6 +37,8 @@ import { sweepSendUsage } from './lib/usage';
 export { GmailQuota } from './routes/gmail-quota';
 import { findMailProvider, mailProviders } from './lib/mail-providers';
 export { RateLimiter } from './routes/rate-limiter';
+import { sweepAgentGrants } from './lib/outside-agents/grants';
+export { OutsideAgents } from './lib/outside-agents';
 import { chatAttachmentsRouter } from './routes/chat-attachments';
 import { sealStoredTokens } from './lib/crypto/stored-tokens';
 import { mailboxPhotosRouter } from './routes/mailbox-photos';
@@ -751,6 +753,7 @@ export default class Entry extends WorkerEntrypoint<ZeroEnv> {
           sweepSendUsage(db).catch((error) => logError('usage sweep', error)),
           sweepExtraAddresses(db).catch((error) => logError('address sweep', error)),
           sweepDeliveryEvents(db).catch((error) => logError('delivery event sweep', error)),
+          sweepAgentGrants(db).catch((error) => logError('outside agent sweep', error)),
           sealStoredTokens(db)
             .then((found) => found && console.info('[tokens] encrypted', { found }))
             .catch((error) => logError('token encryption', error)),

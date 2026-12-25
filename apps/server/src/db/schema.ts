@@ -10,6 +10,7 @@ import {
   index,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import type { AgentPermission } from '../lib/outside-agents/config';
 import { defaultUserSettings } from '../lib/schemas';
 import type { OptOut } from '../lib/driver/types';
 import { sql } from 'drizzle-orm';
@@ -699,5 +700,62 @@ export const orgShare = createTable(
   (t) => [
     primaryKey({ columns: [t.connectionId, t.kind, t.ref] }),
     index('org_share_organization_id_idx').on(t.organizationId),
+  ],
+);
+
+/** One person's consent for one outside agent; read on every call the agent makes (lib/outside-agents). */
+export const agentGrant = createTable(
+  'agent_grant',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** What the agent calls itself. */
+    name: text('name').notNull(),
+    /** The domain that vouches for that name; null when nothing does. */
+    publisher: text('publisher'),
+    permissions: jsonb('permissions').$type<AgentPermission[]>().notNull(),
+    createdAt: timestamp('created_at').notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    /** When the person removed it. */
+    endedAt: timestamp('ended_at'),
+  },
+  (t) => [index('agent_grant_user_id_idx').on(t.userId)],
+);
+
+/** A mailbox a grant covers, only while the grant's person still holds it. */
+export const agentGrantMailbox = createTable(
+  'agent_grant_mailbox',
+  {
+    grantId: text('grant_id')
+      .notNull()
+      .references(() => agentGrant.id, { onDelete: 'cascade' }),
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => connection.id, { onDelete: 'cascade' }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.grantId, t.connectionId] }),
+    index('agent_grant_mailbox_connection_id_idx').on(t.connectionId),
+  ],
+);
+
+/** What an outside agent asked for and how it ended; never what the mail said. */
+export const agentCall = createTable(
+  'agent_call',
+  {
+    id: text('id').primaryKey(),
+    grantId: text('grant_id')
+      .notNull()
+      .references(() => agentGrant.id, { onDelete: 'cascade' }),
+    action: text('action').notNull(),
+    /** `done`, or the reason it was refused or failed. */
+    outcome: text('outcome').notNull(),
+    createdAt: timestamp('created_at').notNull(),
+  },
+  (t) => [
+    index('agent_call_grant_id_created_at_idx').on(t.grantId, t.createdAt),
+    index('agent_call_created_at_idx').on(t.createdAt),
   ],
 );

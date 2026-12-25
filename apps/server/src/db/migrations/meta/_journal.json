@@ -498,6 +498,13 @@
       "when": 1798006769130,
       "tag": "0069_outreach",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1798163054322,
+      "tag": "0070_outside_agents",
+      "breakpoints": true
     }
   ]
 }
